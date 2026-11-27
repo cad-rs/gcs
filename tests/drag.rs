@@ -14,11 +14,14 @@
 //!   and still satisfies the constraints;
 //! - a closed drag comes back to the configuration it started from (no
 //!   hysteresis), and the chirality of the fixture does not flip along the
-//!   way.
+//!   way — neither where the cursor asks for the mirrored configuration
+//!   (the rectangle dragged through zero width: the branch guard refuses
+//!   it, P5.3) nor where it pulls a linkage past the edge of its reach
+//!   (the four-bar: the drag stops short of the dead point, P5.5).
 //!
-//! The one exception is the rectangle dragged through zero width, where
-//! the cursor itself asks for the mirrored configuration: the flip is
-//! recorded, not forbidden. Guarding it is P5.3's job (`BranchFlip`).
+//! The tests at the end pull linkages out of reach on purpose — in one
+//! frame, round the outside of the reach, out and back — and hold the
+//! drag to the nearest configuration it can reach on its own side.
 //!
 //! `report_drag_frames` (ignored by default) prints the same drags under
 //! the two things a host could do before this API existed, which is where
@@ -472,28 +475,20 @@ fn every_frame_keeps_the_constraints() {
 }
 
 /// A closed drag comes back to the configuration it started from, and the
-/// fixture's chirality with it.
+/// fixture's chirality with it — also when some cursors on the way were out
+/// of reach.
 ///
-/// One drag still flips, and is asserted to: the four-bar pulled right out
-/// of its reach, whose walk arrives at the configuration where the linkage
-/// is straight and crosses it. The elbow of a linkage is a mirror image
-/// with no constraint of its own to witness it, so no signature separates
-/// the two; what will keep the drag off it is not walking into the
-/// straight configuration in the first place (P5.5, the furthest feasible
-/// point). This test is the record of where that has to arrive, so it will
-/// fail — here — when it does.
+/// The four-bar pulled right out of its reach used to fail this: its walk
+/// arrived at the dead point (crank and coupler in a line) and crossed it,
+/// turning the elbow over, and came back mirrored with a drift of 4.97.
+/// The elbow of a linkage is a mirror image with no constraint of its own
+/// to witness it, so no branch signature separates the two sides; the
+/// drag keeps off it by not crossing the fold of what the cursor can move
+/// (P5.5).
 #[test]
 fn a_closed_drag_comes_back() {
     for case in &drag_cases() {
         let run = run_drag(case);
-        if case.id == "four-bar-unreachable" {
-            assert!(
-                run.flips > 0,
-                "{}: the elbow used to turn over out of reach",
-                case.id
-            );
-            continue;
-        }
         assert_eq!(run.flips, 0, "{}: {} chirality flips", case.id, run.flips);
         assert!(run.returned, "{}: the chirality did not come back", case.id);
         if !case.determines_the_rest {
@@ -513,14 +508,15 @@ fn a_closed_drag_comes_back() {
             );
             continue;
         }
-        if case.reachable {
-            assert!(
-                run.round_trip <= 1e-7,
-                "{}: round-trip drift {:.3e}",
-                case.id,
-                run.round_trip
-            );
-        }
+        // The handle's position determines the rest, so whatever the
+        // frames on the way could not reach, the path back to the start
+        // is a path back to the start configuration.
+        assert!(
+            run.round_trip <= 1e-7,
+            "{}: round-trip drift {:.3e}",
+            case.id,
+            run.round_trip
+        );
     }
 }
 
@@ -977,72 +973,6 @@ fn a_weight_has_to_be_positive_and_finite() {
     assert_eq!(sk.entity_weight(p), 2.5);
 }
 
-// TEMPORARY P5.3 measurement — delete once the numbers are in the plan.
-// For every frame of every scripted drag: how far the geometry moved
-// against how far the cursor moved, and whether the chirality flipped on
-// that frame. If the flipping frames stand apart, a frame can refuse a
-// step that moves the geometry out of proportion to the cursor.
-#[test]
-#[ignore = "P5.3 measurement, not an assertion"]
-fn report_frame_jumps() {
-    for case in &drag_cases() {
-        let mut sk = case.sketch.clone();
-        let mut signature = chirality(&sk, &case.triples);
-        let drag = sk.begin_drag(&[case.handle]);
-        let mut at = sk.point_coords(case.handle);
-        let mut before = sk.params_snapshot();
-        let (mut worst_plain, mut worst_flip) = (0.0_f64, 0.0_f64);
-        let (mut flips, mut plain) = (0usize, 0usize);
-        let mut ratios: Vec<f64> = Vec::new();
-        for &(cx, cy) in &case.path {
-            let asked = (cx - at.x).hypot(cy - at.y);
-            let frame = sk.drag_to(&drag, &[(cx, cy)]);
-            let after = sk.params_snapshot();
-            let moved = before
-                .iter()
-                .zip(&after)
-                .map(|(a, b)| (a - b) * (a - b))
-                .sum::<f64>()
-                .sqrt();
-            let ratio = if asked > 1e-12 { moved / asked } else { 0.0 };
-            let now = chirality(&sk, &case.triples);
-            let flipped = signature
-                .iter()
-                .zip(&now)
-                .any(|(was, is)| *was != 0 && *is != 0 && was != is);
-            for (slot, s) in signature.iter_mut().zip(&now) {
-                if *s != 0 {
-                    *slot = *s;
-                }
-            }
-            if flipped {
-                flips += 1;
-                worst_flip = worst_flip.max(ratio);
-            } else if asked > 1e-12 {
-                plain += 1;
-                worst_plain = worst_plain.max(ratio);
-                ratios.push(ratio);
-            }
-            let _ = frame;
-            before = after;
-            at = sk.point_coords(case.handle);
-        }
-        sk.end_drag(drag);
-        ratios.sort_by(f64::total_cmp);
-        let median = if ratios.is_empty() {
-            0.0
-        } else {
-            ratios[ratios.len() / 2]
-        };
-        println!(
-            "{:<24} frames {:3} ({plain} plain, {flips} flipping)  moved/asked: median {median:7.3} \
-             worst plain {worst_plain:9.3}  worst flipping {worst_flip:9.3}",
-            case.id,
-            case.path.len()
-        );
-    }
-}
-
 /// A drag stops at the edge of the branch it started on instead of
 /// turning the geometry inside out: the rectangle's corner is dragged
 /// past zero width, the frame says `BranchFlip` and puts back the last
@@ -1119,4 +1049,354 @@ fn a_tangency_keeps_its_side() {
     }
     assert!(refused > 0, "the drag crossed the rail without a word");
     sk.end_drag(drag);
+}
+
+// ── Out of reach (P5.5) ──────────────────────────────────────────────────
+
+/// A two-link arm from a fixed shoulder at the origin, `a` then `b` long,
+/// authored bent: two degrees of freedom, so its tip reaches the annulus
+/// between `|a − b|` and `a + b`. The outer edge is the arm straight, which
+/// is a fold of what the tip can do: the elbow can come off it on either
+/// side, and nothing in the two lengths says which. Returns the sketch and
+/// its shoulder, elbow and tip.
+fn arm(a: f64, b: f64) -> (Sketch, [EntityId; 3]) {
+    let mut sk = Sketch::new();
+    let bend = 1.0_f64;
+    let shoulder = sk.add_point(0.0, 0.0);
+    let elbow = sk.add_point(a * bend.cos(), a * bend.sin());
+    let tip = sk.add_point(a * bend.cos() + b, a * bend.sin());
+    sk.add_constraint(Constraint::fix_point(PointRef::Point(shoulder), 0.0, 0.0));
+    for (p, q, length) in [(shoulder, elbow, a), (elbow, tip, b)] {
+        sk.add_constraint(Constraint::point_distance(
+            PointRef::Point(p),
+            PointRef::Point(q),
+            length,
+        ));
+    }
+    assert!(sk.solve().converged, "the arm fixture");
+    (sk, [shoulder, elbow, tip])
+}
+
+/// The two watched triples of the four-bar of [`four_bar`].
+fn four_bar_triples(p: &[EntityId; 4]) -> Vec<(PointRef, PointRef, PointRef)> {
+    vec![
+        (
+            PointRef::Point(p[0]),
+            PointRef::Point(p[1]),
+            PointRef::Point(p[2]),
+        ),
+        (
+            PointRef::Point(p[1]),
+            PointRef::Point(p[2]),
+            PointRef::Point(p[3]),
+        ),
+    ]
+}
+
+/// How near the coupler point of `four_bar(10, 4, 7, 5)` can come to
+/// `(x, y)`: it travels the circle of radius 5 about the rocker pivot
+/// `(10, 0)`, as far round as crank and coupler reach (`|C| ≤ 11`, which is
+/// `cos φ ≤ −0.04` about the pivot; the inner limit `|C| ≥ 3` is never
+/// met on that circle).
+fn nearest_on_coupler_arc(x: f64, y: f64) -> f64 {
+    let edge = (-0.04_f64).acos();
+    let phi = y.atan2(x - 10.0).rem_euclid(std::f64::consts::TAU);
+    if (edge..=std::f64::consts::TAU - edge).contains(&phi) {
+        ((x - 10.0).hypot(y) - 5.0).abs()
+    } else {
+        [edge, -edge]
+            .iter()
+            .map(|a| (10.0 + 5.0 * a.cos() - x).hypot(5.0 * a.sin() - y))
+            .fold(f64::INFINITY, f64::min)
+    }
+}
+
+/// A linkage pulled out of its reach in one frame keeps its elbow: the
+/// four-bar's coupler point jumps from the authored configuration to each
+/// of five cursors far outside. Before P5.5 four of the five came out on
+/// the far side of the dead point, the crank–coupler elbow turned over;
+/// now none does, the constraints hold, and the point ends within a
+/// hundredth of the nearest point it can reach.
+#[test]
+fn a_linkage_pulled_out_of_reach_keeps_its_elbow() {
+    let (mut sk, p) = four_bar(10.0, 4.0, 7.0, 5.0);
+    assert!(sk.solve().converged, "four-bar fixture");
+    let handle = PointRef::Point(p[2]);
+    let triples = four_bar_triples(&p);
+    let side = chirality(&sk, &triples);
+    let c = sk.point_coords(handle);
+    for (dx, dy) in [
+        (14.0, 6.0),
+        (6.0, 14.0),
+        (-14.0, 6.0),
+        (2.0, 20.0),
+        (20.0, -3.0),
+    ] {
+        let cursor = (c.x + dx, c.y + dy);
+        let mut pulled = sk.clone();
+        let drag = pulled.begin_drag(&[handle]);
+        let frame = pulled.drag_to(&drag, &[cursor]);
+        assert!(!frame.reached, "{cursor:?} is out of reach");
+        assert!(
+            frame.status <= SolveStatus::ConvergedToPrecision,
+            "{cursor:?}: {:?}",
+            frame.status
+        );
+        assert!(
+            frame.residual <= 1e-9,
+            "{cursor:?}: residual {:.3e}",
+            frame.residual
+        );
+        let best = nearest_on_coupler_arc(cursor.0, cursor.1);
+        assert!(
+            frame.tracking_error - best <= 1e-2,
+            "{cursor:?}: stopped {:.4} away where {best:.4} can be reached",
+            frame.tracking_error
+        );
+        assert!(pulled.end_drag(drag).converged);
+        assert_eq!(
+            chirality(&pulled, &triples),
+            side,
+            "{cursor:?}: the elbow turned over"
+        );
+    }
+}
+
+/// Pulled out of reach a frame at a time, the four-bar's coupler point is
+/// taken as far as it can go: every frame ends within a thousandth of the
+/// nearest point of its arc. Before P5.5 the walk stopped gaining well
+/// short of the dead point — 2e-2 to 6e-2 short, for six frames running —
+/// and then crossed it.
+#[test]
+fn an_unreachable_cursor_is_followed_to_the_edge() {
+    let cases = drag_cases();
+    let case = cases
+        .iter()
+        .find(|c| c.id == "four-bar-unreachable")
+        .expect("the unreachable four-bar");
+    let mut sk = case.sketch.clone();
+    let drag = sk.begin_drag(&[case.handle]);
+    for &(x, y) in &case.path {
+        let frame = sk.drag_to(&drag, &[(x, y)]);
+        let best = nearest_on_coupler_arc(x, y);
+        assert!(
+            frame.tracking_error - best <= 1e-3,
+            "cursor ({x:.3}, {y:.3}): {:.4} away where {best:.4} can be reached",
+            frame.tracking_error
+        );
+    }
+    sk.end_drag(drag);
+}
+
+/// Pulled out past full stretch and back, an arm bends back the way it
+/// came. The tip is pulled along a line out to well beyond its reach and
+/// back: outside, the arm stops just short of straight; inside again,
+/// every cursor it can reach is reached, the elbow is on the side it
+/// started and the arm is where it began. Before P5.5 the arm stayed
+/// straight on the way back, 1.24 from a cursor it could reach.
+///
+/// One frame may arrive late: the first one back inside starts at the
+/// edge, where the elbow has almost no first-order say in the tip's
+/// radius, and its eight substeps leave it 2.7e-8 short (the tolerance is
+/// 1.1e-8); the next frame arrives.
+#[test]
+fn an_arm_pulled_straight_bends_back_the_way_it_came() {
+    let (mut sk, q) = arm(4.0, 7.0);
+    let tip = PointRef::Point(q[2]);
+    let triple = [(
+        PointRef::Point(q[0]),
+        PointRef::Point(q[1]),
+        PointRef::Point(q[2]),
+    )];
+    let side = chirality(&sk, &triple);
+    let start = sk.params_snapshot();
+    let from = sk.point_coords(tip);
+    let out = from.normalize() * 16.0;
+    let drag = sk.begin_drag(&[tip]);
+    let mut late = 0;
+    for &(x, y) in &sweep_path((from.x, from.y), (out.x, out.y), 48) {
+        let frame = sk.drag_to(&drag, &[(x, y)]);
+        assert!(frame.residual <= 1e-9, "residual {:.3e}", frame.residual);
+        let r = x.hypot(y);
+        if r < 11.0 - 1e-2 {
+            assert!(
+                frame.tracking_error <= 1e-6,
+                "cursor at radius {r:.3} is in reach, the tip is {:.3e} from it",
+                frame.tracking_error
+            );
+            if !frame.reached {
+                late += 1;
+            }
+        } else {
+            assert!(
+                frame.tracking_error - (r - 11.0).max(0.0) <= 1e-3,
+                "cursor at radius {r:.3}: the tip is {:.4} from it",
+                frame.tracking_error
+            );
+        }
+        assert_eq!(
+            chirality(&sk, &triple),
+            side,
+            "the elbow turned over at r = {r:.3}"
+        );
+    }
+    assert!(late <= 1, "{late} frames in reach did not arrive");
+    assert!(sk.end_drag(drag).converged);
+    let drift = start
+        .iter()
+        .zip(sk.params_snapshot().iter())
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0_f64, f64::max);
+    assert!(
+        drift <= 1e-7,
+        "the arm came back {drift:.3e} from where it began"
+    );
+}
+
+/// An arm dragged round outside its reach slides round the edge of it: the
+/// cursor goes once round a circle three beyond the tip's reach, and the
+/// arm follows it nearly straight, without folding over. Of the motions
+/// that carry the tip along the edge, the cheapest bends the elbow toward
+/// straight and through it; the drag turns the arm instead. Before P5.5
+/// the elbow turned over five times in the turn.
+#[test]
+fn an_arm_slides_round_the_edge_of_its_reach() {
+    let (mut sk, q) = arm(4.0, 7.0);
+    let tip = PointRef::Point(q[2]);
+    let triple = [(
+        PointRef::Point(q[0]),
+        PointRef::Point(q[1]),
+        PointRef::Point(q[2]),
+    )];
+    let side = chirality(&sk, &triple);
+    let from = sk.point_coords(tip);
+    let heading = from.y.atan2(from.x);
+    let drag = sk.begin_drag(&[tip]);
+    for i in 0..=64 {
+        let t = heading + i as f64 / 64.0 * std::f64::consts::TAU;
+        let cursor = (14.0 * t.cos(), 14.0 * t.sin());
+        let frame = sk.drag_to(&drag, &[cursor]);
+        assert!(frame.residual <= 1e-9, "residual {:.3e}", frame.residual);
+        assert!(!frame.reached, "a cursor three beyond reach");
+        // The first frame pulls the bent arm straight; from there on the
+        // tip keeps up with the cursor.
+        if i > 0 {
+            assert!(
+                frame.tracking_error - 3.0 <= 1e-2,
+                "frame {i}: the tip is {:.4} from a cursor 3 beyond its reach",
+                frame.tracking_error
+            );
+        }
+        assert_eq!(
+            chirality(&sk, &triple),
+            side,
+            "the elbow turned over at frame {i}"
+        );
+    }
+    sk.end_drag(drag);
+}
+
+/// A chain of tangent circles pulled straight and let back comes back to
+/// the cursor: pulled out along a line to beyond its length and back,
+/// every cursor within reach is reached. Before P5.5 the chain stayed
+/// straight on the way back, 1.31 from a cursor it could reach.
+#[test]
+fn a_chain_pulled_straight_comes_back() {
+    let (mut sk, ids) = circle_chain(5, 1.0);
+    assert!(sk.solve().converged, "circle-chain fixture");
+    let last = PointRef::Center(*ids.last().expect("a chain of five"));
+    let from = sk.point_coords(last);
+    let out = from.normalize() * 14.0;
+    // Four links of two radii from a pinned first centre.
+    let reach = 8.0;
+    let drag = sk.begin_drag(&[last]);
+    for &(x, y) in &sweep_path((from.x, from.y), (out.x, out.y), 48) {
+        let frame = sk.drag_to(&drag, &[(x, y)]);
+        assert!(frame.residual <= 1e-9, "residual {:.3e}", frame.residual);
+        let r = x.hypot(y);
+        if r < reach - 1e-2 {
+            assert!(
+                frame.reached,
+                "cursor at radius {r:.3} is in reach, the centre is {:.3e} from it",
+                frame.tracking_error
+            );
+        } else {
+            assert!(
+                frame.tracking_error - (r - reach).max(0.0) <= 1e-2,
+                "cursor at radius {r:.3}: the centre is {:.4} from it",
+                frame.tracking_error
+            );
+        }
+    }
+    assert!(sk.end_drag(drag).converged);
+}
+
+/// What one frame learnt about the sketch is not carried into the next
+/// once the host has changed the sketch under the drag: after the geometry
+/// is moved, an entity is reweighted or a coordinate is held between two
+/// frames, the next frame is exactly the frame a drag begun afresh there
+/// would make — the same parameters to the bit.
+///
+/// The rigid triangle of `a_heavier_entity_gives_less` is the fixture: a
+/// frame's motion there depends on where the triangle is and on the
+/// weights, so a frame that started from the handle map the previous one
+/// left would land elsewhere.
+#[test]
+fn a_frame_after_the_host_changed_the_sketch_starts_afresh() {
+    let triangle = || {
+        let mut sk = Sketch::new();
+        let a = sk.add_point(0.0, 0.0);
+        let b = sk.add_point(3.8, 0.0);
+        let apex = sk.add_point(1.9, 0.6245);
+        for (p, q, d) in [(a, apex, 2.0), (apex, b, 2.0), (a, b, 3.8)] {
+            sk.add_constraint(Constraint::point_distance(
+                PointRef::Point(p),
+                PointRef::Point(q),
+                d,
+            ));
+        }
+        assert!(sk.solve().converged, "the triangle fixture");
+        (sk, a, apex)
+    };
+    type Change = fn(&mut Sketch, EntityId);
+    let changes: [(&str, Change); 3] = [
+        // Turned about the origin: a translation would not do, since the
+        // map of a figure held only by distances does not change with it.
+        ("turned", |sk, _| {
+            let (c, s) = (0.7_f64.cos(), 0.7_f64.sin());
+            let params: Vec<f64> = sk
+                .params_snapshot()
+                .chunks(2)
+                .flat_map(|xy| [c * xy[0] - s * xy[1], s * xy[0] + c * xy[1]])
+                .collect();
+            sk.set_params(params);
+        }),
+        ("reweighted", |sk, a| {
+            assert!(sk.set_entity_weight(a, 4.0));
+        }),
+        ("held", |sk, a| {
+            let (x, _) = sk.point(a).param_indices(&sk.entities);
+            sk.fix_param(x);
+        }),
+    ];
+    for (what, change) in changes {
+        let (mut sk, a, apex) = triangle();
+        let handle = sk.point(apex);
+        let at = sk.point_coords(handle);
+        let drag = sk.begin_drag(&[handle]);
+        assert!(sk.drag_to(&drag, &[(at.x + 0.3, at.y + 0.5)]).reached);
+        change(&mut sk, a);
+        let mut fresh = sk.clone();
+        let cursor = [(at.x - 0.4, at.y + 0.9)];
+        let going_on = sk.drag_to(&drag, &cursor);
+        let begun = fresh.begin_drag(&[handle]);
+        let anew = fresh.drag_to(&begun, &cursor);
+        assert_eq!(going_on, anew, "{what}: the frames differ");
+        assert_eq!(
+            sk.params_snapshot(),
+            fresh.params_snapshot(),
+            "{what}: the frame after the change is not a fresh one"
+        );
+        sk.end_drag(drag);
+    }
 }

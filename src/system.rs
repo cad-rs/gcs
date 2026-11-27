@@ -2299,15 +2299,7 @@ pub(crate) fn unpinned_gauge_dims(
     local.len() - rank
 }
 
-// ── Drag: the step the constraints leave free ────────────────────────────
-
-/// What a drag pulls on: the gradient of a quantity over the stored
-/// parameters (`row`) and how far the cursor wants it to move (`error`,
-/// the change the quantity must make).
-pub(crate) struct Pull<'a> {
-    pub(crate) row: &'a SparseRow,
-    pub(crate) error: f64,
-}
+// ── Drag: the motions the constraints leave free ─────────────────────────
 
 /// The Tikhonov term of a drag's projector, relative to the largest
 /// squared column norm of the equilibrated Jacobian (about `σ_max²`).
@@ -2323,54 +2315,64 @@ pub(crate) struct Pull<'a> {
 /// `λ` sets the sharpness and the conditioning together: the factored
 /// matrix has a condition number of about `σ_max²/λ`, so this value spends
 /// about half the digits of a double and damps every motion the geometry
-/// determines to better than `1e-4` of the scale of the drawing. At a
-/// near-singular configuration that damping is what a drag wants: the
-/// motion is taken along what is firmly free and shortened along what is
-/// not.
+/// determines to better than `1e-4` of the scale of the drawing.
 const DRAG_LAMBDA: f64 = 1.0e-8;
 
-/// How free a pulled quantity has to be before it is pulled at all: its
-/// own entry of the projector over its gradient's squared norm — one where
-/// the cursor moves it alone, as small as [`DRAG_LAMBDA`] where the
-/// constraints hold it. In between is a quantity the geometry nearly
-/// determines, where a step would fight the constraints and the corrector
-/// would take it straight back.
+/// What a drag's cursors can move at one configuration.
 ///
-/// The same number is the rank threshold of the least-squares step. The
-/// projector leaves a constrained direction a size of about
-/// [`DRAG_LAMBDA`] rather than zero, which is far above the numerical rank
-/// threshold of [`numerics::STEP_RCOND`]: taken as rank, such a direction
-/// buys the fraction of the cursor it points at by dividing by that size —
-/// a step a hundred million times what was asked for, along a direction
-/// the constraints hold. Measured on a four-bar linkage (one degree of
-/// freedom, so a cursor off its curve asks for exactly that): the frame
-/// moved the coupler point further from the cursor than it began, 15.2
-/// away to 20.3, where the truncated step walks the curve instead.
-const DRAG_MOBILE_MIN: f64 = 1.0e-4;
+/// For each pull — the gradient of a dragged quantity over the stored
+/// parameters — its row of `A = R P`, where `P` is the projector onto the
+/// motions the constraints leave free (see [`DRAG_LAMBDA`]): row `i` times
+/// a motion is how far that motion, as the constraints allow it, moves
+/// the quantity of pull `i`. A pull the constraints hold has a row of the
+/// size of `λ`; a pull nothing holds has its own gradient for a row.
+///
+/// Motions are in the scaled coordinates `u = W Δp` of the drag weights,
+/// over the free parameters of the component: column `k` is parameter
+/// `free[k]`, and a scaled step `u` moves it by `scales[k] · u[k]`.
+#[derive(Debug, Clone)]
+pub(crate) struct HandleMap {
+    /// One row of `A` per pull, over the columns.
+    pub(crate) rows: Vec<Vec<f64>>,
+    /// The norm of each pull's own gradient in the scaled coordinates:
+    /// what its row would be if nothing held it.
+    pub(crate) norms: Vec<f64>,
+    /// The free parameters, in column order.
+    pub(crate) free: Vec<usize>,
+    /// What one scaled unit of each column is in its parameter: the
+    /// inverse of its weight.
+    pub(crate) scales: Vec<f64>,
+}
 
-/// The motion of the free parameters of the component `group` that moves
-/// every pull of `pulls` by its error, as nearly as the constraints at
-/// `params` allow and moving everything else as little as possible: the
-/// minimum-norm least-squares solution over the null space of the
-/// Jacobian.
+/// The column scale of a parameter of drag weight `w`: its inverse, or one
+/// for a weight that is not a positive, finite number.
+pub(crate) fn drag_scale(w: f64) -> f64 {
+    if w.is_finite() && w > 0.0 {
+        1.0 / w
+    } else {
+        1.0
+    }
+}
+
+/// The [`HandleMap`] of `pulls` over the free parameters of the component
+/// `group` at `params`.
 ///
-/// "As little as possible" is measured with `weight_of`: the motion
-/// minimises `Σ wᵢ² Δpᵢ²` over the parameters, so a parameter of twice the
-/// weight moves a quarter as far for the same gain and a very heavy one
-/// hardly moves at all. The step is taken in the scaled coordinates
-/// `u = W Δp`, where the weights are column scales of the Jacobian.
+/// "Moves as little as possible" is measured with `weight_of`: in the
+/// scaled coordinates the columns of the Jacobian are divided by the
+/// weights, so a motion of unit length there costs `Σ wᵢ² Δpᵢ²` — twice
+/// the weight moves a quarter as far for the same gain, and a very heavy
+/// parameter hardly moves at all.
 ///
-/// Returned as `(parameter, delta)` pairs for the parameters that move.
-/// `None` when nothing may move, when the constraints hold every pull, or
-/// when the regularised normal equations are singular even so.
-pub(crate) fn tangent_step<E: Equations + ?Sized>(
+/// `None` when nothing may move or the regularised normal equations are
+/// singular even so.
+pub(crate) fn handle_map<E: Equations + ?Sized>(
     eqs: &E,
     group: &[usize],
     params: &[f64],
     fixed: &[bool],
-    pulls: &[Pull<'_>],
+    pulls: &[SparseRow],
     weight_of: &dyn Fn(usize) -> f64,
-) -> Option<Vec<(usize, f64)>> {
+) -> Option<HandleMap> {
     if pulls.is_empty() {
         return None;
     }
@@ -2384,22 +2386,13 @@ pub(crate) fn tangent_step<E: Equations + ?Sized>(
     assembly.assemble(eqs, group, params, &mut j, &mut scratch);
 
     // The scaled coordinates: column `k` of the Jacobian is divided by the
-    // weight of its parameter, and the step is multiplied back at the end.
-    // A weight that is not a positive, finite number counts as one.
+    // weight of its parameter.
     let scales: Vec<f64> = assembly
         .free
         .iter()
-        .map(|&p| {
-            let w = weight_of(p);
-            if w.is_finite() && w > 0.0 {
-                1.0 / w
-            } else {
-                1.0
-            }
-        })
+        .map(|&p| drag_scale(weight_of(p)))
         .collect();
-    let weighted = scales.iter().any(|&s| s != 1.0);
-    if weighted {
+    if scales.iter().any(|&s| s != 1.0) {
         numerics::scale_columns(&mut j, &scales);
     }
 
@@ -2441,7 +2434,7 @@ pub(crate) fn tangent_step<E: Equations + ?Sized>(
     // One column of the projector for each parameter a pull names.
     let mut named: Vec<usize> = pulls
         .iter()
-        .flat_map(|pull| pull.row.iter().map(|&(p, _)| p))
+        .flat_map(|row| row.iter().map(|&(p, _)| p))
         .filter(|&p| col_of[p] != usize::MAX)
         .collect();
     named.sort_unstable();
@@ -2453,20 +2446,20 @@ pub(crate) fn tangent_step<E: Equations + ?Sized>(
         projected.insert(p, factors.solve(&mut rhs));
     }
 
-    // Each pull's row of `A = R P`, dropped when the constraints hold it.
-    let mut rows: Vec<Vec<f64>> = Vec::new();
-    let mut errors: Vec<f64> = Vec::new();
-    // What a pull asks of the scaled coordinates: its gradient entry over
-    // the weight of the parameter, since `Δpᵢ = uᵢ / wᵢ`.
-    let scaled = |p: usize, w: f64| match col_of[p] {
-        usize::MAX => 0.0,
-        k => w * scales[k],
-    };
+    // Each pull's row of `A = R P`. What a pull asks of the scaled
+    // coordinates is its gradient entry over the weight of the parameter,
+    // since `Δpᵢ = uᵢ / wᵢ`.
+    let mut rows: Vec<Vec<f64>> = Vec::with_capacity(pulls.len());
+    let mut norms: Vec<f64> = Vec::with_capacity(pulls.len());
     for pull in pulls {
         let mut a = vec![0.0_f64; n];
         let mut norm2 = 0.0_f64;
-        for &(p, w) in pull.row {
-            let c = scaled(p, w);
+        for &(p, w) in pull {
+            let k = col_of[p];
+            if k == usize::MAX {
+                continue;
+            }
+            let c = w * scales[k];
             norm2 += c * c;
             if let Some(column) = projected.get(&p) {
                 for (entry, v) in a.iter_mut().zip(column) {
@@ -2474,47 +2467,15 @@ pub(crate) fn tangent_step<E: Equations + ?Sized>(
                 }
             }
         }
-        let free: f64 = pull
-            .row
-            .iter()
-            .map(|&(p, w)| match col_of[p] {
-                usize::MAX => 0.0,
-                k => scaled(p, w) * a[k],
-            })
-            .sum();
-        if norm2 <= 0.0 || free <= DRAG_MOBILE_MIN * norm2 {
-            continue;
-        }
         rows.push(a);
-        // `min_norm_step` solves `A x = −f`.
-        errors.push(-pull.error);
+        norms.push(norm2.sqrt());
     }
-    if rows.is_empty() {
-        return None;
-    }
-
-    // The shortest motion that moves the pulls as asked, as far as they
-    // can be moved: the rank truncation at [`DRAG_MOBILE_MIN`] drops the
-    // directions the constraints hold — among them what two cursors ask of
-    // one motion in two directions — and the solution lies in the row
-    // space of `A = R P`, which is the null space of the Jacobian as `λ`
-    // draws it.
-    let a = SparseJacobian::from_dense(&rows, n);
-    let scaled_step = numerics::min_norm_step_within(&a, &errors, DRAG_MOBILE_MIN)?;
-    // Back from `u` to the parameters.
-    let step = if weighted {
-        numerics::unscaled(&scaled_step, &scales)
-    } else {
-        scaled_step
-    };
-    let moved: Vec<(usize, f64)> = assembly
-        .free
-        .iter()
-        .zip(&step)
-        .filter(|(_, &d)| d != 0.0 && d.is_finite())
-        .map(|(&p, &d)| (p, d))
-        .collect();
-    (!moved.is_empty()).then_some(moved)
+    Some(HandleMap {
+        rows,
+        norms,
+        free: assembly.free,
+        scales,
+    })
 }
 
 #[cfg(all(test, feature = "rayon"))]

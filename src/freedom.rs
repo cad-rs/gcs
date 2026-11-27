@@ -193,7 +193,7 @@ fn orthonormal(vs: &[Vec<f64>]) -> Vec<Vec<f64>> {
 
 /// Eigenvalues and eigenvectors (columns of the second) of the symmetric
 /// matrix `a`, by cyclic Jacobi rotations.
-fn symmetric_eigen(mut a: Vec<Vec<f64>>) -> (Vec<f64>, Vec<Vec<f64>>) {
+pub(crate) fn symmetric_eigen(mut a: Vec<Vec<f64>>) -> (Vec<f64>, Vec<Vec<f64>>) {
     let n = a.len();
     let mut v = vec![vec![0.0; n]; n];
     for (i, row) in v.iter_mut().enumerate() {

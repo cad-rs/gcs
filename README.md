@@ -195,6 +195,14 @@ such a frame still counts as converged. A solve reports the same status
 when a dimension change comes out mirrored, and keeps the solution it
 found.
 
+Nor will a drag pull a linkage through the end of its reach. Where the
+dragged points lose a direction of motion — an arm pulled straight, a
+four-bar at a dead point — the geometry could come off on either side and
+no constraint says which, so a frame stops a little short of that edge,
+slides along it while the cursor moves round outside, and bends back the
+way it came when the cursor returns. Those frames report `reached` false:
+the cursor is out of reach, nothing failed.
+
 ## Soft constraints
 
 A constraint can be a wish rather than a requirement:

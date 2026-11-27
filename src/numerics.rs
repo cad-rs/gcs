@@ -404,6 +404,7 @@ impl SparseJacobian {
     }
 
     /// The non-zero entries of a dense matrix.
+    #[cfg(test)]
     pub(crate) fn from_dense(j: &[Vec<f64>], n_cols: usize) -> Self {
         let rows: Vec<Vec<usize>> = j
             .iter()

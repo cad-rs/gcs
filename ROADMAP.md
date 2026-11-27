@@ -198,20 +198,27 @@ change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
   editing session only grows.
 - **What a drag session still owes.** `begin_drag` / `drag_to` /
   `end_drag` (2D) keep the constraints hard and track the cursor over the
-  motions they leave free and hold the configuration to the branch it
-  started on, but: a drag out of reach can still walk into the
-  configuration where a linkage is straight and cross it, since an elbow
-  is a mirror image with no constraint of its own for the chirality
-  signature to witness; an unreachable cursor stops where a substep stops gaining
-  rather than at the furthest point of the feasible set; a frame solves at
+  motions they leave free, hold the configuration to the branch it
+  started on and stop short of the edge of their reach (sliding along it),
+  but: the edge is kept by a mobility margin, so a cursor out of reach is
+  followed to within about 2e-4 of the furthest point (on a drawing ten
+  across, over a few frames; a single frame that jumps far out ends up to
+  2e-3 short), not to it; a frame that starts on the edge and comes back
+  inside can need one more frame to arrive; the slope of a mobility near
+  the edge is a finite difference, one extra handle map per direction; a
+  redundant chain pulled far out in one frame gets less far than before
+  (a turned-round direction there is an overshoot, and is refused), and
+  the frames after finish the walk; the first frame of a drag computes
+  the handle map twice, at its start and its end (35 ms instead of 19.6
+  on 200 entities in one component); a frame solves at
   the full tolerance throughout, with no coarse pass while the cursor
   moves; a soft constraint (a priority level) is not read by a drag at
   all — every active constraint is kept while one runs, so a wish that
   cannot be met fails every frame instead of being pulled toward like the
   cursor is, which is where the two belong together; and the
-  3D-geometric and rigid-pose families have no entry points (the step
-  itself is family-generic, `system::tangent_step`, but takes no gauge, so
-  3D needs its effective columns before it can use it).
+  3D-geometric and rigid-pose families have no entry points (the handle
+  map is family-generic, `system::handle_map`, but takes no gauge, so 3D
+  needs its effective columns before it can use it).
 - **What walking a dimension jump still owes.** A solve that cannot reach
   a new dimension value in one go walks there a step at a time (2D and
   3D-geometric), but: the rigid-pose family has nothing of the kind,

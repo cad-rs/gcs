@@ -591,6 +591,30 @@ densely (about 600 columns there), once per substep. Reusing that
 factorisation between substeps and frames, and restricting it to the blocks
 the drag reaches, is P5.6.
 
+### After P5.5 (the edge of reach, 2026-11-27)
+
+The predictor works over the singular directions of the handle map and
+checks each substep against the map at its end, which the next substep —
+and the next frame — starts from. Medians of three rounds of
+`report_drag_frames`, each round both trees one after the other (base
+`06ff9ee`):
+
+| drag | p50 before → after (ms) | p99 before → after (ms) |
+|---|---|---|
+| rectangle corner round a loop | 0.017 → 0.014 | 0.028 → 0.029 |
+| rectangle corner through zero width | 0.016 → 0.015 | 0.099 → 0.081 |
+| four-bar along its arc | 0.012 → 0.011 | 0.022 → 0.019 |
+| four-bar pulled out of reach | 0.021 → 0.067 | 0.040 → 0.093 |
+| tangent circle chain round a loop | 0.037 → 0.034 | 0.045 → 0.040 |
+| 40 free rectangles, 200 entities | 17.2 → 19.7 | 19.6 → 35.0 |
+
+The rounds of the 200-entity drag spread 17.1–26.2 ms before and
+17.4–20.6 after, so its median is within the noise; its 99th percentile
+is the drag's first frame, which has no map kept from a frame before and
+computes one at each end. The four-bar out of reach is the cost of
+working the edge: finite differences for the slope of the mobility near
+it, and refused tries.
+
 ## Not covered yet
 
 - No automatic regression gate: nothing fails when these numbers get worse.

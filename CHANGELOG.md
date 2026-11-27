@@ -355,9 +355,9 @@ through them from a host's side.
   inside, which way a mated axis points — and the signs of those are the
   signature of the configuration. A drag takes the signature of the
   configuration it starts from and holds every frame to it: a step that
-  would turn one over is halved, up to six times, and when even the
-  shortest step crosses, the frame puts back the last configuration on this
-  side and reports `SolveStatus::BranchFlip`. The constraints are satisfied
+  would turn one over is tried again at half the length, up to ten tries,
+  and when even the shortest step crosses, the frame puts back the last
+  configuration on this side and reports `SolveStatus::BranchFlip`. The constraints are satisfied
   throughout, so such a frame is still `converged`; what it says is that
   the cursor was not followed all the way. A solve (2D, 3D-geometric and
   the rigid-pose family) compares the signature before and after and
@@ -370,10 +370,53 @@ through them from a host's side.
   which turns over as the linkage straightens. Measured on the scripted
   drags, crossing it is a perfectly continuous motion (the geometry moves
   0.38 times the cursor's own travel in that frame, against a median of
-  2.0), so no continuity test separates it either; what will keep a drag
-  off it is not walking into the straight configuration in the first place.
+  2.0), so no continuity test separates it either. A drag keeps off it by
+  not crossing the edge of what its handles can reach (below, under
+  Added).
 ### Added
 
+- **A drag stops at the edge of what it can reach, and slides along it**
+  (`Sketch::drag_to`). Where a dragged point loses a direction of motion —
+  a two-link arm pulled straight, a four-bar linkage at a dead point — the
+  geometry can come off that edge on either side, and nothing in the
+  constraints says which. A frame no longer walks through it: it stops a
+  little short (on the fixtures, within 2e-4 of the furthest the point
+  can go on a drawing about ten across, once it has had a few frames to
+  get there; a single frame that jumps far out of reach ends up to 2e-3
+  short on a linkage, 0.14 on a chain of circles), follows a cursor that moves round
+  outside along the edge without folding the linkage, and bends back the
+  way it came when the cursor returns inside. Such frames report `reached`
+  false with the status of their solves (`Converged`); nothing new is
+  reported. Drags that stay within reach track and come back to the same
+  digits as before.
+
+  Measured on drags pulled out of reach, before and after: the four-bar
+  pulled out and back along a line flipped its elbow once and came back
+  4.97 from where it started (now no flip, 1e-12), and froze 2e-2 to 6e-2
+  short of its dead point for six frames before crossing it (now within
+  3e-5 of the nearest point of its arc, every frame); pulled far away in a
+  single frame it turned over in four directions out of five (now none);
+  a two-link arm dragged once round a circle outside its reach turned over
+  five times (now none, within 1.6e-4 of the nearest configuration); an
+  arm or a chain of circles pulled straight and let back stayed straight,
+  1.24 and 1.31 from cursors they could reach (now they bend back — the
+  first frame back inside arriving one frame late, 2.7e-8 short).
+
+  The predictor now works direction by direction over the handle map (how
+  far each free motion moves the handles), as a trust region: each
+  singular direction's share of the step is damped by how badly it is
+  conditioned; a substep after which a direction's motion has turned round
+  — a fold crossed — is refused and tried shorter; and near the edge the
+  step is corrected so that, to first order, no direction loses more of
+  its mobility, which is what turns an arm sliding along its reach as a
+  whole instead of folding it at the elbow. Frames within reach cost what
+  they did or less, since the handle map a frame ends on is kept for the
+  next (medians of three rounds: the rectangle corner 0.017 → 0.014 ms,
+  the chain of circles 0.037 → 0.034 ms). A drag's first frame has no map
+  kept and pays for one more: on 200 entities in one component the 99th
+  percentile goes from 19.6 to 35.0 ms (the median, 17.2 → 19.7, is within
+  the spread of the rounds). A frame at the edge of reach costs more (the
+  four-bar pulled out: 0.021 → 0.067 ms).
 - **Weights for dragging** — `Sketch::set_entity_weight(id, weight)` and
   `entity_weight(id)`. A drag moves the geometry so that
   `Σ (weight · distance)²` over the entities is as small as it can be
@@ -811,6 +854,9 @@ through them from a host's side.
   so a pose (translation plus unit quaternion) is stepped by the same loop
   as plain parameters. The family's own Gauss–Newton loop and its copy of
   the QR analysis are gone.
+- The drag predictor is built in `src/drag.rs` from `system::handle_map`
+  (the rows of `R P` for the pulls, over the free columns), which replaces
+  `system::tangent_step` and its least-squares step.
 
 ### Performance
 
