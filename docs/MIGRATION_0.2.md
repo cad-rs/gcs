@@ -77,6 +77,8 @@ sk.set_constraint_value(width, 55.0);
 sk.solve();                                   // 从当前几何热启动
 ```
 
+改了再改回去：尺寸能把草图定死的，回到原处（1e-9 以内、同一分支；精确相切处约 1e-4），一次跳到 10 倍或 1/10 再跳回、分步扫过去再扫回来都一样（`tests/persistence.rs`，语料里每个尺寸也各做一遍）。欠约束的草图只保证不翻面：自由的运动停在路径带到的地方——求解只让它们尽量少动，不记得原来在哪（语料最大 2.2e-3）。角度一次改动超过 90° 时，可能回到反向的那条线上（ROADMAP 的 "What the branch guard does not see"）。
+
 下标是稳定的：删除只把槽位标成“已删除”，后面的下标不移位。因此宿主如果自己维护了“库内下标 ↔ 宿主对象”的映射并在删除后重排，重排可以去掉。还没有回收槽位的 `compact()`，长时间编辑后槽位只增不减。
 
 `SpaceSketch` 和 `ConstraintSystem` 的列表仍是公开字段，直接往里 push 仍然可用，只是 `topology_revision()` 不会知道；直接从中间删除会让下标移位，请改用 `remove_constraint` / `remove_entity` / `remove_component`。

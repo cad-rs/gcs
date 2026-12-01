@@ -884,6 +884,20 @@ through them from a host's side.
 - The drag predictor is built in `src/drag.rs` from `system::handle_map`
   (the rows of `R P` for the pulls, over the free columns), which replaces
   `system::tangent_step` and its least-squares step.
+- The persistence tests (`tests/persistence.rs`) drive a dimension away
+  and back on one sketch, each solve starting where the last one left the
+  geometry, instead of rebuilding the sketch at every value — which made
+  the old round trip the same computation twice over, unable to drift (a
+  solver with a ten-thousand-times looser tolerance and no convergence
+  polish passes the old tests and fails the new ones). The value goes up
+  to ten times and down to a tenth, in one jump and step by step. The SSS
+  triangle turned out to be free to turn about its fixed corner and now
+  holds its base horizontal; its free version tests what an under-defined
+  sketch keeps (its branch, and a drift within how far the value went).
+  `tests/corpus.rs` round-trips every dimension of every determined,
+  singular and under-defined case the same way: 5 999 round trips, worst
+  drift 8.9e-16 for a determined case off exact tangency, 6.8e-5 at one,
+  4.8e-5 for an under-defined case.
 
 ### Performance
 

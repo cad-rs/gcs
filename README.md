@@ -135,6 +135,16 @@ now ends where it asked rather than mirrored, and that a value out of
 reach leaves the geometry at the furthest it got with the value it asked
 for still in place (2D and 3D sketches; see `Sketch::solve`).
 
+A dimension changed and changed back takes a sketch its dimensions
+determine back to where it was: within 1e-9 and on the same branch, after
+a jump to ten times the value or a tenth of it, or a sweep there and back
+(`tests/persistence.rs`, and every dimension of the 2D corpus in
+`tests/corpus.rs`; at an exact tangency to about 1e-4). An under-defined
+sketch keeps its branch, but its free motions end where the path took
+them: a solve moves them as little as it can from where they stand, and
+does not remember where they were. An angle stepped by more than a
+quarter turn at once can come back on the line reversed (`ROADMAP.md`).
+
 An assembly (`rigid3d::ConstraintSystem`) is edited the same way, with
 `remove_component` in place of `remove_entity`. It holds no poses, so
 `measure` takes them, and a re-solve continues from the last result through

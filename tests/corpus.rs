@@ -1920,3 +1920,116 @@ fn sensitivities_match_finite_differences() {
         "sensitivities: {determined} determined, {free} not; {checked} derivatives against finite differences (worst {worst:.1e}), {skipped} driving dimensions that do not move alone"
     );
 }
+
+/// Every dimension of every case changed and changed back, on the sketch
+/// it was solved on (P5.7; the contract is in `tests/persistence.rs`):
+/// one jump to twice its value, and for the first dimension of each case
+/// a sweep there and back in steps of a quarter of the value, a solve at
+/// every value. (Every dimension swept took 86 s unoptimised and found
+/// nothing the jumps did not.) The steps stay at a quarter: an angle of
+/// 200° stepped back by 100° at once, from 400°, can land on the line
+/// pointing the other way — the angle's equation holds at θ and θ + π
+/// alike, and the solve takes the nearer — and the round trip then ends
+/// on the reversed line (ROADMAP, "What the branch guard does not see").
+/// A case its dimensions
+/// determine comes back within its round-trip tolerance (exact tangency:
+/// [`round_trip_tol`]) on the branch it started on; an under-defined one
+/// keeps its branch and drifts no further than the value went. Redundant
+/// cases are left out: changing one of two consistent dimensions makes
+/// them disagree. A value of zero is left alone too (a coincidence spelt
+/// as a distance has nowhere to scale to).
+#[test]
+fn a_dimension_taken_back_takes_the_sketch_back() {
+    let sign_of = |sk: &Sketch| -> Vec<i8> {
+        sk.params_snapshot()
+            .iter()
+            .map(|v| {
+                if *v > 0.0 {
+                    1
+                } else if *v < 0.0 {
+                    -1
+                } else {
+                    0
+                }
+            })
+            .collect()
+    };
+    let jump: &[f64] = &[2.0];
+    let sweep: &[f64] = &[1.25, 1.5, 1.75, 2.0, 1.75, 1.5, 1.25];
+    let mut trips = 0usize;
+    let mut failures: Vec<String> = Vec::new();
+    // The worst drift of a determined case off the tangent family, of the
+    // tangent family, and of an under-defined case.
+    let (mut determined, mut tangent, mut under) = (0.0_f64, 0.0_f64, 0.0_f64);
+    for case in generate_all() {
+        if !matches!(
+            case.expect,
+            Expect::Solve | Expect::Singular | Expect::Under
+        ) {
+            continue;
+        }
+        let mut solved = (case.build)();
+        assert!(solved.solve().converged, "{} does not solve", case.id);
+        let start = solved.params_snapshot();
+        let branch = sign_of(&solved);
+        let dimensions: Vec<(usize, f64)> = (0..solved.constraints().len())
+            .filter_map(|j| {
+                let value = solved.constraint_value(j).filter(|v| *v != 0.0)?;
+                Some((j, value))
+            })
+            .collect();
+        for (k, &(j, value)) in dimensions.iter().enumerate() {
+            let paths: &[&[f64]] = if k == 0 { &[jump, sweep] } else { &[jump] };
+            for &factors in paths {
+                trips += 1;
+                let mut sk = solved.clone();
+                let mut converged = true;
+                for &f in factors.iter().chain([&1.0]) {
+                    sk.set_constraint_value(j, value * f);
+                    converged &= sk.solve().converged;
+                }
+                let trip = format!("{} constraint {j} via {factors:?}", case.id);
+                if !converged {
+                    failures.push(format!("{trip}: a solve did not converge"));
+                    continue;
+                }
+                if sign_of(&sk) != branch {
+                    failures.push(format!("{trip}: the configuration flipped"));
+                }
+                let drift = start
+                    .iter()
+                    .zip(sk.params_snapshot().iter())
+                    .map(|(a, b)| (a - b).abs())
+                    .fold(0.0_f64, f64::max);
+                let allowed = if case.expect == Expect::Under {
+                    under = under.max(drift);
+                    factors
+                        .iter()
+                        .map(|f| (value * f - value).abs())
+                        .fold(0.0_f64, f64::max)
+                } else {
+                    if case.family == "tangent" {
+                        tangent = tangent.max(drift);
+                    } else {
+                        determined = determined.max(drift);
+                    }
+                    round_trip_tol(case.family)
+                };
+                if drift > allowed {
+                    failures.push(format!("{trip}: drift {drift:.3e} over {allowed:.0e}"));
+                }
+            }
+        }
+    }
+    println!(
+        "dimension round trips: {trips}, worst drift determined {determined:.2e}, \
+         exact tangency {tangent:.2e}, under-defined {under:.2e}"
+    );
+    assert!(trips > 1000, "only {trips} round trips");
+    assert!(
+        failures.is_empty(),
+        "{} of {trips} round trips failed, first: {:?}",
+        failures.len(),
+        &failures[..failures.len().min(8)]
+    );
+}
