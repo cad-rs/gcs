@@ -945,16 +945,9 @@ impl SpaceSketch {
     /// each (see [`crate::conflict`] and [`crate::Sketch::conflicts`]). A
     /// solve that only gets there by collapsing geometry (a line of no
     /// length, a plane normal or cylinder axis of no length, a radius of
-    /// zero) counts as failing.
+    /// zero) counts as failing, as it does for [`SpaceSketch::solve`];
+    /// geometry that was collapsed before, as the host drew it, does not.
     pub fn conflicts(&self) -> Vec<crate::conflict::Conflict> {
-        let (lo, hi) = self
-            .params
-            .iter()
-            .filter(|v| v.is_finite())
-            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), &v| {
-                (lo.min(v), hi.max(v))
-            });
-        let extent = if hi > lo { hi - lo } else { 1.0 };
         let active: Vec<usize> = (0..self.constraints.len())
             .filter(|&c| self.constraint_state(c) == ConstraintState::Active)
             .collect();
@@ -965,28 +958,10 @@ impl SpaceSketch {
                     t.set_constraint_enabled(c, false);
                 }
             }
-            !t.solve().converged || t.has_degenerate_geometry(extent)
+            !t.solve().converged
         };
         let groups = crate::conflict::conflicting_groups(&self.diagnose());
         crate::conflict::find_conflicts(&self.components(), &groups, &fails)
-    }
-
-    /// Whether some entity has collapsed — a line of no length, a plane
-    /// normal or cylinder axis of no length, a sphere, cylinder, circle or
-    /// arc of no radius — next to a drawing of extent `extent`.
-    fn has_degenerate_geometry(&self, extent: f64) -> bool {
-        let tiny = 1.0e-6 * extent;
-        (0..self.entities.len())
-            .filter(|&e| !self.is_entity_removed(e))
-            .any(|e| {
-                let entity = &self.entities[e];
-                let start = entity.param(0);
-                crate::space3d::entity::has_collapsed(
-                    entity.kind,
-                    &self.params[start..start + entity.param_count()],
-                    tiny,
-                )
-            })
     }
 
     /// How each entity can still move, in geometric terms (see

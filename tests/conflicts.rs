@@ -4,7 +4,7 @@
 //! `tests/space3d_corpus.rs`) check every conflicting case of those corpora;
 //! these cover what they do not: a conflict the linear diagnosis cannot
 //! see, sets that are not minimal to start with, several conflicts at
-//! once, suppressed constraints.
+//! once, suppressed constraints, geometry drawn collapsed.
 
 use rcad_gcs::constraint::Constraint::*;
 use rcad_gcs::entity::PointRef;
@@ -160,6 +160,33 @@ fn conflicts_in_separate_components_are_found_apart() {
     found.sort_by_key(|c| c.constraints.clone());
     assert_eq!(found, vec![conflict(&[2, 0]), conflict(&[3, 1])]);
     suggestions_resolve(&sk, &found);
+}
+
+/// A line drawn with no length (a click without a drag) is no constraint's
+/// doing: it used to count against every solve tried, so even the empty
+/// set "failed" and the search panicked. A solve that collapses a line
+/// still fails (`conflict-parallel-perpendicular-*` in the corpus).
+#[test]
+fn geometry_drawn_collapsed_is_not_blamed_on_a_constraint() {
+    let mut sk = Sketch::new();
+    sk.add_line(1.0, 1.0, 1.0, 1.0);
+    let p = sk.add_point(0.0, 0.0);
+    sk.add_constraint(fixed(p, 2.0, 0.0));
+    assert_eq!(sk.conflicts(), Vec::new());
+    sk.add_constraint(fixed(p, 3.0, 0.0));
+    let found = sk.conflicts();
+    assert_eq!(found, vec![conflict(&[1, 0])]);
+    suggestions_resolve(&sk, &found);
+    // A relation the collapsed line meets as it stands.
+    let mut sk = Sketch::new();
+    let l = sk.add_line(1.0, 1.0, 1.0, 1.0);
+    let q = sk.add_point(0.0, 0.0);
+    sk.add_constraint(PointOnLine {
+        point: PointRef::Point(q),
+        line: l,
+    });
+    assert!(sk.clone().solve().converged);
+    assert_eq!(sk.conflicts(), Vec::new());
 }
 
 #[test]

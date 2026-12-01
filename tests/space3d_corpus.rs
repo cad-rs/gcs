@@ -498,6 +498,20 @@ fn conflict_point_pinned_off_plane() {
     assert_conflict(&sk, &[0]);
 }
 
+/// A line drawn with no length is no constraint's doing: the search counts
+/// only what a solve collapses, as the solve itself does, and no longer
+/// panics on such a sketch.
+#[test]
+fn conflict_next_to_a_line_drawn_with_no_length() {
+    let mut sk = SpaceSketch::new();
+    sk.add_line(1.0, 1.0, 1.0, 1.0, 1.0, 1.0);
+    let p = sk.add_point(0.0, 0.0, 0.0);
+    sk.add_constraint(SpaceConstraint::fix_point(p, 2.0, 0.0, 0.0));
+    assert_eq!(sk.conflicts(), Vec::new());
+    sk.add_constraint(SpaceConstraint::fix_point(p, 3.0, 0.0, 0.0));
+    assert_conflict(&sk, &[1, 0]);
+}
+
 // ── redundancy corpus ────────────────────────────────────────────────────────
 
 fn assert_redundant(sk: &SpaceSketch, label: &str) {

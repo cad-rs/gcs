@@ -732,6 +732,19 @@ through them from a host's side.
 
 ### Fixed
 
+- **`conflicts()` no longer panics on a sketch with collapsed geometry**
+  (`Sketch::conflicts`, `SpaceSketch::conflicts`). A test solve that
+  left any entity collapsed — a line of no length, a circle of no radius
+  — counted as failing, including an entity that was collapsed before
+  the solve, as the host drew it (a line from a click without a drag),
+  even one no constraint touches. Then every test failed, the empty set
+  as well, and the deletion filter panicked on the empty set it was left
+  with. Now only what the test solve collapsed counts, the rule the 3D
+  solve already keeps: next to a line drawn with no length a sketch that
+  solves has no conflict, and two pins that disagree are reported as
+  before. In 3D the search now leaves the test to the solve, which
+  already fails a solve that collapses geometry; the search's own check
+  was the one that also caught geometry drawn collapsed.
 - **A debug build no longer panics on a solve that starts on a corner of
   its residuals.** The internal tangency of two spheres is `|r1 − r2|`
   against the distance between their centres, which has no derivative
@@ -754,8 +767,8 @@ through them from a host's side.
   started, as a failed solve is, and the status is `Stalled`. Geometry
   that was already collapsed before the solve is left alone — this solve
   did not break it. `SpaceSketch::conflicts` already did not count such a
-  solve as a solution and is unchanged; it now shares the test with the
-  solver.
+  solve as a solution and is unchanged; it now leaves the test to the
+  solver (see the entry on collapsed geometry above).
 - **`mobility()` could report a held parameter as movable** (2D, 3D and
   assemblies). Its elimination chose each pivot column over all the rows
   left but then eliminated with whatever row stood at the pivot position,

@@ -1005,3 +1005,15 @@ P1 期间在计划之外查出并修掉的原有缺陷有三处，都是靠“�
 **连带改的**：`freedom::symmetric_eigen` 变 `pub(crate)`；`SparseJacobian::from_dense` 回到 `#[cfg(test)]`（P5.1 为 `tangent_step` 放出来的，现在只有测试用）。
 
 **没做的**（都在 ROADMAP）：余量意味着够不着时停在离最远处 ~1e-4 的地方而不是正好在那里；冗余链单帧大跳变差（上表最后一行）；第一帧算两次映射（P5.6 一起处理）；有限差分斜率每个方向多一次映射；3D 草图与装配的入口仍然没有。
+
+### 13.10 旁支⑤：`conflicts()` 不再因画出来就塌着的几何 panic（完成，2026-12-01）
+
+**怎么发现的**：做旁支②之前量 `conflicts()` 的现状，`tests/degenerate.rs` 的退化用例里有 7 例 `conflicts()` 直接 panic（`src/conflict.rs` 里的 `expect("a failing set is not empty")`）。再缩小：**一条没有任何约束的零长线段 + 一个能满足的 `Fixed`**，2D 和 3D 都 panic，哪怕草图本身能解。
+
+**原因**：试解后"有实体塌掉（零长线段、零半径）就算失败"这条把求解之前就塌着的也算上了。于是每次试解都失败，连一个约束都不开也失败，删除过滤把集合删空，最后对空集取建议项。
+
+**用户定（2026-12-01，AskUserQuestion，推荐项）**：只算这次试解弄塌的——和 3D 求解器已有的规矩（§13.6："求解之前就塌着的不算"）一致。否掉的是"空集兜底"：一条无关的零长线段会让同一分量里真正的冲突也被藏掉。
+
+**做法**：2D `Sketch::conflicts` 先记下草图自己哪些实体塌着（`Sketch::collapsed(size)`，每个实体一个布尔；`has_degenerate_geometry` 改成调用它，见证构形照旧用），试解后只有"现在塌、原来不塌"的才算失败。3D `SpaceSketch::conflicts` 去掉自己的那道检查，直接看 `solve().converged`——3D 求解器的 `reject_collapsed` 本来就把这次求解弄塌的判成失败、并且不管原来就塌着的；`SpaceSketch::has_degenerate_geometry` 没人用了，删掉。
+
+**验证**：`tests/conflicts.rs` 新增 `geometry_drawn_collapsed_is_not_blamed_on_a_constraint`（零长线段旁一个能满足的 `Fixed` → 没有冲突；再加一个矛盾的 → `[1, 0]`，去掉建议项能解；零长线段上一个本来就满足的点在线上 → 没有冲突）；`tests/space3d_corpus.rs` 新增 `conflict_next_to_a_line_drawn_with_no_length`。**旧代码上先失败**：两个都在 `src/conflict.rs:71` panic。**变异检查**：2D 去掉塌缩判断 → 语料 `conflicts_match_the_labels` 失败（`conflict-parallel-perpendicular-*` 靠它）；让 3D 求解器的 `reject_collapsed` 失效 → `conflict_plane_normals` 等 2 个失败（3D 冲突搜索现在靠它）。三份语料的冲突标注不变。

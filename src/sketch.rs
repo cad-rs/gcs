@@ -779,7 +779,9 @@ impl Sketch {
     /// that cannot all hold while any one of them could go, newest first;
     /// taking out the first constraint of every set lets the sketch solve.
     /// A solve that only gets there by collapsing geometry (a line of no
-    /// length, a circle of no radius) counts as failing.
+    /// length, a circle of no radius) counts as failing; geometry that was
+    /// collapsed before, as the host drew it, is no constraint's doing and
+    /// does not count.
     /// Empty when the sketch solves. Each test is a solve of a copy, so
     /// this costs about as many solves as the sets have members; the
     /// sketch is not touched.
@@ -788,6 +790,7 @@ impl Sketch {
             .filter(|&c| self.constraint_state(c) == ConstraintState::Active)
             .collect();
         let size = self.drawing_size();
+        let drawn = self.collapsed(size);
         let fails = |on: &[usize]| {
             let mut t = self.clone();
             for &c in &active {
@@ -795,7 +798,11 @@ impl Sketch {
                     t.set_constraint_enabled(c, false);
                 }
             }
-            !t.solve().converged || t.has_degenerate_geometry(size)
+            !t.solve().converged
+                || t.collapsed(size)
+                    .iter()
+                    .zip(&drawn)
+                    .any(|(&now, &was)| now && !was)
         };
         let groups = crate::conflict::conflicting_groups(&self.diagnose());
         crate::conflict::find_conflicts(&self.components(), &groups, &fails)
@@ -829,13 +836,16 @@ impl Sketch {
         }
     }
 
-    /// Whether some entity has collapsed — a line of no length, a circle
-    /// or arc of no radius — next to a drawing of size `size`.
-    fn has_degenerate_geometry(&self, size: f64) -> bool {
+    /// Per entity, whether it has collapsed — a line of no length, a
+    /// circle or arc of no radius — next to a drawing of size `size`;
+    /// `false` for a removed entity.
+    fn collapsed(&self, size: f64) -> Vec<bool> {
         let tiny = 1.0e-6 * size;
         (0..self.entities.len())
-            .filter(|&e| !self.is_entity_removed(e))
-            .any(|e| {
+            .map(|e| {
+                if self.is_entity_removed(e) {
+                    return false;
+                }
                 let p = self.entity_params(e);
                 match self.entities[e].kind {
                     EntityKind::Line => (p[2] - p[0]).hypot(p[3] - p[1]) < tiny,
@@ -843,6 +853,12 @@ impl Sketch {
                     EntityKind::Point => false,
                 }
             })
+            .collect()
+    }
+
+    /// Whether some entity has collapsed (see [`Sketch::collapsed`]).
+    fn has_degenerate_geometry(&self, size: f64) -> bool {
+        self.collapsed(size).contains(&true)
     }
 
     /// A witness configuration of the sketch (see [`Sketch::status`]): the
