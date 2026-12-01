@@ -92,7 +92,9 @@ impl crate::jump::Jumping for SpaceSketch {
         self.constraints[slot].set_value(value);
     }
 
-    fn jump_solve(&mut self, options: &SolveOptions) -> SolveResult {
+    /// No 3D branch witness reads its constraint's value (the angles of
+    /// this family have no side to watch), so `met` is not needed.
+    fn jump_solve(&mut self, options: &SolveOptions, _met: &[(usize, f64)]) -> SolveResult {
         self.solve_all(options)
     }
 

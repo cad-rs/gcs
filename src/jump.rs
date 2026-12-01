@@ -44,8 +44,11 @@ pub(crate) trait Jumping {
     fn jump_set_value(&mut self, slot: usize, value: f64);
 
     /// One solve of the whole sketch from the geometry as it stands, with
-    /// no walking of its own.
-    fn jump_solve(&mut self, options: &SolveOptions) -> SolveResult;
+    /// no walking of its own. `met` is, per dimension slot of the jump,
+    /// the value the geometry as it stands was solved for: what a branch
+    /// witness that reads its constraint's value (a 2D angle) is taken
+    /// against before the solve.
+    fn jump_solve(&mut self, options: &SolveOptions, met: &[(usize, f64)]) -> SolveResult;
 
     /// The residual of the geometry as it stands against the values as
     /// they stand.
@@ -100,10 +103,15 @@ pub(crate) fn walk<T: Jumping + ?Sized>(
 
     while reached < 1.0 {
         let stop = (reached + step).min(1.0);
+        // The geometry stands where the last stop that arrived left it.
+        let met: Vec<(usize, f64)> = jump
+            .iter()
+            .map(|&(slot, was, asked)| (slot, was + (asked - was) * reached))
+            .collect();
         for &(slot, was, asked) in jump {
             sketch.jump_set_value(slot, was + (asked - was) * stop);
         }
-        let result = sketch.jump_solve(options);
+        let result = sketch.jump_solve(options, &met);
         iterations += result.iterations;
         if arrived(&result) {
             reached = stop;

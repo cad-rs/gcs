@@ -239,3 +239,137 @@ fn a_body_assembled_the_other_way_round_says_so() {
         "the body was turned round without a word"
     );
 }
+
+/// A line held at an angle to a fixed horizontal line, from a pinned
+/// start, with its length held: the angle is all that is free. `reversed`
+/// draws it pointing the other way, against the angle — which the angle's
+/// equation `sin(angle − θ) = 0` takes as well. Returns the sketch, the
+/// angle's index and the line.
+fn angled_line(degrees: f64, reversed: bool) -> (Sketch, usize, usize) {
+    let mut sk = Sketch::new();
+    let base = sk.add_line(0.0, 0.0, 5.0, 0.0);
+    sk.fix_entity(base);
+    let drawn = if reversed { degrees + 180.0 } else { degrees }.to_radians();
+    let line = sk.add_line(0.0, 0.0, 3.0 * drawn.cos(), 3.0 * drawn.sin());
+    let start = sk.entities[line].param_start;
+    sk.fix_param(start);
+    sk.fix_param(start + 1);
+    let angle = sk.add_constraint(Angle {
+        l1: base,
+        l2: line,
+        angle_rad: degrees.to_radians(),
+    });
+    sk.add_constraint(LineLength { line, length: 3.0 });
+    assert!(sk.solve().converged, "the angled line at {degrees}°");
+    (sk, angle, line)
+}
+
+/// Whether the line runs along `degrees` (+1) or against it (−1).
+fn side_of(sk: &Sketch, line: usize, degrees: f64) -> f64 {
+    let p = sk.entity_params(line);
+    let theta = (p[3] - p[1]).atan2(p[2] - p[0]);
+    (degrees.to_radians() - theta).cos().signum()
+}
+
+/// An angle changed by more than a quarter turn keeps its line running
+/// the way it ran. The nearer solution of `sin(angle − θ) = 0` from 100°
+/// to 220° is the line at 40°, reversed, and which way the angle opens
+/// (the branch witness this used to have) is the same there: the solve
+/// took it and said nothing.
+#[test]
+fn an_angle_changed_by_more_than_a_quarter_turn_keeps_its_line() {
+    let (mut sk, angle, line) = angled_line(100.0, false);
+    sk.set_constraint_value(angle, 220.0_f64.to_radians());
+    let result = sk.solve();
+    assert!(result.converged, "{:?}", result.status);
+    assert_eq!(result.status, SolveStatus::Converged);
+    assert_eq!(side_of(&sk, line, 220.0), 1.0, "the line came out reversed");
+}
+
+/// An angle changed across a half turn gets there: from 100° to 190° the
+/// angle opens the other way, which the old witness took for a turn-over
+/// and walked into a stall at 178.75°.
+#[test]
+fn an_angle_changed_across_a_half_turn_gets_there() {
+    let (mut sk, angle, line) = angled_line(100.0, false);
+    sk.set_constraint_value(angle, 190.0_f64.to_radians());
+    let result = sk.solve();
+    assert!(result.converged, "{:?}", result.status);
+    assert_eq!(result.status, SolveStatus::Converged);
+    assert_eq!(side_of(&sk, line, 190.0), 1.0);
+}
+
+/// Every change between ten angles round the circle, from a line along
+/// its angle and from one against it, keeps the line on its side, arrives
+/// and reports no flip (measured before: 74 of the 180 reversed the line
+/// silently and 6 stalled).
+#[test]
+fn every_angle_change_keeps_the_line_on_its_side() {
+    let values = [
+        10.0, 45.0, 80.0, 100.0, 135.0, 170.0, 200.0, 260.0, 300.0, 350.0,
+    ];
+    for reversed in [false, true] {
+        for &from in &values {
+            for &to in &values {
+                if from == to {
+                    continue;
+                }
+                let (mut sk, angle, line) = angled_line(from, reversed);
+                let side = side_of(&sk, line, from);
+                sk.set_constraint_value(angle, f64::to_radians(to));
+                let result = sk.solve();
+                assert_eq!(
+                    result.status,
+                    SolveStatus::Converged,
+                    "{from}° to {to}°, drawn reversed: {reversed}"
+                );
+                assert_eq!(
+                    side_of(&sk, line, to),
+                    side,
+                    "{from}° to {to}°, drawn reversed: {reversed}: the line turned round"
+                );
+            }
+        }
+    }
+}
+
+/// The 2D corpus's `angle-200-*` round trip: a line drawn against its
+/// angle of 200°, the angle swept up to 400° and stepped back by 100° to
+/// 300°, then to 200°, comes back where it was. It used to end reversed:
+/// going up the angle crossed a half turn (a "flip" the solve had to
+/// keep), and the step back landed on the reversed line, which opens the
+/// same way.
+#[test]
+fn an_angle_swept_round_and_stepped_back_comes_back() {
+    let (mut sk, angle, _) = angled_line(200.0, true);
+    let start = sk.params_snapshot();
+    for degrees in [250.0_f64, 300.0, 350.0, 400.0, 300.0, 200.0] {
+        sk.set_constraint_value(angle, degrees.to_radians());
+        let result = sk.solve();
+        assert!(result.converged, "at {degrees}°: {:?}", result.status);
+    }
+    let drift = start
+        .iter()
+        .zip(sk.params_snapshot().iter())
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0_f64, f64::max);
+    assert!(drift <= 1e-9, "round-trip drift {drift:.3e}");
+}
+
+/// A localized solve does not walk a jump, so from 100° to 220° it takes
+/// the nearer solution, the reversed line at 40° — and says so, which it
+/// can because the side is read against the value the line was solved
+/// for.
+#[test]
+fn a_localized_solve_says_when_an_angle_came_out_reversed() {
+    let (mut sk, angle, line) = angled_line(100.0, false);
+    sk.set_constraint_value(angle, 220.0_f64.to_radians());
+    let result = sk.solve_selected(None);
+    assert!(result.converged, "{:?}", result.status);
+    assert_eq!(
+        side_of(&sk, line, 220.0),
+        -1.0,
+        "the nearer solution is the reversed line"
+    );
+    assert_eq!(result.status, SolveStatus::BranchFlip);
+}

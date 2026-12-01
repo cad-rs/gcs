@@ -582,7 +582,8 @@ impl Sketch {
     /// `false` — what the host sees is how far their value got.
     pub fn solve_with(&mut self, options: &SolveOptions) -> SolveResult {
         let before = self.params.clone();
-        let direct = self.solve_levels(options);
+        let met = self.pending.clone();
+        let direct = self.solve_levels(options, &met);
         if crate::jump::arrived(&direct) {
             self.pending.clear();
             return direct;
@@ -599,13 +600,14 @@ impl Sketch {
     }
 
     /// One solve of the whole sketch from the geometry as it stands —
-    /// every priority level in turn — with no walking of a jump.
-    fn solve_levels(&mut self, options: &SolveOptions) -> SolveResult {
+    /// every priority level in turn — with no walking of a jump. `met`:
+    /// see [`Sketch::branch_signature`].
+    fn solve_levels(&mut self, options: &SolveOptions, met: &[(usize, f64)]) -> SolveResult {
         let levels = self.soft_levels();
         if levels.is_empty() {
-            return self.solve_selected_inner(None, options);
+            return self.solve_selected_inner(None, options, met);
         }
-        let signature = self.branch_signature();
+        let signature = self.branch_signature(met);
         // The constraints that have to hold, first and on their own.
         let mut result = self.solve_up_to(0, options);
         if !result.converged {
@@ -650,8 +652,23 @@ impl Sketch {
 
     /// Which branch the geometry is on (see [`crate::branch`]): the side
     /// of every quantity the active constraints watch.
-    fn branch_signature(&self) -> Vec<i8> {
-        crate::branch::of_system(&self.equations(), &self.params)
+    ///
+    /// `met` gives, for a dimension slot whose value has changed since the
+    /// geometry was solved, the value it was solved for. A witness that
+    /// reads its constraint's value (whether an angle's line runs along
+    /// the angle or against it) is taken against that one: the geometry
+    /// has not moved yet, and against the new value it would only say how
+    /// far the solve has to go.
+    fn branch_signature(&self, met: &[(usize, f64)]) -> Vec<i8> {
+        if met.is_empty() {
+            return crate::branch::of_system(&self.equations(), &self.params);
+        }
+        let mut constraints = self.constraints.clone();
+        for &(slot, value) in met {
+            constraints[slot].set_value(value);
+        }
+        let eqs = SketchEquations::with_states(&self.entities, &constraints, &self.states);
+        crate::branch::of_system(&eqs, &self.params)
     }
 
     /// The priority levels above zero that some active constraint has,
@@ -966,7 +983,8 @@ impl Sketch {
         only: Option<&[usize]>,
         options: &SolveOptions,
     ) -> SolveResult {
-        let result = self.solve_selected_inner(only, options);
+        let met = self.pending.clone();
+        let result = self.solve_selected_inner(only, options, &met);
         if crate::jump::arrived(&result) {
             // Whatever a host changed has been met: nothing to walk.
             self.pending.clear();
@@ -980,8 +998,9 @@ impl Sketch {
         &mut self,
         only: Option<&[usize]>,
         options: &SolveOptions,
+        met: &[(usize, f64)],
     ) -> SolveResult {
-        let signature = self.branch_signature();
+        let signature = self.branch_signature(met);
         let key = self.plan_key();
         let eqs = SketchEquations::with_states(&self.entities, &self.constraints, &self.states);
         let params = &self.params;
@@ -1519,8 +1538,8 @@ impl crate::jump::Jumping for Sketch {
         self.constraints[slot].set_value(value);
     }
 
-    fn jump_solve(&mut self, options: &SolveOptions) -> SolveResult {
-        self.solve_levels(options)
+    fn jump_solve(&mut self, options: &SolveOptions, met: &[(usize, f64)]) -> SolveResult {
+        self.solve_levels(options, met)
     }
 
     fn jump_residual(&self) -> f64 {

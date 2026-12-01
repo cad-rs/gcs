@@ -2,9 +2,9 @@
 //! keeps.
 //!
 //! The solution set of a constraint system is rarely one connected piece.
-//! A tangency can be met on either side of its line, an angle can open
-//! either way, a rectangle held by horizontal and vertical sides has a
-//! mirrored twin on the far side of zero width. Which of those the
+//! A tangency can be met on either side of its line, an angle's line can
+//! run along the angle or against it, a rectangle held by horizontal and
+//! vertical sides has a mirrored twin on the far side of zero width. Which of those the
 //! geometry is on cannot be read from the residuals — they are zero on
 //! all of them — so it is read from the geometry itself: each constraint
 //! that has a side to be on contributes a signed, scale-free quantity
@@ -16,6 +16,14 @@
 //! over; a solve compares the signature before and after and says, in
 //! [`SolveStatus::BranchFlip`](crate::SolveStatus::BranchFlip), when the
 //! answer came out on another branch.
+//!
+//! A witness may read its constraint's value: whether an angle's line
+//! runs along the angle or against it depends on the angle. Such a
+//! signature means something only against the values the geometry was
+//! solved for, so a solve after a dimension change takes the one before
+//! it with the values the geometry stands at, and the one after with the
+//! new values (and a walked jump, at every stop, with the values of the
+//! last stop it reached).
 //!
 //! What a signature does **not** cover: two solutions that are not
 //! separated by a sign of this kind — a four-bar linkage's elbow, which

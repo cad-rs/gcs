@@ -137,8 +137,11 @@ pub(crate) trait Equations: SharedAcrossThreads {
 
     /// The signed quantities of constraint `index` whose sign a continuous
     /// motion of the geometry is not meant to change — which side of its
-    /// line a circle is tangent on, which way an angle opens, which way
-    /// round a line a horizontal constraint holds — pushed onto `out`.
+    /// line a circle is tangent on, whether an angle's line runs along the
+    /// angle or against it, which way round a line a horizontal constraint
+    /// holds — pushed onto `out`. A quantity may read the constraint's own
+    /// value (the angle): a signature is then taken against the values the
+    /// geometry was solved for (see [`crate::branch`]).
     ///
     /// Nothing by default, and nothing for a constraint whose solutions
     /// are one connected set (a distance, a radius, a coincidence): there

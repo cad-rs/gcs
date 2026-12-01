@@ -142,8 +142,7 @@ a jump to ten times the value or a tenth of it, or a sweep there and back
 `tests/corpus.rs`; at an exact tangency to about 1e-4). An under-defined
 sketch keeps its branch, but its free motions end where the path took
 them: a solve moves them as little as it can from where they stand, and
-does not remember where they were. An angle stepped by more than a
-quarter turn at once can come back on the line reversed (`ROADMAP.md`).
+does not remember where they were.
 
 An assembly (`rigid3d::ConstraintSystem`) is edited the same way, with
 `remove_component` in place of `remove_entity`. It holds no poses, so
@@ -200,8 +199,9 @@ corner, a four-bar linkage, a chain of tangent circles, 200 entities in one
 component).
 
 A drag will not turn the geometry inside out. Every constraint that has a
-side to be on — which side of its line a circle is tangent, which way an
-angle opens, which way round a horizontal line runs — contributes a sign,
+side to be on — which side of its line a circle is tangent, whether an
+angle's line runs along the angle or against it, which way round a
+horizontal line runs — contributes a sign,
 and a drag holds the configuration to the signs it started with: a step
 that would cross over is shortened, and when even the shortest step would,
 the frame puts back the last configuration on this side and reports

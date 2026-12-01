@@ -250,19 +250,6 @@ change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
   to even where it would help; and no measurement of how much 3D-geometric
   jumps gain exists, since that family's corpus is hand-written and cannot
   be swept dimension by dimension the way the 2D one is.
-- **What the branch guard does not see.** An angle's equation,
-  `sin(angle − θ) = 0`, holds for a line and for the same line reversed,
-  and the guard tells the two apart by which way the angle opens
-  (`sin θ`). A dimension that takes the angle across a half turn turns
-  that over legitimately (the solve says `BranchFlip` and keeps the
-  result), and a step of more than a quarter turn can then land on the
-  reversed line without turning anything over: an angle of 200° swept to
-  400° in steps of 50° and stepped back by 100° to 300°, then to 200°,
-  ends with its line reversed (the 2D corpus's `angle-200-*` cases; in
-  steps of 20° it comes back). A witness relative to the value — the line
-  along the angle or against it — would see it, but has to be carried
-  across a change of the value, which the guard (a signature taken from
-  the geometry at each solve) does not do.
 - **Round trips of under-defined sketches.** A dimension changed and
   changed back leaves the free motions of an under-defined sketch where
   the path took them: a solve moves them as little as it can from where

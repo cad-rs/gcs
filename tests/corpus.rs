@@ -1924,15 +1924,14 @@ fn sensitivities_match_finite_differences() {
 /// Every dimension of every case changed and changed back, on the sketch
 /// it was solved on (P5.7; the contract is in `tests/persistence.rs`):
 /// one jump to twice its value, and for the first dimension of each case
-/// a sweep there and back in steps of a quarter of the value, a solve at
-/// every value. (Every dimension swept took 86 s unoptimised and found
-/// nothing the jumps did not.) The steps stay at a quarter: an angle of
-/// 200° stepped back by 100° at once, from 400°, can land on the line
-/// pointing the other way — the angle's equation holds at θ and θ + π
-/// alike, and the solve takes the nearer — and the round trip then ends
-/// on the reversed line (ROADMAP, "What the branch guard does not see").
-/// A case its dimensions
-/// determine comes back within its round-trip tolerance (exact tangency:
+/// a sweep there in steps of a quarter of the value and back in one of a
+/// half, a solve at every value. (Every dimension swept took 86 s
+/// unoptimised and found nothing the jumps did not.) The step back is the
+/// one that found an angle of 200°, taken from 400° to 300° at once,
+/// landing on its line reversed — the angle's equation holds at θ and
+/// θ + π alike — before the branch guard read an angle's side against
+/// its value (`tests/branch.rs`). A case its dimensions determine comes
+/// back within its round-trip tolerance (exact tangency:
 /// [`round_trip_tol`]) on the branch it started on; an under-defined one
 /// keeps its branch and drifts no further than the value went. Redundant
 /// cases are left out: changing one of two consistent dimensions makes
@@ -1955,7 +1954,7 @@ fn a_dimension_taken_back_takes_the_sketch_back() {
             .collect()
     };
     let jump: &[f64] = &[2.0];
-    let sweep: &[f64] = &[1.25, 1.5, 1.75, 2.0, 1.75, 1.5, 1.25];
+    let sweep: &[f64] = &[1.25, 1.5, 1.75, 2.0, 1.5];
     let mut trips = 0usize;
     let mut failures: Vec<String> = Vec::new();
     // The worst drift of a determined case off the tangent family, of the

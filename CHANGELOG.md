@@ -350,7 +350,9 @@ through them from a host's side.
 - **A drag will not turn the geometry inside out** — the chirality guard,
   over all three families. Each constraint that has a side to be on
   contributes a signed, scale-free quantity — which side of its line a
-  circle is tangent on, which way an angle opens, which way round a line a
+  circle is tangent on, whether an angle's line runs along the angle or
+  against it (read against the value the geometry was solved for), which
+  way round a line a
   horizontal constraint holds, which of two internally tangent circles is
   inside, which way a mated axis points — and the signs of those are the
   signature of the configuration. A drag takes the signature of the
@@ -746,6 +748,29 @@ through them from a host's side.
 
 ### Fixed
 
+- **An angle changed by more than a quarter turn keeps its line running
+  the way it ran, and one changed across a half turn gets there.** The
+  equation of a 2D angle, `sin(angle − θ) = 0`, holds for the line and
+  for the line reversed, and the branch guard told the two apart by which
+  way the angle opened (`sin θ`) — which a reversed line can share with
+  the one asked for, and which an angle taken across a half turn changes
+  legitimately. Over every change between ten angles round the circle,
+  from a line along its angle and from one against it (180 changes), 74
+  came out with the line reversed and `Converged` (from 100° to 220°, the
+  line at 40°), 6 stalled (from 100° to 190°, at 178.75°) and 12 reported
+  a `BranchFlip` that was none; a round trip that swept an angle past a
+  half turn and stepped it back by more than a quarter could end
+  reversed. The witness is now whether the line runs along the angle or
+  against it, `cos(angle − θ)`, taken before a solve against the value
+  the geometry was solved for and after it against the new one (and by a
+  walked jump at each stop): all 180 changes keep the line's side, arrive
+  and report nothing, and a localized solve, which does not walk, says
+  `BranchFlip` when it lands on the reversed line. Of the tests there
+  were, only the new corpus round trip solves anything differently (it
+  changes angles). The 3D and assembly angles are cosines of an unsigned
+  angle, which a reversed direction does not satisfy, and have no such
+  pair.
+
 - **`conflicts()` no longer panics on a sketch with collapsed geometry**
   (`Sketch::conflicts`, `SpaceSketch::conflicts`). A test solve that
   left any entity collapsed — a line of no length, a circle of no radius
@@ -897,7 +922,8 @@ through them from a host's side.
   `tests/corpus.rs` round-trips every dimension of every determined,
   singular and under-defined case the same way: 5 999 round trips, worst
   drift 8.9e-16 for a determined case off exact tangency, 6.8e-5 at one,
-  4.8e-5 for an under-defined case.
+  7.4e-3 for an under-defined case (whose sweep comes back by a step of
+  half the value).
 
 ### Performance
 
