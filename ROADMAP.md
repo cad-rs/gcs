@@ -220,10 +220,11 @@ change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
   the frames after finish the walk; the frame budget of a millisecond
   holds where the corrector has little to do (forty free rectangles in
   one component, 642 columns: 0.26 ms a frame) and not where it iterates
-  (the same with each diagonal held: about 8 ms, eight substeps each
-  solving the component, about 1 ms apiece, and a cursor it can reach
-  left up to 9.5e-6 short at the end of a frame — as before the predictor
-  went sparse), nor on a large under-determined component, whose
+  (the same with each diagonal held: about 2.6 ms, eight substeps each
+  solving the component, 0.2 ms apiece, and taking a handle map, 0.13 ms,
+  and a cursor it can reach left up to 9.5e-6 short at the end of a frame
+  — as before the predictor went sparse: the walk's tracking converges
+  slowly there, not looked into), nor on a large under-determined component, whose
   corrector is the dense QR of "Sparse linear algebra"; the corrector
   re-solves the whole component rather than only the blocks the
   predictor moved; `begin_drag` takes the first handle map (0.6–0.9 ms

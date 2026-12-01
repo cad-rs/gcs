@@ -887,6 +887,22 @@ through them from a host's side.
 
 ### Performance
 
+- **A minimum-norm step no longer works through rows with no entries.** A
+  2D component solved over alias classes lays out the rows its classes
+  absorb with no entries, and the QR that takes an under-determined or
+  ill-conditioned Newton step ran over every one of them. On forty
+  rectangles in one component with each diagonal held (602 rows, 40 with
+  entries, 80 columns) that was 1.08 ms of every step; it is 0.10 ms
+  without them, and a solve of the component 1.21 → 0.23 ms. A drag frame
+  of it: 8.1 → 2.6 ms (the `report_drag_frames` way of timing), criterion
+  `sketch/drag_frame/braced/642` 16.8 → 5.2 ms; the other 2D benchmarks
+  and the drags of `tests/drag.rs` within the noise (`solve_chain/54` +7%
+  in each of three rounds, a fixture that never reaches the step: build
+  layout). A row of zeros moves no solution, so the step is the same but
+  for rounding: of the 39 325 Newton solves of the test suite, 868 end
+  elsewhere in the last bits or more — at most 6.8e-7 in a parameter, 14
+  with another iteration count, none with another status — and the
+  corpora are as they were.
 - **A drag frame of a large component takes a fraction of a millisecond
   where it took tens.** The drag's predictor (the handle map) factored the
   regularised normal equations of the whole component densely, once per

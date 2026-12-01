@@ -1264,18 +1264,28 @@ pub(crate) fn min_norm_step(j: &SparseJacobian, f: &[f64]) -> Option<Vec<f64>> {
 /// damps least) sets where the rank ends instead of taking the numerical
 /// one.
 pub(crate) fn min_norm_step_within(j: &SparseJacobian, f: &[f64], rcond: f64) -> Option<Vec<f64>> {
-    let (m, n) = (f.len(), j.n_cols);
+    let n = j.n_cols;
     if f.iter().any(|v| !v.is_finite()) || j.vals.iter().any(|v| !v.is_finite()) {
         return Some(vec![f64::NAN; n]);
     }
-    // The columns of J, so that the reflectors run over contiguous memory.
+    // Only the rows with an entry. A row of zeros moves no solution,
+    // whatever its residual, and the cost of the QR is in its rows: a 2D
+    // component solved over alias classes lays out the rows its classes
+    // absorb empty, and on forty braced rectangles (602 rows, 40 of them
+    // with entries, 80 columns) those took a millisecond of every step.
+    let rows: Vec<usize> = (0..j.n_rows())
+        .filter(|&r| j.row(r).next().is_some())
+        .collect();
+    let m = rows.len();
+    // The columns of J over those rows, so that the reflectors run over
+    // contiguous memory.
     let mut cols = vec![vec![0.0_f64; m]; n];
-    for (i, row) in j.rows().enumerate() {
-        for (c, v) in row {
+    for (i, &r) in rows.iter().enumerate() {
+        for (c, v) in j.row(r) {
             cols[c][i] += v;
         }
     }
-    let mut b: Vec<f64> = f.iter().map(|v| -v).collect();
+    let mut b: Vec<f64> = rows.iter().map(|&r| -f[r]).collect();
     let mut perm: Vec<usize> = (0..n).collect();
     // Remaining column norms, downdated as rows are eliminated and taken
     // afresh where the downdate has cancelled too far (as LAPACK does).
@@ -2449,6 +2459,30 @@ mod tests {
         let h = min_norm_step(&sparse(&j, 3), &f).unwrap();
         // Solutions are h = (1, 2, 0) + t·(1, 1, −1); the shortest has t = −1.
         assert!(close(&h, &[0.0, 1.0, 1.0], 1e-13), "{h:?}");
+    }
+
+    /// A row with no entries moves no solution, whatever its residual: the
+    /// step is that of the rows with entries, bit for bit. (A 2D component
+    /// solved over alias classes lays out the rows its classes absorb
+    /// empty, often ten for every row with entries.)
+    #[test]
+    fn min_norm_step_leaves_out_the_rows_with_no_entries() {
+        let j = vec![vec![1.0, 2.0, -1.0], vec![0.5, -1.0, 3.0]];
+        let f = [1.0, -2.0];
+        let compact = min_norm_step(&sparse(&j, 3), &f).expect("rank 2");
+        let none = vec![0.0; 3];
+        let padded = vec![
+            none.clone(),
+            j[0].clone(),
+            none.clone(),
+            none.clone(),
+            j[1].clone(),
+            none,
+        ];
+        let f_padded = [4.0, 1.0, -7.5, 1e-3, -2.0, 0.25];
+        let h = min_norm_step(&sparse(&padded, 3), &f_padded).expect("rank 2");
+        let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        assert_eq!(bits(&h), bits(&compact), "{h:?} vs {compact:?}");
     }
 
     #[test]

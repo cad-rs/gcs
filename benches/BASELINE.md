@@ -657,6 +657,39 @@ within one table. The braced frame is outside the 1 ms budget: its
 corrector solves the component at every substep, about 1 ms each, and
 the walk takes all eight substeps.
 
+### After the minimum-norm step left out empty rows (P5.6, 2026-12-01)
+
+The QR of a minimum-norm Newton step runs over the rows of `J` that have
+an entry; a 2D component solved over alias classes lays out the rows its
+classes absorb empty, ten to one on the braced chain. Medians of three
+rounds, each round both trees one after the other (base `024b796`):
+
+| bench | before | after | change |
+|---|---:|---:|---:|
+| `sketch/solve_chain/54` | 0.0450 ms | 0.0482 ms | +7.1% |
+| `sketch/solve_chain/198` | 0.1550 ms | 0.1562 ms | +0.8% |
+| `sketch/solve_chain/792` | 0.657 ms | 0.663 ms | +0.8% |
+| `sketch/resolve_chain/54` | 0.0118 ms | 0.0117 ms | −0.8% |
+| `sketch/resolve_chain/198` | 0.0385 ms | 0.0386 ms | +0.3% |
+| `sketch/resolve_chain/792` | 0.151 ms | 0.153 ms | +1.4% |
+| `sketch/solve_field/360` | 0.347 ms | 0.345 ms | −0.4% |
+| `sketch/solve_field/3600` | 3.59 ms | 3.56 ms | −0.7% |
+| `sketch/drag_frame/free/642` | 0.444 ms | 0.444 ms | 0.0% |
+| `sketch/drag_frame/braced/642` | 16.8 ms | 5.23 ms | −68.9% |
+| `sketch/drag_begin/free/642` | 0.697 ms | 0.705 ms | +1.2% |
+| `sketch/drag_begin/braced/642` | 0.777 ms | 0.793 ms | +2.0% |
+
+`solve_chain/54` is slower in each round (0.0450 / 0.0450 / 0.0453 before,
+0.0482 / 0.0481 / 0.0483 after) but never reaches the step that changed
+(counted: no call); a build-layout effect like the ones noted before on
+the smallest fixtures, not looked into further. The drags of
+`report_drag_frames` are within the noise (40 free rectangles 0.237 →
+0.244 ms, the others within a few microseconds either way). The braced
+drag's frames came out slower in this session's earlier runs (23.0 ms
+before this change, in the table above): the machine's readings drift
+between sessions of runs, which is why each comparison here is made
+within one interleaved run.
+
 ## Not covered yet
 
 - No automatic regression gate: nothing fails when these numbers get worse.
