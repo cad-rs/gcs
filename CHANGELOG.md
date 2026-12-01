@@ -589,7 +589,10 @@ through them from a host's side.
   contributes to the diagnosis (the 2D and 3D constraints have it).
 - `Sketch::conflicts()`, `SpaceSketch::conflicts()`,
   `rigid3d::assembly_conflicts()` and the module `conflict`: for every
-  connected component that does not solve from the current geometry,
+  connected component that does not solve from the current geometry —
+  nor, when that solve stalls (`Stalled` or `Singular`: it could not
+  move), from a start nudged off it by a hundredth of the drawing's size
+  (and a hundredth of a radian for a body) —
   minimal conflicting sets (`Conflict`, constraint indices newest first;
   `suggested()` is the first). A deletion filter takes constraints out one
   at a time, newest first, and leaves out each one the rest still fails
@@ -600,12 +603,23 @@ through them from a host's side.
   test solves a copy (the host's geometry is not touched); a solve that
   only succeeds by collapsing geometry (a line of no length, a circle of
   no radius, a plane normal or cylinder axis of no length) counts as
-  failing. Every conflicting case of the 2D (20), assembly (23) and 3D
-  (8) corpora reports the set its construction says, and the others none;
+  failing. The nudge tells a set that cannot hold from one that only
+  stalls where it stands, at a configuration where a relation has no
+  first-order slope: two axes a concentric mate must align exactly
+  perpendicular, a line that must tilt lying exactly flat, two points
+  given a distance on top of each other. Such a set is not a conflict
+  (the solve of the sketch itself still stalls there; the host separates
+  the geometry first), and a conflict next to it names only the
+  constraints that disagree: the assembly corpus's two concentric mates
+  that ask for different axes are `{1, 0}`, where a search from where the
+  bodies stood named the second one alone. Every conflicting case of the
+  2D (20), assembly (23) and 3D (8) corpora reports the set its
+  construction says, and the others none;
   seeded faults in `tests/conflicts.rs` cover a conflict the linear
   diagnosis cannot see (two distances too short to bridge two fixed
   points), a constraint of the component outside the conflict, two
-  conflicts in one component and suppressed constraints.
+  conflicts in one component, suppressed constraints and a start with no
+  slope.
 - `Sketch::freedoms()`, `SpaceSketch::freedoms()`,
   `rigid3d::assembly_freedoms()` and the module `freedom`: how each entity
   can still move, in geometric terms (`EntityFreedom`, `None` for a removed

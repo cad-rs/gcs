@@ -15,15 +15,48 @@
 //! the diagnosis, when it fails on its own, is filtered instead of the
 //! whole component (fewer solves).
 //!
-//! "Fails" means a solve from the current geometry does not converge, so
-//! like any solve the answer depends on where the geometry stands: a set
-//! that could be met far away but not reached from here counts as
-//! conflicting. Each test is one solve of the constraints left on; the
-//! host's geometry is not touched.
+//! "Fails" means a solve from the current geometry does not converge and,
+//! when that solve could not move at all ([`SolveStatus::Stalled`] or
+//! [`SolveStatus::Singular`]), neither does a second one from a start
+//! nudged off it by a hundredth of the drawing's size (and, for a rigid
+//! body, a hundredth of a radian). Geometry can stand where a relation has no
+//! first-order slope — two axes a concentric mate must align exactly
+//! perpendicular, a line that must tilt lying exactly flat, two points
+//! given a distance lying on top of each other — and a solve from there
+//! stalls although the relation can be met; the nudge tells that apart
+//! from a conflict. So a set that can only be met far away still counts
+//! as conflicting, but one that stalls where it stands does not, and
+//! [`Conflict`] names the constraints that truly disagree. A component
+//! that is only stuck has no conflict, and a solve of it from where it
+//! stands still stalls: the host separates the geometry first (`ROADMAP`,
+//! "Degenerate starts"). Each test is one solve of the constraints left
+//! on, two when it stalls; the host's geometry is not touched.
 
-/// A minimal set of constraints that cannot all hold, as far as a solve
-/// from the current geometry can tell: with all of them on the component
-/// does not solve, with any one of them off it does.
+use crate::numerics::SolveStatus;
+
+/// How far the second solve of a test that stalled starts from where the
+/// geometry stands: each free coordinate moves by up to this fraction of
+/// the drawing's size, and a rigid body also turns by up to this many
+/// radians. Small enough that what it finds is near the host's geometry;
+/// any size from `1e-4` to `1e-1` gives every corpus the same answers.
+pub(crate) const NUDGE: f64 = 1e-2;
+
+/// The seed of the nudge: the same on every call, so a search gives the
+/// same answer each time it is asked.
+pub(crate) const NUDGE_SEED: u64 = 0xC0F1_1C75;
+
+/// Whether a test whose solve failed is tried again from a nudged start:
+/// when the solve could not move from where it stood, not when it ran out
+/// of iterations while still descending or met numbers that are not
+/// numbers.
+pub(crate) fn worth_retrying(status: SolveStatus) -> bool {
+    matches!(status, SolveStatus::Stalled | SolveStatus::Singular)
+}
+
+/// A minimal set of constraints that cannot all hold, as far as solves
+/// from the current geometry, and from a start nudged off it, can tell:
+/// with all of them on the component does not solve, with any one of them
+/// off it does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Conflict {

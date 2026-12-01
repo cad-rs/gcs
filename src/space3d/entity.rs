@@ -295,16 +295,26 @@ impl SpaceEntity {
     }
 }
 
-/// How small a length counts as collapsed, next to the drawing `params`
-/// describe: a millionth of its span, and never zero.
-pub(crate) fn collapse_tolerance(params: &[f64]) -> f64 {
+/// The size of the drawing `params` describe: the span of its finite
+/// values, or one when they span nothing.
+pub(crate) fn extent(params: &[f64]) -> f64 {
     let (lo, hi) = params
         .iter()
         .filter(|v| v.is_finite())
         .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), &v| {
             (lo.min(v), hi.max(v))
         });
-    1.0e-6 * if hi > lo { hi - lo } else { 1.0 }
+    if hi > lo {
+        hi - lo
+    } else {
+        1.0
+    }
+}
+
+/// How small a length counts as collapsed, next to the drawing `params`
+/// describe: a millionth of its [`extent`], and never zero.
+pub(crate) fn collapse_tolerance(params: &[f64]) -> f64 {
+    1.0e-6 * extent(params)
 }
 
 /// Whether an entity has collapsed: a line of no length, a plane normal or

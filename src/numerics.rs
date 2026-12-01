@@ -219,6 +219,22 @@ pub(crate) fn le(a: f64, b: f64) -> bool {
     matches!(a.partial_cmp(&b), Some(Ordering::Less | Ordering::Equal))
 }
 
+/// A stream of numbers spread evenly over `[0, 1)`, the same for the same
+/// `seed` on every run and platform (a 64-bit linear congruential state,
+/// mixed on the way out). The drift probes and the nudged start of a
+/// conflict search draw from it.
+pub(crate) fn uniform(seed: u64) -> impl FnMut() -> f64 {
+    let mut state = seed ^ 0x9E3779B97F4A7C15;
+    move || {
+        state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        let x = state ^ (state >> 29);
+        let x = x.wrapping_mul(0xBF58476D1CE4E5B9);
+        (x >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
 /// Convergence tolerance on the RMS constraint residual.
 pub const RESIDUAL_TOL: f64 = 1e-10;
 /// Maximum Newton iterations.

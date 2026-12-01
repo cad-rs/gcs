@@ -4,7 +4,8 @@
 //! `tests/space3d_corpus.rs`) check every conflicting case of those corpora;
 //! these cover what they do not: a conflict the linear diagnosis cannot
 //! see, sets that are not minimal to start with, several conflicts at
-//! once, suppressed constraints, geometry drawn collapsed.
+//! once, suppressed constraints, geometry drawn collapsed, a start where
+//! a relation has no slope.
 
 use rcad_gcs::constraint::Constraint::*;
 use rcad_gcs::entity::PointRef;
@@ -113,14 +114,17 @@ fn a_conflict_next_to_a_consistent_duplicate_leaves_the_duplicate_out() {
         line: m,
         length: 2.0,
     });
-    // Three along x where the line is 4 long and horizontal.
+    // Three along x where the line is 4 long and horizontal. Without the
+    // horizontal (1) the line would tilt to meet both; lying exactly flat
+    // its length has no slope that tilts it, so a solve from where it
+    // stands stalls — the nudged start tells the two apart.
     sk.add_constraint(DistanceX {
         p1: PointRef::LineEnd(l),
         p2: PointRef::LineStart(l),
         distance: 3.0,
     });
     let found = sk.conflicts();
-    assert_eq!(found, vec![conflict(&[7, 2])]);
+    assert_eq!(found, vec![conflict(&[7, 2, 1])]);
     suggestions_resolve(&sk, &found);
 }
 
@@ -187,6 +191,26 @@ fn geometry_drawn_collapsed_is_not_blamed_on_a_constraint() {
     });
     assert!(sk.clone().solve().converged);
     assert_eq!(sk.conflicts(), Vec::new());
+}
+
+/// Two coincident points given a distance: the distance has no slope
+/// there, so a solve from where they stand stalls, but nothing disagrees —
+/// from a start nudged off it the distance is met. No conflict, and the
+/// sketch itself still does not solve from there: the host separates the
+/// points first (ROADMAP, "Degenerate starts").
+#[test]
+fn a_start_with_no_slope_is_not_a_conflict() {
+    let mut sk = Sketch::new();
+    let a = sk.add_point(0.0, 0.0);
+    let b = sk.add_point(0.0, 0.0);
+    sk.add_constraint(fixed(a, 0.0, 0.0));
+    sk.add_constraint(Constraint::point_distance(a, b, 2.0));
+    assert_eq!(sk.conflicts(), Vec::new());
+    assert_eq!(sk.clone().solve().status, rcad_gcs::SolveStatus::Stalled);
+    // Next to a pin that disagrees, only the pins are named.
+    sk.add_constraint(fixed(a, 1.0, 0.0));
+    let found = sk.conflicts();
+    assert_eq!(found, vec![conflict(&[2, 0])]);
 }
 
 #[test]

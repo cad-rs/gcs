@@ -28,7 +28,7 @@
 use crate::rigid3d::equations::{pack, RigidEquations, COLUMNS_PER_BODY};
 use crate::rigid3d::{ConstraintSolver, ConstraintSystem, Point3};
 use crate::system::{self, Equations as _, NoGauge};
-use glam::DQuat;
+use glam::{DQuat, DVec3};
 
 pub use crate::diagnosis::{CONSIST_TOL, PARTIAL_TOL, RANK_REL_TOL};
 
@@ -174,9 +174,10 @@ pub fn freedoms(
 /// The constraints (by slot in `system.constraints`) that conflict, as
 /// minimal sets with a suggestion each (see [`crate::conflict`]): for every
 /// cluster that a solve with the default [`ConstraintSolver`] options from
-/// the given pose cannot satisfy, sets of constraints that cannot all hold
-/// while any one of them could go, newest first. Each test is a solve of
-/// a copy of the system.
+/// the given pose cannot satisfy, nor, when that solve stalls, one from a
+/// pose nudged off it, sets of constraints that cannot all hold while any
+/// one of them could go, newest first. Each test is a solve of a copy of
+/// the system (two when it stalls).
 pub fn conflicts(
     system: &ConstraintSystem,
     positions: &[Point3],
@@ -198,12 +199,42 @@ pub fn conflicts(
                 s.set_constraint_enabled(c, false);
             }
         }
-        !solver
-            .solve_from(&s, positions.to_vec(), rots.to_vec())
-            .success
+        let r = solver.solve_from(&s, positions.to_vec(), rots.to_vec());
+        if r.success || !crate::conflict::worth_retrying(r.status) {
+            return !r.success;
+        }
+        let (positions, rots) = nudged(system, positions, rots);
+        !solver.solve_from(&s, positions, rots).success
     };
     let groups = crate::conflict::conflicting_groups(&diagnosis);
     crate::conflict::find_conflicts(&components, &groups, &fails)
+}
+
+/// The poses a conflict test that stalled starts again from (see
+/// [`crate::conflict`]): every body that is not removed moved by up to
+/// `NUDGE` of the span of the positions (one when they span nothing) along
+/// each axis and turned by up to `NUDGE` radians about each, the same
+/// every time.
+fn nudged(
+    system: &ConstraintSystem,
+    positions: &[Point3],
+    rots: &[DQuat],
+) -> (Vec<Point3>, Vec<DQuat>) {
+    use crate::conflict::{NUDGE, NUDGE_SEED};
+    let coordinates: Vec<f64> = positions.iter().flat_map(|p| p.to_array()).collect();
+    let size = crate::space3d::entity::extent(&coordinates);
+    let mut next = crate::numerics::uniform(NUDGE_SEED);
+    let mut offset = || DVec3::new(next() * 2.0 - 1.0, next() * 2.0 - 1.0, next() * 2.0 - 1.0);
+    let mut positions = positions.to_vec();
+    let mut rots = rots.to_vec();
+    for b in 0..positions.len() {
+        if system.is_component_removed(b) {
+            continue;
+        }
+        positions[b] += offset() * (NUDGE * size);
+        rots[b] = (DQuat::from_scaled_axis(offset() * NUDGE) * rots[b]).normalize();
+    }
+    (positions, rots)
 }
 
 /// How the driven dimension `driven` (a `Distance` or `Angle` mate, not

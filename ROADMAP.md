@@ -157,13 +157,16 @@ change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
   orthonormal basis.
 - **Conflict localization.** `conflicts()` (all three families) gives
   minimal conflicting sets with a suggestion each, by a deletion filter of
-  solves. Left: "fails" means a solve from the current geometry does not
-  converge, so a set the solver cannot reach from a degenerate start
-  counts as a conflict (two bodies at identity whose axes a concentric
-  mate must align are exactly perpendicular: no first-order slope, the
-  solve stalls); a retry from a perturbed start would tell the two apart.
-  The cost is a solve per member of each set, not measured on large
-  sketches; QuickXplain would need fewer solves for large components.
+  solves; a test whose solve stalls is tried again from a start nudged
+  off the geometry, so a start with no slope (perpendicular axes a
+  concentric mate must align, coincident points given a distance) is not
+  a conflict. Left: a set that can be met only far from here still counts
+  as conflicting (one nudge, one seed); a component that only stalls has
+  no conflict while its own solve still stalls (see "Degenerate starts");
+  no fixture ends a test as `Singular`, so retrying on that status is
+  untested. The cost is a solve per member of each set (two for a member
+  whose test stalls), not measured on large sketches; QuickXplain would
+  need fewer solves for large components.
 - **Diagnosis away from the current point.** The analysis linearizes at the
   current parameters, so a configuration that is singular only where it
   stands (exact tangency) reads as redundant. The 2D `status()` tells the

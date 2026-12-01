@@ -684,15 +684,7 @@ impl SpaceSketch {
     /// FREE parameters only — masked (fixed) parameters are untouched, so
     /// the drift probe never silently re-positions fixed geometry.
     pub fn drift_free_params(&mut self, amp: f64, seed: u64) {
-        let mut state = seed ^ 0x9E3779B97F4A7C15;
-        let mut next = || {
-            state = state
-                .wrapping_mul(6364136223846793005)
-                .wrapping_add(1442695040888963407);
-            let x = state ^ (state >> 29);
-            let x = x.wrapping_mul(0xBF58476D1CE4E5B9);
-            (x >> 11) as f64 / (1u64 << 53) as f64
-        };
+        let mut next = crate::numerics::uniform(seed);
         for (i, v) in self.params.iter_mut().enumerate() {
             if !self.fixed[i] {
                 *v += (next() * 2.0 - 1.0) * amp;
@@ -947,10 +939,13 @@ impl SpaceSketch {
     /// length, a plane normal or cylinder axis of no length, a radius of
     /// zero) counts as failing, as it does for [`SpaceSketch::solve`];
     /// geometry that was collapsed before, as the host drew it, does not.
+    /// A test whose solve stalls is tried again from a start nudged off
+    /// the sketch, as in 2D.
     pub fn conflicts(&self) -> Vec<crate::conflict::Conflict> {
         let active: Vec<usize> = (0..self.constraints.len())
             .filter(|&c| self.constraint_state(c) == ConstraintState::Active)
             .collect();
+        let size = crate::space3d::entity::extent(&self.params);
         let fails = |on: &[usize]| {
             let mut t = self.clone();
             for &c in &active {
@@ -958,6 +953,13 @@ impl SpaceSketch {
                     t.set_constraint_enabled(c, false);
                 }
             }
+            let start = t.params.clone();
+            let r = t.solve();
+            if r.converged || !crate::conflict::worth_retrying(r.status) {
+                return !r.converged;
+            }
+            t.params = start;
+            t.drift_free_params(crate::conflict::NUDGE * size, crate::conflict::NUDGE_SEED);
             !t.solve().converged
         };
         let groups = crate::conflict::conflicting_groups(&self.diagnose());

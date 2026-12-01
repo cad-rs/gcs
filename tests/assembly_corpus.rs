@@ -1211,12 +1211,12 @@ fn expected_conflict(id: &str) -> Vec<usize> {
         // The two that disagree.
         vec![1, 0]
     } else if id.starts_with("conflict-double-concentric-") {
-        // The second concentric alone: as authored the two axes it aligns
-        // (body 0's `dir`, body 1's z) are exactly perpendicular, where its
-        // residual has no first-order slope, and a solve from a degenerate
-        // start stalls. From here it cannot be met, so it is a conflict on
-        // its own; a perturbed start would meet it (see ROADMAP).
-        vec![1]
+        // The two that disagree: body 1's z cannot lie along both of body
+        // 0's axes. As authored the second concentric's two axes (body 0's
+        // `dir`, body 1's z) are exactly perpendicular, where its residual
+        // has no first-order slope, so a solve of it alone stalls; from a
+        // nudged start it is met, so it is no conflict on its own.
+        vec![1, 0]
     } else if id.starts_with("conflict-duplicate-distance-")
         || id.starts_with("conflict-duplicate-angle-")
         || id.starts_with("conflict-angle-vs-perpendicular-")

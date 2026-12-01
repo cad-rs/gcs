@@ -512,6 +512,20 @@ fn conflict_next_to_a_line_drawn_with_no_length() {
     assert_conflict(&sk, &[1, 0]);
 }
 
+/// Two coincident points given a distance stall where they stand (no
+/// slope), but nothing disagrees: from a nudged start the distance is met,
+/// so the search names no conflict (as in 2D, `tests/conflicts.rs`).
+#[test]
+fn coincident_points_given_a_distance_are_no_conflict() {
+    let mut sk = SpaceSketch::new();
+    let a = sk.add_point(0.0, 0.0, 0.0);
+    let b = sk.add_point(0.0, 0.0, 0.0);
+    sk.add_constraint(SpaceConstraint::fix_point(a, 0.0, 0.0, 0.0));
+    sk.add_constraint(SpaceConstraint::point_distance(a, b, 2.0));
+    assert_eq!(sk.clone().solve().status, SolveStatus::Stalled);
+    assert_eq!(sk.conflicts(), Vec::new());
+}
+
 // ── redundancy corpus ────────────────────────────────────────────────────────
 
 fn assert_redundant(sk: &SpaceSketch, label: &str) {

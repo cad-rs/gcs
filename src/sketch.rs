@@ -248,15 +248,7 @@ impl Sketch {
     /// FREE parameters only — masked (fixed) parameters are untouched, so
     /// the drift probe never silently re-positions fixed geometry.
     pub fn drift_free_params(&mut self, amp: f64, seed: u64) {
-        let mut state = seed ^ 0x9E3779B97F4A7C15;
-        let mut next = || {
-            state = state
-                .wrapping_mul(6364136223846793005)
-                .wrapping_add(1442695040888963407);
-            let x = state ^ (state >> 29);
-            let x = x.wrapping_mul(0xBF58476D1CE4E5B9);
-            (x >> 11) as f64 / (1u64 << 53) as f64
-        };
+        let mut next = crate::numerics::uniform(seed);
         for (i, v) in self.params.iter_mut().enumerate() {
             if !self.fixed[i] {
                 *v += (next() * 2.0 - 1.0) * amp;
@@ -775,9 +767,12 @@ impl Sketch {
 
     /// The constraints that conflict, as minimal sets with a suggestion
     /// each (see [`crate::conflict`]): for every connected component that
-    /// does not solve from where the sketch stands, sets of constraints
-    /// that cannot all hold while any one of them could go, newest first;
-    /// taking out the first constraint of every set lets the sketch solve.
+    /// does not solve from where the sketch stands, nor, when that solve
+    /// stalls, from a start nudged off it, sets of constraints that cannot
+    /// all hold while any one of them could go, newest first; taking out
+    /// the first constraint of every set lets the sketch solve (from where
+    /// it stands, unless that is a start with no slope, such as two
+    /// coincident points given a distance, which a solve cannot leave).
     /// A solve that only gets there by collapsing geometry (a line of no
     /// length, a circle of no radius) counts as failing; geometry that was
     /// collapsed before, as the host drew it, is no constraint's doing and
@@ -791,6 +786,15 @@ impl Sketch {
             .collect();
         let size = self.drawing_size();
         let drawn = self.collapsed(size);
+        let solves = |t: &mut Sketch| {
+            let r = t.solve();
+            let broke = t
+                .collapsed(size)
+                .iter()
+                .zip(&drawn)
+                .any(|(&now, &was)| now && !was);
+            (r.converged && !broke, r.status)
+        };
         let fails = |on: &[usize]| {
             let mut t = self.clone();
             for &c in &active {
@@ -798,11 +802,14 @@ impl Sketch {
                     t.set_constraint_enabled(c, false);
                 }
             }
-            !t.solve().converged
-                || t.collapsed(size)
-                    .iter()
-                    .zip(&drawn)
-                    .any(|(&now, &was)| now && !was)
+            let start = t.params.clone();
+            let (solved, status) = solves(&mut t);
+            if solved || !crate::conflict::worth_retrying(status) {
+                return !solved;
+            }
+            t.params = start;
+            t.drift_free_params(crate::conflict::NUDGE * size, crate::conflict::NUDGE_SEED);
+            !solves(&mut t).0
         };
         let groups = crate::conflict::conflicting_groups(&self.diagnose());
         crate::conflict::find_conflicts(&self.components(), &groups, &fails)

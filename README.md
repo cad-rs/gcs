@@ -322,8 +322,12 @@ could go, found by solving copies with constraints taken out (a deletion
 filter, newest first), each listed newest first — the first is the
 suggestion. It also finds conflicts the linear diagnosis cannot see (two
 distances too short to bridge two fixed points). A solve that only
-succeeds by collapsing geometry does not count. `SpaceSketch::conflicts`
-and `rigid3d::assembly_conflicts` do the same.
+succeeds by collapsing geometry does not count. A solve that stalls where
+the geometry stands — a relation with no slope there, such as two
+coincident points given a distance — is tried again from a start nudged
+off it, so a start like that is not reported as a conflict (the sketch's
+own solve still stalls there: separate the points first).
+`SpaceSketch::conflicts` and `rigid3d::assembly_conflicts` do the same.
 
 For assemblies, `rigid3d::diagnose_assembly` is the same diagnosis over six
 columns per body, reported by mate id, and `rigid3d::assembly_mobility`

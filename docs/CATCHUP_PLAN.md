@@ -951,7 +951,7 @@ P1 期间在计划之外查出并修掉的原有缺陷有三处，都是靠“�
 | 步骤 | 状态 | 说明 |
 |---|---|---|
 | P5.5 可达边界：不越过、贴边滑动、回来不翻 | 完成（2D 拖拽） | 见下 |
-| 旁支②：`conflicts()` 从扰动起点重试 | 没做 | 下一个提交 |
+| 旁支②：`conflicts()` 从扰动起点重试 | 完成（见 §13.11） | 单独提交；之前先修了旁支⑤（§13.10） |
 
 **先量**（临时探针 `report_p55_*`，release，量完删除；"离最近可达点"用解析最优：两节臂是 `|光标| − 11`，圆链是 `|光标| − 8`，四连杆是耦合点那段圆弧上的最近点）。夹具除了语料里的四连杆，另加两节臂（4 + 7，肩固定，2 自由度）和五个相切单位圆链：
 
@@ -1017,3 +1017,29 @@ P1 期间在计划之外查出并修掉的原有缺陷有三处，都是靠“�
 **做法**：2D `Sketch::conflicts` 先记下草图自己哪些实体塌着（`Sketch::collapsed(size)`，每个实体一个布尔；`has_degenerate_geometry` 改成调用它，见证构形照旧用），试解后只有"现在塌、原来不塌"的才算失败。3D `SpaceSketch::conflicts` 去掉自己的那道检查，直接看 `solve().converged`——3D 求解器的 `reject_collapsed` 本来就把这次求解弄塌的判成失败、并且不管原来就塌着的；`SpaceSketch::has_degenerate_geometry` 没人用了，删掉。
 
 **验证**：`tests/conflicts.rs` 新增 `geometry_drawn_collapsed_is_not_blamed_on_a_constraint`（零长线段旁一个能满足的 `Fixed` → 没有冲突；再加一个矛盾的 → `[1, 0]`，去掉建议项能解；零长线段上一个本来就满足的点在线上 → 没有冲突）；`tests/space3d_corpus.rs` 新增 `conflict_next_to_a_line_drawn_with_no_length`。**旧代码上先失败**：两个都在 `src/conflict.rs:71` panic。**变异检查**：2D 去掉塌缩判断 → 语料 `conflicts_match_the_labels` 失败（`conflict-parallel-perpendicular-*` 靠它）；让 3D 求解器的 `reject_collapsed` 失效 → `conflict_plane_normals` 等 2 个失败（3D 冲突搜索现在靠它）。三份语料的冲突标注不变。
+
+### 13.11 旁支②：`conflicts()` 卡住时从扰动起点再试一次（完成，2026-12-01）
+
+**先量**（原型挂在临时环境变量上，一次构建对比"不重试 / 只在卡住时重试 / 任何失败都重试"和扰动幅度 1e-4 / 1e-2 / 1e-1；量完删除）：
+
+| 夹具 | 现在 | 卡住时重试 |
+|---|---|---|
+| 装配 `conflict-double-concentric-0/1/2` | `[1]` | `[1, 0]`（按构造本该如此） |
+| `tests/conflicts.rs` 重复竖直旁的冲突（x 向距离 3、线长 4、水平） | `[7, 2]` | `[7, 2, 1]` |
+| 2D 退化起点：重合点给距离、圆心上的点在圆上、零长线段给长度、和零长线段等长 | `[0]`（§13.10 之后；`tests/degenerate.rs` 的 16 例已没有一个 panic） | `[]`（`solve()` 仍 `Stalled`） |
+| NaN / 无穷（4 例） | `[0]` | `[0]`（扰动救不了） |
+| 2D 语料 20 例、3D 语料 8 例 | — | 不变 |
+
+第二行是个意外的收获：旧标注 `[7, 2]` 是错的。不水平的话，长 4 的线斜过去就能有 3 的 x 向距离，真正的矛盾要算上"水平"（1）；旧代码从躺平的线出发，线长对"斜过去"没有一阶斜率，求解卡住，于是把 {7, 2} 当成了冲突。测试里的注释本来就写着"where the line is 4 long and horizontal"。
+
+原型试解计数：2D 语料全程 2957 次试解里重试 36 次、救回 0 次；装配 424 次里重试 49 次、救回 3 次（就是那 3 例同心）。"任何失败都重试"在语料上结果完全相同（2D 重试 43 次）。三种幅度结果相同。
+
+**用户定（2026-12-01，AskUserQuestion，推荐项）**：只在卡住（`Stalled` / `Singular`）时重试一次，扰动是图尺寸的 1%（刚体另转 0.01 弧度），固定种子。
+
+**做法**：`src/conflict.rs` 加 `NUDGE = 1e-2`、`NUDGE_SEED`、`worth_retrying(status)`，模块文档改写"fails"的定义。三族的 `fails` 闭包：先从当前几何解；失败且 `worth_retrying` 时，参数放回起点，再用 `drift_free_params(NUDGE × 尺寸, NUDGE_SEED)`（2D 尺寸用 `drawing_size`，3D 用新的 `space3d::entity::extent`——`collapse_tolerance` 改成调用它）扰动后再解一次；两次都失败才算失败。2D 的塌缩判断两次都按 §13.10 的规矩比对宿主原来的草图。装配的 `rigid3d::diagnosis::nudged`：没移除的每个刚体，位置每轴移动至多 `NUDGE ×` 位置坐标的跨度（跨度为零取 1），姿态绕各轴转至多 `NUDGE` 弧度。三份同样的伪随机数生成器合成 `numerics::uniform(seed)`，两个 `drift_free_params` 改用它（逐位相同：两份语料的漂移指标不变）。
+
+**验证**：`tests/assembly_corpus.rs` 同心标注改为 `[1, 0]`（注释写明原因）；`tests/conflicts.rs` 那例改为 `[7, 2, 1]`，新增 `a_start_with_no_slope_is_not_a_conflict`（重合点给距离 → 没有冲突、`solve()` 仍 `Stalled`；再加一个矛盾的固定 → 只报 `[2, 0]`）；`tests/space3d_corpus.rs` 新增 `coincident_points_given_a_distance_are_no_conflict`。**旧代码上先失败**：在 `d64a67d` 的源码上 4 个失败（上面 2 + 1 个新测试、装配标注、改了的那例）。**变异检查**（4 条，3 条测得出）：`worth_retrying` 恒假 → 4 个失败；`NUDGE = 0` → 同样 4 个；装配不重试 → 装配标注失败。**测不出的一条**：只认 `Stalled`、不认 `Singular`——没有哪个夹具的试解以 `Singular` 结束，如实记在 ROADMAP。
+
+**代价**：两份语料的冲突测试（release，新旧各三轮）：2D 0.15–0.17 s 对 0.15–0.16 s；装配 1.38–1.55 s（中位 1.44）对 1.35–1.43 s（中位 1.38），差在波动范围附近——时间大多花在 300 个不冲突的例子上，那里只解一次。真正冲突的分量上，每个以卡住结束的试解多一次求解。
+
+**没做的**（ROADMAP）：只扰动一次、一个种子，所以只在远处能满足、从附近够不着的仍算冲突；只是卡住的分量 `conflicts()` 为空而它自己的求解照样卡住（"Degenerate starts"，11-13 定的由宿主先分开）。
