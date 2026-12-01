@@ -21,7 +21,13 @@ change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
   equations also squares the condition number; a step whose normal
   equations are ill-conditioned is therefore taken by a dense QR of `J`
   instead, which a sparse QR would make affordable for large components
-  too.
+  too. Only a drag's predictor factors sparsely so far (`src/cholesky.rs`:
+  `JᵀJ + λI` by Cholesky after a minimum-degree order). Where the dense
+  path costs most is a large under-determined component: its normal
+  matrix is singular up to `λ`, so every Newton step falls to the dense
+  QR — `solve()` of 210 points held in a grid by unit distances (420
+  columns), one point moved by 0.01, takes 135 ms, and a drag frame of it
+  about 300.
 - **Elimination of trivial equations, beyond what 2D solving does.** A 2D
   solve groups its parameters into classes by the equations that only
   alias one parameter to another or to a value, and iterates on the rest
@@ -211,9 +217,17 @@ change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
   the edge is a finite difference, one extra handle map per direction; a
   redundant chain pulled far out in one frame gets less far than before
   (a turned-round direction there is an overshoot, and is refused), and
-  the frames after finish the walk; the first frame of a drag computes
-  the handle map twice, at its start and its end (35 ms instead of 19.6
-  on 200 entities in one component); a frame solves at
+  the frames after finish the walk; the frame budget of a millisecond
+  holds where the corrector has little to do (forty free rectangles in
+  one component, 642 columns: 0.26 ms a frame) and not where it iterates
+  (the same with each diagonal held: about 8 ms, eight substeps each
+  solving the component, about 1 ms apiece, and a cursor it can reach
+  left up to 9.5e-6 short at the end of a frame — as before the predictor
+  went sparse), nor on a large under-determined component, whose
+  corrector is the dense QR of "Sparse linear algebra"; the corrector
+  re-solves the whole component rather than only the blocks the
+  predictor moved; `begin_drag` takes the first handle map (0.6–0.9 ms
+  on those 642 columns, against about 0.1 before); a frame solves at
   the full tolerance throughout, with no coarse pass while the cursor
   moves; a soft constraint (a priority level) is not read by a drag at
   all — every active constraint is kept while one runs, so a wish that

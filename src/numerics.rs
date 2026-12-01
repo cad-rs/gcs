@@ -371,7 +371,7 @@ pub(crate) enum Jacobian<'a> {
 /// An entry of the pattern may hold an exact zero (a derivative that
 /// vanishes at this point); every product skips those, as a dense matrix
 /// skipped its zeros, so the arithmetic is the same.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub(crate) struct SparseJacobian {
     n_cols: usize,
     /// Row `r` is entries `starts[r]..starts[r + 1]`.
@@ -433,6 +433,16 @@ impl SparseJacobian {
 
     pub(crate) fn n_rows(&self) -> usize {
         self.starts.len() - 1
+    }
+
+    pub(crate) fn n_cols(&self) -> usize {
+        self.n_cols
+    }
+
+    /// Whether `other` has the same pattern: the same columns, rows and
+    /// entries, whatever the values.
+    pub(crate) fn same_pattern(&self, other: &Self) -> bool {
+        self.n_cols == other.n_cols && self.starts == other.starts && self.cols == other.cols
     }
 
     /// The first entry of row `r`: the slot of the `k`-th column of the

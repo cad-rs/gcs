@@ -1119,6 +1119,7 @@ impl Sketch {
         }
         let id = self.drags + 1;
         self.drags = id;
+        let weights = self.param_weights();
         let key = self.plan_key();
         let eqs = SketchEquations::with_states(&self.entities, &self.constraints, &self.states);
         let params = &self.params;
@@ -1129,7 +1130,9 @@ impl Sketch {
             self.revision,
             &eqs,
             &self.params,
+            &self.fixed,
             &plans,
+            &|param| weights[param],
         ));
         Drag {
             id,

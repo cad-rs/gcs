@@ -11,6 +11,11 @@
 //! - **field** — independent, individually anchored rectangles. This is the
 //!   scaling test of the per-component decomposition.
 //!
+//! The drag fixtures are a chain of rectangles with no dimensions (every
+//! width and height free), or **braced** (each diagonal held at its
+//! length: one freedom per rectangle, and constraints the corrector has to
+//! iterate on), dragged by the far corner.
+//!
 //! The 3D-geometric fixture is a **truss** of points tied together by
 //! distances, again one connected component.
 //!
@@ -105,6 +110,47 @@ fn rectangle_field(count: usize) -> Sketch {
     sk
 }
 
+/// `count` rectangles in one component for a drag: the first one's corner
+/// fixed at the origin, each next one hanging off the previous one's
+/// bottom-right corner, sides horizontal and vertical, and no dimension —
+/// or, `braced`, each rectangle's diagonal held at its length. Returns the
+/// sketch and its far top-right corner.
+fn drag_chain(count: usize, braced: bool) -> (Sketch, PointRef) {
+    let mut sk = Sketch::new();
+    let origin = sk.add_point(0.0, 0.0);
+    sk.add_constraint(Constraint::fix_point(PointRef::Point(origin), 0.0, 0.0));
+    let mut corner = PointRef::Point(origin);
+    let mut far = corner;
+    for i in 0..count {
+        let x = i as f64 * WIDTH;
+        let bottom = sk.add_line(x, 0.0, x + WIDTH, 0.0);
+        let right = sk.add_line(x + WIDTH, 0.0, x + WIDTH, HEIGHT);
+        let top = sk.add_line(x + WIDTH, HEIGHT, x, HEIGHT);
+        let left = sk.add_line(x, HEIGHT, x, 0.0);
+        sk.add_constraint(Constraint::Coincident(PointRef::LineStart(bottom), corner));
+        for (end, start) in [(bottom, right), (right, top), (top, left), (left, bottom)] {
+            sk.add_constraint(Constraint::Coincident(
+                PointRef::LineEnd(end),
+                PointRef::LineStart(start),
+            ));
+        }
+        sk.add_constraint(Constraint::Horizontal(bottom));
+        sk.add_constraint(Constraint::Horizontal(top));
+        sk.add_constraint(Constraint::Vertical(right));
+        sk.add_constraint(Constraint::Vertical(left));
+        if braced {
+            sk.add_constraint(Constraint::point_distance(
+                PointRef::LineStart(bottom),
+                PointRef::LineEnd(right),
+                WIDTH.hypot(HEIGHT),
+            ));
+        }
+        corner = PointRef::LineEnd(bottom);
+        far = PointRef::LineEnd(right);
+    }
+    (sk, far)
+}
+
 /// The fixture knocked off its solution by `amp` (deterministic).
 fn drifted(mut sk: Sketch, amp: f64) -> Sketch {
     sk.drift_free_params(amp, 7);
@@ -172,6 +218,59 @@ fn bench_sketch(c: &mut Criterion) {
                 b.iter_batched(
                     || start.clone(),
                     |mut sk| black_box(sk.solve()),
+                    BatchSize::LargeInput,
+                )
+            },
+        );
+    }
+    group.finish();
+
+    // A drag of forty rectangles in one component by the far corner (P5.6).
+    // `drag_frame`: one frame in the middle of the drag, the cursor a
+    // twentieth of a unit on from the last, with what the frame before
+    // left kept (the handle map, the analysis of the factorisation). The
+    // free chain's constraints are all linear, so its corrector has nothing
+    // to do; the braced chain's corrector iterates. `drag_begin`: the start
+    // of the drag, which takes the first handle map.
+    let fixtures: Vec<(&str, Sketch, PointRef)> = [false, true]
+        .into_iter()
+        .map(|braced| {
+            let label = if braced { "braced" } else { "free" };
+            let (mut sk, handle) = drag_chain(40, braced);
+            assert!(sk.solve().converged, "{label} drag fixture");
+            (label, sk, handle)
+        })
+        .collect();
+    let mut group = c.benchmark_group("sketch/drag_frame");
+    group.sample_size(10);
+    for (label, fixture, handle) in &fixtures {
+        let mut sk = fixture.clone();
+        let at = sk.point_coords(*handle);
+        let drag = sk.begin_drag(&[*handle]);
+        let cursors = [[(at.x + 0.05, at.y + 0.05)], [(at.x + 0.1, at.y + 0.1)]];
+        assert!(sk.drag_to(&drag, &cursors[0]).residual <= 1e-9);
+        // The cursor goes back and forth between two places, the drag
+        // carrying on from where it is: a clone per frame would time the
+        // frame on memory that is cold, about half again as long.
+        let mut turn = 0;
+        group.bench_function(BenchmarkId::new(*label, parameter_count(&sk)), |b| {
+            b.iter(|| {
+                turn = 1 - turn;
+                black_box(sk.drag_to(&drag, &cursors[turn]))
+            })
+        });
+    }
+    group.finish();
+    let mut group = c.benchmark_group("sketch/drag_begin");
+    group.sample_size(10);
+    for (label, fixture, handle) in &fixtures {
+        group.bench_with_input(
+            BenchmarkId::new(*label, parameter_count(fixture)),
+            fixture,
+            |b, fixture| {
+                b.iter_batched(
+                    || fixture.clone(),
+                    |mut sk| black_box(sk.begin_drag(&[*handle])),
                     BatchSize::LargeInput,
                 )
             },

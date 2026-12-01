@@ -50,6 +50,7 @@
 mod alias;
 mod autodim;
 mod branch;
+mod cholesky;
 pub mod conflict;
 pub mod constraint;
 pub mod diagnosis;

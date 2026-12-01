@@ -19,6 +19,7 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use crate::alias::{Aliases, ClassSpace, Classes};
+use crate::cholesky::{Cholesky, Symbolic};
 use crate::diagnosis::{Diagnosis, CONSIST_TOL, PARTIAL_TOL, RANK_REL_TOL};
 use crate::numerics::{
     self, gt, householder_qr_column_pivoting, le, solve_normal_equations, AdditiveSpace,
@@ -2307,10 +2308,13 @@ pub(crate) fn unpinned_gauge_dims(
 /// The projector onto the motions the constraints leave free is
 /// `P = I − J⁺J`, and `λ(JᵀJ + λI)⁻¹` is that projector softened: along a
 /// motion of singular value `σ` its eigenvalue is `λ/(σ² + λ)` — one along
-/// a free motion, `λ/σ²` along a constrained one. Written that way it
-/// costs nothing new: the normal equations of the Newton step, factored
-/// once, give every column of the projector by back-substitution, instead
-/// of a decomposition of the whole Jacobian for a null-space basis.
+/// a free motion, `λ/σ²` along a constrained one. Written that way the
+/// regularised normal equations, factored once, give every column of the
+/// projector a pull needs by back-substitution, instead of a decomposition
+/// of the whole Jacobian for a null-space basis; and they are as sparse as
+/// the constraints, so the factorisation is a sparse Cholesky (see
+/// [`crate::cholesky`]) whose cost follows the entries rather than the cube
+/// of the columns.
 ///
 /// `λ` sets the sharpness and the conditioning together: the factored
 /// matrix has a condition number of about `σ_max²/λ`, so this value spends
@@ -2363,8 +2367,13 @@ pub(crate) fn drag_scale(w: f64) -> f64 {
 /// the weight moves a quarter as far for the same gain, and a very heavy
 /// parameter hardly moves at all.
 ///
-/// `None` when nothing may move or the regularised normal equations are
-/// singular even so.
+/// `symbolic` is the analysis of the factorisation (see
+/// [`crate::cholesky`]) a caller keeps from one map to the next: used when
+/// it is the analysis of this Jacobian's pattern, made afresh and left
+/// there when it is not.
+///
+/// `None` when nothing may move, or when the factorisation refuses (a pivot
+/// that is not a positive, finite number: a NaN in the Jacobian).
 pub(crate) fn handle_map<E: Equations + ?Sized>(
     eqs: &E,
     group: &[usize],
@@ -2372,6 +2381,7 @@ pub(crate) fn handle_map<E: Equations + ?Sized>(
     fixed: &[bool],
     pulls: &[SparseRow],
     weight_of: &dyn Fn(usize) -> f64,
+    symbolic: &mut Option<Symbolic>,
 ) -> Option<HandleMap> {
     if pulls.is_empty() {
         return None;
@@ -2425,11 +2435,11 @@ pub(crate) fn handle_map<E: Equations + ?Sized>(
     if largest <= 0.0 {
         return None;
     }
-    let zeros = vec![0.0_f64; n_rows];
-    let (mut normal, _) = j.normal_equations(&zeros);
     let lambda = DRAG_LAMBDA * largest;
-    normal.add_diagonal(lambda);
-    let factors = numerics::LuFactors::factor(normal)?;
+    if !symbolic.as_ref().is_some_and(|s| s.fits(&j)) {
+        *symbolic = Some(Symbolic::of(&j));
+    }
+    let factors = Cholesky::factor(symbolic.as_ref()?, &j, lambda)?;
 
     // One column of the projector for each parameter a pull names.
     let mut named: Vec<usize> = pulls
@@ -2443,7 +2453,7 @@ pub(crate) fn handle_map<E: Equations + ?Sized>(
     for &p in &named {
         let mut rhs = vec![0.0_f64; n];
         rhs[col_of[p]] = lambda;
-        projected.insert(p, factors.solve(&mut rhs));
+        projected.insert(p, factors.solve(&rhs));
     }
 
     // Each pull's row of `A = R P`. What a pull asks of the scaled

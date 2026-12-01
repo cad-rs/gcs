@@ -82,7 +82,10 @@
 //! frame starts from, so it is kept with the session while nothing it was
 //! made from has changed.
 
+use std::cell::RefCell;
+
 use crate::branch;
+use crate::cholesky::Symbolic;
 use crate::entity::PointRef;
 use crate::numerics::{CoreOptions, SolveStatus};
 use crate::system::{self, Equations, HandleMap, Plans, SparseRow};
@@ -249,6 +252,12 @@ pub(crate) struct Session {
     /// The handle map of the configuration the last frame ended on, for
     /// the next frame to start from.
     kept: Option<Kept>,
+    /// The analysis of the factorisation every handle map of this drag
+    /// does (see [`system::handle_map`]). It depends on the pattern of the
+    /// Jacobian alone, which frames do not change; a host that changes the
+    /// structure between them changes the pattern, which every use checks,
+    /// and the analysis is made afresh.
+    symbolic: Option<Symbolic>,
 }
 
 /// A handle map and what it was made from.
@@ -268,23 +277,47 @@ struct Kept {
 
 impl Session {
     /// A session dragging `pulled`, over the components of `plans`.
+    ///
+    /// The handle map where the drag starts is taken here, for the first
+    /// frame to start from: otherwise that frame takes one there and
+    /// another where its first substep ends, twice the work of any later
+    /// frame (measured on forty free rectangles in one component: a first
+    /// frame of 1.16 ms against 0.26 for the median one). It is kept like
+    /// the map a frame ends on, and dropped the same way if the host
+    /// changes the sketch before the first frame.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new<E: Equations + ?Sized>(
         id: u64,
         pulled: Vec<usize>,
         revision: u64,
         eqs: &E,
         params: &[f64],
+        fixed: &[bool],
         plans: &Plans,
+        weight_of: &dyn Fn(usize) -> f64,
     ) -> Self {
         let components = components_of(eqs, params, plans, &pulled);
-        let signature = branch::signature(eqs, &merged(plans, &components), params);
+        let group = merged(plans, &components);
+        let signature = branch::signature(eqs, &group, params);
+        let touched = system::touched_params(eqs, &group, params);
+        let mut symbolic = None;
+        let map = handle_map(
+            eqs,
+            &group,
+            params,
+            fixed,
+            &pulled,
+            weight_of,
+            &mut symbolic,
+        );
         Self {
             id,
             pulled,
             components,
             revision,
             signature,
-            kept: None,
+            kept: Kept::of(map, &touched, params),
+            symbolic,
         }
     }
 
@@ -341,6 +374,25 @@ impl Kept {
             map,
         })
     }
+}
+
+/// The handle map of the parameters `pulled` over the constraints `group`
+/// (one pull per parameter, the parameter itself), or `None` for an
+/// empty group.
+fn handle_map<E: Equations + ?Sized>(
+    eqs: &E,
+    group: &[usize],
+    params: &[f64],
+    fixed: &[bool],
+    pulled: &[usize],
+    weight_of: &dyn Fn(usize) -> f64,
+    symbolic: &mut Option<Symbolic>,
+) -> Option<HandleMap> {
+    if group.is_empty() {
+        return None;
+    }
+    let rows: Vec<SparseRow> = pulled.iter().map(|&p| vec![(p, 1.0)]).collect();
+    system::handle_map(eqs, group, params, fixed, &rows, weight_of, symbolic)
 }
 
 /// The constraints of the components `ordinals`, in one list.
@@ -404,8 +456,6 @@ pub(crate) fn frame<E: Equations + ?Sized>(
         }
     }
 
-    // One gradient row per pulled parameter: the parameter itself.
-    let rows: Vec<SparseRow> = session.pulled.iter().map(|&p| vec![(p, 1.0)]).collect();
     let errors_at = |params: &[f64]| -> Vec<f64> {
         session
             .pulled
@@ -414,7 +464,12 @@ pub(crate) fn frame<E: Equations + ?Sized>(
             .map(|(&p, &cursor)| cursor - params[p])
             .collect()
     };
-    let map_at = |at: &[f64]| system::handle_map(eqs, &group, at, fixed, &rows, weight_of);
+    let symbolic = RefCell::new(session.symbolic.take());
+    let pulled = &session.pulled;
+    let map_at = |at: &[f64]| {
+        let mut symbolic = symbolic.borrow_mut();
+        handle_map(eqs, &group, at, fixed, pulled, weight_of, &mut symbolic)
+    };
     let scale = eqs.length_scale(&group, params).unwrap_or(1.0).max(1.0);
     let (cap, track_tol) = (ADVANCE * scale, TRACK_TOL * scale);
 
@@ -533,6 +588,7 @@ pub(crate) fn frame<E: Equations + ?Sized>(
         }
     }
     session.kept = Kept::of(map, &touched, params);
+    session.symbolic = symbolic.into_inner();
 
     let tracking_error = distance(&errors_at(params));
     DragFrame {

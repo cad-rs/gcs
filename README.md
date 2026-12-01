@@ -173,6 +173,11 @@ the frame found rather than deformed toward it. The session's state lives
 in the sketch and the token borrows nothing, so a drag can be diagnosed
 while it runs; beginning a drag ends any drag already running.
 
+The predictor's linear algebra is sparse, so a frame of forty free
+rectangles in one component (642 parameters) takes about a quarter of a
+millisecond; where the constraints make the corrector iterate, a frame
+costs what those solves cost (see `benches/BASELINE.md`).
+
 How much each entity would rather not move is `set_entity_weight(id, w)`
 (one by default): a frame minimises `Σ (weight · distance)²` over the
 entities, so one of twice the weight moves a quarter as far for the same

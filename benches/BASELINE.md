@@ -615,6 +615,48 @@ computes one at each end. The four-bar out of reach is the cost of
 working the edge: finite differences for the slope of the mobility near
 it, and refused tries.
 
+### After P5.6 (the frame budget, 2026-12-01)
+
+The handle map factors its regularised normal equations by a sparse
+Cholesky — minimum-degree order, the analysis of the pattern kept for the
+length of the drag — instead of densely, and `begin_drag` takes the first
+map. Medians of three rounds of `report_drag_frames`, each round both
+trees one after the other (base `537d7f4`):
+
+| drag | p50 before → after (ms) | p99 before → after (ms) |
+|---|---|---|
+| rectangle corner round a loop | 0.019 → 0.016 | 0.032 → 0.038 |
+| rectangle corner through zero width | 0.021 → 0.016 | 0.144 → 0.089 |
+| four-bar along its arc | 0.012 → 0.015 | 0.023 → 0.027 |
+| four-bar pulled out of reach | 0.080 → 0.076 | 0.094 → 0.152 |
+| tangent circle chain round a loop | 0.038 → 0.042 | 0.045 → 0.071 |
+| 40 free rectangles, 200 entities | 20.9 → 0.262 | 42.6 → 0.500 |
+
+The small drags move by a few microseconds either way between rounds
+(the four-bar out of reach 0.081–0.161 ms at the 99th percentile before,
+0.101–0.203 after); the tangent circle chain is slower in each of the
+three rounds, by about 4 µs.
+
+New criterion groups (`benches/solve.rs`), forty rectangles in one
+component (642 parameters) dragged by the far corner: free, or braced
+(each diagonal held, so that the corrector iterates). `drag_frame` is a
+frame in the middle of a drag, the cursor going back and forth between
+two places 0.07 apart; `drag_begin` is `begin_drag`. One run each tree:
+
+| bench | before | after |
+|---|---:|---:|
+| `sketch/drag_frame/free/642` | 41.4 ms | 0.552 ms |
+| `sketch/drag_frame/braced/642` | 340.7 ms | 23.0 ms |
+| `sketch/drag_begin/free/642` | 0.114 ms | 0.925 ms |
+| `sketch/drag_begin/braced/642` | 0.127 ms | 0.970 ms |
+
+On this machine criterion reads about twice what the report does for
+the same frames, before and after alike (the report times bursts of a
+few dozen frames, criterion keeps a core busy for seconds), so compare
+within one table. The braced frame is outside the 1 ms budget: its
+corrector solves the component at every substep, about 1 ms each, and
+the walk takes all eight substeps.
+
 ## Not covered yet
 
 - No automatic regression gate: nothing fails when these numbers get worse.

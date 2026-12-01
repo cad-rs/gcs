@@ -887,6 +887,28 @@ through them from a host's side.
 
 ### Performance
 
+- **A drag frame of a large component takes a fraction of a millisecond
+  where it took tens.** The drag's predictor (the handle map) factored the
+  regularised normal equations of the whole component densely, once per
+  substep: on forty free rectangles in one component (642 columns), 18 ms
+  of a 20 ms frame. It now factors them by a sparse Cholesky with a
+  minimum-degree order, keeps the analysis of their pattern (the order,
+  where the factor has entries) for the length of the drag, and
+  `begin_drag` takes the first handle map, which the first frame used to
+  take a second time. That drag: 20.9 → 0.26 ms a frame, 42.6 → 0.50 ms
+  at the 99th percentile (medians of three rounds of `report_drag_frames`);
+  with each rectangle's diagonal held, so that the corrector iterates,
+  341 → 23 ms (criterion, `sketch/drag_frame/braced/642`, whose readings
+  on this machine run about twice the report's); `begin_drag`, which now
+  takes the first map, 0.11 → 0.92 ms (criterion). The small drags of
+  `tests/drag.rs` stay within the noise but for the tangent circle chain,
+  0.038 → 0.042 ms in each of three rounds. The predictor's arithmetic is
+  not the old one, so a frame moves at the level of the projector's
+  conditioning — the rectangle corner's worst tracking error 2.83e-10 →
+  6.91e-10, where five loops of 33 frames end on 200-entity drags (free,
+  dimensioned, braced, a grid of distances) by up to 1.7e-9 — and the
+  corpora are as they were. A frame whose corrector has to iterate over a large component is
+  as slow as that solve (see `ROADMAP.md`).
 - **Re-solving a 2D sketch made of small blocks is faster again; the
   first solve after a change of structure is slower.** With the blocks
   laid out once in the kept plan and solved by a few dense Newton steps
