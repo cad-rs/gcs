@@ -749,6 +749,31 @@ through them from a host's side.
 
 ### Fixed
 
+- **A line tangent to a circle where it starts or ends on the circle is
+  solved exactly, and diagnosed as what it is.** That is how a sketcher
+  draws a line leaving an arc: the line starts where the arc ends (or on
+  the circle), and the two are tangent there. The tangency's own equation,
+  the distance from the centre to the line less the radius, changes only
+  at second order as the line turns about a point on the circle, so at
+  the solution it was a double root: Newton converged linearly (12–21
+  iterations), the contact point landed up to 6e-6 off the exact one at
+  the default tolerance, and `status()` called the sketch well defined
+  only because of that error (singular where it was drawn exactly). When
+  another active constraint puts an end of the line on the circle —
+  `PointOnCircle`, or a coincidence with an end of the arc — the tangency
+  is now solved and diagnosed at that point, as the line running along the
+  circle's tangent there with the same sign: one simple root, the same
+  solution. Those sketches converge in 2–4 iterations to the exact contact
+  point (an error of 0 to 8e-25 where it was 6e-6) and read as determined
+  (`tests/tangency.rs`). An under-defined one may come to rest elsewhere
+  on its solution set: the corpus's three `under-tangent-` cases take 15
+  iterations instead of 50 and end up to 5.3e-2 from where they did; no
+  status in the test suite changes. `would_add` answers a candidate that
+  turns a tangency regular this way by diagnosing with and without it,
+  as the diagnosis does. Not covered: a contact point pinned some other
+  way (by distances, as the corpus's tangent family does), and two circles
+  or arcs tangent at a shared point — still double roots.
+
 - **A tolerance tighter than the default no longer makes a solve at a
   tangency fail.** A line tangent to a circle at a point the other
   constraints put on the circle — its start pinned there, as the 2D

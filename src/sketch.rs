@@ -1314,6 +1314,16 @@ impl WhatIf<'_> {
         let mut constraints = sk.constraints.clone();
         constraints.push(constraint.clone());
         let with = SketchEquations::with_states(&sk.entities, &constraints, &sk.states);
+        // A candidate that puts the contact point of a tangency on its
+        // circle changes that tangency's equation (see
+        // `solver::contacts`): the rows kept for the sketch as it stands
+        // no longer describe it, and only the exact test can answer.
+        let base = sk.equations();
+        if (0..sk.constraints.len()).any(|i| base.contact(i) != with.contact(i)) {
+            return self
+                .spaces
+                .would_add_exactly(&with, &sk.fixed, sk.constraints.len());
+        }
         self.spaces
             .would_add(&with, &sk.fixed, sk.constraints.len())
     }

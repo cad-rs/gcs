@@ -103,6 +103,16 @@ pub enum Constraint {
     PointOnLine { point: PointRef, line: EntityId },
 
     /// A circle is tangent to a line. (1 equation)
+    ///
+    /// The circle is on the line's right: the signed distance from the
+    /// centre to the line, `(C − P) × d / |d|`, is the radius. When another
+    /// active constraint puts an end of the line on the circle —
+    /// `PointOnCircle`, or a coincidence with an end of the arc — the solve
+    /// and the diagnosis take the tangency at that point instead, as the
+    /// line running along the circle's tangent there: the same solution,
+    /// but a simple root rather than a double one, so it is found exactly
+    /// and in a few steps, and the sketch reads as determined when it is
+    /// (see `tests/tangency.rs`).
     Tangent { circle: EntityId, line: EntityId },
 
     /// Two circles are externally or internally tangent. (1 equation)

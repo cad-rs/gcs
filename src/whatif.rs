@@ -179,6 +179,33 @@ impl<E: Equations, G: Gauge> RowSpaces<E, G> {
             .unwrap_or_else(|| self.exact(with, fixed_with, candidate, &merged))
     }
 
+    /// [`RowSpaces::would_add`] by the exact test alone, for a candidate
+    /// whose arrival changes the equations of constraints already there
+    /// (a 2D tangency whose contact point the candidate puts on its
+    /// circle), which the kept row spaces do not describe.
+    pub(crate) fn would_add_exactly<W: Equations + ?Sized>(
+        &self,
+        with: &W,
+        fixed_with: &[bool],
+        candidate: usize,
+    ) -> Addition {
+        if with.equation_count(candidate) == 0 {
+            return Addition {
+                verdict: Verdict::Independent,
+                removes: 0,
+            };
+        }
+        let listed = system::touched_params(with, &[candidate], &self.params);
+        let mut merged: Vec<usize> = listed
+            .iter()
+            .map(|&p| self.component_of[p])
+            .filter(|&c| c != usize::MAX)
+            .collect();
+        merged.sort_unstable();
+        merged.dedup();
+        self.exact(with, fixed_with, candidate, &merged)
+    }
+
     /// The incremental test; `None` when it does not apply.
     fn fast<W: Equations + ?Sized>(
         &self,

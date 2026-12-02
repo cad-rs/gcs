@@ -6,6 +6,9 @@
 //! the decomposition and the per-component solve are the shared pipeline of
 //! the crate-internal `system` module over the Newton core of [`crate::numerics`].
 
+use std::collections::HashSet;
+use std::sync::OnceLock;
+
 use crate::constraint::Constraint;
 use crate::edit::ConstraintState;
 use glam::DVec2;
@@ -26,6 +29,10 @@ pub(crate) struct SketchEquations<'a> {
     /// The state of each constraint slot; a slot beyond the end of this
     /// list, or no list at all, counts as active.
     states: Option<&'a [ConstraintState]>,
+    /// Per constraint, the line end a `Tangent` touches its circle at,
+    /// when another constraint puts it there (see [`contacts`]); found the
+    /// first time a tangency asks.
+    contacts: OnceLock<Vec<Option<PointRef>>>,
 }
 
 impl<'a> SketchEquations<'a> {
@@ -35,6 +42,7 @@ impl<'a> SketchEquations<'a> {
             entities,
             constraints,
             states: None,
+            contacts: OnceLock::new(),
         }
     }
 
@@ -50,6 +58,7 @@ impl<'a> SketchEquations<'a> {
             entities,
             constraints,
             states: Some(states),
+            contacts: OnceLock::new(),
         }
     }
 
@@ -58,6 +67,129 @@ impl<'a> SketchEquations<'a> {
             .and_then(|states| states.get(index))
             .is_none_or(|state| *state == ConstraintState::Active)
     }
+
+    /// The line end tangency `index` touches its circle at, if another
+    /// active constraint puts that end on the circle.
+    pub(crate) fn contact(&self, index: usize) -> Option<PointRef> {
+        self.contacts
+            .get_or_init(|| contacts(self.constraints, &|i| self.is_active(i)))
+            .get(index)
+            .copied()
+            .flatten()
+    }
+}
+
+/// Per constraint, for a `Tangent` whose line has an end that another
+/// active constraint puts on the same circle — `PointOnCircle`, or a
+/// coincidence with an endpoint of the circle when it is an arc — that
+/// end; `None` for every other constraint.
+///
+/// That is the profile a sketcher draws a line tangent to an arc with: the
+/// line starts where the arc ends, and the two are tangent there. At the
+/// solution the tangency is then a double root of its own equation — the
+/// distance from the centre to the line, less the radius, changes only at
+/// second order as the line turns about a point on the circle — so Newton
+/// converges linearly to it, the position is determined to about the
+/// square root of the tolerance, and the diagnosis reads the configuration
+/// as singular or not depending on how close the solve came. With the
+/// contact point known, the same tangency is a simple root of another
+/// equation: the line runs along the circle's tangent at that point (see
+/// [`tangent_at`]).
+fn contacts(constraints: &[Constraint], active: &dyn Fn(usize) -> bool) -> Vec<Option<PointRef>> {
+    let line_end = |p: PointRef| match p {
+        PointRef::LineStart(line) => Some((line, false)),
+        PointRef::LineEnd(line) => Some((line, true)),
+        _ => None,
+    };
+    let arc_end = |p: PointRef| match p {
+        PointRef::ArcStart(arc) | PointRef::ArcEnd(arc) => Some(arc),
+        _ => None,
+    };
+    // (circle, line, whether it is the line's end) for every line end put
+    // on a circle.
+    let mut on_circle: HashSet<(EntityId, EntityId, bool)> = HashSet::new();
+    for (i, constraint) in constraints.iter().enumerate() {
+        if !active(i) {
+            continue;
+        }
+        match *constraint {
+            Constraint::PointOnCircle { point, circle } => {
+                if let Some((line, end)) = line_end(point) {
+                    on_circle.insert((circle, line, end));
+                }
+            }
+            Constraint::Coincident(a, b) => {
+                for (p, q) in [(a, b), (b, a)] {
+                    if let (Some((line, end)), Some(arc)) = (line_end(p), arc_end(q)) {
+                        on_circle.insert((arc, line, end));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    constraints
+        .iter()
+        .enumerate()
+        .map(|(i, constraint)| match *constraint {
+            Constraint::Tangent { circle, line } if active(i) => {
+                if on_circle.contains(&(circle, line, false)) {
+                    Some(PointRef::LineStart(line))
+                } else if on_circle.contains(&(circle, line, true)) {
+                    Some(PointRef::LineEnd(line))
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The tangency of `line` to `circle` at the line's end `at`, as an
+/// equation that is regular at its root: `ρ·θ`, where `ρ` is the distance
+/// from the centre to `at` and `θ` the angle from the tangent the circle
+/// has there to the line, in (−π, π]. "The tangent" is the one of the
+/// tangency's sign: the direction that puts the centre on the line's
+/// right, at a distance `+ρ` (the side the distance equation of
+/// [`Constraint::Tangent`] asks for: its residual is
+/// `(C − P) × d / |d| − r`), so the reversed line is not a root. The
+/// radius does not enter: the constraint that put `at` on the circle holds
+/// it to the radius.
+///
+/// Turning the line about `at` changes the residual by `ρ` per radian,
+/// where the distance equation changed by nothing at first order.
+/// Returns the residual and its gradient over
+/// `(x1, y1, x2, y2, cx, cy)` — the line's start and end, the centre.
+fn tangent_at(params: &[f64], line: &Entity, circle: &Entity, at_end: bool) -> (f64, [f64; 6]) {
+    let (x1, y1) = (params[line.param(0)], params[line.param(1)]);
+    let (x2, y2) = (params[line.param(2)], params[line.param(3)]);
+    let (cx, cy) = (params[circle.param(0)], params[circle.param(1)]);
+    let d = DVec2::new(x2 - x1, y2 - y1);
+    let p = if at_end {
+        DVec2::new(x2, y2)
+    } else {
+        DVec2::new(x1, y1)
+    };
+    let w = DVec2::new(cx, cy) - p;
+    let rho = w.length().max(SOLVER_NORM_TOL);
+    let d_sq = d.length_squared().max(SOLVER_NORM_TOL * SOLVER_NORM_TOL);
+    // The tangent of the tangency's sign: w turned a quarter turn
+    // counter-clockwise, which makes `w × d = +ρ·|d|` along it.
+    let t = w.perp();
+    let theta = t.perp_dot(d).atan2(t.dot(d));
+    let residual = rho * theta;
+    // θ = φ(d) − φ(w) − π/2: ∂φ(d)/∂d = d⊥/|d|², ∂φ(w)/∂w = w⊥/|w|².
+    let by_d = d.perp() * (rho / d_sq);
+    let by_w = w * (theta / rho) - w.perp() / rho;
+    // d = end − start, w = centre − at.
+    let (mut start, mut end) = (-by_d, by_d);
+    if at_end {
+        end -= by_w;
+    } else {
+        start -= by_w;
+    }
+    (residual, [start.x, start.y, end.x, end.y, by_w.x, by_w.y])
 }
 
 impl Equations for SketchEquations<'_> {
@@ -74,9 +206,23 @@ impl Equations for SketchEquations<'_> {
     }
 
     fn residuals(&self, index: usize, params: &[f64], out: &mut [f64]) {
-        if self.is_active(index) {
-            self.constraints[index].residuals(params, self.entities, out);
+        if !self.is_active(index) {
+            return;
         }
+        if let (Constraint::Tangent { circle, line }, Some(at)) =
+            (&self.constraints[index], self.contact(index))
+        {
+            let at_end = matches!(at, PointRef::LineEnd(_));
+            out[0] = tangent_at(
+                params,
+                &self.entities[*line],
+                &self.entities[*circle],
+                at_end,
+            )
+            .0;
+            return;
+        }
+        self.constraints[index].residuals(params, self.entities, out);
     }
 
     fn branch_witnesses(&self, index: usize, params: &[f64], out: &mut Vec<f64>) {
@@ -184,9 +330,27 @@ impl Equations for SketchEquations<'_> {
     }
 
     fn jacobian(&self, index: usize, params: &[f64], out: &mut [SparseRow]) {
-        if self.is_active(index) {
-            self.constraints[index].jacobian(params, self.entities, out);
+        if !self.is_active(index) {
+            return;
         }
+        if let (Constraint::Tangent { circle, line }, Some(at)) =
+            (&self.constraints[index], self.contact(index))
+        {
+            let (l, c) = (&self.entities[*line], &self.entities[*circle]);
+            let at_end = matches!(at, PointRef::LineEnd(_));
+            let (_, gradient) = tangent_at(params, l, c, at_end);
+            let columns = [
+                l.param(0),
+                l.param(1),
+                l.param(2),
+                l.param(3),
+                c.param(0),
+                c.param(1),
+            ];
+            out[0].extend(columns.into_iter().zip(gradient));
+            return;
+        }
+        self.constraints[index].jacobian(params, self.entities, out);
     }
 
     fn alias(&self, index: usize, row: usize) -> Option<system::Alias> {

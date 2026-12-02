@@ -107,9 +107,18 @@ change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
   tighter tolerance — which, at a tangency whose contact point other
   constraints pin on the circle, used to fail: the Newton step's Tikhonov
   term of 1e-10 stalled it at 1e-12 while the normal equations' pivots
-  looked well conditioned; the step carries no such term now. Still: such
-  a double root converges linearly (12–21 iterations against the usual
-  2–5), and at the default tolerance its position is off by up to 2e-5.
+  looked well conditioned; the step carries no such term now. A line
+  tangent where it starts or ends on its circle (`PointOnCircle`, or a
+  coincidence with an end of the arc) is solved at that point, as a
+  simple root: exact, in 2–4 iterations, and diagnosed as determined.
+  Still double roots, converging linearly (12–21 iterations against the
+  usual 2–5) and off by up to 2e-5 at the default tolerance: a contact
+  point pinned some other way (by distances, as the corpus's tangent
+  family has it, or through a chain of coincidences), and two circles or
+  arcs tangent at a point they share (`CircleCircleTangent`,
+  `ArcArcTangent` with a common end) — the same second-order distance
+  equation, which a regular form at the shared point would fix the same
+  way.
 - **Hard starts.** The step control is a dogleg trust region, but the
   radius is measured in the raw parameter vector, where a length and an
   angle weigh the same, and there is no homotopy/continuation path for
