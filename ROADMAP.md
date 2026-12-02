@@ -104,7 +104,12 @@ change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
   1e-8 to 1e-5 on the needle and up to 7.9e-5 on the corpus's tangency
   cases, which count as solved, so no step-size criterion could tell
   them apart. A host that needs the tangent point more exactly passes a
-  tighter tolerance.
+  tighter tolerance — which, at a tangency whose contact point other
+  constraints pin on the circle, used to fail: the Newton step's Tikhonov
+  term of 1e-10 stalled it at 1e-12 while the normal equations' pivots
+  looked well conditioned; the step carries no such term now. Still: such
+  a double root converges linearly (12–21 iterations against the usual
+  2–5), and at the default tolerance its position is off by up to 2e-5.
 - **Hard starts.** The step control is a dogleg trust region, but the
   radius is measured in the raw parameter vector, where a length and an
   angle weigh the same, and there is no homotopy/continuation path for

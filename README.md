@@ -32,9 +32,11 @@ Each family reduces to `F(x) = 0` over a parameter vector:
    a CI test keeps every derivative in lockstep with its residual by
    comparing against finite differences; no row is finite-differenced in
    a solve;
-4. the step comes from the Tikhonov-regularised normal equations
-   `(JᵀJ + λI) Δx = Jᵀ(−F)` — under-constrained systems get the
-   minimum-norm step instead of diverging;
+4. the step comes from the normal equations `JᵀJ Δx = Jᵀ(−F)` or, where
+   those are singular or ill-conditioned (an under-constrained system,
+   near-singular geometry), from a rank-truncated QR of `J`: the
+   minimum-norm step (the rigid-pose family adds a small Tikhonov term,
+   `PoseSolveOptions::lm_lambda`);
 5. the step is taken inside a trust radius (Powell's dogleg): whole while
    it fits, otherwise bent toward steepest descent; a step that does not
    lower the residual is discarded and the radius shrunk;

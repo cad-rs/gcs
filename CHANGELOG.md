@@ -172,8 +172,9 @@ through them from a host's side.
   bitwise what it was, the corpus metrics are unchanged, and the
   benchmarks are level. (QR on every step was tried too: it is 4–6 times
   the arithmetic, and made the solves 13% slower at 18 parameters and up
-  to 4 times at 780.) `λ` and `lm_lambda` therefore only regularise
-  well-conditioned steps.
+  to 4 times at 780.) `lm_lambda` therefore only regularises
+  well-conditioned steps; the 2D and 3D-geometric step has since dropped
+  its `λ` altogether (see Fixed: a tangency at a tight tolerance).
 - `SolveStatus` has the new variant `ConvergedToPrecision`, between
   `Converged` and `MaxIterations`; a `match` over the statuses needs an arm
   for it. The same status is how a tolerance below what double precision
@@ -747,6 +748,29 @@ through them from a host's side.
   account (`tests/dof_account.rs`).
 
 ### Fixed
+
+- **A tolerance tighter than the default no longer makes a solve at a
+  tangency fail.** A line tangent to a circle at a point the other
+  constraints put on the circle — its start pinned there, as the 2D
+  corpus's tangent family has it — sits on a double root: the position
+  is only determined to about the square root of the tolerance (2e-5 at
+  the default), and the way to have it closer is a tighter tolerance. That
+  way was shut: at 1e-12 and 1e-14 every such solve ran out of its hundred
+  iterations, because the Newton step of the 2D and 3D-geometric families
+  carried a Tikhonov term of 1e-10, which shortened the step along the
+  direction the double root leaves weakly determined as soon as its
+  squared singular value came down to that size — while the pivots of the
+  normal equations still looked well conditioned, so the step was not
+  taken by QR either. The step now carries no such term (a singular or
+  ill-conditioned system already takes its step from a rank-truncated QR):
+  those solves converge in 16–24 iterations, to 1.2e-6 and 2.9e-7. Over
+  the test suite 2% fewer Newton iterations, 4 154 of 42 765 solves end
+  elsewhere — by at most 4.9e-5, at the corpus's exact tangencies; 2 223
+  of them by less than 1e-9 — and one status changes, for the better: a
+  needle triangle at a tolerance of 1e-16 is met exactly rather than to
+  the precision of its numbers. The corpora's metrics are unchanged but
+  the worst small-drift round trip, which goes from 6.79e-5 to 2.70e-5.
+  `numerics::LAMBDA` keeps its value for the diagnosis that uses it.
 
 - **An angle changed by more than a quarter turn keeps its line running
   the way it ran, and one changed across a half turn gets there.** The

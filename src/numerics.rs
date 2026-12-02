@@ -197,7 +197,7 @@ impl From<&SolveOptions> for CoreOptions {
             norm: ResidualNorm::Rms,
             max_iterations: options.max_iterations,
             on_failure: options.on_failure,
-            lambda: LAMBDA,
+            lambda: STEP_LAMBDA,
             initial_step: 1.0,
             polish_steps: POLISH_STEPS,
             polish_singular: false,
@@ -241,12 +241,32 @@ pub const RESIDUAL_TOL: f64 = 1e-10;
 pub const MAX_ITER: usize = 100;
 /// Step size for numerical Jacobian (central differences).
 pub const FD_H: f64 = 1e-7;
-/// Tikhonov regularisation coefficient of the normal equations the step is
-/// solved from. Where those are ill-conditioned or rank-deficient (their
-/// smallest pivot below `1e-8` of the largest) the step is instead the
-/// minimum-norm solution of a rank-truncated QR of the Jacobian, and this
-/// coefficient does not enter it.
+/// Tikhonov regularisation coefficient of the normal equations where a
+/// regularised solve is wanted (the row-space analysis of the diagnosis).
+/// The Newton step of the 2D and 3D-geometric solves takes none (see
+/// `STEP_LAMBDA`); the rigid-pose family sets its own
+/// ([`crate::rigid3d::PoseSolveOptions`]).
 pub const LAMBDA: f64 = 1e-10;
+
+/// The Tikhonov term of the Newton step of the 2D and 3D-geometric
+/// families: none.
+///
+/// Where the normal equations are singular or ill-conditioned (their
+/// smallest pivot below [`QR_TRIGGER`] of the largest) the step comes from a
+/// rank-truncated QR of the Jacobian, so a term guarded nothing there.
+/// Where the pivots look well conditioned but a direction is not, it did
+/// harm: near a double root — a tangency whose contact point other
+/// constraints put on the circle, where the Jacobian's smallest singular
+/// value shrinks with the distance to the solution — the term of `1e-10`
+/// this used to be shortened the step along that direction once its
+/// squared singular value came down to that size, and the solve crawled
+/// (from a residual of 2e-10 on, a sixth of the way a step), so that a
+/// tolerance of 1e-12 ran out of its hundred iterations where the
+/// unregularised step converges in 16–18. Over the test suite it saves 2%
+/// of the Newton iterations and changes no status but one, for the better
+/// (a needle triangle at a tolerance of 1e-16, met exactly instead of to
+/// the precision of its numbers).
+const STEP_LAMBDA: f64 = 0.0;
 /// Pivot threshold for Gaussian elimination.
 pub const PIVOT_TOL: f64 = 1e-14;
 /// Normalization guard threshold — prevents division by near-zero vectors.

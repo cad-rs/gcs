@@ -204,6 +204,62 @@ fn report_needle_triangle() {
     }
 }
 
+/// A line tangent to a circle at a point the other constraints put on the
+/// circle — its start pinned there by distances along x and y, as the 2D
+/// corpus's tangent family has it — and its length given. At the solution
+/// the tangency is a double root: turning the line about its start moves
+/// the tangency's residual at second order only, so the position is
+/// determined to about the square root of the tolerance (2e-5 at the
+/// default). A host that wants it closer asks for a tighter tolerance, and
+/// gets it: at 1e-12 and 1e-14 the solve used to run out of iterations,
+/// the Newton step's Tikhonov term of 1e-10 shortening every step along the
+/// direction the double root leaves weakly determined.
+#[test]
+fn a_tangency_at_a_pinned_point_solves_at_a_tight_tolerance() {
+    use rcad_gcs::constraint::Constraint::*;
+    use rcad_gcs::entity::PointRef;
+    use rcad_gcs::Sketch;
+
+    for (tolerance, allowed) in [(1e-10, 5e-5), (1e-12, 5e-6), (1e-14, 1e-6)] {
+        for (r, len, jx, jy) in [
+            (1.0, 2.0, 0.1, -0.05),
+            (2.0, 6.0, -0.1, 0.05),
+            (5.0, 10.0, 0.3, 0.2),
+        ] {
+            let mut sk = Sketch::new();
+            let circle = sk.add_circle(0.0, 0.0, r);
+            sk.fix_entity(circle);
+            let line = sk.add_line(r + jx, jy, r + jx + 0.3, jy - len);
+            sk.add_constraint(DistanceX {
+                p1: PointRef::LineStart(line),
+                p2: PointRef::Center(circle),
+                distance: r,
+            });
+            sk.add_constraint(DistanceY {
+                p1: PointRef::LineStart(line),
+                p2: PointRef::Center(circle),
+                distance: 0.0,
+            });
+            sk.add_constraint(Tangent { circle, line });
+            sk.add_constraint(LineLength { line, length: len });
+            let result = sk.solve_with(&SolveOptions {
+                tolerance,
+                ..Default::default()
+            });
+            assert!(
+                result.converged,
+                "r {r}, tolerance {tolerance:e}: {result:?}"
+            );
+            let end = sk.point_coords(PointRef::LineEnd(line));
+            let error = (end.x - r).hypot(end.y + len);
+            assert!(
+                error <= allowed,
+                "r {r}, tolerance {tolerance:e}: the end is {error:e} off"
+            );
+        }
+    }
+}
+
 /// The needle triangle of `report_needle_triangle` at a tolerance tight
 /// enough to ask for its shape: it converges, and `C` lands as close to the
 /// exact point as the rounding of its coordinates allows (`C` is pinned to
