@@ -241,11 +241,12 @@ pub const RESIDUAL_TOL: f64 = 1e-10;
 pub const MAX_ITER: usize = 100;
 /// Step size for numerical Jacobian (central differences).
 pub const FD_H: f64 = 1e-7;
-/// Tikhonov regularisation coefficient of the normal equations where a
-/// regularised solve is wanted (the row-space analysis of the diagnosis).
-/// The Newton step of the 2D and 3D-geometric solves takes none (see
-/// `STEP_LAMBDA`); the rigid-pose family sets its own
-/// ([`crate::rigid3d::PoseSolveOptions`]).
+/// A Tikhonov regularisation coefficient for normal equations, as 0.1.0
+/// used it throughout. Nothing in the crate does any more: the Newton step
+/// of the 2D and 3D-geometric solves takes none (see `STEP_LAMBDA`), the
+/// diagnosis reads its row relations off a pivoted factor, and the
+/// rigid-pose family sets its own ([`crate::rigid3d::PoseSolveOptions`]).
+/// Kept for hosts that refer to it.
 pub const LAMBDA: f64 = 1e-10;
 
 /// The Tikhonov term of the Newton step of the 2D and 3D-geometric
@@ -1646,7 +1647,8 @@ pub(crate) fn numerical_jacobian_into<F>(
 /// and columns are permuted so that the leading `rank` columns are the
 /// linearly independent ones (each step pivots the column with the largest
 /// remaining norm). Returns `(pivots, rank)` where `pivots[j]` is the
-/// original column index now at position j.
+/// original column index now at position j; what is left in the leading
+/// `rank` rows of `a` is the factor `R` of the permuted matrix.
 ///
 /// `rel_tol` is relative to the largest initial column norm: a column whose
 /// remaining norm falls at or below `rel_tol × max_initial` ends the
@@ -1692,7 +1694,8 @@ pub(crate) fn householder_qr_column_pivoting(
             break;
         }
 
-        a[k..].iter_mut().for_each(|row| row.swap(k, p));
+        // Whole columns: the rows above belong to the factor already.
+        a.iter_mut().for_each(|row| row.swap(k, p));
         pivots.swap(k, p);
 
         // Householder reflector H = I − 2 v vᵀ / vᵀv over rows k.., column k.
@@ -1721,6 +1724,41 @@ pub(crate) fn householder_qr_column_pivoting(
         rank += 1;
     }
     (pivots, rank)
+}
+
+/// The coefficients over the leading `rank` columns that reproduce the column
+/// at position `at` (`rank` or beyond), from the factor `a` that
+/// [`householder_qr_column_pivoting`] leaves: with `A·P = Q·R`, that column is
+/// `Q·R₁₂` against the leading `Q·R₁₁`, so they are `R₁₁⁻¹·R₁₂`.
+///
+/// No entry of `R₁₂` is larger than the pivot of its row, so a pivot that is
+/// barely above the rank threshold does not blow the coefficients up.
+pub(crate) fn pivoted_coefficients(a: &[Vec<f64>], rank: usize, at: usize) -> Vec<f64> {
+    let mut y: Vec<f64> = (0..rank).map(|i| a[i][at]).collect();
+    back_substitute(a, &mut y);
+    y
+}
+
+/// The weights `w` of the leading `rank` columns in the shortest `z = A₁·w`
+/// with `A₁ᵀ·z = −f` (`f` in pivoted order): `R₁₁ᵀ·R₁₁·w = −f`.
+pub(crate) fn pivoted_weights(a: &[Vec<f64>], rank: usize, f: &[f64]) -> Vec<f64> {
+    let mut w: Vec<f64> = f[..rank].iter().map(|v| -v).collect();
+    for i in 0..rank {
+        w[i] /= a[i][i];
+        for k in i + 1..rank {
+            w[k] -= a[i][k] * w[i];
+        }
+    }
+    back_substitute(a, &mut w);
+    w
+}
+
+/// Solve `R·x = b` in place for the leading upper triangle `R` of `a`.
+fn back_substitute(a: &[Vec<f64>], b: &mut [f64]) {
+    for i in (0..b.len()).rev() {
+        let rest: f64 = (i + 1..b.len()).map(|k| a[i][k] * b[k]).sum();
+        b[i] = (b[i] - rest) / a[i][i];
+    }
 }
 
 /// Per-column mobility from the null space of `j` (rows × cols).
@@ -1878,45 +1916,8 @@ mod null_space_tests {
     }
 }
 
-/// Regularised normal equations `(JᵀJ + λI) Δx = Jᵀ(−F)`; a singular system
-/// (Gaussian elimination pivot below [`PIVOT_TOL`]) yields a zero step.
-pub(crate) fn solve_normal_equations(j: &[Vec<f64>], f: &[f64], n: usize) -> Vec<f64> {
-    solve_normal_equations_with_lambda(j, f, n, LAMBDA)
-}
-
-/// [`solve_normal_equations`] with an explicit regularisation strength;
-/// `lambda == 0.0` solves the unregularised normal equations (the
-/// convergence-polish step: any positive λ scales the step short of the
-/// fixed point by ~λ/σ², so the terminal rounding never lands exactly on
-/// it). A singular system yields a zero step.
-pub(crate) fn solve_normal_equations_with_lambda(
-    j: &[Vec<f64>],
-    f: &[f64],
-    n: usize,
-    lambda: f64,
-) -> Vec<f64> {
-    try_solve_normal_equations(j, f, n, lambda).unwrap_or_else(|| vec![0.0; n])
-}
-
-/// [`solve_normal_equations_with_lambda`] that reports a singular system as
-/// `None` instead of a zero step, so the Newton loop can tell "no step
-/// exists" from "the step is zero".
-pub(crate) fn try_solve_normal_equations(
-    j: &[Vec<f64>],
-    f: &[f64],
-    n: usize,
-    lambda: f64,
-) -> Option<Vec<f64>> {
-    let (mut a, mut b) = normal_equations(j, f, n);
-    // Tikhonov regularisation
-    for i in 0..n {
-        a[i][i] += lambda;
-    }
-
-    gaussian_elimination(&mut a, &mut b)
-}
-
-/// The normal-equation pair `A = JᵀJ` (n×n) and `b = Jᵀ(−F)`.
+/// The normal-equation pair `A = JᵀJ` (n×n) and `b = Jᵀ(−F)`, over dense
+/// rows: what the tests hold [`SparseJacobian::normal_equations`] to.
 ///
 /// A constraint row touches a handful of parameters, so `J` is mostly
 /// zeros even in its dense storage. Only the non-zero entries of each row
@@ -1924,6 +1925,7 @@ pub(crate) fn try_solve_normal_equations(
 /// accumulates the same terms in the same order as the plain triple loop
 /// and the result is bitwise identical — at a cost proportional to the
 /// squared row density instead of `n²` per row.
+#[cfg(test)]
 pub(crate) fn normal_equations(j: &[Vec<f64>], f: &[f64], n: usize) -> (Vec<Vec<f64>>, Vec<f64>) {
     let mut a = vec![vec![0.0_f64; n]; n];
     let mut b = vec![0.0_f64; n];
@@ -1968,11 +1970,13 @@ impl SparseJacobian {
 }
 
 /// Gaussian elimination with partial pivoting; `None` when a pivot falls
-/// below [`PIVOT_TOL`] (singular system).
+/// below [`PIVOT_TOL`] (singular system). The reference the tests hold
+/// [`LuFactors`] to.
 ///
 /// Non-finite input does not panic: a NaN entry is picked as the pivot (it
 /// orders above every finite magnitude) and propagates into the result,
 /// which the caller checks for finiteness.
+#[cfg(test)]
 pub(crate) fn gaussian_elimination(a: &mut [Vec<f64>], b: &mut [f64]) -> Option<Vec<f64>> {
     let n = b.len();
     debug_assert_eq!(a.len(), n);
@@ -2169,73 +2173,6 @@ impl LuFactors {
             x[i] /= row[i];
         }
         x
-    }
-}
-
-/// The row-space Gram system of a set of independent rows `R`, factored once
-/// and solved for many right-hand sides.
-///
-/// For a dependent row `d`, [`RowSpaceGram::coefficients`] returns the `y`
-/// with `(R Rᵀ + λI) y = R d`: the combination of independent rows that
-/// reproduces `d`. The diagnosis asks this for every dependent row; the
-/// matrix is the same each time, so it is built and factored here once
-/// instead of once per dependent row. Rows are sparse, so the products are
-/// accumulated over non-zero entries only.
-pub(crate) struct RowSpaceGram {
-    /// For each column, the independent rows with a non-zero entry there.
-    by_column: Vec<Vec<(usize, f64)>>,
-    /// Number of independent rows.
-    rank: usize,
-    /// `None` when the regularised Gram matrix is numerically singular.
-    factors: Option<LuFactors>,
-}
-
-impl RowSpaceGram {
-    /// `rows` are the independent rows (each `n_cols` long).
-    pub(crate) fn new(rows: &[Vec<f64>], n_cols: usize, lambda: f64) -> Self {
-        let rank = rows.len();
-        let mut by_column: Vec<Vec<(usize, f64)>> = vec![Vec::new(); n_cols];
-        for (i, row) in rows.iter().enumerate() {
-            for (col, &v) in row.iter().enumerate() {
-                if v != 0.0 {
-                    by_column[col].push((i, v));
-                }
-            }
-        }
-
-        let mut gram = Square::zeros(rank);
-        for entries in &by_column {
-            for &(i, vi) in entries {
-                let gram_i = gram.row_mut(i);
-                for &(j, vj) in entries {
-                    gram_i[j] += vi * vj;
-                }
-            }
-        }
-        gram.add_diagonal(lambda);
-
-        Self {
-            by_column,
-            rank,
-            factors: LuFactors::factor(gram),
-        }
-    }
-
-    /// Coefficients of `dependent` over the independent rows; all zeros when
-    /// the Gram system is singular.
-    pub(crate) fn coefficients(&self, dependent: &[f64]) -> Vec<f64> {
-        let Some(factors) = &self.factors else {
-            return vec![0.0_f64; self.rank];
-        };
-        let mut rhs = vec![0.0_f64; self.rank];
-        for (entries, &d) in self.by_column.iter().zip(dependent) {
-            if d != 0.0 {
-                for &(i, vi) in entries {
-                    rhs[i] += vi * d;
-                }
-            }
-        }
-        factors.solve(&mut rhs)
     }
 }
 
@@ -2544,42 +2481,44 @@ mod tests {
         assert!(LuFactors::factor(Square::from_rows(&singular)).is_none());
     }
 
+    /// The rows of a test as the columns of the matrix the pivoted QR takes.
+    fn transposed(rows: &[Vec<f64>]) -> Vec<Vec<f64>> {
+        (0..rows[0].len())
+            .map(|c| rows.iter().map(|row| row[c]).collect())
+            .collect()
+    }
+
     #[test]
-    fn row_space_gram_matches_a_fresh_solve_per_row() {
-        // Independent rows with zeros in them, and two rows to express.
+    fn the_pivoted_factor_gives_the_coefficients_and_the_shortest_step() {
+        // Three independent rows with zeros in them, and two combinations.
         let rows = vec![
             vec![1.0, 0.0, 2.0, 0.0, -1.0],
             vec![0.0, 3.0, 0.0, 0.5, 0.0],
             vec![0.25, 0.0, 0.0, -2.0, 4.0],
+            vec![1.25, 3.0, 2.0, -1.5, 3.0],
+            vec![0.0, -6.0, 0.0, -1.0, 0.0],
         ];
-        let n_cols = 5;
-        let gram = RowSpaceGram::new(&rows, n_cols, LAMBDA);
-
-        for dependent in [
-            vec![1.25, 3.0, 2.0, -1.5, 3.0], // rows 0 + 1 + 2
-            vec![0.0, -6.0, 0.0, -1.0, 0.0], // −2 × row 1
-        ] {
-            // The form the diagnosis used: rebuild and eliminate per row.
-            let r = rows.len();
-            let mut a = vec![vec![0.0_f64; r]; r];
-            let mut b = vec![0.0_f64; r];
-            for (i, ri) in rows.iter().enumerate() {
-                b[i] = ri.iter().zip(&dependent).map(|(x, y)| x * y).sum::<f64>();
-                for (j, rj) in rows.iter().enumerate() {
-                    a[i][j] = ri.iter().zip(rj).map(|(x, y)| x * y).sum::<f64>();
-                }
-                a[i][i] += LAMBDA;
-            }
-            let reference = gaussian_elimination(&mut a, &mut b).expect("regular");
-
-            let y = gram.coefficients(&dependent);
-            for (got, want) in y.iter().zip(&reference) {
-                assert!(
-                    (got - want).abs() <= 1e-15 * want.abs().max(1.0),
-                    "{got} vs {want}"
-                );
+        let mut a = transposed(&rows);
+        let (pivots, rank) = householder_qr_column_pivoting(&mut a, 1e-9);
+        assert_eq!(rank, 3);
+        for at in rank..rows.len() {
+            let y = pivoted_coefficients(&a, rank, at);
+            for c in 0..5 {
+                let sum: f64 = (0..rank).map(|i| y[i] * rows[pivots[i]][c]).sum();
+                assert!((sum - rows[pivots[at]][c]).abs() < 1e-14, "{at} {c}");
             }
         }
+        let f = [1.0, -2.0, 0.5];
+        let w = pivoted_weights(&a, rank, &f);
+        let z: Vec<f64> = (0..5)
+            .map(|c| (0..rank).map(|i| w[i] * rows[pivots[i]][c]).sum())
+            .collect();
+        for (i, f) in f.iter().enumerate() {
+            assert!((dot(&rows[pivots[i]], &z) + f).abs() < 1e-14);
+        }
+        let taken: Vec<Vec<f64>> = (0..rank).map(|i| rows[pivots[i]].clone()).collect();
+        let shortest = min_norm_step(&sparse(&taken, 5), &f).unwrap();
+        assert!(close(&z, &shortest, 1e-14), "{z:?} vs {shortest:?}");
     }
 
     #[test]

@@ -690,6 +690,35 @@ before this change, in the table above): the machine's readings drift
 between sessions of runs, which is why each comparison here is made
 within one interleaved run.
 
+## Diagnosis after the row relations came from the rank factor (2026-12-03)
+
+Criterion, median of three alternating rounds (1 s warm-up, 4 s
+measurement), against `f338aff`:
+
+| Benchmark | before | after | |
+|---|---:|---:|---:|
+| `sketch/diagnose_chain/54` | 0.203 ms | 0.199 ms | −2% |
+| `sketch/diagnose_chain/198` | 8.38 ms | 8.89 ms | +6% |
+| `sketch/diagnose_chain/792` | 796 ms | 814 ms | +2% |
+| `space/diagnose_truss/60` | 0.393 ms | 0.313 ms | −21% |
+| `space/diagnose_truss/240` | 33.9 ms | 27.5 ms | −19% |
+| `space/diagnose_truss/780` | 2533 ms | 1486 ms | −41% |
+| `assembly/diagnose_star/5` | 0.285 ms | 0.225 ms | −21% |
+| `assembly/diagnose_star/20` | 5.94 ms | 4.89 ms | −18% |
+| `assembly/diagnose_star/40` | 44.2 ms | 37.3 ms | −16% |
+
+The chains have no dependent row, so the changed code does not run on them;
+their rounds overlap (8.3–9.1 against 8.2–9.5 ms at 198 parameters).
+
+`status()` of rectangles joined in a row, each with a pair of sides also
+held equal (a quick measurement, best of five):
+
+| Rectangles | before | redundant found | after | redundant found |
+|---:|---:|---:|---:|---:|
+| 2 | 1.42 ms | 3 of 6 | 0.228 ms | 6 of 6 |
+| 8 | 40.2 ms | 0 of 24 | 7.30 ms | 24 of 24 |
+| 25 | 4672 ms | 3 of 75 | 195 ms | 75 of 75 |
+
 ## Not covered yet
 
 - No automatic regression gate: nothing fails when these numbers get worse.

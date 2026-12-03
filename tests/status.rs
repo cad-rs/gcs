@@ -272,3 +272,101 @@ fn a_dimension_at_a_special_value_is_singular_and_a_repeated_one_redundant() {
     );
     assert_eq!(status.entities[p], Some(EntityStatus::OverDefined));
 }
+
+/// Points in a row, each the midpoint of its neighbours, the first two
+/// fixed, and the last fixed again where the row puts it: one redundancy,
+/// which every constraint of the row is part of.
+#[test]
+fn a_redundancy_across_a_long_chain_names_the_whole_chain() {
+    for n in [5usize, 20, 60, 150] {
+        for off in [0.1, 3.0] {
+            let mut sk = Sketch::new();
+            for i in 0..n {
+                let t = i as f64;
+                sk.add_point(t + off * (1.7 * t).sin(), off * (0.9 * t).cos());
+            }
+            let fixed = |i: usize| Fixed {
+                point: PointRef::Point(i),
+                x: i as f64,
+                y: 0.0,
+            };
+            sk.add_constraint(fixed(0));
+            sk.add_constraint(fixed(1));
+            for i in 1..n - 1 {
+                sk.add_constraint(SymmetricPoint {
+                    p1: PointRef::Point(i - 1),
+                    p2: PointRef::Point(i + 1),
+                    about: PointRef::Point(i),
+                });
+            }
+            sk.add_constraint(fixed(n - 1));
+            let all: Vec<usize> = (0..sk.constraints_len()).collect();
+            // As drawn, a long way off, and solved: the same answer.
+            for solved in [false, true] {
+                if solved {
+                    assert!(sk.solve().converged);
+                }
+                let what = format!("{n} points drawn off by {off}, solved: {solved}");
+                let d = sk.diagnose();
+                assert_eq!(d.dof, 0, "{what}");
+                assert!(!d.redundant.is_empty(), "{what}");
+                assert!(d.partially_redundant.is_empty(), "{what}: {d:?}");
+                assert!(d.conflicting.is_empty(), "{what}: {d:?}");
+                assert_eq!(d.dependency_groups, vec![all.clone()], "{what}");
+            }
+            let status = sk.status();
+            for c in &all {
+                assert_eq!(status.constraints[*c], ConstraintStatus::Redundant, "{c}");
+            }
+        }
+    }
+}
+
+/// Rectangles in a row, joined corner to corner, each with a pair of sides
+/// also held equal: of every one, the equality and either of its upright
+/// sides could go, and nothing else.
+#[test]
+fn a_redundancy_in_each_of_many_joined_rectangles_is_found_in_each() {
+    for n in [1usize, 2, 8, 20] {
+        let mut sk = Sketch::new();
+        let mut spare = Vec::new();
+        let mut last = None;
+        for i in 0..n {
+            let x = 3.0 * i as f64;
+            let corners = [(x, 0.0), (x + 3.0, 0.0), (x + 3.0, 2.0), (x, 2.0)];
+            let sides: Vec<usize> = (0..4)
+                .map(|k| {
+                    let ((x1, y1), (x2, y2)) = (corners[k], corners[(k + 1) % 4]);
+                    sk.add_line(x1, y1, x2, y2)
+                })
+                .collect();
+            for k in 0..4 {
+                sk.add_constraint(Coincident(
+                    PointRef::LineEnd(sides[k]),
+                    PointRef::LineStart(sides[(k + 1) % 4]),
+                ));
+            }
+            sk.add_constraint(Horizontal(sides[0]));
+            spare.push(sk.add_constraint(Vertical(sides[1])));
+            sk.add_constraint(Horizontal(sides[2]));
+            spare.push(sk.add_constraint(Vertical(sides[3])));
+            for (line, length) in [(sides[0], 3.0), (sides[1], 2.0)] {
+                sk.add_constraint(LineLength { line, length });
+            }
+            spare.push(sk.add_constraint(EqualLength(sides[0], sides[2])));
+            let corner = PointRef::LineStart(sides[0]);
+            sk.add_constraint(match last {
+                None => Constraint::fix_point(corner, 0.0, 0.0),
+                Some(before) => Coincident(corner, before),
+            });
+            last = Some(PointRef::LineEnd(sides[0]));
+        }
+        assert!(sk.solve().converged, "{n}");
+        assert_eq!(sk.diagnose().redundant.len(), n, "{n}");
+        assert_eq!(
+            sk.status().constraints_in(ConstraintStatus::Redundant),
+            spare,
+            "{n}"
+        );
+    }
+}

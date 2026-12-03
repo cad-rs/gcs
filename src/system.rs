@@ -22,8 +22,8 @@ use crate::alias::{Aliases, ClassSpace, Classes};
 use crate::cholesky::{Cholesky, Symbolic};
 use crate::diagnosis::{Diagnosis, CONSIST_TOL, PARTIAL_TOL, RANK_REL_TOL};
 use crate::numerics::{
-    self, gt, householder_qr_column_pivoting, le, solve_normal_equations, AdditiveSpace,
-    CoreOptions, RowSpaceGram, SolveResult, SolveStatus, SparseJacobian, StepSpace, LAMBDA,
+    self, gt, householder_qr_column_pivoting, le, AdditiveSpace, CoreOptions, SolveResult,
+    SolveStatus, SparseJacobian, StepSpace,
 };
 use crate::structure;
 
@@ -1988,6 +1988,118 @@ pub(crate) struct RowBasis {
     /// The raw Jacobian rows, over global parameters (for the soft gauge
     /// count).
     pub(crate) j_raw: Vec<SparseRow>,
+    /// The constraint of every equation of the component, in order.
+    pub(crate) row_constraint: Vec<usize>,
+    /// Per dependent row, the combination of all rows that is zero: one at
+    /// the row itself, and minus its coefficients at the independent ones.
+    pub(crate) relations: Vec<Vec<f64>>,
+    /// How far from zero the worst of those combinations is.
+    pub(crate) relation_error: f64,
+}
+
+/// Which constraints of a component could go without lowering its rank,
+/// read off the relations between its rows.
+///
+/// A combination of the rows that is zero is one the rows could spare: with
+/// the rows of a constraint taken out, the rank stays what it was exactly
+/// when every one of them can be written in the others — when the zero
+/// combinations, looked at on those rows alone, still span all of them. So
+/// one factorisation answers for every constraint of the component, where
+/// taking each out in turn and factoring the rest costs as many as there
+/// are constraints in question.
+pub(crate) struct Spare {
+    /// The constraint of every row.
+    row_constraint: Vec<usize>,
+    /// An orthonormal basis of the zero combinations, over the rows.
+    zero: Vec<Vec<f64>>,
+}
+
+/// A constraint whose rows the zero combinations span with no pivot below
+/// this can go ([`Spare::can_go`]) …
+const SPANNED: f64 = 1.0e-5;
+/// … and one with a pivot below this cannot; in between, the rank of what
+/// would be left has to be looked at.
+const NOT_SPANNED: f64 = 1.0e-8;
+
+impl Spare {
+    /// The rows of the constraints `group` of `eqs`; `None` when their
+    /// relations are not known well enough to read anything off them (or
+    /// there is no row that could be in one).
+    pub(crate) fn of<E, G>(
+        eqs: &E,
+        params: &[f64],
+        fixed: &[bool],
+        gauge: &G,
+        group: &[usize],
+    ) -> Option<Self>
+    where
+        E: Equations + ?Sized,
+        G: Gauge + ?Sized,
+    {
+        let f = eval_residuals(eqs, group, params);
+        let part = diagnose_component(eqs, params, fixed, gauge, group, f, &[], &mut [], true);
+        let basis = part.basis?;
+        // The error of a coefficient is that of its combination over the
+        // smallest pivot of the rows combined.
+        if !le(basis.relation_error, 0.1 * NOT_SPANNED * basis.min_pivot) {
+            return None;
+        }
+        Some(Self {
+            row_constraint: basis.row_constraint,
+            zero: orthonormal(basis.relations),
+        })
+    }
+
+    /// Whether constraint `c` can go without the rank falling; `None` when
+    /// it is too close to call.
+    pub(crate) fn can_go(&self, c: usize) -> Option<bool> {
+        let mut rows: Vec<Vec<f64>> = (0..self.row_constraint.len())
+            .filter(|&r| self.row_constraint[r] == c)
+            .map(|r| self.zero.iter().map(|z| z[r]).collect())
+            .collect();
+        // Gram–Schmidt on the rows, the longest left first; the last pivot
+        // is the one that decides.
+        let mut pivot = 1.0_f64;
+        while !rows.is_empty() {
+            let size = |v: &[f64]| v.iter().map(|x| x * x).sum::<f64>().sqrt();
+            let at = (0..rows.len())
+                .max_by(|&a, &b| size(&rows[a]).total_cmp(&size(&rows[b])))
+                .expect("rows left");
+            let row = rows.swap_remove(at);
+            pivot = size(&row);
+            if pivot < NOT_SPANNED {
+                return Some(false);
+            }
+            for other in &mut rows {
+                let along: f64 = other.iter().zip(&row).map(|(a, b)| a * b).sum();
+                for (o, r) in other.iter_mut().zip(&row) {
+                    *o -= along * r / (pivot * pivot);
+                }
+            }
+        }
+        (pivot > SPANNED).then_some(true)
+    }
+}
+
+/// An orthonormal basis of the span of `vs`, which are independent
+/// (modified Gram–Schmidt, twice).
+fn orthonormal(vs: Vec<Vec<f64>>) -> Vec<Vec<f64>> {
+    let mut q: Vec<Vec<f64>> = Vec::with_capacity(vs.len());
+    for mut v in vs {
+        for _ in 0..2 {
+            for u in &q {
+                let d: f64 = v.iter().zip(u).map(|(a, b)| a * b).sum();
+                for (a, b) in v.iter_mut().zip(u) {
+                    *a -= d * b;
+                }
+            }
+        }
+        let n = v.iter().map(|x| x * x).sum::<f64>().sqrt();
+        if n > 0.0 {
+            q.push(v.iter().map(|x| x / n).collect());
+        }
+    }
+    q
 }
 
 /// The per-component step of [`diagnose`]: `f_c` are the raw residuals of
@@ -2135,48 +2247,52 @@ where
     let (pivots, rank) = householder_qr_column_pivoting(&mut a, RANK_REL_TOL);
     part.rank = rank;
 
-    let independent = &pivots[..rank];
-    let dependent: Vec<usize> = (0..n_eq_c).filter(|&i| !independent.contains(&i)).collect();
-    if (dependent.is_empty() && !keep) || rank == 0 {
+    if rank == 0 || (rank == n_eq_c && !keep) {
         return part;
     }
+    let independent = &pivots[..rank];
+    // The dependent rows, by where they are in the factor, in the order of
+    // the component's equations.
+    let mut dependent: Vec<usize> = (rank..n_eq_c).collect();
+    dependent.sort_unstable_by_key(|&at| pivots[at]);
+    let row_at = |at: usize| -> Vec<f64> { a_original.iter().map(|c| c[pivots[at]]).collect() };
+    let rows: Vec<Vec<f64>> = (0..rank).map(row_at).collect();
 
-    // Dependency groups: the dependency lives in ROW space — find
-    // coefficients y with Σ y_j·row_j = dep_row via the row-space Gram
-    // system (G + λI) y = rows·dep, G[i][j] = row_i·row_j. The
-    // coefficient support is the whole mutually-dependent row group,
-    // invariant to pivot tie-breaking. One Gram matrix serves every
-    // dependent row: it is built and factored once.
-    let rows: Vec<Vec<f64>> = independent
-        .iter()
-        .map(|&col| (0..n_cols).map(|rr| a_original[rr][col]).collect())
-        .collect();
-    let r = rows.len();
-    if !dependent.is_empty() {
-        let gram = RowSpaceGram::new(&rows, n_cols, LAMBDA);
-        for &dep in &dependent {
-            let dep_row: Vec<f64> = (0..n_cols).map(|rr| a_original[rr][dep]).collect();
-            let y = gram.coefficients(&dep_row);
-            let max_c = y.iter().fold(1.0_f64, |m, v| m.max(v.abs()));
-            let support: Vec<usize> = (0..r).filter(|&jj| y[jj].abs() > 1.0e-6 * max_c).collect();
-            // Self-verification: the reported group must be a REAL relation
-            // — reconstruct the dependent row from the support and reject
-            // the group when the reconstruction residual is not at roundoff
-            // (an ill-conditioned basis must never surface a fake group).
-            let residual: f64 = (0..n_cols)
-                .map(|rr| {
-                    let recon: f64 = support.iter().map(|&jj| y[jj] * rows[jj][rr]).sum();
-                    (recon - dep_row[rr]).abs()
-                })
-                .fold(0.0_f64, f64::max);
-            let scale = dep_row.iter().fold(1.0_f64, |m, v| m.max(v.abs()));
-            if !le(residual, 1.0e-9 * scale) {
-                continue;
+    // The dependency lives in ROW space: coefficients y with
+    // Σ y_j·row_j = dep_row, read off the factor. They settle two things.
+    let scale = f_c.iter().fold(unit, |m, v| m.max(v.abs()));
+    let mut relations: Vec<Vec<f64>> = Vec::new();
+    let mut relation_error = 0.0_f64;
+    let mut kept_dependent = Vec::new();
+    for &at in &dependent {
+        let dep = pivots[at];
+        let global = row_constraint[dep];
+        let y = numerics::pivoted_coefficients(&a, rank, at);
+
+        // The dependency group: the coefficient support is the whole
+        // mutually-dependent row group, invariant to pivot tie-breaking.
+        // Self-verification: the reported group must be a REAL relation —
+        // take the support out of the dependent row and reject the group
+        // when what is left is not at roundoff (an ill-conditioned basis
+        // must never surface a fake group).
+        let max_c = y.iter().fold(1.0_f64, |m, v| m.max(v.abs()));
+        let in_support = |jj: usize| y[jj].abs() > 1.0e-6 * max_c;
+        let mut left = row_at(at);
+        let size = left.iter().fold(1.0_f64, |m, v| m.max(v.abs()));
+        let take_out = |left: &mut [f64], jj: usize| {
+            for (l, v) in left.iter_mut().zip(&rows[jj]) {
+                *l -= y[jj] * v;
             }
-            let mut group: Vec<usize> = support
-                .iter()
-                .map(|&jj| row_constraint[independent[jj]])
-                .chain(std::iter::once(row_constraint[dep]))
+        };
+        for jj in (0..rank).filter(|&jj| in_support(jj)) {
+            take_out(&mut left, jj);
+        }
+        let largest = |left: &[f64]| left.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+        if le(largest(&left), 1.0e-9 * size) {
+            let mut group: Vec<usize> = (0..rank)
+                .filter(|&jj| in_support(jj))
+                .map(|jj| row_constraint[independent[jj]])
+                .chain(std::iter::once(global))
                 .collect();
             group.sort_unstable();
             group.dedup();
@@ -2184,38 +2300,43 @@ where
                 part.dependency_groups.push(group);
             }
         }
-    }
 
-    // Least-squares step of the independent rows (minimizes |Jₛ z + fₛ|).
-    let j_sub: Vec<Vec<f64>> = independent.iter().map(|&i| j[i].clone()).collect();
-    let f_sub: Vec<f64> = independent.iter().map(|&i| f_c[i]).collect();
-    let z = solve_normal_equations(&j_sub, &f_sub, n_cols);
+        // Whether it agrees: where the independent rows are met, a
+        // dependent one is met too exactly when its residual is the same
+        // combination of theirs. `e` is how far it is from that, to first
+        // order in the geometry.
+        let drive: f64 = independent.iter().zip(&y).map(|(&i, yj)| yj * f_c[i]).sum();
+        let e = (f_c[dep] - drive).abs();
+        let list = if e <= CONSIST_TOL * scale {
+            &mut part.redundant
+        } else if e <= PARTIAL_TOL * scale {
+            &mut part.partially_redundant
+        } else {
+            &mut part.conflicting
+        };
+        if !list.contains(&global) {
+            list.push(global);
+        }
 
-    let scale = f_c.iter().fold(unit, |m, v| m.max(v.abs()));
-    let mut kept_dependent = Vec::new();
-    for &r in &dependent {
-        let drive: f64 = j[r].iter().zip(z.iter()).map(|(ji, zi)| ji * zi).sum();
-        let e = (f_c[r] + drive).abs();
-        let global = row_constraint[r];
         if keep {
             kept_dependent.push((global, e));
-        }
-        if e <= CONSIST_TOL * scale {
-            if !part.redundant.contains(&global) {
-                part.redundant.push(global);
+            for jj in (0..rank).filter(|&jj| !in_support(jj) && y[jj] != 0.0) {
+                take_out(&mut left, jj);
             }
-        } else if e <= PARTIAL_TOL * scale {
-            if !part.partially_redundant.contains(&global) {
-                part.partially_redundant.push(global);
+            relation_error = relation_error.max(largest(&left));
+            let mut relation = vec![0.0_f64; n_eq_c];
+            relation[dep] = 1.0;
+            for (&i, yj) in independent.iter().zip(&y) {
+                relation[i] = -yj;
             }
-        } else if !part.conflicting.contains(&global) {
-            part.conflicting.push(global);
+            relations.push(relation);
         }
     }
+
     if keep {
         // An orthonormal basis of the independent rows (modified
         // Gram–Schmidt, twice).
-        let mut q: Vec<Vec<f64>> = Vec::with_capacity(r);
+        let mut q: Vec<Vec<f64>> = Vec::with_capacity(rank);
         let mut smallest = f64::INFINITY;
         for row in &rows {
             let mut v = row.clone();
@@ -2233,6 +2354,15 @@ where
                 q.push(v.iter().map(|x| x / n).collect());
             }
         }
+        // The shortest step that takes the independent rows to zero.
+        let f_independent: Vec<f64> = independent.iter().map(|&i| f_c[i]).collect();
+        let mut z = vec![0.0_f64; n_cols];
+        let weights = numerics::pivoted_weights(&a, rank, &f_independent);
+        for (row, w) in rows.iter().zip(weights) {
+            for (z, v) in z.iter_mut().zip(row) {
+                *z += w * v;
+            }
+        }
         let max0 = j
             .iter()
             .map(|row| row.iter().map(|x| x * x).sum::<f64>().sqrt())
@@ -2247,6 +2377,9 @@ where
             dependent: kept_dependent,
             f_max: f_c.iter().fold(0.0_f64, |m, v| m.max(v.abs())),
             j_raw: raw_rows,
+            row_constraint,
+            relations,
+            relation_error,
         });
     }
     part

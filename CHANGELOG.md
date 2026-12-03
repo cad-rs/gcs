@@ -749,6 +749,24 @@ through them from a host's side.
 
 ### Fixed
 
+- **The diagnosis finds a redundancy that runs through many constraints.**
+  It asked for the combination of independent rows that makes up a
+  dependent one from normal equations with a Tikhonov term of `1e-10`,
+  which leaves the answer short by about that over the square of the
+  smallest singular value; a group whose combination missed the row by more
+  than `1e-9` was dropped, and a consistent row that missed by as much was
+  called partially redundant. From two joined rectangles, or a row of
+  twenty midpoints, on, `dependency_groups` was therefore empty or
+  incomplete, and `status()`, which goes by the groups, left the redundant
+  constraints unmarked: of eight joined rectangles with a pair of sides
+  also held equal in each it marked none of 24. The combinations now come
+  from the factor the rank was read off, with no such term. Compared on
+  every distinct system the test suite diagnoses (7 999): degrees of
+  freedom, rank and conflicts are the same in all; 97 no longer call a
+  consistent row `partially_redundant` but `redundant`, and 1 257 have a
+  dependency group more (in 16 of them in place of one that had rows in it
+  that take no part). All three
+  families (`tests/status.rs`).
 - **`Sketch::point_coords` reads an arc's ends where they are.** For
   `PointRef::ArcStart` and `PointRef::ArcEnd`, which are derived from the
   arc's centre, radius and angles, it gave the centre. (`PointRef`'s own
@@ -981,6 +999,16 @@ through them from a host's side.
 
 ### Performance
 
+- **`status()` no longer factors a component once per constraint in
+  question.** Whether a constraint of a dependency could go is read off the
+  relations between the rows of its component, one factorisation for all of
+  them, where each was taken out and the rest factored anew (that is still
+  what settles a case too close to call; none of the 26 859 in the test suite
+  is). Joined rectangles with a redundancy each, 2 / 8 / 25 of them: 1.4 /
+  40 / 4 670 ms → 0.23 / 7.3 / 195 ms, with the redundancies found. The
+  diagnosis itself takes 16–41% less where there are dependent rows
+  (`assembly/diagnose_star`, `space/diagnose_truss`) and the same where
+  there are none.
 - **A minimum-norm step no longer works through rows with no entries.** A
   2D component solved over alias classes lays out the rows its classes
   absorb with no entries, and the QR that takes an under-determined or

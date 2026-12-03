@@ -8,7 +8,7 @@
 
 use crate::diagnosis::Diagnosis;
 use crate::numerics::{self, RESIDUAL_TOL};
-use crate::system::{self, Equations};
+use crate::system::{self, Equations, Spare};
 
 /// The state of an entity, from the least to the most serious. An entity
 /// gets the most serious one that applies.
@@ -294,9 +294,10 @@ impl<E: Equations + ?Sized> Equations for Only<'_, E> {
 }
 
 /// The constraints among `candidates` that can each be taken out alone
-/// without lowering the rank of their component: the rank of the
-/// component's Jacobian with and without it, from the same diagnosis (and
-/// gauge) the status is built from.
+/// without lowering the rank of their component: read off the relations
+/// between the component's rows ([`Spare`]), or where that is too close to
+/// call by the rank of its Jacobian with and without the constraint, both
+/// from the same diagnosis (and gauge) the status is built from.
 pub(crate) fn removable<E: Equations + ?Sized, G: system::Gauge>(
     eqs: &E,
     params: &[f64],
@@ -308,8 +309,23 @@ pub(crate) fn removable<E: Equations + ?Sized, G: system::Gauge>(
         return Vec::new();
     }
     let n = eqs.constraint_count();
-    let rank_of = |active: Vec<bool>, fixed: &[bool]| {
-        system::diagnose(&Only { eqs, active }, params, fixed, gauge).rank
+    // The constraints of a set, the columns `fixed` held.
+    let only = |set: &[usize]| {
+        let mut active = vec![false; n];
+        for &k in set {
+            active[k] = true;
+        }
+        Only { eqs, active }
+    };
+    let can_go = |spare: &Option<Spare>, set: &[usize], fixed: &[bool], c: usize| {
+        if let Some(answer) = spare.as_ref().and_then(|spare| spare.can_go(c)) {
+            return answer;
+        }
+        let rank_of = |system: &Only<'_, E>| system::diagnose(system, params, fixed, gauge).rank;
+        let mut system = only(set);
+        let full = rank_of(&system);
+        system.active[c] = false;
+        rank_of(&system) == full
     };
     let mut out = Vec::new();
     for group in &system::components(eqs, params) {
@@ -353,29 +369,22 @@ pub(crate) fn removable<E: Equations + ?Sized, G: system::Gauge>(
             .filter(|c| !anchors.contains(c))
             .collect();
         let pieces = pieces_of(eqs, &rest, params, &held);
-        let mut whole_rank = None;
+        // The relations of the whole component and of each piece, when
+        // first asked for.
+        let mut whole: Option<Option<Spare>> = None;
+        let mut of_piece: Vec<Option<Option<Spare>>> = pieces.iter().map(|_| None).collect();
         for c in mine {
-            if anchors.contains(&c) || anchors.is_empty() {
-                // Tested on the whole component.
-                let mut active = vec![false; n];
-                for &k in group {
-                    active[k] = true;
-                }
-                let full = *whole_rank.get_or_insert_with(|| rank_of(active.clone(), fixed));
-                active[c] = false;
-                if rank_of(active, fixed) == full {
-                    out.push(c);
-                }
-                continue;
-            }
-            let piece = pieces.iter().find(|p| p.contains(&c)).expect("in a piece");
-            let mut active = vec![false; n];
-            for &k in piece {
-                active[k] = true;
-            }
-            let full = rank_of(active.clone(), &held);
-            active[c] = false;
-            if rank_of(active, &held) == full {
+            let (spare, set, held): (_, &[usize], &[bool]) =
+                if anchors.contains(&c) || anchors.is_empty() {
+                    (&mut whole, group, fixed)
+                } else {
+                    let at = pieces.iter().position(|p| p.contains(&c));
+                    let at = at.expect("in a piece");
+                    (&mut of_piece[at], &pieces[at], &held)
+                };
+            let spare =
+                spare.get_or_insert_with(|| Spare::of(&only(set), params, held, gauge, set));
+            if can_go(spare, set, held, c) {
                 out.push(c);
             }
         }
