@@ -593,11 +593,10 @@ mod tests {
 }
 
 #[cfg(test)]
-mod degenerate_and_bench {
+mod degenerate_families {
     use crate::constraint::Constraint;
     use crate::entity::PointRef;
     use crate::sketch::Sketch;
-    use std::time::Instant;
 
     /// Degenerate family (M2.3 acceptance): rank judgment must be jitter-
     /// free at exact degeneracies — tangency, collinearity, zero margins —
@@ -650,79 +649,6 @@ mod degenerate_and_bench {
         // conflict.
         assert!(exact.conflicting.is_empty(), "{exact:?}");
         assert!(!exact.redundant.is_empty(), "{exact:?}");
-    }
-
-    /// M2.2 acceptance measurement (ignored by default; run explicitly):
-    /// `cargo test -p rcad-gcs --lib -- --ignored --nocapture jacobian_bench`
-    /// A ~thousand-parameter sketch: analytic assembly vs finite-difference
-    /// build, single pass each.
-    #[test]
-    #[ignore]
-    fn jacobian_bench_thousand_params() {
-        // 500 points chained by distance constraints: 1000 params, 499
-        // constraints (+1 fixed point).
-        let n = 500usize;
-        let mut sk = Sketch::new();
-        for i in 0..n {
-            sk.add_point(i as f64, 0.0);
-        }
-        sk.add_constraint(Constraint::fix_point(PointRef::Point(0), 0.0, 0.0));
-        for i in 0..n - 1 {
-            sk.add_constraint(Constraint::point_distance(
-                PointRef::Point(i),
-                PointRef::Point(i + 1),
-                1.0,
-            ));
-        }
-
-        let t0 = Instant::now();
-        let d = sk.diagnose(); // one analytic Jacobian + QR
-        let analytic_us = t0.elapsed().as_secs_f64() * 1e6;
-        println!(
-            "analytic (diagnose, incl. QR): {analytic_us:.0} µs, dof {}",
-            d.dof
-        );
-
-        // Same-size finite-difference build (the pre-M2 path): one pass =
-        // 2 × n_free full residual evaluations. Both builders are timed
-        // ALONE — the QR / normal-equations cost is algorithmic (dense at
-        // this size; M3's decomposition targets it), not Jacobian-build
-        // cost.
-        use crate::entity::{Entity, EntityKind};
-        use crate::numerics::numerical_jacobian_into;
-        use crate::solver::analytic_jacobian;
-        let entities: Vec<Entity> = (0..n)
-            .map(|i| Entity::new(EntityKind::Point, i * 2))
-            .collect();
-        let mut constraints = vec![Constraint::fix_point(PointRef::Point(0), 0.0, 0.0)];
-        for i in 0..n - 1 {
-            constraints.push(Constraint::point_distance(
-                PointRef::Point(i),
-                PointRef::Point(i + 1),
-                1.0,
-            ));
-        }
-        let n_eq: usize = constraints.iter().map(|c| c.equation_count()).sum();
-        let free: Vec<usize> = (0..n * 2).collect();
-        let col_of: std::collections::HashMap<usize, usize> =
-            free.iter().enumerate().map(|(c, &p)| (p, c)).collect();
-        let mut ja = vec![vec![0.0_f64; free.len()]; n_eq];
-        let params: Vec<f64> = (0..n).flat_map(|i| [i as f64, 0.0]).collect();
-        let t0 = Instant::now();
-        analytic_jacobian(&params, &col_of, &entities, &constraints, &mut ja);
-        let analytic_us = t0.elapsed().as_secs_f64() * 1e6;
-        println!("analytic assembly:                {analytic_us:.0} µs");
-
-        let mut eval = |p: &[f64], out: &mut [f64]| {
-            let v = crate::solver::eval_residuals(p, &entities, &constraints, n_eq);
-            out.copy_from_slice(&v);
-        };
-        let mut jfd = vec![vec![0.0_f64; free.len()]; n_eq];
-        let t1 = Instant::now();
-        numerical_jacobian_into(&params, &free, n_eq, &mut eval, &mut jfd);
-        let fd_us = t1.elapsed().as_secs_f64() * 1e6;
-        println!("finite differences (same size):   {fd_us:.0} µs");
-        println!("build speedup: {:.1}×", fd_us / analytic_us.max(1e-9));
     }
 }
 

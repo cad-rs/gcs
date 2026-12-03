@@ -951,7 +951,6 @@ impl SpaceSketch {
             &self.params,
             &self.fixed,
             &eqs.gauge(),
-            self.diagnose(),
             crate::status::Entities {
                 witness: None,
                 removed: &removed,

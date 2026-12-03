@@ -87,7 +87,7 @@ use std::cell::RefCell;
 use crate::branch;
 use crate::cholesky::Symbolic;
 use crate::entity::PointRef;
-use crate::numerics::{CoreOptions, SolveStatus};
+use crate::numerics::{dot, CoreOptions, SolveStatus};
 use crate::system::{self, Equations, HandleMap, Plans, SparseRow};
 
 /// How many predictor–corrector pairs one frame may walk. A cursor that
@@ -603,10 +603,6 @@ pub(crate) fn frame<E: Equations + ?Sized>(
         tracking_error,
         reached: tracking_error <= track_tol,
     }
-}
-
-fn dot(a: &[f64], b: &[f64]) -> f64 {
-    a.iter().zip(b).map(|(x, y)| x * y).sum()
 }
 
 /// One singular direction of a handle map.

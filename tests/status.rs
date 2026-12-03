@@ -370,3 +370,39 @@ fn a_redundancy_in_each_of_many_joined_rectangles_is_found_in_each() {
         );
     }
 }
+
+/// Two nearly parallel rows and a third that tells them apart by five parts in
+/// a million: the relation between them has too little of the third one in
+/// it to say whether it could go, and the rank without it decides. All three
+/// could: the two others hold the point between them.
+#[test]
+fn a_constraint_that_hardly_takes_part_in_a_redundancy_is_still_found() {
+    let mut sk = Sketch::new();
+    let origin = sk.add_point(0.0, 0.0);
+    sk.fix_entity(origin);
+    let steep = sk.add_line(1.0, -2.0, 1.0 - 2.0e-5, 2.0);
+    sk.fix_entity(steep);
+    let p = sk.add_point(1.0 - 1.25e-5, 0.5);
+    let (p1, p2) = (PointRef::Point(p), PointRef::Point(origin));
+    let on = sk.add_constraint(PointOnLine {
+        point: p1,
+        line: steep,
+    });
+    let x = sk.add_constraint(DistanceX {
+        p1,
+        p2,
+        distance: 1.0 - 1.25e-5,
+    });
+    let y = sk.add_constraint(DistanceY {
+        p1,
+        p2,
+        distance: 0.5,
+    });
+    assert!(sk.solve().converged);
+    let status = sk.status();
+    assert_eq!(
+        status.constraints_in(ConstraintStatus::Redundant),
+        vec![on, x, y],
+        "{status:?}"
+    );
+}

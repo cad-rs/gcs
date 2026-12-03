@@ -25,7 +25,6 @@ use crate::diagnosis::RANK_REL_TOL;
 use crate::entity::Entity;
 use crate::solver::SketchEquations;
 use crate::system::{self, Equations};
-use std::collections::HashMap;
 
 /// Marks every parameter that can move at the current configuration.
 ///
@@ -59,11 +58,6 @@ pub(crate) fn mobility_of<E: Equations + ?Sized>(
     }
 
     for group in system::components(eqs, params) {
-        let n_eq = system::equation_total(eqs, &group);
-        if n_eq == 0 {
-            continue;
-        }
-
         // Touched free parameters of this component, in ascending index
         // order (the Jacobian touch set includes structural zeros).
         let mut touched = system::touched_params(eqs, &group, params);
@@ -72,13 +66,7 @@ pub(crate) fn mobility_of<E: Equations + ?Sized>(
             continue;
         }
 
-        let col_of: HashMap<usize, usize> = touched
-            .iter()
-            .enumerate()
-            .map(|(col, &param)| (param, col))
-            .collect();
-        let mut jacobian = vec![vec![0.0_f64; touched.len()]; n_eq];
-        system::analytic_jacobian(eqs, &group, params, &col_of, &mut jacobian);
+        let jacobian = system::dense_jacobian(eqs, &group, params, &touched);
 
         // Convert to sparse representation: each row stores only non-zero
         // entries as (column, value) pairs.

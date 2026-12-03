@@ -111,7 +111,6 @@ pub fn status(
     let params = pack(positions, rots);
     let fixed = system.held_columns();
     let eqs = RigidEquations::new(system);
-    let diagnosis = system::diagnose(&eqs, &params, &fixed, &NoGauge);
     let movable = crate::status::movable_entities(
         &eqs,
         &params,
@@ -130,7 +129,6 @@ pub fn status(
         &params,
         &fixed,
         &NoGauge,
-        diagnosis,
         crate::status::Entities {
             witness: None,
             removed: &removed,

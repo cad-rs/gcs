@@ -204,34 +204,6 @@ impl Equations for SpaceEquations<'_> {
     }
 }
 
-/// Evaluate the stacked residual vector of `constraints` at `params`.
-#[cfg(test)]
-pub(crate) fn eval_residuals(
-    params: &[f64],
-    entities: &[SpaceEntity],
-    constraints: &[SpaceConstraint],
-    n_eq: usize,
-) -> Vec<f64> {
-    let eqs = SpaceEquations::new(entities, constraints);
-    let f = system::eval_residuals(&eqs, &system::all_indices(&eqs), params);
-    debug_assert_eq!(f.len(), n_eq);
-    f
-}
-
-/// Assemble the analytic Jacobian (m equations × the columns of `col_of`).
-/// `out` arrives zeroed.
-#[cfg(test)]
-pub(crate) fn analytic_jacobian(
-    params: &[f64],
-    col_of: &std::collections::HashMap<usize, usize>,
-    entities: &[SpaceEntity],
-    constraints: &[SpaceConstraint],
-    out: &mut [Vec<f64>],
-) {
-    let eqs = SpaceEquations::new(entities, constraints);
-    system::analytic_jacobian(&eqs, &system::all_indices(&eqs), params, col_of, out);
-}
-
 /// The plane gauge fix: rescale `(nx, ny, nz, d)` to a unit normal (scaling
 /// the offset with it).
 ///
@@ -530,7 +502,6 @@ mod tests {
     use super::*;
     use crate::space3d::constraint::SpaceConstraint;
     use crate::space3d::entity::{SpaceEntity, SpaceEntityKind, SpacePointRef};
-    use std::collections::HashMap;
 
     #[test]
     fn fixed_point_3d() {
@@ -778,58 +749,6 @@ mod tests {
             params[5].abs() < 1e-7,
             "z direction should be zero, got {}",
             params[5]
-        );
-    }
-
-    /// 3D-0 acceptance measurement (ignored by default; run explicitly):
-    /// `cargo test -p rcad-gcs --lib -- --ignored --nocapture analytic_jacobian_assembly_bench`
-    /// Analytic assembly vs a finite-difference build at ~1500 parameters.
-    #[test]
-    #[ignore]
-    fn analytic_jacobian_assembly_bench() {
-        use std::time::Instant;
-
-        let n = 500usize;
-        let entities: Vec<SpaceEntity> = (0..n)
-            .map(|i| SpaceEntity::new(SpaceEntityKind::SpacePoint, i * 3))
-            .collect();
-        let mut constraints = vec![SpaceConstraint::fix_point(0usize, 0.0, 0.0, 0.0)];
-        for i in 0..n - 1 {
-            constraints.push(SpaceConstraint::point_distance(i, i + 1, 1.0));
-        }
-        let params: Vec<f64> = (0..n)
-            .flat_map(|i| [i as f64, (i % 7) as f64 * 0.1, 0.0_f64])
-            .collect();
-        let n_eq: usize = constraints.iter().map(|c| c.equation_count()).sum();
-        let free: Vec<usize> = (0..params.len()).collect();
-        let col_of: HashMap<usize, usize> = free.iter().enumerate().map(|(c, &p)| (p, c)).collect();
-
-        let mut ja = vec![vec![0.0_f64; free.len()]; n_eq];
-        let t0 = Instant::now();
-        analytic_jacobian(&params, &col_of, &entities, &constraints, &mut ja);
-        let analytic_us = t0.elapsed().as_secs_f64() * 1e6;
-
-        let mut eval = |p: &[f64], out: &mut [f64]| {
-            let v = eval_residuals(p, &entities, &constraints, n_eq);
-            out.copy_from_slice(&v);
-        };
-        let mut jfd = vec![vec![0.0_f64; free.len()]; n_eq];
-        let t1 = Instant::now();
-        crate::numerics::numerical_jacobian_into(&params, &free, n_eq, &mut eval, &mut jfd);
-        let fd_us = t1.elapsed().as_secs_f64() * 1e6;
-
-        let max_err = ja
-            .iter()
-            .zip(jfd.iter())
-            .flat_map(|(a, b)| a.iter().zip(b.iter()))
-            .map(|(x, y)| (x - y).abs())
-            .fold(0.0_f64, f64::max);
-        println!("params: {n_eq} equations x {} free", free.len());
-        println!("analytic assembly: {analytic_us:.0} us");
-        println!("finite differences: {fd_us:.0} us");
-        println!(
-            "speedup: {:.1}x, max |analytic - fd| = {max_err:.2e}",
-            fd_us / analytic_us
         );
     }
 

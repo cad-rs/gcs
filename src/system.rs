@@ -485,34 +485,6 @@ fn jacobian_rows<'s, E: Equations + ?Sized>(
     rows
 }
 
-/// Assemble the dense Jacobian (equations of `indices` × the columns of
-/// `col_of`) from the per-constraint sparse rows. Parameters without a
-/// column (those held by the fixed mask) are dropped. `out` arrives zeroed.
-pub(crate) fn analytic_jacobian<E: Equations + ?Sized>(
-    eqs: &E,
-    indices: &[usize],
-    params: &[f64],
-    col_of: &HashMap<usize, usize>,
-    out: &mut [Vec<f64>],
-) {
-    let mut rows: Vec<SparseRow> = Vec::new();
-    let mut row = 0;
-    for &i in indices {
-        let count = eqs.equation_count(i);
-        rows.clear();
-        rows.resize_with(count, Vec::new);
-        eqs.jacobian(i, params, &mut rows);
-        for (k, entries) in rows.iter().enumerate() {
-            for &(param, v) in entries {
-                if let Some(&col) = col_of.get(&param) {
-                    out[row + k][col] += v;
-                }
-            }
-        }
-        row += count;
-    }
-}
-
 /// Per equation of the constraints `indices`, the size of the numbers it is
 /// computed from: `Σ|∂f/∂q|·|q|` over every column the equation touches,
 /// held or free. One rounding of those numbers moves the residual by about
@@ -523,20 +495,16 @@ pub(crate) fn row_magnitudes<E: Equations + ?Sized>(
     params: &[f64],
     out: &mut [f64],
 ) {
-    let mut rows: Vec<SparseRow> = Vec::new();
+    let mut scratch: Vec<SparseRow> = Vec::new();
     let mut row = 0;
     for &i in indices {
-        let count = eqs.equation_count(i);
-        rows.clear();
-        rows.resize_with(count, Vec::new);
-        eqs.jacobian(i, params, &mut rows);
-        for (k, entries) in rows.iter().enumerate() {
-            out[row + k] = entries
+        for entries in jacobian_rows(eqs, i, params, &mut scratch) {
+            out[row] = entries
                 .iter()
                 .map(|&(column, v)| v.abs() * eqs.column_magnitude(column, params))
                 .sum();
+            row += 1;
         }
-        row += count;
     }
 }
 
@@ -550,12 +518,8 @@ pub(crate) fn touched_params<E: Equations + ?Sized>(
     let mut touched: Vec<usize> = Vec::new();
     let mut scratch: Vec<SparseRow> = Vec::new();
     for &i in indices {
-        scratch.clear();
-        scratch.resize_with(eqs.equation_count(i), Vec::new);
-        eqs.jacobian(i, params, &mut scratch);
-        for row in &scratch {
-            touched.extend(row.iter().map(|&(p, _)| p));
-        }
+        let rows = jacobian_rows(eqs, i, params, &mut scratch);
+        touched.extend(rows.iter().flatten().map(|&(p, _)| p));
     }
     touched.sort_unstable();
     touched.dedup();
@@ -582,86 +546,82 @@ pub(crate) fn components_of<E: Equations + ?Sized>(
     indices: &[usize],
     params: &[f64],
 ) -> Vec<Vec<usize>> {
-    // Union-find over columns.
-    let mut parent: Vec<usize> = (0..eqs.column_count(params)).collect();
-    fn find(parent: &mut [usize], x: usize) -> usize {
-        let mut root = x;
-        while parent[root] != root {
-            root = parent[root];
+    let mut partition = Partition::new(eqs.column_count(params));
+    let mut scratch: Vec<SparseRow> = Vec::new();
+    for &i in indices {
+        // A constraint with no equations (suppressed or removed) is not part
+        // of the system: it gets no group.
+        if eqs.equation_count(i) > 0 {
+            let rows = jacobian_rows(eqs, i, params, &mut scratch);
+            partition.add(i, rows.iter().flatten().map(|&(p, _)| p));
         }
-        let mut cur = x;
-        while parent[cur] != root {
-            let next = parent[cur];
-            parent[cur] = root;
-            cur = next;
+    }
+    partition.groups()
+}
+
+/// Items grouped by the nodes they share, directly or through other items
+/// (union–find over the nodes).
+pub(crate) struct Partition {
+    parent: Vec<usize>,
+    /// Every item with the first of its nodes.
+    items: Vec<(usize, Option<usize>)>,
+}
+
+impl Partition {
+    /// No items yet, over the nodes `0..nodes`.
+    pub(crate) fn new(nodes: usize) -> Self {
+        Self {
+            parent: (0..nodes).collect(),
+            items: Vec::new(),
+        }
+    }
+
+    fn root(&mut self, node: usize) -> usize {
+        let mut root = node;
+        while self.parent[root] != root {
+            root = self.parent[root];
+        }
+        let mut at = node;
+        while self.parent[at] != root {
+            at = std::mem::replace(&mut self.parent[at], root);
         }
         root
     }
-    fn union(parent: &mut [usize], a: usize, b: usize) {
-        let ra = find(parent, a);
-        let rb = find(parent, b);
-        if ra != rb {
-            parent[ra] = rb;
+
+    /// Add `item`, which joins `nodes`.
+    pub(crate) fn add(&mut self, item: usize, nodes: impl IntoIterator<Item = usize>) {
+        let mut nodes = nodes.into_iter();
+        let first = nodes.next();
+        if let Some(first) = first {
+            for node in nodes {
+                let (a, b) = (self.root(first), self.root(node));
+                self.parent[a] = b;
+            }
         }
+        self.items.push((item, first));
     }
 
-    // Pass 1: every constraint unions the parameters it touches. Its first
-    // touched parameter is remembered for the grouping pass.
-    let mut first_param: Vec<Option<usize>> = Vec::with_capacity(indices.len());
-    let mut scratch: Vec<SparseRow> = Vec::new();
-    for &i in indices {
-        scratch.clear();
-        scratch.resize_with(eqs.equation_count(i), Vec::new);
-        eqs.jacobian(i, params, &mut scratch);
-        let mut first: Option<usize> = None;
-        for row in &scratch {
-            for &(p, _) in row {
-                if let Some(f) = first {
-                    union(&mut parent, f, p);
-                } else {
-                    first = Some(p);
-                }
+    /// The groups, and the items in each, in the order the items were added;
+    /// an item without nodes is a group of its own.
+    ///
+    /// Items are placed by the final roots: placed as they are added, the
+    /// earlier ones would go by stale roots when a later item joins two
+    /// established groups.
+    pub(crate) fn groups(mut self) -> Vec<Vec<usize>> {
+        let mut groups: Vec<Vec<usize>> = Vec::new();
+        let mut group_of: HashMap<usize, usize> = HashMap::new();
+        for (item, first) in std::mem::take(&mut self.items) {
+            let place = match first {
+                Some(node) => *group_of.entry(self.root(node)).or_insert(groups.len()),
+                None => groups.len(),
+            };
+            if place == groups.len() {
+                groups.push(Vec::new());
             }
+            groups[place].push(item);
         }
-        first_param.push(first);
+        groups
     }
-
-    // Pass 2: group constraints by the FINAL root of their first touched
-    // parameter. Grouping during pass 1 would key earlier constraints by
-    // stale roots when a later constraint merges two established groups
-    // (regression-tested).
-    let mut order: Vec<usize> = Vec::new();
-    let mut by_root: HashMap<usize, Vec<usize>> = HashMap::new();
-    for (&index, first) in indices.iter().zip(first_param) {
-        // A constraint with no equations (suppressed or removed) is not part
-        // of the system: it gets no group.
-        if eqs.equation_count(index) == 0 {
-            continue;
-        }
-        match first {
-            Some(param) => {
-                let root = find(&mut parent, param);
-                by_root
-                    .entry(root)
-                    .or_insert_with(|| {
-                        order.push(root);
-                        Vec::new()
-                    })
-                    .push(index);
-            }
-            // A constraint touching no parameters has no equations to
-            // satisfy through the solver; it forms its own (trivial) group
-            // so indices are never dropped.
-            None => {
-                order.push(usize::MAX - index);
-                by_root.insert(usize::MAX - index, vec![index]);
-            }
-        }
-    }
-    order
-        .into_iter()
-        .filter_map(|root| by_root.remove(&root))
-        .collect()
 }
 
 /// Solve the selected connected components (`only` holds ordinals into
@@ -1873,155 +1833,369 @@ pub(crate) trait Gauge {
     fn soft_directions(&self, _params: &[f64], _fixed: &[bool]) -> Vec<SparseRow> {
         Vec::new()
     }
-
-    /// Whether every storage parameter is a physical freedom (no gauge at
-    /// all): tests in the stored parameters then mean what they say.
-    fn is_trivial(&self) -> bool {
-        false
-    }
 }
 
 /// Every storage parameter is a physical freedom.
 pub(crate) struct NoGauge;
 
-impl Gauge for NoGauge {
-    fn is_trivial(&self) -> bool {
-        true
-    }
-}
+impl Gauge for NoGauge {}
 
 /// Rank-revealing diagnosis of the constraints at `params`.
 ///
 /// Per connected component, the transposed Jacobian over the free
 /// parameters is factored by a column-pivoted Householder QR: the pivot
 /// columns are the independent constraint rows, and each remaining
-/// (dependent) row is classified by whether its residual agrees with the
-/// least-squares step of the independent rows — redundant, partially
-/// redundant, or conflicting. Dependencies can only occur inside a
-/// component, so the per-component analysis is equivalent to a global one.
-/// See [`crate::diagnosis`] for the vocabulary.
+/// (dependent) row is classified by whether its residual is the combination
+/// of theirs that the row itself is — redundant, partially redundant, or
+/// conflicting. Dependencies can only occur inside a component, so the
+/// per-component analysis is equivalent to a global one. See
+/// [`crate::diagnosis`] for the vocabulary.
 pub(crate) fn diagnose<E, G>(eqs: &E, params: &[f64], fixed: &[bool], gauge: &G) -> Diagnosis
 where
     E: Equations + ?Sized,
     G: Gauge + ?Sized,
 {
-    // Free columns: the fixed mask is indexed by column.
-    let free_total = fixed.iter().filter(|held| !**held).count();
-    let all = all_indices(eqs);
-    let n_eq = equation_total(eqs, &all);
+    diagnose_of(eqs, &all_indices(eqs), params, fixed, gauge, |_, _| {})
+}
 
-    let removed = gauge.removed_dimensions(params, fixed);
+/// [`diagnose`] of the constraints `indices` alone, as if there were no
+/// others. `look` is shown every component and its constraints.
+pub(crate) fn diagnose_of<E, G>(
+    eqs: &E,
+    indices: &[usize],
+    params: &[f64],
+    fixed: &[bool],
+    gauge: &G,
+    mut look: impl FnMut(&Component, &[usize]),
+) -> Diagnosis
+where
+    E: Equations + ?Sized,
+    G: Gauge + ?Sized,
+{
     // Soft gauge directions; how many of them stay unpinned is settled per
-    // component below.
+    // component, and one that no component touches is unpinned by definition.
     let soft = gauge.soft_directions(params, fixed);
     let mut soft_seen = vec![false; soft.len()];
     let mut soft_free = 0usize;
-
-    if n_eq == 0 {
-        return Diagnosis {
-            dof: free_total as i64 - removed as i64 - soft.len() as i64,
-            ..Default::default()
-        };
-    }
-
-    // Global residuals once; per-component slices below.
-    let f = eval_residuals(eqs, &all, params);
-    // Row offset of each constraint in the stacked residual vector.
-    let mut row_of: Vec<usize> = Vec::with_capacity(all.len());
-    let mut acc = 0usize;
-    for &i in &all {
-        row_of.push(acc);
-        acc += eqs.equation_count(i);
-    }
-
     let mut d = Diagnosis::default();
-    // True DOF = free_total − Σ rank_c: parameters claimed by no component
-    // are unconstrained and count fully (e.g. an entity whose only
-    // constraint pins one endpoint).
-    let mut total_rank = 0i64;
-
-    for group in &components(eqs, params) {
-        let n_eq_c = equation_total(eqs, group);
-        // Local residual slice, in component row order.
-        let mut f_c = Vec::with_capacity(n_eq_c);
-        for &gi in group {
-            f_c.extend_from_slice(&f[row_of[gi]..row_of[gi] + eqs.equation_count(gi)]);
-        }
-        let part = diagnose_component(
-            eqs,
-            params,
-            fixed,
-            gauge,
-            group,
-            f_c,
-            &soft,
-            &mut soft_seen,
-            false,
-        );
-        total_rank += part.rank as i64;
+    for group in &components_of(eqs, indices, params) {
+        let component = Component::of(eqs, group, params, fixed, gauge);
+        let part = component.diagnose(&soft, &mut soft_seen);
+        look(&component, group);
+        d.rank += component.rank;
         soft_free += part.soft_unpinned;
         d.conflicting.extend(part.conflicting);
         d.redundant.extend(part.redundant);
         d.partially_redundant.extend(part.partially_redundant);
         d.dependency_groups.extend(part.dependency_groups);
     }
-
-    // Soft gauge directions no component touches are unpinned by definition.
     soft_free += soft_seen.iter().filter(|seen| !**seen).count();
-    d.rank = total_rank.max(0) as usize;
-    d.dof = free_total as i64 - removed as i64 - soft_free as i64 - total_rank;
+    // Free columns (the fixed mask is indexed by column) less Σ rank_c:
+    // parameters claimed by no component are unconstrained and count fully
+    // (e.g. an entity whose only constraint pins one endpoint).
+    let free = fixed.iter().filter(|held| !**held).count();
+    let removed = gauge.removed_dimensions(params, fixed);
+    d.dof = free as i64 - removed as i64 - soft_free as i64 - d.rank as i64;
     d
 }
 
-/// What [`diagnose`] finds in one component, and — when asked to keep it —
-/// what it takes to test one more constraint against the component
-/// without factoring it again ([`RowBasis`]).
+/// What [`diagnose`] finds in one component.
 pub(crate) struct ComponentDiagnosis {
-    pub(crate) rank: usize,
     /// Soft gauge directions the component touches and does not pin.
     pub(crate) soft_unpinned: usize,
     pub(crate) conflicting: Vec<usize>,
     pub(crate) redundant: Vec<usize>,
     pub(crate) partially_redundant: Vec<usize>,
     pub(crate) dependency_groups: Vec<Vec<usize>>,
-    /// Kept only on request, and only for a component with free columns
-    /// and a non-zero rank (the others are classified by their residuals
-    /// alone).
-    pub(crate) basis: Option<RowBasis>,
+    /// Per dependent row, how far its residual is from agreeing with those
+    /// of the independent ones (none for a component nothing can move in).
+    pub(crate) misses: Vec<f64>,
 }
 
-/// The row space of a component's equilibrated Jacobian, as the diagnosis
-/// saw it.
-pub(crate) struct RowBasis {
-    /// The free parameters the component's rows list.
+/// The equations of one connected component, as the diagnosis takes them:
+/// each a row over the effective free directions, divided by its largest
+/// entry so that a distance in mm and an angle in radians contribute alike
+/// to the rank, and the rank-revealing factor of those rows.
+pub(crate) struct Component {
+    /// The free parameters the rows list, ascending.
+    touched: Vec<usize>,
+    /// The Jacobian over `touched`, as the equations state it.
+    raw: Vec<Vec<f64>>,
+    /// The effective free directions (hard gauge is left out of them), as
+    /// combinations of positions in `touched`; `None` when they are the
+    /// parameters themselves.
+    effective: Option<Vec<SparseRow>>,
+    /// The constraint of every row.
+    owner: Vec<usize>,
+    rows: Vec<Vec<f64>>,
+    /// The residual of every row, divided as the row is.
+    f: Vec<f64>,
+    /// What the thresholds on residuals are relative to, unless a residual
+    /// is larger: the unit the equations are measured in (one, or the size
+    /// of a component smaller than one; see [`equation_unit`]). With one for
+    /// every component, a contradiction of 0.2% on a triangle 1e-6 across
+    /// read as partially redundant.
+    unit: f64,
+    /// What [`householder_qr_column_pivoting`] leaves of the rows, taken as
+    /// columns, and the row at each of its positions: the independent ones
+    /// first, `rank` of them.
+    factor: Vec<Vec<f64>>,
+    pivots: Vec<usize>,
+    pub(crate) rank: usize,
+}
+
+impl Component {
+    pub(crate) fn of<E, G>(
+        eqs: &E,
+        group: &[usize],
+        params: &[f64],
+        fixed: &[bool],
+        gauge: &G,
+    ) -> Self
+    where
+        E: Equations + ?Sized,
+        G: Gauge + ?Sized,
+    {
+        let mut touched = touched_params(eqs, group, params);
+        touched.retain(|&p| !fixed[p]);
+        let raw = dense_jacobian(eqs, group, params, &touched);
+        let effective = gauge.effective_columns(params, fixed, &touched);
+        let mut rows = match &effective {
+            None => raw.clone(),
+            Some(columns) => over_columns(&raw, columns),
+        };
+        let mut f = eval_residuals(eqs, group, params);
+        for (row, fi) in rows.iter_mut().zip(&mut f) {
+            let largest = numerics::equilibrate(row);
+            if largest > 0.0 {
+                *fi /= largest;
+            }
+        }
+        let n_cols = rows.first().map_or(0, Vec::len);
+        let mut factor: Vec<Vec<f64>> = (0..n_cols)
+            .map(|c| rows.iter().map(|row| row[c]).collect())
+            .collect();
+        let (pivots, rank) = householder_qr_column_pivoting(&mut factor, RANK_REL_TOL);
+        let owner = group
+            .iter()
+            .flat_map(|&c| std::iter::repeat_n(c, eqs.equation_count(c)))
+            .collect();
+        Self {
+            touched,
+            raw,
+            effective,
+            owner,
+            rows,
+            f,
+            unit: equation_unit(eqs.length_scale(group, params)),
+            factor,
+            pivots,
+            rank,
+        }
+    }
+
+    /// The independent rows, in the order of the factor.
+    fn independent(&self) -> &[usize] {
+        &self.pivots[..self.rank]
+    }
+
+    /// Per dependent row, in the order of the equations: the row, and the
+    /// coefficients `y` over the independent ones that make it, read off the
+    /// factor.
+    fn dependent(&self) -> Vec<(usize, Vec<f64>)> {
+        let mut places: Vec<usize> = (self.rank..self.pivots.len()).collect();
+        places.sort_unstable_by_key(|&at| self.pivots[at]);
+        places
+            .into_iter()
+            .map(|at| {
+                let y = numerics::pivoted_coefficients(&self.factor, self.rank, at);
+                (self.pivots[at], y)
+            })
+            .collect()
+    }
+
+    /// What is left of row `dep` without its part `y[k]` in every independent
+    /// row `k` that `counts` admits; its largest entry.
+    fn left_of(&self, dep: usize, y: &[f64], counts: impl Fn(usize) -> bool) -> f64 {
+        let mut left = self.rows[dep].clone();
+        for (k, &row) in self.independent().iter().enumerate() {
+            if counts(k) {
+                for (l, v) in left.iter_mut().zip(&self.rows[row]) {
+                    *l -= y[k] * v;
+                }
+            }
+        }
+        numerics::largest(&left)
+    }
+
+    /// The size of the smallest pivot of the independent rows next to the
+    /// largest row: how well they are conditioned.
+    fn smallest_pivot(&self) -> f64 {
+        let smallest = (0..self.rank)
+            .map(|k| self.factor[k][k].abs())
+            .fold(f64::INFINITY, f64::min);
+        smallest / self.largest_row()
+    }
+
+    fn largest_row(&self) -> f64 {
+        self.rows
+            .iter()
+            .map(|row| numerics::norm(row))
+            .fold(0.0_f64, f64::max)
+    }
+
+    /// `soft` are the soft gauge directions, of which those the component
+    /// touches are flagged in `soft_seen`.
+    pub(crate) fn diagnose(
+        &self,
+        soft: &[SparseRow],
+        soft_seen: &mut [bool],
+    ) -> ComponentDiagnosis {
+        let mut part = ComponentDiagnosis {
+            soft_unpinned: unpinned_gauge_dims(&self.raw, &self.touched, soft, soft_seen),
+            conflicting: Vec::new(),
+            redundant: Vec::new(),
+            partially_redundant: Vec::new(),
+            dependency_groups: Vec::new(),
+            misses: Vec::new(),
+        };
+        let scale = self.f.iter().fold(self.unit, |m, v| m.max(v.abs()));
+        if self.factor.is_empty() {
+            // Nothing here can move: any unsatisfied residual is a genuine
+            // conflict.
+            let unmet = (self.f.iter().zip(&self.owner))
+                .filter(|(fi, _)| fi.abs() > CONSIST_TOL * scale)
+                .map(|(_, &c)| c);
+            part.conflicting.extend(unmet);
+            return part;
+        }
+        if self.rank == 0 {
+            return part;
+        }
+        for (dep, y) in self.dependent() {
+            // The dependency group: the coefficient support is the whole
+            // mutually-dependent row group, invariant to pivot tie-breaking.
+            // Self-verification: the reported group must be a REAL relation —
+            // take the support out of the dependent row and reject the group
+            // when what is left is not at roundoff (an ill-conditioned basis
+            // must never surface a fake group).
+            let max_c = y.iter().fold(1.0_f64, |m, v| m.max(v.abs()));
+            let in_support = |k: usize| y[k].abs() > 1.0e-6 * max_c;
+            let size = numerics::largest(&self.rows[dep]).max(1.0);
+            if le(self.left_of(dep, &y, in_support), 1.0e-9 * size) {
+                let independent = self.independent().iter().enumerate();
+                let mut group: Vec<usize> = independent
+                    .filter(|&(k, _)| in_support(k))
+                    .map(|(_, &row)| self.owner[row])
+                    .chain(std::iter::once(self.owner[dep]))
+                    .collect();
+                group.sort_unstable();
+                group.dedup();
+                if group.len() > 1 && !part.dependency_groups.contains(&group) {
+                    part.dependency_groups.push(group);
+                }
+            }
+
+            // Whether it agrees: where the independent rows are met, a
+            // dependent one is met too exactly when its residual is the same
+            // combination of theirs. How far it is from that, to first order
+            // in the geometry:
+            let drive: f64 = (self.independent().iter().zip(&y))
+                .map(|(&row, yk)| yk * self.f[row])
+                .sum();
+            let miss = (self.f[dep] - drive).abs();
+            let list = if miss <= CONSIST_TOL * scale {
+                &mut part.redundant
+            } else if miss <= PARTIAL_TOL * scale {
+                &mut part.partially_redundant
+            } else {
+                &mut part.conflicting
+            };
+            if !list.contains(&self.owner[dep]) {
+                list.push(self.owner[dep]);
+            }
+            part.misses.push(miss);
+        }
+        part
+    }
+
+    /// Which of its constraints, `group`, could go without the rank falling;
+    /// `None` when no row depends on others, and so none could.
+    pub(crate) fn spare(&self, group: &[usize]) -> Option<Spare> {
+        let dependent = self.dependent();
+        if dependent.is_empty() {
+            return None;
+        }
+        let mut relations: Vec<Vec<f64>> = Vec::new();
+        let mut error = 0.0_f64;
+        for (dep, y) in dependent {
+            error = error.max(self.left_of(dep, &y, |_| true));
+            let mut relation = vec![0.0_f64; self.rows.len()];
+            relation[dep] = 1.0;
+            for (&row, yk) in self.independent().iter().zip(&y) {
+                relation[row] = -yk;
+            }
+            relations.push(relation);
+        }
+        // The error of a coefficient is that of its combination over the
+        // smallest pivot of the rows combined.
+        let known = self.rank == 0 || le(error, 0.1 * NOT_SPANNED * self.smallest_pivot());
+        Some(Spare {
+            group: group.to_vec(),
+            rank: self.rank,
+            owner: self.owner.clone(),
+            zero: known.then(|| numerics::orthonormal(relations)),
+        })
+    }
+
+    /// What it takes to test one more constraint against the component
+    /// without factoring it again; `None` when it has no row space (nothing
+    /// in it can move, or no equation asks for a motion).
+    pub(crate) fn into_row_space(self) -> Option<RowSpace> {
+        if self.rank == 0 {
+            return None;
+        }
+        // The shortest step that takes the independent rows to zero.
+        let f: Vec<f64> = self.independent().iter().map(|&row| self.f[row]).collect();
+        let weights = numerics::pivoted_weights(&self.factor, self.rank, &f);
+        let mut z = vec![0.0_f64; self.factor.len()];
+        for (&row, w) in self.independent().iter().zip(weights) {
+            for (z, v) in z.iter_mut().zip(&self.rows[row]) {
+                *z += w * v;
+            }
+        }
+        let independent = self.independent().iter().map(|&row| self.rows[row].clone());
+        Some(RowSpace {
+            q: numerics::orthonormal(independent.collect()),
+            largest_row: self.largest_row(),
+            smallest_pivot: self.smallest_pivot(),
+            z,
+            f_max: numerics::largest(&self.f),
+            columns: to_parameters(self.effective, &self.touched),
+            touched: self.touched,
+            raw: self.raw,
+        })
+    }
+}
+
+/// The row space of a [`Component`].
+pub(crate) struct RowSpace {
+    /// The free parameters the rows list, ascending, and the Jacobian over
+    /// them as the equations state it.
     pub(crate) touched: Vec<usize>,
-    /// The effective columns, as combinations of global parameters.
+    pub(crate) raw: Vec<Vec<f64>>,
+    /// The effective free directions, as combinations of parameters.
     pub(crate) columns: Vec<SparseRow>,
-    /// An orthonormal basis of the span of the independent rows, over
-    /// `columns`.
+    /// An orthonormal basis of the span of the rows, over `columns`.
     pub(crate) q: Vec<Vec<f64>>,
-    /// The largest norm of an equilibrated row (the QR's yardstick).
-    pub(crate) max0: f64,
-    /// The smallest pivot of the independent rows relative to `max0`
-    /// (how well they are conditioned).
-    pub(crate) min_pivot: f64,
-    /// The least-squares step of the independent rows.
+    /// The norm of the largest row (the factor's yardstick).
+    pub(crate) largest_row: f64,
+    /// See [`Component::smallest_pivot`].
+    pub(crate) smallest_pivot: f64,
+    /// The shortest step that takes the independent rows to zero.
     pub(crate) z: Vec<f64>,
-    /// Per dependent row: its constraint and how far it is from that step,
-    /// `|f + j·z|`.
-    pub(crate) dependent: Vec<(usize, f64)>,
-    /// The largest equilibrated residual.
+    /// The largest residual, in the units of the rows.
     pub(crate) f_max: f64,
-    /// The raw Jacobian rows, over global parameters (for the soft gauge
-    /// count).
-    pub(crate) j_raw: Vec<SparseRow>,
-    /// The constraint of every equation of the component, in order.
-    pub(crate) row_constraint: Vec<usize>,
-    /// Per dependent row, the combination of all rows that is zero: one at
-    /// the row itself, and minus its coefficients at the independent ones.
-    pub(crate) relations: Vec<Vec<f64>>,
-    /// How far from zero the worst of those combinations is.
-    pub(crate) relation_error: f64,
 }
 
 /// Which constraints of a component could go without lowering its rank,
@@ -2035,10 +2209,14 @@ pub(crate) struct RowBasis {
 /// taking each out in turn and factoring the rest costs as many as there
 /// are constraints in question.
 pub(crate) struct Spare {
+    /// The constraints of the component, and its rank.
+    pub(crate) group: Vec<usize>,
+    pub(crate) rank: usize,
     /// The constraint of every row.
-    row_constraint: Vec<usize>,
-    /// An orthonormal basis of the zero combinations, over the rows.
-    zero: Vec<Vec<f64>>,
+    owner: Vec<usize>,
+    /// An orthonormal basis of the zero combinations, over the rows; `None`
+    /// when they are not known well enough to read anything off them.
+    zero: Option<Vec<Vec<f64>>>,
 }
 
 /// A constraint whose rows the zero combinations span with no pivot below
@@ -2049,382 +2227,119 @@ const SPANNED: f64 = 1.0e-5;
 const NOT_SPANNED: f64 = 1.0e-8;
 
 impl Spare {
-    /// The rows of the constraints `group` of `eqs`; `None` when their
-    /// relations are not known well enough to read anything off them (or
-    /// there is no row that could be in one).
-    pub(crate) fn of<E, G>(
-        eqs: &E,
-        params: &[f64],
-        fixed: &[bool],
-        gauge: &G,
-        group: &[usize],
-    ) -> Option<Self>
-    where
-        E: Equations + ?Sized,
-        G: Gauge + ?Sized,
-    {
-        let f = eval_residuals(eqs, group, params);
-        let part = diagnose_component(eqs, params, fixed, gauge, group, f, &[], &mut [], true);
-        let basis = part.basis?;
-        // The error of a coefficient is that of its combination over the
-        // smallest pivot of the rows combined.
-        if !le(basis.relation_error, 0.1 * NOT_SPANNED * basis.min_pivot) {
-            return None;
-        }
-        Some(Self {
-            row_constraint: basis.row_constraint,
-            zero: orthonormal(basis.relations),
-        })
-    }
-
     /// Whether constraint `c` can go without the rank falling; `None` when
     /// it is too close to call.
     pub(crate) fn can_go(&self, c: usize) -> Option<bool> {
-        let mut rows: Vec<Vec<f64>> = (0..self.row_constraint.len())
-            .filter(|&r| self.row_constraint[r] == c)
-            .map(|r| self.zero.iter().map(|z| z[r]).collect())
+        let zero = self.zero.as_ref()?;
+        let mut rows: Vec<Vec<f64>> = (0..self.owner.len())
+            .filter(|&r| self.owner[r] == c)
+            .map(|r| zero.iter().map(|z| z[r]).collect())
             .collect();
         // Gram–Schmidt on the rows, the longest left first; the last pivot
         // is the one that decides.
         let mut pivot = 1.0_f64;
         while !rows.is_empty() {
-            let size = |v: &[f64]| v.iter().map(|x| x * x).sum::<f64>().sqrt();
             let at = (0..rows.len())
-                .max_by(|&a, &b| size(&rows[a]).total_cmp(&size(&rows[b])))
+                .max_by(|&a, &b| numerics::norm(&rows[a]).total_cmp(&numerics::norm(&rows[b])))
                 .expect("rows left");
-            let row = rows.swap_remove(at);
-            pivot = size(&row);
+            let mut row = rows.swap_remove(at);
+            pivot = numerics::norm(&row);
             if pivot < NOT_SPANNED {
                 return Some(false);
             }
-            for other in &mut rows {
-                let along: f64 = other.iter().zip(&row).map(|(a, b)| a * b).sum();
-                for (o, r) in other.iter_mut().zip(&row) {
-                    *o -= along * r / (pivot * pivot);
-                }
-            }
+            row.iter_mut().for_each(|v| *v /= pivot);
+            rows.iter_mut()
+                .for_each(|other| numerics::take_out(other, &row));
         }
         (pivot > SPANNED).then_some(true)
     }
 }
 
-/// An orthonormal basis of the span of `vs`, which are independent
-/// (modified Gram–Schmidt, twice).
-fn orthonormal(vs: Vec<Vec<f64>>) -> Vec<Vec<f64>> {
-    let mut q: Vec<Vec<f64>> = Vec::with_capacity(vs.len());
-    for mut v in vs {
-        for _ in 0..2 {
-            for u in &q {
-                let d: f64 = v.iter().zip(u).map(|(a, b)| a * b).sum();
-                for (a, b) in v.iter_mut().zip(u) {
-                    *a -= d * b;
+/// The Jacobian of the constraints `group` over the parameters `columns`
+/// (ascending), dense; entries of other parameters are dropped.
+pub(crate) fn dense_jacobian<E: Equations + ?Sized>(
+    eqs: &E,
+    group: &[usize],
+    params: &[f64],
+    columns: &[usize],
+) -> Vec<Vec<f64>> {
+    let mut out = Vec::with_capacity(equation_total(eqs, group));
+    let mut scratch: Vec<SparseRow> = Vec::new();
+    for &i in group {
+        for entries in jacobian_rows(eqs, i, params, &mut scratch) {
+            let mut row = vec![0.0_f64; columns.len()];
+            for (param, v) in entries {
+                if let Ok(col) = columns.binary_search(param) {
+                    row[col] += v;
                 }
             }
-        }
-        let n = v.iter().map(|x| x * x).sum::<f64>().sqrt();
-        if n > 0.0 {
-            q.push(v.iter().map(|x| x / n).collect());
+            out.push(row);
         }
     }
-    q
+    out
 }
 
-/// The per-component step of [`diagnose`]: `f_c` are the raw residuals of
-/// the rows of `group` in order; `soft` the soft gauge directions, of which
-/// those the component touches are flagged in `soft_seen`.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn diagnose_component<E, G>(
+/// The rows `raw` over `columns`, each a combination of the columns of `raw`.
+fn over_columns(raw: &[Vec<f64>], columns: &[SparseRow]) -> Vec<Vec<f64>> {
+    let along = |row: &[f64], column: &SparseRow| column.iter().map(|&(c, w)| row[c] * w).sum();
+    raw.iter()
+        .map(|row| columns.iter().map(|column| along(row, column)).collect())
+        .collect()
+}
+
+/// Effective directions given as combinations of positions in `touched`
+/// (`None` for the parameters themselves) as combinations of parameters.
+pub(crate) fn to_parameters(
+    effective: Option<Vec<SparseRow>>,
+    touched: &[usize],
+) -> Vec<SparseRow> {
+    match effective {
+        None => touched.iter().map(|&p| vec![(p, 1.0)]).collect(),
+        Some(mut columns) => {
+            for (at, _) in columns.iter_mut().flatten() {
+                *at = touched[*at];
+            }
+            columns
+        }
+    }
+}
+
+/// The effective free directions of the constraints `group` over their free
+/// parameters `touched`, as combinations of parameters, and the Jacobian
+/// over those directions.
+pub(crate) fn effective_jacobian<E, G>(
     eqs: &E,
+    group: &[usize],
     params: &[f64],
     fixed: &[bool],
     gauge: &G,
-    group: &[usize],
-    mut f_c: Vec<f64>,
-    soft: &[SparseRow],
-    soft_seen: &mut [bool],
-    keep: bool,
-) -> ComponentDiagnosis
+    touched: &[usize],
+) -> (Vec<SparseRow>, Vec<Vec<f64>>)
 where
     E: Equations + ?Sized,
     G: Gauge + ?Sized,
 {
-    let mut part = ComponentDiagnosis {
-        rank: 0,
-        soft_unpinned: 0,
-        conflicting: Vec::new(),
-        redundant: Vec::new(),
-        partially_redundant: Vec::new(),
-        dependency_groups: Vec::new(),
-        basis: None,
+    let raw = dense_jacobian(eqs, group, params, touched);
+    let effective = gauge.effective_columns(params, fixed, touched);
+    let rows = match &effective {
+        None => raw,
+        Some(columns) => over_columns(&raw, columns),
     };
-    let n_eq_c = f_c.len();
-
-    // Touched free parameters of this component.
-    let mut touched = touched_params(eqs, group, params);
-    touched.retain(|&p| !fixed[p]);
-
-    // Map component-local rows back to global constraint indices.
-    let mut row_constraint: Vec<usize> = Vec::with_capacity(n_eq_c);
-    for &gi in group {
-        for _ in 0..eqs.equation_count(gi) {
-            row_constraint.push(gi);
-        }
-    }
-
-    // What the thresholds are relative to: the larger of the largest
-    // residual and the unit the equations are measured in (one, or the
-    // size of a component smaller than one; see `equation_unit`). With
-    // a floor of one, a contradiction of 0.2% on a triangle 1e-6 across
-    // read as partially redundant.
-    let unit = equation_unit(eqs.length_scale(group, params));
-
-    // Nothing in this component can move: any unsatisfied residual is a
-    // genuine conflict.
-    let flag_unsatisfied = |part: &mut ComponentDiagnosis, f_c: &[f64]| {
-        let scale = f_c.iter().fold(unit, |m, v| m.max(v.abs()));
-        for (r, fi) in f_c.iter().enumerate() {
-            if fi.abs() > CONSIST_TOL * scale {
-                part.conflicting.push(row_constraint[r]);
-            }
-        }
-    };
-    if touched.is_empty() {
-        flag_unsatisfied(&mut part, &f_c);
-        return part;
-    }
-
-    // Raw Jacobian over the touched local columns.
-    let col_of: HashMap<usize, usize> = touched.iter().enumerate().map(|(c, &p)| (p, c)).collect();
-    let mut j_raw = vec![vec![0.0_f64; touched.len()]; n_eq_c];
-    analytic_jacobian(eqs, group, params, &col_of, &mut j_raw);
-
-    // Soft gauge directions this component touches but does not pin.
-    part.soft_unpinned = unpinned_gauge_dims(&j_raw, &col_of, soft, soft_seen);
-
-    // Effective free directions: hard gauge is removed here.
-    let effective = gauge.effective_columns(params, fixed, &touched);
-    let raw_rows: Vec<SparseRow> = if keep {
-        j_raw
-            .iter()
-            .map(|row| {
-                row.iter()
-                    .enumerate()
-                    .filter(|(_, v)| **v != 0.0)
-                    .map(|(lc, &v)| (touched[lc], v))
-                    .collect()
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
-    let columns: Vec<SparseRow> = match &effective {
-        None => (0..touched.len())
-            .map(|c| vec![(touched[c], 1.0)])
-            .collect(),
-        Some(columns) => columns
-            .iter()
-            .map(|col| col.iter().map(|&(lc, w)| (touched[lc], w)).collect())
-            .collect(),
-    };
-    let mut j = match effective {
-        None => j_raw,
-        Some(columns) => {
-            let mut j = vec![vec![0.0_f64; columns.len()]; n_eq_c];
-            for (row, jr) in j_raw.iter().enumerate() {
-                for (c, col) in columns.iter().enumerate() {
-                    let mut v = 0.0_f64;
-                    for &(lc, coeff) in col {
-                        v += jr[lc] * coeff;
-                    }
-                    j[row][c] = v;
-                }
-            }
-            j
-        }
-    };
-    let n_cols = j.first().map_or(0, |row| row.len());
-    if n_cols == 0 {
-        flag_unsatisfied(&mut part, &f_c);
-        return part;
-    }
-
-    // Row-equilibrate the Jacobian and the residuals together so a
-    // distance in mm and an angle in radians contribute comparable
-    // column norms to the rank decision.
-    for (row, fi) in j.iter_mut().zip(f_c.iter_mut()) {
-        let s = row.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
-        if s > 0.0 {
-            for v in row.iter_mut() {
-                *v /= s;
-            }
-            *fi /= s;
-        }
-    }
-
-    // A = Jᵀ: column i of A is component row i (equilibrated).
-    let mut a = vec![vec![0.0_f64; n_eq_c]; n_cols];
-    for (i, row) in j.iter().enumerate() {
-        for (p, v) in row.iter().enumerate() {
-            a[p][i] = *v;
-        }
-    }
-    // The QR mutates `a` in place; the group extraction needs the
-    // ORIGINAL columns, so keep a copy for it.
-    let a_original = a.clone();
-    let (pivots, rank) = householder_qr_column_pivoting(&mut a, RANK_REL_TOL);
-    part.rank = rank;
-
-    if rank == 0 || (rank == n_eq_c && !keep) {
-        return part;
-    }
-    let independent = &pivots[..rank];
-    // The dependent rows, by where they are in the factor, in the order of
-    // the component's equations.
-    let mut dependent: Vec<usize> = (rank..n_eq_c).collect();
-    dependent.sort_unstable_by_key(|&at| pivots[at]);
-    let row_at = |at: usize| -> Vec<f64> { a_original.iter().map(|c| c[pivots[at]]).collect() };
-    let rows: Vec<Vec<f64>> = (0..rank).map(row_at).collect();
-
-    // The dependency lives in ROW space: coefficients y with
-    // Σ y_j·row_j = dep_row, read off the factor. They settle two things.
-    let scale = f_c.iter().fold(unit, |m, v| m.max(v.abs()));
-    let mut relations: Vec<Vec<f64>> = Vec::new();
-    let mut relation_error = 0.0_f64;
-    let mut kept_dependent = Vec::new();
-    for &at in &dependent {
-        let dep = pivots[at];
-        let global = row_constraint[dep];
-        let y = numerics::pivoted_coefficients(&a, rank, at);
-
-        // The dependency group: the coefficient support is the whole
-        // mutually-dependent row group, invariant to pivot tie-breaking.
-        // Self-verification: the reported group must be a REAL relation —
-        // take the support out of the dependent row and reject the group
-        // when what is left is not at roundoff (an ill-conditioned basis
-        // must never surface a fake group).
-        let max_c = y.iter().fold(1.0_f64, |m, v| m.max(v.abs()));
-        let in_support = |jj: usize| y[jj].abs() > 1.0e-6 * max_c;
-        let mut left = row_at(at);
-        let size = left.iter().fold(1.0_f64, |m, v| m.max(v.abs()));
-        let take_out = |left: &mut [f64], jj: usize| {
-            for (l, v) in left.iter_mut().zip(&rows[jj]) {
-                *l -= y[jj] * v;
-            }
-        };
-        for jj in (0..rank).filter(|&jj| in_support(jj)) {
-            take_out(&mut left, jj);
-        }
-        let largest = |left: &[f64]| left.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
-        if le(largest(&left), 1.0e-9 * size) {
-            let mut group: Vec<usize> = (0..rank)
-                .filter(|&jj| in_support(jj))
-                .map(|jj| row_constraint[independent[jj]])
-                .chain(std::iter::once(global))
-                .collect();
-            group.sort_unstable();
-            group.dedup();
-            if group.len() > 1 && !part.dependency_groups.contains(&group) {
-                part.dependency_groups.push(group);
-            }
-        }
-
-        // Whether it agrees: where the independent rows are met, a
-        // dependent one is met too exactly when its residual is the same
-        // combination of theirs. `e` is how far it is from that, to first
-        // order in the geometry.
-        let drive: f64 = independent.iter().zip(&y).map(|(&i, yj)| yj * f_c[i]).sum();
-        let e = (f_c[dep] - drive).abs();
-        let list = if e <= CONSIST_TOL * scale {
-            &mut part.redundant
-        } else if e <= PARTIAL_TOL * scale {
-            &mut part.partially_redundant
-        } else {
-            &mut part.conflicting
-        };
-        if !list.contains(&global) {
-            list.push(global);
-        }
-
-        if keep {
-            kept_dependent.push((global, e));
-            for jj in (0..rank).filter(|&jj| !in_support(jj) && y[jj] != 0.0) {
-                take_out(&mut left, jj);
-            }
-            relation_error = relation_error.max(largest(&left));
-            let mut relation = vec![0.0_f64; n_eq_c];
-            relation[dep] = 1.0;
-            for (&i, yj) in independent.iter().zip(&y) {
-                relation[i] = -yj;
-            }
-            relations.push(relation);
-        }
-    }
-
-    if keep {
-        // An orthonormal basis of the independent rows (modified
-        // Gram–Schmidt, twice).
-        let mut q: Vec<Vec<f64>> = Vec::with_capacity(rank);
-        let mut smallest = f64::INFINITY;
-        for row in &rows {
-            let mut v = row.clone();
-            for _ in 0..2 {
-                for u in &q {
-                    let d: f64 = v.iter().zip(u).map(|(a, b)| a * b).sum();
-                    for (a, b) in v.iter_mut().zip(u) {
-                        *a -= d * b;
-                    }
-                }
-            }
-            let n = v.iter().map(|x| x * x).sum::<f64>().sqrt();
-            smallest = smallest.min(n);
-            if n > 0.0 {
-                q.push(v.iter().map(|x| x / n).collect());
-            }
-        }
-        // The shortest step that takes the independent rows to zero.
-        let f_independent: Vec<f64> = independent.iter().map(|&i| f_c[i]).collect();
-        let mut z = vec![0.0_f64; n_cols];
-        let weights = numerics::pivoted_weights(&a, rank, &f_independent);
-        for (row, w) in rows.iter().zip(weights) {
-            for (z, v) in z.iter_mut().zip(row) {
-                *z += w * v;
-            }
-        }
-        let max0 = j
-            .iter()
-            .map(|row| row.iter().map(|x| x * x).sum::<f64>().sqrt())
-            .fold(0.0_f64, f64::max);
-        part.basis = Some(RowBasis {
-            touched: touched.clone(),
-            columns,
-            q,
-            max0,
-            min_pivot: if max0 > 0.0 { smallest / max0 } else { 0.0 },
-            z,
-            dependent: kept_dependent,
-            f_max: f_c.iter().fold(0.0_f64, |m, v| m.max(v.abs())),
-            j_raw: raw_rows,
-            row_constraint,
-            relations,
-            relation_error,
-        });
-    }
-    part
+    (to_parameters(effective, touched), rows)
 }
 
 /// Number of soft gauge directions that this component touches and that no
 /// row of its Jacobian pins — freedom of the representation, not of the
 /// geometry.
 ///
-/// `j_raw` is the component Jacobian over its touched columns (`col_of`
-/// maps global parameter index to local column). `seen` is flagged for
-/// every direction the component touches, so the caller can count the
-/// directions no component touches at all. The count is `k − rank(J·G)` for
-/// the `k` touched directions `G`: the dimension of their span inside the
-/// null space.
+/// `raw` is the component Jacobian over its free parameters `touched`
+/// (ascending). `seen` is flagged for every direction the component touches,
+/// so the caller can count the directions no component touches at all. The
+/// count is `k − rank(J·G)` for the `k` touched directions `G`: the dimension
+/// of their span inside the null space.
 pub(crate) fn unpinned_gauge_dims(
-    j_raw: &[Vec<f64>],
-    col_of: &HashMap<usize, usize>,
+    raw: &[Vec<f64>],
+    touched: &[usize],
     gauges: &[SparseRow],
     seen: &mut [bool],
 ) -> usize {
@@ -2432,7 +2347,7 @@ pub(crate) fn unpinned_gauge_dims(
     for (gauge, flag) in gauges.iter().zip(seen.iter_mut()) {
         let cols: SparseRow = gauge
             .iter()
-            .filter_map(|&(p, coeff)| col_of.get(&p).map(|&lc| (lc, coeff)))
+            .filter_map(|&(p, coeff)| Some((touched.binary_search(&p).ok()?, coeff)))
             .collect();
         if !cols.is_empty() {
             *flag = true;
@@ -2446,9 +2361,9 @@ pub(crate) fn unpinned_gauge_dims(
     // M = J·G, rows scaled to a unit largest Jacobian entry like the rank
     // analysis. Against such a row a unit gauge direction is O(1) when the
     // row pins it and roundoff when it does not.
-    let mut m = vec![vec![0.0_f64; local.len()]; j_raw.len()];
-    for (m_row, j_row) in m.iter_mut().zip(j_raw) {
-        let scale = j_row.iter().fold(0.0_f64, |mx, v| mx.max(v.abs()));
+    let mut m = vec![vec![0.0_f64; local.len()]; raw.len()];
+    for (m_row, j_row) in m.iter_mut().zip(raw) {
+        let scale = numerics::largest(j_row);
         if !gt(scale, 0.0) {
             continue;
         }
@@ -2749,6 +2664,31 @@ pub(crate) mod parallel_tests {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod row_tests {
+    use super::*;
+    use crate::constraint::Constraint;
+    use crate::Sketch;
+
+    /// Every equation gets the size of its own numbers, whatever number of
+    /// equations the constraints before it have.
+    #[test]
+    fn each_equation_has_the_size_of_its_own_numbers() {
+        let mut sk = Sketch::new();
+        let p = sk.add_point(3.0, -400.0);
+        let line = sk.add_line(1.0, 50.0, 7.0, 50.0);
+        sk.add_constraint(Constraint::fix_point(p, 3.0, -400.0));
+        sk.add_constraint(Constraint::Horizontal(line));
+        sk.add_constraint(Constraint::Coincident(p.into(), sk.line_start(line)));
+        let eqs = crate::solver::SketchEquations::new(&sk.entities, &sk.constraints);
+        let mut size = vec![f64::NAN; 5];
+        row_magnitudes(&eqs, &[0, 1, 2], &sk.params, &mut size);
+        assert_eq!(size, [3.0, 400.0, 100.0, 4.0, 450.0]);
+        row_magnitudes(&eqs, &[2, 0], &sk.params, &mut size[..4]);
+        assert_eq!(size[..4], [4.0, 450.0, 3.0, 400.0]);
     }
 }
 

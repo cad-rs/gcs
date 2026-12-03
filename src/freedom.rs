@@ -31,6 +31,8 @@
 
 use glam::{DQuat, DVec2, DVec3};
 
+use crate::numerics::{dot, norm, reject};
+
 /// A measure of an entity's shape that a motion can change on its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -152,27 +154,6 @@ const DIM_TOL: f64 = 1.0e-9;
 /// Two spaces meet along a direction whose principal angle has a sine below
 /// this.
 const MEET_TOL: f64 = 1.0e-6;
-
-fn dot(a: &[f64], b: &[f64]) -> f64 {
-    a.iter().zip(b).map(|(x, y)| x * y).sum()
-}
-
-fn norm(a: &[f64]) -> f64 {
-    dot(a, a).sqrt()
-}
-
-/// `v` less its components along the orthonormal `basis`.
-fn reject(mut v: Vec<f64>, basis: &[Vec<f64>]) -> Vec<f64> {
-    for _ in 0..2 {
-        for u in basis {
-            let d = dot(&v, u);
-            for (a, b) in v.iter_mut().zip(u) {
-                *a -= d * b;
-            }
-        }
-    }
-    v
-}
 
 /// An orthonormal basis of the span of `vs`, in their order.
 fn orthonormal(vs: &[Vec<f64>]) -> Vec<Vec<f64>> {

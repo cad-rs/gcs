@@ -803,15 +803,13 @@ impl Sketch {
             // At a generic configuration no set of constraints has a lower
             // rank than here: with the same rank overall, every constraint
             // that could go here can go there too.
-            if w.diagnose().rank == rank {
+            let eqs = w.equations();
+            let (there, spares) = crate::status::diagnose(&eqs, &w.params, &w.fixed, &NoGauge);
+            if there.rank == rank {
                 return Some(candidates.to_vec());
             }
             Some(crate::status::removable(
-                &w.equations(),
-                &w.params,
-                &w.fixed,
-                &NoGauge,
-                candidates,
+                &eqs, &w.params, &w.fixed, &NoGauge, &spares, candidates,
             ))
         };
         let movable = crate::status::movable_entities(
@@ -829,7 +827,6 @@ impl Sketch {
             &self.params,
             &self.fixed,
             &NoGauge,
-            self.diagnose(),
             crate::status::Entities {
                 witness: Some(&witness),
                 removed: &removed,

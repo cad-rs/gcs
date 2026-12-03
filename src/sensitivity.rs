@@ -17,6 +17,7 @@
 
 use std::collections::HashMap;
 
+use crate::numerics::{dot, equilibrate, norm, take_out};
 use crate::system::{self, Equations, Gauge, SparseRow};
 
 /// `∇m` must be reproduced by the rows to this, relative to its size, to
@@ -79,43 +80,19 @@ pub(crate) fn sensitivities<E: Equations + ?Sized, G: Gauge>(
         .collect();
     let mut touched = system::touched_params(eqs, &group, params);
     touched.retain(|&p| !fixed[p]);
-    let col_of: HashMap<usize, usize> = touched.iter().enumerate().map(|(c, &p)| (p, c)).collect();
-    let n_eq = system::equation_total(eqs, &group);
-    let mut j_raw = vec![vec![0.0_f64; touched.len()]; n_eq];
-    system::analytic_jacobian(eqs, &group, params, &col_of, &mut j_raw);
-    let columns: Vec<SparseRow> = gauge
-        .effective_columns(params, fixed, &touched)
-        .unwrap_or_else(|| (0..touched.len()).map(|c| vec![(c, 1.0)]).collect());
-    let n_cols = columns.len();
     // Rows and ∇m over the effective columns; rows equilibrated.
-    let mut scale = vec![0.0_f64; n_eq];
-    let rows: Vec<Vec<f64>> = j_raw
-        .iter()
-        .enumerate()
-        .map(|(i, row)| {
-            let mut r: Vec<f64> = columns
-                .iter()
-                .map(|col| col.iter().map(|&(lc, w)| row[lc] * w).sum())
-                .collect();
-            let s = r.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
-            if s > 0.0 {
-                for v in &mut r {
-                    *v /= s;
-                }
-            }
-            scale[i] = s;
-            r
-        })
-        .collect();
+    let (columns, mut rows) =
+        system::effective_jacobian(eqs, &group, params, fixed, gauge, &touched);
+    let scale: Vec<f64> = rows.iter_mut().map(|row| equilibrate(row)).collect();
     let g: Vec<f64> = columns
         .iter()
         .map(|col| {
             col.iter()
-                .map(|&(lc, w)| gradient.get(&touched[lc]).copied().unwrap_or(0.0) * w)
+                .map(|(p, w)| gradient.get(p).copied().unwrap_or(0.0) * w)
                 .sum()
         })
         .collect();
-    let g_norm = g.iter().map(|v| v * v).sum::<f64>().sqrt();
+    let g_norm = norm(&g);
     if g_norm == 0.0 {
         return Some(Vec::new());
     }
@@ -124,43 +101,36 @@ pub(crate) fn sensitivities<E: Equations + ?Sized, G: Gauge>(
     // Gram–Schmidt, as the diagnosis's rank) says whether ∇m is in their
     // span; then with L = J Qᵀ the smallest y with Lᵀ y = Q ∇m comes from
     // a thin QR of L.
-    let dot = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>();
-    let max0 = rows
-        .iter()
-        .map(|r| dot(r, r).sqrt())
-        .fold(0.0_f64, f64::max);
+    let max0 = rows.iter().map(|r| norm(r)).fold(0.0_f64, f64::max);
     let tol = crate::diagnosis::RANK_REL_TOL * max0;
     let mut q: Vec<Vec<f64>> = Vec::new();
-    let mut rest: Vec<Vec<f64>> = rows.clone();
+    let mut rest = rows.clone();
     loop {
-        let (best, norm) = rest
+        let (best, length) = rest
             .iter()
             .enumerate()
-            .map(|(i, r)| (i, dot(r, r).sqrt()))
+            .map(|(i, r)| (i, norm(r)))
             .fold((0, -1.0), |acc, x| if x.1 > acc.1 { x } else { acc });
-        if norm <= tol {
+        if length <= tol {
             break;
         }
-        let u: Vec<f64> = rest[best].iter().map(|v| v / norm).collect();
+        let u: Vec<f64> = rest[best].iter().map(|v| v / length).collect();
         for r in &mut rest {
             for _ in 0..2 {
-                let d = dot(r, &u);
-                for (a, b) in r.iter_mut().zip(&u) {
-                    *a -= d * b;
-                }
+                take_out(r, &u);
             }
         }
         q.push(u);
     }
     let c: Vec<f64> = q.iter().map(|u| dot(u, &g)).collect();
     let miss = {
-        let mut left = g.clone();
+        let mut left = g;
         for (u, &ci) in q.iter().zip(&c) {
             for (a, b) in left.iter_mut().zip(u) {
                 *a -= ci * b;
             }
         }
-        dot(&left, &left).sqrt()
+        norm(&left)
     };
     if miss > DETERMINED_TOL * g_norm {
         return None;
@@ -173,28 +143,18 @@ pub(crate) fn sensitivities<E: Equations + ?Sized, G: Gauge>(
         .collect();
     let mut r_l = vec![vec![0.0_f64; r]; r];
     for k in 0..r {
-        for i in 0..k {
-            let d = dot(&l_cols[k], &l_cols[i]);
-            r_l[i][k] += d;
-            let (head, tail) = l_cols.split_at_mut(k);
-            for (a, b) in tail[0].iter_mut().zip(&head[i]) {
-                *a -= d * b;
+        let (done, rest) = l_cols.split_at_mut(k);
+        let column = &mut rest[0];
+        for _ in 0..2 {
+            for (i, u) in done.iter().enumerate() {
+                r_l[i][k] += dot(column, u);
+                take_out(column, u);
             }
         }
-        for i in 0..k {
-            let d = dot(&l_cols[k], &l_cols[i]);
-            r_l[i][k] += d;
-            let (head, tail) = l_cols.split_at_mut(k);
-            for (a, b) in tail[0].iter_mut().zip(&head[i]) {
-                *a -= d * b;
-            }
-        }
-        let n = dot(&l_cols[k], &l_cols[k]).sqrt();
+        let n = norm(column);
         r_l[k][k] = n;
         if n > 0.0 {
-            for v in &mut l_cols[k] {
-                *v /= n;
-            }
+            column.iter_mut().for_each(|v| *v /= n);
         }
     }
     // R_Lᵀ t = c, forward.
@@ -207,13 +167,12 @@ pub(crate) fn sensitivities<E: Equations + ?Sized, G: Gauge>(
             0.0
         };
     }
-    let mut y = vec![0.0_f64; n_eq];
+    let mut y = vec![0.0_f64; rows.len()];
     for (k, &tk) in t.iter().enumerate() {
         for (yi, li) in y.iter_mut().zip(&l_cols[k]) {
             *yi += tk * li;
         }
     }
-    let _ = n_cols;
 
     // dm/dv_j = −y_j · ∂r_j/∂v_j for every single-equation dimension.
     let mut out = Vec::new();

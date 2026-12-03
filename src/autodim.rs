@@ -16,6 +16,7 @@
 
 use std::collections::HashMap;
 
+use crate::numerics;
 use crate::system::{self, Equations, Gauge, SparseRow};
 
 /// A part of a row in the null space below this, relative to the row,
@@ -53,6 +54,17 @@ fn to_sparse(acc: HashMap<usize, f64>) -> Sparse {
     v
 }
 
+/// The combination of `vs` with the coefficients `c`.
+fn combination<'a>(vs: impl IntoIterator<Item = &'a Sparse>, c: &[f64]) -> Sparse {
+    let mut acc = HashMap::new();
+    for (v, &c) in vs.into_iter().zip(c) {
+        if c != 0.0 {
+            accumulate(&mut acc, v, c);
+        }
+    }
+    to_sparse(acc)
+}
+
 impl NullBasis {
     /// The null space of `eqs` at `params` (see the module docs).
     pub(crate) fn of<E: Equations + ?Sized, G: Gauge>(
@@ -74,33 +86,10 @@ impl NullBasis {
             if touched.is_empty() {
                 continue;
             }
-            let n_eq = system::equation_total(eqs, &group);
-            let col_of: HashMap<usize, usize> =
-                touched.iter().enumerate().map(|(c, &p)| (p, c)).collect();
-            let mut j_raw = vec![vec![0.0_f64; touched.len()]; n_eq];
-            system::analytic_jacobian(eqs, &group, params, &col_of, &mut j_raw);
-            let columns: Vec<SparseRow> = gauge
-                .effective_columns(params, fixed, &touched)
-                .unwrap_or_else(|| (0..touched.len()).map(|c| vec![(c, 1.0)]).collect());
-            let j: Vec<Vec<f64>> = j_raw
-                .iter()
-                .map(|row| {
-                    columns
-                        .iter()
-                        .map(|col| col.iter().map(|&(lc, w)| row[lc] * w).sum())
-                        .collect()
-                })
-                .collect();
-            for b in crate::numerics::null_space_basis(&j, tol) {
-                let mut acc = HashMap::new();
-                for (k, &coeff) in b.iter().enumerate() {
-                    if coeff != 0.0 {
-                        for &(lc, w) in &columns[k] {
-                            *acc.entry(touched[lc]).or_insert(0.0) += coeff * w;
-                        }
-                    }
-                }
-                basis.push(to_sparse(acc));
+            let (columns, j) =
+                system::effective_jacobian(eqs, &group, params, fixed, gauge, &touched);
+            for b in numerics::null_space_basis(&j, tol) {
+                basis.push(combination(&columns, &b));
             }
         }
         // Free parameters no constraint touches, over the effective columns
@@ -108,25 +97,20 @@ impl NullBasis {
         let untouched: Vec<usize> = (0..n_cols)
             .filter(|&p| !fixed[p] && !touched_any[p])
             .collect();
-        if !untouched.is_empty() {
-            let columns = gauge
-                .effective_columns(params, fixed, &untouched)
-                .unwrap_or_else(|| (0..untouched.len()).map(|c| vec![(c, 1.0)]).collect());
-            for col in columns {
-                let mut acc = HashMap::new();
-                for (lc, w) in col {
-                    *acc.entry(untouched[lc]).or_insert(0.0) += w;
-                }
-                basis.push(to_sparse(acc));
-            }
-        }
+        let columns = gauge.effective_columns(params, fixed, &untouched);
+        let columns = system::to_parameters(columns, &untouched);
+        basis.extend(
+            columns
+                .into_iter()
+                .map(|c| to_sparse(c.into_iter().collect())),
+        );
         let mut out = Self {
             basis: Self::orthonormal(basis),
         };
         // Soft gauge directions nothing pins are not freedoms.
         for g in gauge.soft_directions(params, fixed) {
             let w: Vec<f64> = out.basis.iter().map(|b| sparse_dot(b, &g)).collect();
-            let inside = w.iter().map(|x| x * x).sum::<f64>().sqrt();
+            let inside = numerics::norm(&w);
             if inside > 1.0 - TAKE_TOL {
                 out.remove(&[w]);
             }
@@ -189,16 +173,8 @@ impl NullBasis {
         let mut ortho: Vec<Vec<f64>> = Vec::new();
         for (r, wr) in rows.iter().zip(&w) {
             let size = r.iter().map(|&(_, v)| v * v).sum::<f64>().sqrt();
-            let mut v = wr.clone();
-            for _ in 0..2 {
-                for u in &ortho {
-                    let d: f64 = v.iter().zip(u).map(|(a, b)| a * b).sum();
-                    for (a, b) in v.iter_mut().zip(u) {
-                        *a -= d * b;
-                    }
-                }
-            }
-            let n = v.iter().map(|x| x * x).sum::<f64>().sqrt();
+            let v = numerics::reject(wr.clone(), &ortho);
+            let n = numerics::norm(&v);
             if !(size > 0.0 && n > TAKE_TOL * size) {
                 return false;
             }
@@ -216,12 +192,9 @@ impl NullBasis {
         for v in w {
             let mut v = v.clone();
             for u in &ortho {
-                let d: f64 = v.iter().zip(u).map(|(a, b)| a * b).sum();
-                for (a, b) in v.iter_mut().zip(u) {
-                    *a -= d * b;
-                }
+                numerics::take_out(&mut v, u);
             }
-            let n = v.iter().map(|x| x * x).sum::<f64>().sqrt();
+            let n = numerics::norm(&v);
             if n > 0.0 {
                 ortho.push(v.iter().map(|x| x / n).collect());
             }
@@ -244,22 +217,14 @@ impl NullBasis {
             .map(|i| {
                 let mut e = vec![0.0; m];
                 e[i] = 1.0;
-                for _ in 0..2 {
-                    for u in restricted.iter().chain(&keep) {
-                        let d: f64 = e.iter().zip(u).map(|(a, b)| a * b).sum();
-                        for (a, b) in e.iter_mut().zip(u) {
-                            *a -= d * b;
-                        }
-                    }
-                }
-                e
+                numerics::reject(e, &restricted)
             })
             .collect();
         while keep.len() < want {
             let (best, norm) = candidates
                 .iter()
                 .enumerate()
-                .map(|(i, c)| (i, c.iter().map(|x| x * x).sum::<f64>().sqrt()))
+                .map(|(i, c)| (i, numerics::norm(c)))
                 .fold((0, -1.0), |acc, x| if x.1 > acc.1 { x } else { acc });
             if norm <= 1.0e-12 {
                 break;
@@ -267,25 +232,14 @@ impl NullBasis {
             let u: Vec<f64> = candidates[best].iter().map(|x| x / norm).collect();
             for c in &mut candidates {
                 for _ in 0..2 {
-                    let d: f64 = c.iter().zip(&u).map(|(a, b)| a * b).sum();
-                    for (a, b) in c.iter_mut().zip(&u) {
-                        *a -= d * b;
-                    }
+                    numerics::take_out(c, &u);
                 }
             }
             keep.push(u);
         }
         let new: Vec<Sparse> = keep
             .iter()
-            .map(|c| {
-                let mut acc = HashMap::new();
-                for (k, &j) in involved.iter().enumerate() {
-                    if c[k] != 0.0 {
-                        accumulate(&mut acc, &self.basis[j], c[k]);
-                    }
-                }
-                to_sparse(acc)
-            })
+            .map(|c| combination(involved.iter().map(|&j| &self.basis[j]), c))
             .collect();
         let mut rest: Vec<Sparse> = (0..self.basis.len())
             .filter(|j| !involved.contains(j))

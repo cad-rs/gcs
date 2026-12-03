@@ -151,44 +151,12 @@ impl ConstraintSolver {
     /// Groups of constraint indices, ordered by first appearance.
     /// Suppressed and removed constraints join nothing and are in no group.
     pub fn components(system: &ConstraintSystem) -> Vec<Vec<usize>> {
-        let n = system.num_components;
-        let mut parent: Vec<usize> = (0..n).collect();
-        fn find(parent: &mut [usize], mut x: usize) -> usize {
-            while parent[x] != x {
-                x = parent[x];
-            }
-            x
-        }
-        // Pass 1: union the bodies of every constraint.
-        for (_, c) in system.active_constraints() {
+        let mut partition = crate::system::Partition::new(system.num_components);
+        for (index, c) in system.active_constraints() {
             let (first, second) = c.kind.bodies();
-            let a = find(&mut parent, first);
-            if let Some(c2) = second {
-                let b = find(&mut parent, c2);
-                if a != b {
-                    parent[a] = b;
-                }
-            }
+            partition.add(index, std::iter::once(first).chain(second));
         }
-        // Pass 2: group constraints by their FINAL root. Grouping during
-        // pass 1 would key earlier constraints by stale roots when a later
-        // constraint merges two established groups (regression-tested).
-        let mut groups: Vec<Vec<usize>> = Vec::new();
-        let mut first_root: std::collections::HashMap<usize, usize> =
-            std::collections::HashMap::new();
-        for (idx, c) in system.active_constraints() {
-            let (first, second) = c.kind.bodies();
-            let mut root = find(&mut parent, first);
-            if let Some(c2) = second {
-                root = find(&mut parent, c2);
-            }
-            let slot = first_root.entry(root).or_insert_with(|| {
-                groups.push(Vec::new());
-                groups.len() - 1
-            });
-            groups[*slot].push(idx);
-        }
-        groups
+        partition.groups()
     }
 
     /// Localized assembly solve: run Newton only on the selected body

@@ -428,34 +428,6 @@ impl Equations for SketchEquations<'_> {
     }
 }
 
-/// Evaluate the stacked residual vector of `constraints` at `params`.
-#[cfg(test)]
-pub(crate) fn eval_residuals(
-    params: &[f64],
-    entities: &[Entity],
-    constraints: &[Constraint],
-    n_eq: usize,
-) -> Vec<f64> {
-    let eqs = SketchEquations::new(entities, constraints);
-    let f = system::eval_residuals(&eqs, &system::all_indices(&eqs), params);
-    debug_assert_eq!(f.len(), n_eq);
-    f
-}
-
-/// Assemble the analytic Jacobian (m equations × the columns of `col_of`).
-/// `out` arrives zeroed.
-#[cfg(test)]
-pub(crate) fn analytic_jacobian(
-    params: &[f64],
-    col_of: &std::collections::HashMap<usize, usize>,
-    entities: &[Entity],
-    constraints: &[Constraint],
-    out: &mut [Vec<f64>],
-) {
-    let eqs = SketchEquations::new(entities, constraints);
-    system::analytic_jacobian(&eqs, &system::all_indices(&eqs), params, col_of, out);
-}
-
 /// Run the Newton-Raphson solver over every connected component of the
 /// constraint graph (solver roadmap M3: full solve = per-component solve,
 /// which is what makes incremental re-solve result-identical by
@@ -557,7 +529,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn debug_fixed_point_inline() {
+    fn a_point_goes_where_it_is_fixed() {
         use crate::constraint::Constraint;
         use crate::entity::{Entity, EntityKind, PointRef};
 
@@ -570,20 +542,10 @@ mod tests {
         let mut params = vec![3.0_f64, 7.0];
         let fixed = vec![false, false];
 
-        let n_eq = 2usize;
-        let f = eval_residuals(&params, &entities, &constraints, n_eq);
-        println!("initial f = {:?}", f);
-
         let result = solve(&mut params, &fixed, &entities, &constraints);
-        println!("params after = {:?}", params);
-        println!(
-            "converged={} residual={}",
-            result.converged, result.residual
-        );
         assert!(result.converged, "not converged: {}", result.residual);
         assert!((params[0] - 0.0).abs() < 1e-7);
         assert!((params[1] - 0.0).abs() < 1e-7);
-        let _ = (f, fixed);
     }
 
     // ─── Constraint solver edge case tests ───────────────────────────────────

@@ -30,7 +30,8 @@ use std::cell::OnceCell;
 use std::collections::HashMap;
 
 use crate::diagnosis::{CONSIST_TOL, PARTIAL_TOL, RANK_REL_TOL};
-use crate::system::{self, ComponentDiagnosis, Equations, Gauge, SparseRow};
+use crate::numerics::{self, dot, le, norm};
+use crate::system::{self, Component, ComponentDiagnosis, Equations, Gauge, RowSpace, SparseRow};
 
 /// What adding a constraint would make of it (see the
 /// [module docs](self)).
@@ -70,7 +71,7 @@ pub(crate) struct RowSpaces<E, G> {
     components: Vec<Vec<usize>>,
     /// Per column, the component whose rows list it.
     component_of: Vec<usize>,
-    parts: Vec<OnceCell<ComponentDiagnosis>>,
+    parts: Vec<OnceCell<(ComponentDiagnosis, Option<RowSpace>)>>,
     soft: Vec<SparseRow>,
     /// Per soft gauge direction, whether some component touches it.
     soft_touched: Vec<bool>,
@@ -89,10 +90,6 @@ const WELL_CONDITIONED: f64 = 1.0e-3;
 /// distance scales with the coefficient of the row it swaps with): the
 /// exact test decides.
 const CLASS_MARGIN: f64 = 1.0e2;
-
-fn dot(a: &[f64], b: &[f64]) -> f64 {
-    a.iter().zip(b).map(|(x, y)| x * y).sum()
-}
 
 /// The key of an effective column: its global parameters and weights,
 /// bit for bit.
@@ -131,23 +128,14 @@ impl<E: Equations, G: Gauge> RowSpaces<E, G> {
         }
     }
 
-    /// The diagnosis of component `k`, with its row space kept.
-    fn part(&self, k: usize) -> &ComponentDiagnosis {
+    /// The diagnosis of component `k` and its row space, if it has one.
+    fn part(&self, k: usize) -> &(ComponentDiagnosis, Option<RowSpace>) {
         self.parts[k].get_or_init(|| {
             let group = &self.components[k];
-            let f_c = system::eval_residuals(&self.eqs, group, &self.params);
+            let component = Component::of(&self.eqs, group, &self.params, &self.fixed, &self.gauge);
             let mut seen = vec![false; self.soft.len()];
-            system::diagnose_component(
-                &self.eqs,
-                &self.params,
-                &self.fixed,
-                &self.gauge,
-                group,
-                f_c,
-                &self.soft,
-                &mut seen,
-                true,
-            )
+            let diagnosis = component.diagnose(&self.soft, &mut seen);
+            (diagnosis, component.into_row_space())
         })
     }
 
@@ -197,37 +185,44 @@ impl<E: Equations, G: Gauge> RowSpaces<E, G> {
         if fixed_with != self.fixed.as_slice() || merged.is_empty() {
             return None;
         }
-        let parts: Vec<&ComponentDiagnosis> = merged.iter().map(|&c| self.part(c)).collect();
-        let bases: Vec<&system::RowBasis> = parts
-            .iter()
-            .map(|p| p.basis.as_ref())
-            .collect::<Option<Vec<_>>>()?;
-        // The effective columns of the merged component, and where each
-        // component's columns sit among them.
-        let mut touched: Vec<usize> = bases
+        let mut parts: Vec<&ComponentDiagnosis> = Vec::with_capacity(merged.len());
+        let mut spaces: Vec<&RowSpace> = Vec::with_capacity(merged.len());
+        for &c in merged {
+            let (diagnosis, space) = self.part(c);
+            parts.push(diagnosis);
+            spaces.push(space.as_ref()?);
+        }
+        // The candidate's rows over the effective columns of the merged
+        // component, equilibrated, and where each component's columns sit
+        // among those.
+        let mut touched: Vec<usize> = spaces
             .iter()
             .flat_map(|b| b.touched.iter().copied())
             .chain(listed.iter().copied().filter(|&p| !self.fixed[p]))
             .collect();
         touched.sort_unstable();
         touched.dedup();
-        let columns: Vec<SparseRow> =
-            match self
-                .gauge
-                .effective_columns(&self.params, &self.fixed, &touched)
-            {
-                None => touched.iter().map(|&p| vec![(p, 1.0)]).collect(),
-                Some(local) => local
-                    .iter()
-                    .map(|col| col.iter().map(|&(lc, w)| (touched[lc], w)).collect())
-                    .collect(),
-            };
+        let (columns, mut rows) = system::effective_jacobian(
+            with,
+            &[candidate],
+            &self.params,
+            &self.fixed,
+            &self.gauge,
+            &touched,
+        );
+        let mut f = system::eval_residuals(with, &[candidate], &self.params);
+        for (row, fi) in rows.iter_mut().zip(&mut f) {
+            let scale = numerics::equilibrate(row);
+            if scale > 0.0 {
+                *fi /= scale;
+            }
+        }
         let index: HashMap<Vec<(usize, u64)>, usize> = columns
             .iter()
             .enumerate()
             .map(|(c, col)| (key(col), c))
             .collect();
-        let places: Vec<Vec<usize>> = bases
+        let places: Vec<Vec<usize>> = spaces
             .iter()
             .map(|b| {
                 b.columns
@@ -238,53 +233,18 @@ impl<E: Equations, G: Gauge> RowSpaces<E, G> {
             .collect::<Option<Vec<_>>>()?;
         let n = columns.len();
 
-        // The candidate's rows over those columns, equilibrated.
-        let mut raw: Vec<SparseRow> = vec![Vec::new(); with.equation_count(candidate)];
-        with.jacobian(candidate, &self.params, &mut raw);
-        let mut f = vec![0.0; raw.len()];
-        with.residuals(candidate, &self.params, &mut f);
-        let mut rows: Vec<Vec<f64>> = raw
-            .iter()
-            .map(|row| {
-                let value: HashMap<usize, f64> = row.iter().filter(|(p, _)| !self.fixed[*p]).fold(
-                    HashMap::new(),
-                    |mut m, &(p, v)| {
-                        *m.entry(p).or_insert(0.0) += v;
-                        m
-                    },
-                );
-                columns
-                    .iter()
-                    .map(|col| {
-                        col.iter()
-                            .map(|&(p, w)| value.get(&p).copied().unwrap_or(0.0) * w)
-                            .sum()
-                    })
-                    .collect()
-            })
-            .collect();
-        for (row, fi) in rows.iter_mut().zip(f.iter_mut()) {
-            let s = row.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
-            if s > 0.0 {
-                for v in row.iter_mut() {
-                    *v /= s;
-                }
-                *fi /= s;
-            }
-        }
-
         // Project onto the components' row spaces and the rows already
         // taken; extend the step for every independent row.
         let mut z = vec![0.0; n];
-        for (b, place) in bases.iter().zip(&places) {
+        for (b, place) in spaces.iter().zip(&places) {
             for (c, &at) in place.iter().enumerate() {
                 z[at] += b.z[c];
             }
         }
         let max0 = rows
             .iter()
-            .map(|r| dot(r, r).sqrt())
-            .chain(bases.iter().map(|b| b.max0))
+            .map(|r| norm(r))
+            .chain(spaces.iter().map(|b| b.largest_row))
             .fold(0.0_f64, f64::max);
         let mut extra: Vec<Vec<f64>> = Vec::new();
         let mut gain = 0usize;
@@ -292,7 +252,7 @@ impl<E: Equations, G: Gauge> RowSpaces<E, G> {
         for (i, row) in rows.iter().enumerate() {
             let mut rest = row.clone();
             for _ in 0..2 {
-                for (b, place) in bases.iter().zip(&places) {
+                for (b, place) in spaces.iter().zip(&places) {
                     for q in &b.q {
                         let along: f64 = place.iter().zip(q).map(|(&at, qc)| rest[at] * qc).sum();
                         for (&at, qc) in place.iter().zip(q) {
@@ -301,13 +261,10 @@ impl<E: Equations, G: Gauge> RowSpaces<E, G> {
                     }
                 }
                 for u in &extra {
-                    let along = dot(&rest, u);
-                    for (a, b) in rest.iter_mut().zip(u) {
-                        *a -= along * b;
-                    }
+                    numerics::take_out(&mut rest, u);
                 }
             }
-            let left = dot(&rest, &rest).sqrt();
+            let left = norm(&rest);
             let tol = RANK_REL_TOL * max0;
             if left > tol / RANK_MARGIN && left <= tol * RANK_MARGIN {
                 return None;
@@ -334,14 +291,14 @@ impl<E: Equations, G: Gauge> RowSpaces<E, G> {
         let scale = f
             .iter()
             .map(|v| v.abs())
-            .chain(bases.iter().map(|b| b.f_max))
+            .chain(spaces.iter().map(|b| b.f_max))
             .fold(unit, f64::max);
         // A dependent row is only classified here when the answer cannot
         // hang on which rows a re-pivoted factorisation takes: the
         // components are well conditioned and consistent, and the row is
         // clearly on one side of the thresholds.
         if gain < rows.len()
-            && (bases.iter().any(|b| b.min_pivot < WELL_CONDITIONED)
+            && (spaces.iter().any(|b| b.smallest_pivot < WELL_CONDITIONED)
                 || parts
                     .iter()
                     .any(|p| !p.conflicting.is_empty() || !p.partially_redundant.is_empty()))
@@ -351,38 +308,20 @@ impl<E: Equations, G: Gauge> RowSpaces<E, G> {
         let verdict = if gain == rows.len() {
             Verdict::Independent
         } else {
-            // Which rows are conflicting / partially redundant now, and
-            // which would be.
-            let class = |e: f64| {
-                if e <= CONSIST_TOL * scale {
-                    0
-                } else if e <= PARTIAL_TOL * scale {
-                    1
-                } else {
-                    2
-                }
-            };
-            let mut after: Vec<(usize, u8)> = bases
-                .iter()
-                .flat_map(|b| b.dependent.iter().map(|&(c, e)| (c, class(e))))
-                .collect();
+            // No row there is conflicting or partially redundant now, so any
+            // that would be is new.
+            let mut misses: Vec<f64> = parts.iter().flat_map(|p| p.misses.clone()).collect();
             for &i in &dependent {
                 let e = (f[i] + dot(&rows[i], &z)).abs();
                 if e > CONSIST_TOL * scale / CLASS_MARGIN && e <= PARTIAL_TOL * scale * CLASS_MARGIN
                 {
                     return None;
                 }
-                after.push((candidate, class(e)));
+                misses.push(e);
             }
-            let named = |list: fn(&ComponentDiagnosis) -> &Vec<usize>, c: usize| {
-                parts.iter().any(|p| list(p).contains(&c))
-            };
-            let new_in = |level: u8, list: fn(&ComponentDiagnosis) -> &Vec<usize>| {
-                after.iter().any(|&(c, l)| l == level && !named(list, c))
-            };
-            if new_in(2, |p| &p.conflicting) {
+            if misses.iter().any(|&e| !le(e, PARTIAL_TOL * scale)) {
                 Verdict::Conflicting
-            } else if new_in(1, |p| &p.partially_redundant) {
+            } else if misses.iter().any(|&e| !le(e, CONSIST_TOL * scale)) {
                 Verdict::PartiallyRedundant
             } else {
                 Verdict::Redundant
@@ -394,20 +333,24 @@ impl<E: Equations, G: Gauge> RowSpaces<E, G> {
         let pinned = if self.soft.is_empty() {
             0
         } else {
-            let col_of: HashMap<usize, usize> =
-                touched.iter().enumerate().map(|(c, &p)| (p, c)).collect();
-            let mut j = Vec::new();
-            for row in bases.iter().flat_map(|b| &b.j_raw).chain(&raw) {
-                let mut dense = vec![0.0; touched.len()];
-                for &(p, v) in row {
-                    if let Some(&c) = col_of.get(&p) {
-                        dense[c] += v;
+            let mut raw: Vec<Vec<f64>> = Vec::new();
+            for space in &spaces {
+                for row in &space.raw {
+                    let mut merged = vec![0.0; touched.len()];
+                    for (p, v) in space.touched.iter().zip(row) {
+                        merged[touched.binary_search(p).expect("merged from these")] = *v;
                     }
+                    raw.push(merged);
                 }
-                j.push(dense);
             }
+            raw.extend(system::dense_jacobian(
+                with,
+                &[candidate],
+                &self.params,
+                &touched,
+            ));
             let mut seen = vec![false; self.soft.len()];
-            let after = system::unpinned_gauge_dims(&j, &col_of, &self.soft, &mut seen);
+            let after = system::unpinned_gauge_dims(&raw, &touched, &self.soft, &mut seen);
             let before = parts.iter().map(|p| p.soft_unpinned).sum::<usize>()
                 + seen
                     .iter()
@@ -431,29 +374,15 @@ impl<E: Equations, G: Gauge> RowSpaces<E, G> {
         candidate: usize,
         merged: &[usize],
     ) -> Addition {
-        let mut active = vec![false; self.eqs.constraint_count()];
-        for &c in merged {
-            for &i in &self.components[c] {
-                active[i] = true;
-            }
-        }
-        let before = system::diagnose(
-            &crate::status::Only {
-                eqs: &self.eqs,
-                active: active.clone(),
-            },
-            &self.params,
-            &self.fixed,
-            &self.gauge,
-        );
-        active.resize(with.constraint_count(), false);
-        active[candidate] = true;
-        let after = system::diagnose(
-            &crate::status::Only { eqs: with, active },
-            &self.params,
-            fixed_with,
-            &self.gauge,
-        );
+        let mut group: Vec<usize> = merged
+            .iter()
+            .flat_map(|&c| self.components[c].iter().copied())
+            .collect();
+        group.sort_unstable();
+        let (params, gauge) = (&self.params, &self.gauge);
+        let before = system::diagnose_of(&self.eqs, &group, params, &self.fixed, gauge, |_, _| {});
+        group.push(candidate);
+        let after = system::diagnose_of(with, &group, params, fixed_with, gauge, |_, _| {});
         let k = with.equation_count(candidate) as i64;
         let gain = after.rank as i64 - before.rank as i64;
         let grew = |now: &[usize], then: &[usize]| now.iter().any(|c| !then.contains(c));

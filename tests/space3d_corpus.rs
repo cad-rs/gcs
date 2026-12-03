@@ -1014,10 +1014,7 @@ fn solve_keeps_free_planes_unit_normal() {
 // ── performance evidence (ignored by default) ───────────────────────────────
 
 /// System-level timing on a 150-point chain (~450 parameters): diagnosis,
-/// full solve, and the no-op incremental path. The fair analytic-vs-finite-
-/// difference assembly comparison lives in the library test
-/// `space3d::solver::tests::analytic_jacobian_assembly_bench` (it needs the
-/// crate-private assembly entry point). Run this one with:
+/// full solve, and the no-op incremental path. Run it with:
 /// `cargo test -p rcad-gcs --test space3d_corpus -- --ignored --nocapture space3d_system_bench`
 #[test]
 #[ignore]

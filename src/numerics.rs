@@ -1235,12 +1235,62 @@ where
     }
 }
 
-fn dot(a: &[f64], b: &[f64]) -> f64 {
+pub(crate) fn dot(a: &[f64], b: &[f64]) -> f64 {
     a.iter().zip(b).map(|(x, y)| x * y).sum()
 }
 
-fn norm(v: &[f64]) -> f64 {
+pub(crate) fn norm(v: &[f64]) -> f64 {
     dot(v, v).sqrt()
+}
+
+/// The largest magnitude in `v`; zero when it is empty.
+pub(crate) fn largest(v: &[f64]) -> f64 {
+    v.iter().fold(0.0_f64, |m, v| m.max(v.abs()))
+}
+
+/// Divides a row by its largest entry, when it has one that is not zero, and
+/// returns that: rows in mm and rows in radians are then of a size.
+pub(crate) fn equilibrate(row: &mut [f64]) -> f64 {
+    let scale = largest(row);
+    if scale > 0.0 {
+        for v in row {
+            *v /= scale;
+        }
+    }
+    scale
+}
+
+/// Takes the component along the unit vector `u` out of `v`.
+pub(crate) fn take_out(v: &mut [f64], u: &[f64]) {
+    let along = dot(v, u);
+    for (a, b) in v.iter_mut().zip(u) {
+        *a -= along * b;
+    }
+}
+
+/// `v` less its components along the orthonormal `basis`, in two passes (the
+/// second takes out what rounding left of the first).
+pub(crate) fn reject(mut v: Vec<f64>, basis: &[Vec<f64>]) -> Vec<f64> {
+    for _ in 0..2 {
+        for u in basis {
+            take_out(&mut v, u);
+        }
+    }
+    v
+}
+
+/// An orthonormal basis of the span of `vs`, which are independent.
+pub(crate) fn orthonormal(vs: Vec<Vec<f64>>) -> Vec<Vec<f64>> {
+    let mut q: Vec<Vec<f64>> = Vec::with_capacity(vs.len());
+    for v in vs {
+        let mut v = reject(v, &q);
+        let length = norm(&v);
+        if length > 0.0 {
+            v.iter_mut().for_each(|x| *x /= length);
+            q.push(v);
+        }
+    }
+    q
 }
 
 /// What the convergence polish keeps from its first step.
@@ -1843,12 +1893,7 @@ pub(crate) fn null_space_basis(j: &[Vec<f64>], rel_tol: f64) -> Vec<Vec<f64>> {
     // then contribute comparable pivot norms.
     let mut r = j.to_vec();
     for row in &mut r {
-        let scale = row.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
-        if scale > 0.0 {
-            for v in row.iter_mut() {
-                *v /= scale;
-            }
-        }
+        equilibrate(row);
     }
     let n_rows = r.len();
     let mut remaining: Vec<usize> = (0..n_cols).collect();

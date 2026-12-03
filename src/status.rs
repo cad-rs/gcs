@@ -121,15 +121,15 @@ pub(crate) struct Entities<'a> {
     pub(crate) of_constraint: &'a dyn Fn(usize) -> Vec<usize>,
 }
 
-/// The [`Status`] of the system `eqs` at `params` from its diagnosis.
+/// The [`Status`] of the system `eqs` at `params`.
 pub(crate) fn status_of<E: Equations + ?Sized, G: system::Gauge>(
     eqs: &E,
     params: &[f64],
     fixed: &[bool],
     gauge: &G,
-    diagnosis: Diagnosis,
     entities: Entities<'_>,
 ) -> Status {
+    let (diagnosis, spares) = diagnose(eqs, params, fixed, gauge);
     let n = eqs.constraint_count();
     let unmet = unmet_constraints(eqs, params);
     let mut constraints = vec![ConstraintStatus::Met; n];
@@ -188,7 +188,7 @@ pub(crate) fn status_of<E: Equations + ?Sized, G: system::Gauge>(
         .collect();
     candidates.sort_unstable();
     candidates.dedup();
-    let here = removable(eqs, params, fixed, gauge, &candidates);
+    let here = removable(eqs, params, fixed, gauge, &spares, &candidates);
     // Removable here but not at a witness: dependent only where the
     // geometry stands.
     let generic = match entities.witness {
@@ -246,241 +246,48 @@ pub(crate) fn status_of<E: Equations + ?Sized, G: system::Gauge>(
     }
 }
 
-/// The constraints of `eqs` that `active` marks; the others have no
-/// equations.
-pub(crate) struct Only<'a, E: ?Sized> {
-    pub(crate) eqs: &'a E,
-    pub(crate) active: Vec<bool>,
-}
-
-impl<E: Equations + ?Sized> Equations for Only<'_, E> {
-    fn constraint_count(&self) -> usize {
-        self.eqs.constraint_count()
-    }
-    fn equation_count(&self, index: usize) -> usize {
-        if self.active[index] {
-            self.eqs.equation_count(index)
-        } else {
-            0
-        }
-    }
-    fn residuals(&self, index: usize, params: &[f64], out: &mut [f64]) {
-        if self.active[index] {
-            self.eqs.residuals(index, params, out);
-        }
-    }
-    fn jacobian(&self, index: usize, params: &[f64], out: &mut [system::SparseRow]) {
-        if self.active[index] {
-            self.eqs.jacobian(index, params, out);
-        }
-    }
-    fn column_count(&self, params: &[f64]) -> usize {
-        self.eqs.column_count(params)
-    }
-    fn step_space(&self, free: &[usize]) -> Box<dyn crate::numerics::StepSpace + '_> {
-        self.eqs.step_space(free)
-    }
-    fn steps_are_additive(&self) -> bool {
-        self.eqs.steps_are_additive()
-    }
-    fn column_magnitude(&self, column: usize, params: &[f64]) -> f64 {
-        self.eqs.column_magnitude(column, params)
-    }
-    fn step_limits(&self) -> &[(usize, f64)] {
-        self.eqs.step_limits()
-    }
-    fn length_scale(&self, group: &[usize], params: &[f64]) -> Option<f64> {
-        self.eqs.length_scale(group, params)
-    }
-    fn debug_check_jacobian(&self) -> bool {
-        self.eqs.debug_check_jacobian()
-    }
+/// The diagnosis of `eqs` at `params`, and of every component with dependent
+/// rows which constraints could go, for [`removable`].
+pub(crate) fn diagnose<E: Equations + ?Sized, G: system::Gauge>(
+    eqs: &E,
+    params: &[f64],
+    fixed: &[bool],
+    gauge: &G,
+) -> (Diagnosis, Vec<Spare>) {
+    let mut spares = Vec::new();
+    let all = system::all_indices(eqs);
+    let diagnosis = system::diagnose_of(eqs, &all, params, fixed, gauge, |component, group| {
+        spares.extend(component.spare(group));
+    });
+    (diagnosis, spares)
 }
 
 /// The constraints among `candidates` that can each be taken out alone
 /// without lowering the rank of their component: read off the relations
-/// between the component's rows ([`Spare`]), or where that is too close to
-/// call by the rank of its Jacobian with and without the constraint, both
-/// from the same diagnosis (and gauge) the status is built from.
+/// between the component's rows (`spares`, see [`diagnose`]), or where that
+/// is too close to call by the rank of what is left without the constraint.
 pub(crate) fn removable<E: Equations + ?Sized, G: system::Gauge>(
     eqs: &E,
     params: &[f64],
     fixed: &[bool],
     gauge: &G,
+    spares: &[Spare],
     candidates: &[usize],
 ) -> Vec<usize> {
-    if candidates.is_empty() {
-        return Vec::new();
-    }
-    let n = eqs.constraint_count();
-    // The constraints of a set, the columns `fixed` held.
-    let only = |set: &[usize]| {
-        let mut active = vec![false; n];
-        for &k in set {
-            active[k] = true;
-        }
-        Only { eqs, active }
-    };
-    let can_go = |spare: &Option<Spare>, set: &[usize], fixed: &[bool], c: usize| {
-        if let Some(answer) = spare.as_ref().and_then(|spare| spare.can_go(c)) {
-            return answer;
-        }
-        let rank_of = |system: &Only<'_, E>| system::diagnose(system, params, fixed, gauge).rank;
-        let mut system = only(set);
-        let full = rank_of(&system);
-        system.active[c] = false;
-        rank_of(&system) == full
-    };
     let mut out = Vec::new();
-    for group in &system::components(eqs, params) {
-        let mine: Vec<usize> = candidates
-            .iter()
-            .copied()
-            .filter(|c| group.contains(c))
-            .collect();
-        if mine.is_empty() {
-            continue;
-        }
-        // An anchor is a constraint of full rank on its own free columns
-        // (a fixed point, a grounded body): it decides them alone, so with
-        // them held the rank of the rest is the rank of the component less
-        // their number — and a constraint other than an anchor can be
-        // tested on the smaller pieces the rest falls into (a hub with
-        // forty parts pinned to it falls into forty). Only without a
-        // gauge: under one, full rank in the stored parameters is not the
-        // same test.
-        let anchors: Vec<usize> = if gauge.is_trivial() {
-            group
-                .iter()
-                .copied()
-                .filter(|&c| full_rank_on_own_columns(eqs, c, params, fixed))
-                .collect()
-        } else {
-            Vec::new()
+    for spare in spares {
+        let rank_without = |c: usize| {
+            let mut rest = spare.group.clone();
+            rest.retain(|&k| k != c);
+            system::diagnose_of(eqs, &rest, params, fixed, gauge, |_, _| {}).rank
         };
-        let mut held = fixed.to_vec();
-        for &a in &anchors {
-            for column in columns_of(eqs, a, params) {
-                held[column] = true;
-            }
-        }
-        // The pieces of the component with the anchors' columns held: the
-        // other constraints joined by the columns they share and nobody
-        // holds.
-        let rest: Vec<usize> = group
-            .iter()
-            .copied()
-            .filter(|c| !anchors.contains(c))
-            .collect();
-        let pieces = pieces_of(eqs, &rest, params, &held);
-        // The relations of the whole component and of each piece, when
-        // first asked for.
-        let mut whole: Option<Option<Spare>> = None;
-        let mut of_piece: Vec<Option<Option<Spare>>> = pieces.iter().map(|_| None).collect();
-        for c in mine {
-            let (spare, set, held): (_, &[usize], &[bool]) =
-                if anchors.contains(&c) || anchors.is_empty() {
-                    (&mut whole, group, fixed)
-                } else {
-                    let at = pieces.iter().position(|p| p.contains(&c));
-                    let at = at.expect("in a piece");
-                    (&mut of_piece[at], &pieces[at], &held)
-                };
-            let spare =
-                spare.get_or_insert_with(|| Spare::of(&only(set), params, held, gauge, set));
-            if can_go(spare, set, held, c) {
-                out.push(c);
-            }
-        }
+        let mine = candidates.iter().copied();
+        out.extend(mine.filter(|&c| {
+            spare.group.contains(&c)
+                && (spare.can_go(c)).unwrap_or_else(|| rank_without(c) == spare.rank)
+        }));
     }
     out
-}
-
-/// The free columns constraint `c` lists, ascending.
-fn columns_of<E: Equations + ?Sized>(eqs: &E, c: usize, params: &[f64]) -> Vec<usize> {
-    let mut rows: Vec<system::SparseRow> = vec![Vec::new(); eqs.equation_count(c)];
-    eqs.jacobian(c, params, &mut rows);
-    let mut columns: Vec<usize> = rows.iter().flatten().map(|&(column, _)| column).collect();
-    columns.sort_unstable();
-    columns.dedup();
-    columns
-}
-
-/// Whether the equations of constraint `c` alone have full rank on the
-/// free columns it lists (at least one).
-fn full_rank_on_own_columns<E: Equations + ?Sized>(
-    eqs: &E,
-    c: usize,
-    params: &[f64],
-    fixed: &[bool],
-) -> bool {
-    let mut rows: Vec<system::SparseRow> = vec![Vec::new(); eqs.equation_count(c)];
-    eqs.jacobian(c, params, &mut rows);
-    let columns: Vec<usize> = columns_of(eqs, c, params)
-        .into_iter()
-        .filter(|&column| !fixed[column])
-        .collect();
-    if columns.is_empty() || rows.len() < columns.len() {
-        return false;
-    }
-    // Aᵀ with one column per equation (row-equilibrated), as the diagnosis
-    // takes its rank.
-    let mut a = vec![vec![0.0_f64; rows.len()]; columns.len()];
-    for (r, row) in rows.iter().enumerate() {
-        let scale = row.iter().fold(0.0_f64, |m, &(_, v)| m.max(v.abs()));
-        for &(column, v) in row {
-            if let Ok(k) = columns.binary_search(&column) {
-                a[k][r] = if scale > 0.0 { v / scale } else { 0.0 };
-            }
-        }
-    }
-    let (_, rank) =
-        numerics::householder_qr_column_pivoting(&mut a, crate::diagnosis::RANK_REL_TOL);
-    rank == columns.len()
-}
-
-/// The constraints `indices` grouped by the columns they share that
-/// `held` does not hold (union–find over constraints).
-fn pieces_of<E: Equations + ?Sized>(
-    eqs: &E,
-    indices: &[usize],
-    params: &[f64],
-    held: &[bool],
-) -> Vec<Vec<usize>> {
-    use std::collections::HashMap;
-    let mut parent: Vec<usize> = (0..indices.len()).collect();
-    fn find(parent: &mut [usize], mut x: usize) -> usize {
-        while parent[x] != x {
-            parent[x] = parent[parent[x]];
-            x = parent[x];
-        }
-        x
-    }
-    let mut first_of_column: HashMap<usize, usize> = HashMap::new();
-    for (k, &c) in indices.iter().enumerate() {
-        for column in columns_of(eqs, c, params) {
-            if held[column] {
-                continue;
-            }
-            match first_of_column.get(&column) {
-                Some(&other) => {
-                    let (a, b) = (find(&mut parent, k), find(&mut parent, other));
-                    if a != b {
-                        parent[a] = b;
-                    }
-                }
-                None => {
-                    first_of_column.insert(column, k);
-                }
-            }
-        }
-    }
-    let mut by_root: HashMap<usize, Vec<usize>> = HashMap::new();
-    for (k, &c) in indices.iter().enumerate() {
-        let root = find(&mut parent, k);
-        by_root.entry(root).or_default().push(c);
-    }
-    by_root.into_values().collect()
 }
 
 /// The motions the constraints leave one entity, each as an orthonormal
@@ -499,19 +306,12 @@ pub(crate) struct MotionSpace {
 
 /// Adds `v` to the orthonormal set `basis` (over `dim` numbers) when it is
 /// not already in its span, by more than `tol`.
-fn extend_basis(basis: &mut Vec<Vec<f64>>, dim: usize, mut v: Vec<f64>, tol: f64) {
+fn extend_basis(basis: &mut Vec<Vec<f64>>, dim: usize, v: Vec<f64>, tol: f64) {
     if basis.len() >= dim {
         return;
     }
-    for _ in 0..2 {
-        for u in basis.iter() {
-            let d: f64 = v.iter().zip(u).map(|(a, b)| a * b).sum();
-            for (a, b) in v.iter_mut().zip(u) {
-                *a -= d * b;
-            }
-        }
-    }
-    let norm = v.iter().map(|x| x * x).sum::<f64>().sqrt();
+    let mut v = numerics::reject(v, basis);
+    let norm = numerics::norm(&v);
     if norm > tol {
         for x in &mut v {
             *x /= norm;
@@ -585,46 +385,15 @@ pub(crate) fn motion_spaces<E: Equations + ?Sized, G: system::Gauge>(
         if touched.is_empty() {
             continue;
         }
-        let n_eq = system::equation_total(eqs, &group);
-        let col_of: HashMap<usize, usize> =
-            touched.iter().enumerate().map(|(c, &p)| (p, c)).collect();
-        let mut j_raw = vec![vec![0.0_f64; touched.len()]; n_eq];
-        system::analytic_jacobian(eqs, &group, params, &col_of, &mut j_raw);
-        // Effective columns as combinations of the local ones (the local
-        // ones themselves without a gauge).
-        let columns: Vec<Vec<(usize, f64)>> = gauge
-            .effective_columns(params, fixed, &touched)
-            .unwrap_or_else(|| (0..touched.len()).map(|c| vec![(c, 1.0)]).collect());
-        let j: Vec<Vec<f64>> = j_raw
-            .iter()
-            .map(|row| {
-                columns
-                    .iter()
-                    .map(|col| col.iter().map(|&(lc, w)| row[lc] * w).sum())
-                    .collect()
-            })
-            .collect();
-        let null_space = |j: &[Vec<f64>], width: usize| -> Vec<Vec<f64>> {
-            if n_eq == 0 {
-                (0..width)
-                    .map(|c| {
-                        let mut v = vec![0.0; width];
-                        v[c] = 1.0;
-                        v
-                    })
-                    .collect()
-            } else {
-                numerics::null_space_basis(j, tol)
-            }
-        };
+        let (columns, j) = system::effective_jacobian(eqs, &group, params, fixed, gauge, &touched);
         // A null vector over the effective columns `cols` as a motion of
         // the stored parameters, largest entry one.
         let to_motion = |b: &[f64], cols: &[usize]| -> HashMap<usize, f64> {
             let mut motion: HashMap<usize, f64> = HashMap::new();
             for (k, &coeff) in b.iter().enumerate() {
                 if coeff != 0.0 {
-                    for &(lc, w) in &columns[cols[k]] {
-                        *motion.entry(touched[lc]).or_insert(0.0) += coeff * w;
+                    for &(p, w) in &columns[cols[k]] {
+                        *motion.entry(p).or_insert(0.0) += coeff * w;
                     }
                 }
             }
@@ -644,7 +413,7 @@ pub(crate) fn motion_spaces<E: Equations + ?Sized, G: system::Gauge>(
         present.sort_unstable();
         present.dedup();
         let all: Vec<usize> = (0..columns.len()).collect();
-        for b in null_space(&j, columns.len()) {
+        for b in numerics::null_space_basis(&j, tol) {
             let motion = to_motion(&b, &all);
             for &e in &present {
                 if let Some(v) = local(e, &motion) {
@@ -658,7 +427,7 @@ pub(crate) fn motion_spaces<E: Equations + ?Sized, G: system::Gauge>(
         }
         for &e in &present {
             let mine: Vec<usize> = (0..columns.len())
-                .filter(|&c| columns[c].iter().all(|&(lc, _)| owner[touched[lc]] == e))
+                .filter(|&c| columns[c].iter().all(|&(p, _)| owner[p] == e))
                 .collect();
             if mine.is_empty() {
                 continue;
@@ -668,7 +437,7 @@ pub(crate) fn motion_spaces<E: Equations + ?Sized, G: system::Gauge>(
                 .map(|row| mine.iter().map(|&c| row[c]).collect())
                 .collect();
             let dim = params_of(e).len();
-            for b in null_space(&j_mine, mine.len()) {
+            for b in numerics::null_space_basis(&j_mine, tol) {
                 if let Some(v) = local(e, &to_motion(&b, &mine)) {
                     extend_basis(&mut spaces[e].own, dim, v, tol);
                 }
