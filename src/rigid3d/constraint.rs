@@ -560,7 +560,7 @@ impl Constraint {
     /// The number of scalar equations the constraint contributes to the
     /// diagnosis (the rows [`crate::rigid3d::diagnose_assembly`] factors).
     pub fn equation_count(&self) -> usize {
-        crate::rigid3d::ConstraintSolver::equation_count_of(self)
+        self.kind.dof_removed()
     }
 }
 

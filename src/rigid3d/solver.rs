@@ -19,7 +19,7 @@
 
 use glam::{DQuat, DVec3, EulerRot};
 
-use super::constraint::{Constraint, ConstraintKind, ConstraintSystem};
+use super::constraint::{ConstraintKind, ConstraintSystem};
 use super::equations::{pack, unpack, RigidEquations};
 use crate::numerics::{CoreOptions, FailurePolicy, ResidualNorm, SolveStatus};
 use crate::space3d::entity::least_aligned_axis;
@@ -100,6 +100,7 @@ pub struct ConstraintSolver {
 
 /// Dense residual/Jacobian containers: `j[row][col]` with one column per
 /// rigid-DoF (`6 · num_components` columns).
+#[derive(Default)]
 pub(crate) struct ResidualJacobian {
     pub(crate) r: Vec<f64>,
     pub(crate) j: Vec<Vec<f64>>,
@@ -280,401 +281,269 @@ impl ConstraintSolver {
         }
     }
 
-    /// Equation count of a single constraint (the stacked-row width the
-    /// diagnosis uses to map rows back to mate ids).
-    pub(crate) fn equation_count_of(c: &Constraint) -> usize {
-        match c.kind {
-            ConstraintKind::Fixed { orientation, .. } => {
-                3 + if orientation.is_some() { 3 } else { 0 }
-            }
-            ConstraintKind::Coincident { .. } => 3,
-            ConstraintKind::Distance { .. } => 1,
-            ConstraintKind::Parallel { .. } => 2,
-            ConstraintKind::Angle { .. } => 1,
-            ConstraintKind::Perpendicular { .. } => 1,
-            ConstraintKind::Concentric { .. } => 4,
-            ConstraintKind::PointOnPlane { .. } => 1,
-            ConstraintKind::Lock { .. } => 6,
-        }
-    }
-
-    pub(crate) fn equation_count(system: &ConstraintSystem) -> usize {
-        system
-            .active_constraints()
-            .map(|(_, c)| Self::equation_count_of(c))
-            .sum()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn build_residual_jacobian(
-        system: &ConstraintSystem,
-        positions: &[DVec3],
-        rots: &[DQuat],
-    ) -> ResidualJacobian {
-        let mut rj = ResidualJacobian {
-            r: Vec::new(),
-            j: Vec::new(),
-        };
-        Self::fill_residual_jacobian(system, positions, rots, &mut rj);
-        rj
-    }
-
-    /// [`Self::build_residual_jacobian`] into the buffers of `rj`, which are
-    /// resized and overwritten.
-    pub(crate) fn fill_residual_jacobian(
-        system: &ConstraintSystem,
+    /// The residuals and the Jacobian of a mate at the given poses, into the
+    /// buffers of `rj`, which are resized and overwritten: as many rows as
+    /// the mate takes freedoms, over the six columns of every body given.
+    ///
+    /// The rotation columns are a body-frame rotation vector (the solver
+    /// multiplies the quaternion from the right), so a vector `v` that a body
+    /// carries moves with them by the body's axes, carried to world, crossed
+    /// with `v` ([`turns`]).
+    pub(crate) fn evaluate(
+        kind: &ConstraintKind,
         positions: &[DVec3],
         rots: &[DQuat],
         rj: &mut ResidualJacobian,
     ) {
-        let n = system.num_components;
-        let cols = n * 6;
-        let m = Self::equation_count(system);
-
-        rj.r.clear();
-        rj.r.resize(m, 0.0_f64);
-        rj.j.resize_with(m, Vec::new);
-        for row in rj.j.iter_mut() {
+        let ResidualJacobian { r, j } = rj;
+        r.clear();
+        r.resize(kind.dof_removed(), 0.0);
+        j.resize_with(r.len(), Vec::new);
+        for row in j.iter_mut() {
             row.clear();
-            row.resize(cols, 0.0_f64);
+            row.resize(6 * positions.len(), 0.0);
         }
-
-        let mut row = 0usize;
-        for (_, constraint) in system.active_constraints() {
-            let first_row = row;
-            match constraint.kind {
-                ConstraintKind::Fixed {
-                    body: c,
-                    position: t,
-                    orientation,
-                } => {
-                    let p = positions[c];
+        // Adds to a row what it changes by with a body's translation and
+        // with its rotation.
+        let mut add = |row: usize, body: usize, translation: DVec3, rotation: [f64; 3]| {
+            let columns = &mut j[row][6 * body..6 * (body + 1)];
+            let entries = translation.to_array().into_iter().chain(rotation);
+            for (column, v) in columns.iter_mut().zip(entries) {
+                *column += v;
+            }
+        };
+        const STILL: [f64; 3] = [0.0; 3];
+        match *kind {
+            ConstraintKind::Fixed {
+                body,
+                position,
+                orientation,
+            } => {
+                (positions[body] - position).write_to_slice(r);
+                for (k, axis) in DVec3::AXES.into_iter().enumerate() {
+                    add(k, body, axis, STILL);
+                }
+                if let Some(target) = orientation {
+                    // r = log(q · q_tgt⁻¹). Turning the body by a small
+                    // body-frame rotation δ gives q·exp(δ)·q_tgt⁻¹ =
+                    // exp(r)·exp(R_tgt δ), so dr = A(r) R_tgt δ.
+                    let res = fixed_orientation_residual(rots[body], target);
+                    res.write_to_slice(&mut r[3..]);
+                    let by = axes(target).map(|axis| log_step(res, axis));
                     for k in 0..3 {
-                        rj.r[row + k] = [p.x - t.x, p.y - t.y, p.z - t.z][k];
-                        rj.j[row + k][c * 6 + k] = 1.0;
+                        add(3 + k, body, DVec3::ZERO, by.map(|v| v[k]));
                     }
-                    row += 3;
-                    if let Some(q_tgt) = orientation {
-                        // r = log(q · q_tgt⁻¹). Turning the body by a small
-                        // body-frame rotation δ gives q·exp(δ)·q_tgt⁻¹ =
-                        // exp(r)·exp(R_tgt δ), so dr = A(r) R_tgt δ.
-                        let res = fixed_orientation_residual(rots[c], q_tgt);
-                        rj.r[row] = res.x;
-                        rj.r[row + 1] = res.y;
-                        rj.r[row + 2] = res.z;
-                        for jw in 0..3 {
-                            let col = log_step(res, q_tgt.mul_vec3(e_axis(jw)));
-                            for k in 0..3 {
-                                rj.j[row + k][c * 6 + 3 + jw] = col[k];
-                            }
-                        }
-                        row += 3;
-                    }
-                }
-                ConstraintKind::Coincident {
-                    body1: c1,
-                    point1,
-                    body2: c2,
-                    point2,
-                } => {
-                    let rw1 = rots[c1].mul_vec3(point1);
-                    let rw2 = rots[c2].mul_vec3(point2);
-                    let w1 = positions[c1] + rw1;
-                    let w2 = positions[c2] + rw2;
-                    let diff = w1 - w2;
-                    rj.r[row] = diff.x;
-                    rj.r[row + 1] = diff.y;
-                    rj.r[row + 2] = diff.z;
-                    for k in 0..3 {
-                        // Translation. (Added, as the rotation below is: the
-                        // two points may be on one body.)
-                        rj.j[row + k][c1 * 6 + k] += 1.0;
-                        rj.j[row + k][c2 * 6 + k] -= 1.0;
-                        // Rotation columns: the solver's increment is a
-                        // BODY-frame omega (quaternion right-multiply), so
-                        // the perturbed world offset is
-                        // rw + delta*(R*e_j)xrw — the axis must be the body
-                        // axis carried to world, not the world axis (the
-                        // analytic-vs-FD gate catches this).
-                        for jw in 0..3 {
-                            let axis1 = rots[c1].mul_vec3(e_axis(jw));
-                            let axis2 = rots[c2].mul_vec3(e_axis(jw));
-                            let om1 = axis1.cross(rw1);
-                            let om2 = axis2.cross(rw2);
-                            rj.j[row + k][c1 * 6 + 3 + jw] += om1[k];
-                            rj.j[row + k][c2 * 6 + 3 + jw] -= om2[k];
-                        }
-                    }
-                    row += 3;
-                }
-                ConstraintKind::Distance {
-                    body1: c1,
-                    point1,
-                    body2: c2,
-                    point2,
-                    distance,
-                } => {
-                    let rw1 = rots[c1].mul_vec3(point1);
-                    let rw2 = rots[c2].mul_vec3(point2);
-                    let w1 = positions[c1] + rw1;
-                    let w2 = positions[c2] + rw2;
-                    let delta = w1 - w2;
-                    let len = delta.length();
-                    let u = if len > 1e-14 { delta / len } else { DVec3::X };
-                    rj.r[row] = len - distance;
-                    for jt in 0..3 {
-                        rj.j[row][c1 * 6 + jt] = u[jt];
-                        rj.j[row][c2 * 6 + jt] = -u[jt];
-                    }
-                    for jw in 0..3 {
-                        // Body-frame axis carried to world (see the
-                        // Coincident rotation-column note).
-                        let axis1 = rots[c1].mul_vec3(e_axis(jw));
-                        let axis2 = rots[c2].mul_vec3(e_axis(jw));
-                        let om1 = axis1.cross(rw1);
-                        let om2 = axis2.cross(rw2);
-                        rj.j[row][c1 * 6 + 3 + jw] = u.dot(om1);
-                        rj.j[row][c2 * 6 + 3 + jw] = -u.dot(om2);
-                    }
-                    row += 1;
-                }
-                ConstraintKind::Parallel {
-                    body1: c1,
-                    dir1,
-                    body2: c2,
-                    dir2,
-                } => {
-                    // Two rows for two freedoms: see
-                    // `fill_direction_tangent_rows`.
-                    let basis = world_tangent_basis(rots[c1], dir1);
-                    let d2w = world_unit_dir(rots[c2], dir2);
-                    Self::fill_direction_tangent_rows((c1, basis), (c2, d2w), rots, row, rj);
-                    row += 2;
-                }
-                ConstraintKind::Angle {
-                    body1: c1,
-                    dir1,
-                    body2: c2,
-                    dir2,
-                    angle,
-                } => {
-                    let d1w = world_unit_dir(rots[c1], dir1);
-                    let d2w = world_unit_dir(rots[c2], dir2);
-                    rj.r[row] = d1w.dot(d2w) - angle.cos();
-                    Self::fill_direction_dot_jacobian((c1, d1w), (c2, d2w), rots, row, &mut rj.j);
-                    row += 1;
-                }
-                ConstraintKind::Perpendicular {
-                    body1: c1,
-                    dir1,
-                    body2: c2,
-                    dir2,
-                } => {
-                    let d1w = world_unit_dir(rots[c1], dir1);
-                    let d2w = world_unit_dir(rots[c2], dir2);
-                    rj.r[row] = d1w.dot(d2w);
-                    Self::fill_direction_dot_jacobian((c1, d1w), (c2, d2w), rots, row, &mut rj.j);
-                    row += 1;
-                }
-                ConstraintKind::Concentric {
-                    body1: c1,
-                    point1,
-                    dir1,
-                    body2: c2,
-                    point2,
-                    dir2,
-                } => {
-                    // Four rows for four freedoms. Rows 0-1: axis 2 is
-                    // parallel to axis 1, as in `Parallel`. Rows 2-3: the
-                    // offset between the two axis points has no component
-                    // across axis 1, r_k = e_k · (p2w − p1w), over the same
-                    // basis e_1, e_2 of the plane perpendicular to axis 1.
-                    let basis = world_tangent_basis(rots[c1], dir1);
-                    let d2w = world_unit_dir(rots[c2], dir2);
-                    Self::fill_direction_tangent_rows((c1, basis), (c2, d2w), rots, row, rj);
-
-                    // Rotation columns differentiate rw = R·local (rotation
-                    // only — translation enters separately), NOT the
-                    // translated p_w.
-                    let rw1 = rots[c1].mul_vec3(point1);
-                    let rw2 = rots[c2].mul_vec3(point2);
-                    let off = (positions[c2] + rw2) - (positions[c1] + rw1);
-                    for (k, e) in basis.into_iter().enumerate() {
-                        let r = row + 2 + k;
-                        rj.r[r] = e.dot(off);
-                        for jt in 0..3 {
-                            rj.j[r][c1 * 6 + jt] = -e[jt];
-                            rj.j[r][c2 * 6 + jt] = e[jt];
-                        }
-                        for jw in 0..3 {
-                            // Body 1 turns the basis vector and moves p1:
-                            // δr = δe·off − e·δp1.
-                            let axis1 = rots[c1].mul_vec3(e_axis(jw));
-                            rj.j[r][c1 * 6 + 3 + jw] =
-                                axis1.cross(e).dot(off) - e.dot(axis1.cross(rw1));
-                            // Body 2 moves p2: δr = e·δp2.
-                            let axis2 = rots[c2].mul_vec3(e_axis(jw));
-                            rj.j[r][c2 * 6 + 3 + jw] = e.dot(axis2.cross(rw2));
-                        }
-                    }
-                    row += 4;
-                }
-                ConstraintKind::PointOnPlane {
-                    body1: c1,
-                    plane_point,
-                    plane_normal,
-                    body2: c2,
-                    point,
-                } => {
-                    // The plane rides body 1; the point is on body 2. One
-                    // row: the signed perpendicular distance (w2 - w1) . n1w.
-                    let rw1 = rots[c1].mul_vec3(plane_point);
-                    let w1 = positions[c1] + rw1;
-                    let n1w = world_unit_dir(rots[c1], plane_normal);
-                    let rw2 = rots[c2].mul_vec3(point);
-                    let w2 = positions[c2] + rw2;
-                    rj.r[row] = (w2 - w1).dot(n1w);
-                    for jt in 0..3 {
-                        rj.j[row][c1 * 6 + jt] = -n1w[jt];
-                        rj.j[row][c2 * 6 + jt] = n1w[jt];
-                    }
-                    // Rotation columns: dr = -dw1.n1w + diff.dn1w with
-                    // dw1 = axis1 x rw1, dn1w = axis1 x n1w, which reduces
-                    // to axis1 . (n1w x off), off = w2 - t1.
-                    let off = w2 - positions[c1];
-                    for jw in 0..3 {
-                        let axis1 = rots[c1].mul_vec3(e_axis(jw));
-                        rj.j[row][c1 * 6 + 3 + jw] = axis1.dot(n1w.cross(off));
-                        let axis2 = rots[c2].mul_vec3(e_axis(jw));
-                        rj.j[row][c2 * 6 + 3 + jw] = axis2.dot(rw2.cross(n1w));
-                    }
-                    row += 1;
-                }
-                ConstraintKind::Lock {
-                    body1: c1,
-                    body2: c2,
-                    translation: rel_t,
-                    rotation: rel_q,
-                } => {
-                    // Relative-pose lock: three rows for the relative
-                    // translation in body 1's frame, three for the relative
-                    // rotation.
-                    let r1i = rots[c1].inverse();
-                    let t_rel = r1i.mul_vec3(positions[c2] - positions[c1]);
-                    rj.r[row] = t_rel.x - rel_t.x;
-                    rj.r[row + 1] = t_rel.y - rel_t.y;
-                    rj.r[row + 2] = t_rel.z - rel_t.z;
-                    // r = log(q1⁻¹ · q2 · q_rel⁻¹) = log(E). Turning body 2
-                    // by δ2 gives E·exp(R_rel δ2), and turning body 1 by δ1
-                    // gives exp(−δ1)·E = E·exp(−Eᵀ δ1), so
-                    // dr = A(r) (R_rel δ2 − Eᵀ δ1).
-                    let q_err = r1i * rots[c2] * rel_q.inverse();
-                    let res = rotation_vector(q_err);
-                    rj.r[row + 3] = res.x;
-                    rj.r[row + 4] = res.y;
-                    rj.r[row + 5] = res.z;
-                    let back = q_err.normalize().inverse();
-                    for jw in 0..3 {
-                        let by_body1 = log_step(res, -back.mul_vec3(e_axis(jw)));
-                        let by_body2 = log_step(res, rel_q.mul_vec3(e_axis(jw)));
-                        for k in 0..3 {
-                            rj.j[row + 3 + k][c1 * 6 + 3 + jw] = by_body1[k];
-                            rj.j[row + 3 + k][c2 * 6 + 3 + jw] = by_body2[k];
-                        }
-                    }
-                    for k in 0..3 {
-                        for jt in 0..3 {
-                            let col = r1i.mul_vec3(e_axis(jt));
-                            rj.j[row + k][c1 * 6 + jt] = -col[k];
-                            rj.j[row + k][c2 * 6 + jt] = col[k];
-                        }
-                    }
-                    for jw in 0..3 {
-                        let col = t_rel.cross(e_axis(jw));
-                        for k in 0..3 {
-                            rj.j[row + k][c1 * 6 + 3 + jw] = col[k];
-                        }
-                    }
-                    row += 6;
                 }
             }
-            // A mate of a body to itself does not change as the body moves,
-            // and what its two ends add up to is rounding, which the
-            // diagnosis would scale up to a row like any other. (Only the
-            // vector between two points that should coincide turns with it.)
-            let (first, second) = constraint.kind.bodies();
-            let turns = matches!(constraint.kind, ConstraintKind::Coincident { .. });
-            if second == Some(first) && !turns {
-                rj.j[first_row..row]
-                    .iter_mut()
-                    .for_each(|row| row.fill(0.0));
+            ConstraintKind::Coincident {
+                body1: c1,
+                point1,
+                body2: c2,
+                point2,
+            } => {
+                let rw1 = rots[c1].mul_vec3(point1);
+                let rw2 = rots[c2].mul_vec3(point2);
+                ((positions[c1] + rw1) - (positions[c2] + rw2)).write_to_slice(r);
+                let (turn1, turn2) = (turns(rots[c1], rw1), turns(rots[c2], rw2));
+                for (k, axis) in DVec3::AXES.into_iter().enumerate() {
+                    add(k, c1, axis, turn1.map(|v| v[k]));
+                    add(k, c2, -axis, turn2.map(|v| -v[k]));
+                }
+            }
+            ConstraintKind::Distance {
+                body1: c1,
+                point1,
+                body2: c2,
+                point2,
+                distance,
+            } => {
+                let rw1 = rots[c1].mul_vec3(point1);
+                let rw2 = rots[c2].mul_vec3(point2);
+                let delta = (positions[c1] + rw1) - (positions[c2] + rw2);
+                let len = delta.length();
+                let u = if len > 1e-14 { delta / len } else { DVec3::X };
+                r[0] = len - distance;
+                add(0, c1, u, turns(rots[c1], rw1).map(|v| u.dot(v)));
+                add(0, c2, -u, turns(rots[c2], rw2).map(|v| -u.dot(v)));
+            }
+            ConstraintKind::Parallel {
+                body1: c1,
+                dir1,
+                body2: c2,
+                dir2,
+            } => {
+                let basis = world_tangent_basis(rots[c1], dir1);
+                let d2w = world_unit_dir(rots[c2], dir2);
+                for (k, e) in basis.into_iter().enumerate() {
+                    let (residual, by1, by2) = across(e, rots[c1], d2w, rots[c2]);
+                    r[k] = residual;
+                    add(k, c1, DVec3::ZERO, by1);
+                    add(k, c2, DVec3::ZERO, by2);
+                }
+            }
+            ConstraintKind::Angle {
+                body1: c1,
+                dir1,
+                body2: c2,
+                dir2,
+                ..
+            }
+            | ConstraintKind::Perpendicular {
+                body1: c1,
+                dir1,
+                body2: c2,
+                dir2,
+            } => {
+                let d1w = world_unit_dir(rots[c1], dir1);
+                let d2w = world_unit_dir(rots[c2], dir2);
+                let (cosine, by1, by2) = across(d1w, rots[c1], d2w, rots[c2]);
+                r[0] = match *kind {
+                    ConstraintKind::Angle { angle, .. } => cosine - angle.cos(),
+                    _ => cosine,
+                };
+                add(0, c1, DVec3::ZERO, by1);
+                add(0, c2, DVec3::ZERO, by2);
+            }
+            ConstraintKind::Concentric {
+                body1: c1,
+                point1,
+                dir1,
+                body2: c2,
+                point2,
+                dir2,
+            } => {
+                // Four rows for four freedoms. Rows 0-1: axis 2 is parallel
+                // to axis 1, as in `Parallel`. Rows 2-3: the offset between
+                // the two axis points has no component across axis 1,
+                // r_k = e_k · (p2w − p1w), over the same basis e_1, e_2 of
+                // the plane perpendicular to axis 1.
+                let basis = world_tangent_basis(rots[c1], dir1);
+                let d2w = world_unit_dir(rots[c2], dir2);
+                let rw1 = rots[c1].mul_vec3(point1);
+                let rw2 = rots[c2].mul_vec3(point2);
+                let off = (positions[c2] + rw2) - (positions[c1] + rw1);
+                for (k, e) in basis.into_iter().enumerate() {
+                    let (residual, by1, by2) = across(e, rots[c1], d2w, rots[c2]);
+                    r[k] = residual;
+                    add(k, c1, DVec3::ZERO, by1);
+                    add(k, c2, DVec3::ZERO, by2);
+
+                    // Body 1 turns the basis vector and moves p1:
+                    // δr = δe·off − e·δp1. Body 2 moves p2: δr = e·δp2.
+                    r[2 + k] = e.dot(off);
+                    let (turn_e, turn1) = (turns(rots[c1], e), turns(rots[c1], rw1));
+                    let by1 = std::array::from_fn(|jw| turn_e[jw].dot(off) - e.dot(turn1[jw]));
+                    add(2 + k, c1, -e, by1);
+                    add(2 + k, c2, e, turns(rots[c2], rw2).map(|v| e.dot(v)));
+                }
+            }
+            ConstraintKind::PointOnPlane {
+                body1: c1,
+                plane_point,
+                plane_normal,
+                body2: c2,
+                point,
+            } => {
+                // The plane rides body 1; the point is on body 2. One row:
+                // the signed perpendicular distance (w2 - w1) . n1w.
+                let w1 = positions[c1] + rots[c1].mul_vec3(plane_point);
+                let n1w = world_unit_dir(rots[c1], plane_normal);
+                let rw2 = rots[c2].mul_vec3(point);
+                let w2 = positions[c2] + rw2;
+                r[0] = (w2 - w1).dot(n1w);
+                // Body 1 moves w1 and turns n1w: dr = -dw1.n1w + diff.dn1w
+                // with dw1 = axis x rw1, dn1w = axis x n1w, which reduces to
+                // axis . (n1w x off), off = w2 - t1.
+                let off = w2 - positions[c1];
+                let by1 = axes(rots[c1]).map(|axis| axis.dot(n1w.cross(off)));
+                let by2 = axes(rots[c2]).map(|axis| axis.dot(rw2.cross(n1w)));
+                add(0, c1, -n1w, by1);
+                add(0, c2, n1w, by2);
+            }
+            ConstraintKind::Lock {
+                body1: c1,
+                body2: c2,
+                translation: rel_t,
+                rotation: rel_q,
+            } => {
+                // Relative-pose lock: three rows for the relative translation
+                // in body 1's frame, three for the relative rotation.
+                let r1i = rots[c1].inverse();
+                let t_rel = r1i.mul_vec3(positions[c2] - positions[c1]);
+                (t_rel - rel_t).write_to_slice(r);
+                // r = log(q1⁻¹ · q2 · q_rel⁻¹) = log(E). Turning body 2 by δ2
+                // gives E·exp(R_rel δ2), and turning body 1 by δ1 gives
+                // exp(−δ1)·E = E·exp(−Eᵀ δ1), so dr = A(r) (R_rel δ2 − Eᵀ δ1).
+                let q_err = r1i * rots[c2] * rel_q.inverse();
+                let res = rotation_vector(q_err);
+                res.write_to_slice(&mut r[3..]);
+                let moved = axes(r1i);
+                let turned = DVec3::AXES.map(|axis| t_rel.cross(axis));
+                let by1 = axes(q_err.normalize().inverse()).map(|axis| log_step(res, -axis));
+                let by2 = axes(rel_q).map(|axis| log_step(res, axis));
+                for k in 0..3 {
+                    let by_translation = DVec3::from(moved.map(|v| v[k]));
+                    add(k, c1, -by_translation, turned.map(|v| v[k]));
+                    add(k, c2, by_translation, STILL);
+                    add(3 + k, c1, DVec3::ZERO, by1.map(|v| v[k]));
+                    add(3 + k, c2, DVec3::ZERO, by2.map(|v| v[k]));
+                }
             }
         }
-
-        debug_assert_eq!(row, m);
-    }
-
-    /// Two rows saying that the direction `d2w` (on body `c2`) is parallel
-    /// to a direction on body `c1`, given by a `basis` e_1, e_2 of the plane
-    /// perpendicular to it: `r_k = e_k · d2`.
-    ///
-    /// Both rows vanish exactly when the directions are parallel, either
-    /// way round, and their gradients are independent there, so the
-    /// condition costs two equations for the two freedoms it removes. (The
-    /// cross product `d1 × d2` says the same in three rows of rank two; the
-    /// spare row then reads as a redundancy in the diagnosis.) The two forms
-    /// have the same sum of squares, `sin²` of the angle between the
-    /// directions.
-    ///
-    /// δr_k = δe_k·d2 + e_k·δd2, where a vector carried by body i turns by
-    /// (R_i·e_j)×v for the body-frame omega column j. The translation
-    /// columns are zero.
-    fn fill_direction_tangent_rows(
-        (c1, basis): (usize, [DVec3; 2]),
-        (c2, d2w): (usize, DVec3),
-        rots: &[DQuat],
-        row: usize,
-        rj: &mut ResidualJacobian,
-    ) {
-        for (k, e) in basis.into_iter().enumerate() {
-            rj.r[row + k] = e.dot(d2w);
-            for jw in 0..3 {
-                let axis1 = rots[c1].mul_vec3(e_axis(jw));
-                rj.j[row + k][c1 * 6 + 3 + jw] = axis1.cross(e).dot(d2w);
-                let axis2 = rots[c2].mul_vec3(e_axis(jw));
-                rj.j[row + k][c2 * 6 + 3 + jw] = e.dot(axis2.cross(d2w));
-            }
-        }
-    }
-
-    /// Analytic Jacobian of the row `r = d1·d2 (− const)` of two world
-    /// directions: δr = δd1·d2 + d1·δd2. Serves `Angle` and
-    /// `Perpendicular`.
-    fn fill_direction_dot_jacobian(
-        (c1, d1w): (usize, DVec3),
-        (c2, d2w): (usize, DVec3),
-        rots: &[DQuat],
-        row: usize,
-        j: &mut [Vec<f64>],
-    ) {
-        for jw in 0..3 {
-            let axis1 = rots[c1].mul_vec3(e_axis(jw));
-            let a1 = axis1.cross(d1w);
-            j[row][c1 * 6 + 3 + jw] = a1.dot(d2w);
-            let axis2 = rots[c2].mul_vec3(e_axis(jw));
-            let a2 = axis2.cross(d2w);
-            j[row][c2 * 6 + 3 + jw] = d1w.dot(a2);
+        // A mate of a body to itself does not change as the body moves, and
+        // what its two ends add up to is rounding, which the diagnosis would
+        // scale up to a row like any other. (Only the vector between two
+        // points that should coincide turns with it.)
+        let (first, second) = kind.bodies();
+        if second == Some(first) && !matches!(kind, ConstraintKind::Coincident { .. }) {
+            j.iter_mut().for_each(|row| row.fill(0.0));
         }
     }
 }
 
-#[inline]
-fn e_axis(j: usize) -> DVec3 {
-    match j {
-        0 => DVec3::X,
-        1 => DVec3::Y,
-        _ => DVec3::Z,
+/// The axes of a body, carried to world.
+fn axes(rot: DQuat) -> [DVec3; 3] {
+    DVec3::AXES.map(|axis| rot.mul_vec3(axis))
+}
+
+/// What a vector `v` that a body carries moves by with its three rotation
+/// columns.
+fn turns(rot: DQuat, v: DVec3) -> [DVec3; 3] {
+    axes(rot).map(|axis| axis.cross(v))
+}
+
+/// The component of a direction `d2`, which turns with `rot2`, along a
+/// direction `d1`, which turns with `rot1`, and what it changes by with the
+/// rotation of each: δr = δd1·d2 + d1·δd2.
+///
+/// Over a basis of the plane across a direction (see [`world_tangent_basis`])
+/// two of these say that `d2` is parallel to it: both vanish exactly when the
+/// directions are parallel, either way round, and their gradients are
+/// independent there, so the condition costs two equations for the two
+/// freedoms it removes. (The cross product says the same in three rows of
+/// rank two; the spare row then reads as a redundancy in the diagnosis.) The
+/// two forms have the same sum of squares, `sin²` of the angle between the
+/// directions.
+fn across(d1: DVec3, rot1: DQuat, d2: DVec3, rot2: DQuat) -> (f64, [f64; 3], [f64; 3]) {
+    (
+        d1.dot(d2),
+        turns(rot1, d1).map(|v| v.dot(d2)),
+        turns(rot2, d2).map(|v| d1.dot(v)),
+    )
+}
+
+/// The residuals and Jacobians of every active constraint of `system`, one
+/// after the other.
+#[cfg(test)]
+fn stacked(system: &ConstraintSystem, positions: &[DVec3], rots: &[DQuat]) -> ResidualJacobian {
+    let mut all = ResidualJacobian::default();
+    for (_, c) in system.active_constraints() {
+        let mut one = ResidualJacobian::default();
+        ConstraintSolver::evaluate(&c.kind, positions, rots, &mut one);
+        all.r.append(&mut one.r);
+        all.j.append(&mut one.j);
     }
+    all
 }
 
 #[cfg(test)]
@@ -871,9 +740,7 @@ mod tests {
 
         let solver = ConstraintSolver::new();
         let start = target + DVec3::new(1.0e-7, -2.0e-7, 5.0e-8);
-        let raw_error = l2_norm(
-            &ConstraintSolver::build_residual_jacobian(&system, &[start], &[DQuat::IDENTITY]).r,
-        );
+        let raw_error = l2_norm(&stacked(&system, &[start], &[DQuat::IDENTITY]).r);
         assert!(
             raw_error < solver.options.tolerance,
             "warm start must sit inside the convergence tolerance for the polish path: {raw_error:.3e}",
@@ -1140,7 +1007,7 @@ mod tests {
 #[cfg(test)]
 mod gate_tests {
     use super::*;
-    use crate::rigid3d::constraint::ConstraintType;
+    use crate::rigid3d::constraint::Constraint;
 
     /// The 3D analytic-vs-FD gate (solver roadmap M6.1): at NON-identity
     /// body orientations, every analytic Jacobian column must match the
@@ -1166,9 +1033,10 @@ mod gate_tests {
                 let q = DQuat::from_scaled_axis(r);
                 assert!((rotation_vector(q) - r).length() < 1e-12);
                 for j in 0..3 {
-                    let step = |s: f64| rotation_vector(q * DQuat::from_scaled_axis(e_axis(j) * s));
+                    let step =
+                        |s: f64| rotation_vector(q * DQuat::from_scaled_axis(DVec3::AXES[j] * s));
                     let fd = (step(h) - step(-h)) / (2.0 * h);
-                    let analytic = log_step(r, e_axis(j));
+                    let analytic = log_step(r, DVec3::AXES[j]);
                     assert!(
                         (analytic - fd).length() < 1.0e-8,
                         "angle {angle} about {axis}, column {j}: {analytic} vs {fd}"
@@ -1230,7 +1098,7 @@ mod gate_tests {
         let mut system = ConstraintSystem::with_components(2);
         system.add_constraint(Constraint::parallel(0, 0, dir1, 1, dir2));
         system.add_constraint(Constraint::concentric(1, 0, point1, dir1, 1, point2, dir2));
-        let r = ConstraintSolver::build_residual_jacobian(&system, &positions, &rots).r;
+        let r = stacked(&system, &positions, &rots).r;
         assert_eq!(r.len(), 2 + 4);
 
         let directions = d1w.cross(d2w).length();
@@ -1384,13 +1252,11 @@ mod gate_tests {
             DQuat::from_rotation_z(-1.1),
         ];
 
-        let rj = ConstraintSolver::build_residual_jacobian(&system, &positions, &rots);
+        let rj = stacked(&system, &positions, &rots);
 
         // FD reference helper: a full rebuild per perturbed pose, residuals
         // extracted from the joint residual+Jacobian pass.
-        let residuals_at = |pp: &[DVec3], rp: &[DQuat]| -> Vec<f64> {
-            ConstraintSolver::build_residual_jacobian(&system, pp, rp).r
-        };
+        let residuals_at = |pp: &[DVec3], rp: &[DQuat]| -> Vec<f64> { stacked(&system, pp, rp).r };
 
         // Full finite-difference reference over the same parameterization.
         let m = rj.r.len();
@@ -1421,7 +1287,6 @@ mod gate_tests {
             }
         }
         assert_eq!(bad, 0, "analytic Jacobian drifts at a rotated pose");
-        let _ = ConstraintType::Fixed;
     }
 }
 

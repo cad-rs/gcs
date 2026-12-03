@@ -26,7 +26,7 @@ fn open<T>(slot: &Slot<T>) -> std::cell::RefMut<'_, T> {
 
 use glam::{DQuat, DVec3};
 
-use super::constraint::{Constraint, ConstraintKind, ConstraintSystem};
+use super::constraint::{ConstraintKind, ConstraintSystem};
 use super::solver::{ConstraintSolver, ResidualJacobian};
 use crate::numerics::StepSpace;
 use crate::system::{Equations, SparseRow};
@@ -71,8 +71,7 @@ pub(crate) struct RigidEquations<'a> {
     held: Vec<bool>,
     /// Per constraint: the `Fixed` that defines a grounded body.
     definition: Vec<bool>,
-    /// Per constraint: the constraint as a system of its own, over just its
-    /// own bodies.
+    /// Per constraint: the constraint over just its own bodies.
     alone: Vec<Alone>,
     /// Per constraint, its last evaluation. The Newton loop asks for the
     /// residuals and then the Jacobian at the same poses, and a constraint
@@ -83,10 +82,10 @@ pub(crate) struct RigidEquations<'a> {
     last: Vec<Slot<Evaluation>>,
 }
 
-/// One constraint as a system over its own one or two bodies.
+/// One constraint over its own one or two bodies.
 struct Alone {
     /// The constraint, its component indices renumbered to `0` / `1`.
-    system: ConstraintSystem,
+    kind: ConstraintKind,
     /// The constraint's bodies in the full system, ascending.
     bodies: [usize; 2],
     /// How many bodies there are (one or two).
@@ -118,11 +117,8 @@ impl<'a> RigidEquations<'a> {
                     _ => ([first, first], 1),
                 };
                 let local_index = |body: usize| usize::from(count == 2 && body == bodies[1]);
-                let local = Constraint::new(constraint.id, constraint.kind.map_bodies(local_index));
-                let mut alone = ConstraintSystem::with_components(count);
-                alone.add_constraint(local);
                 Alone {
-                    system: alone,
+                    kind: constraint.kind.map_bodies(local_index),
                     bodies,
                     count,
                 }
@@ -133,10 +129,7 @@ impl<'a> RigidEquations<'a> {
                 Slot::new(Evaluation {
                     filled: false,
                     inputs: [0.0; 2 * STORED_PER_BODY],
-                    rj: ResidualJacobian {
-                        r: Vec::new(),
-                        j: Vec::new(),
-                    },
+                    rj: ResidualJacobian::default(),
                 })
             })
             .collect();
@@ -217,10 +210,6 @@ impl<'a> RigidEquations<'a> {
 
     /// Run `read` on the evaluation of constraint `index` at `params`:
     /// residuals and Jacobian over the columns of its own bodies only.
-    ///
-    /// The numbers come from the same builder the whole-system assembly
-    /// uses, run on the constraint alone: a constraint's rows depend on no
-    /// other body.
     fn with_evaluation<R>(
         &self,
         index: usize,
@@ -246,8 +235,8 @@ impl<'a> RigidEquations<'a> {
                 rotation(params, alone.bodies[0]),
                 rotation(params, alone.bodies[1]),
             ];
-            ConstraintSolver::fill_residual_jacobian(
-                &alone.system,
+            ConstraintSolver::evaluate(
+                &alone.kind,
                 &positions[..alone.count],
                 &rots[..alone.count],
                 &mut seen.rj,
@@ -267,7 +256,7 @@ impl Equations for RigidEquations<'_> {
     /// A suppressed or removed constraint has no equation.
     fn equation_count(&self, index: usize) -> usize {
         if self.system.is_active(index) {
-            ConstraintSolver::equation_count_of(&self.system.constraints[index])
+            self.system.constraints[index].equation_count()
         } else {
             0
         }
