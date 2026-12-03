@@ -330,6 +330,38 @@ pub(crate) fn contains(e: &Entity, params: &[f64], t: f64) -> bool {
     }
 }
 
+/// Whether `t` is between the ends of the curve `e`, with no allowance for
+/// rounding: what a limit asks (see [`contains`] for what a host does).
+pub(crate) fn is_within(e: &Entity, params: &[f64], t: f64) -> bool {
+    match (e.kind, e.kind.ends()) {
+        (EntityKind::Line, _) => (0.0..=1.0).contains(&t),
+        (EntityKind::Spline, _) => {
+            let (start, end) = span(e);
+            (start..=end).contains(&t)
+        }
+        (_, Some(ends)) => {
+            let (start, end) = (params[e.param(ends)], params[e.param(ends + 1)]);
+            (end - start).abs() >= TAU
+                || (t - start).rem_euclid(TAU) <= (end - start).rem_euclid(TAU)
+        }
+        _ => true,
+    }
+}
+
+/// Of a `t` that is not between the ends of the curve `e`, whether it is past
+/// the end rather than before the start: on an arc, whichever is nearer.
+pub(crate) fn is_past_the_end(e: &Entity, params: &[f64], t: f64) -> bool {
+    match (e.kind, e.kind.ends()) {
+        (EntityKind::Line, _) => t > 1.0,
+        (EntityKind::Spline, _) => t > span(e).1,
+        (_, Some(ends)) => {
+            let (start, end) = (params[e.param(ends)], params[e.param(ends + 1)]);
+            (t - end).rem_euclid(TAU) <= (start - t).rem_euclid(TAU)
+        }
+        _ => false,
+    }
+}
+
 /// Where on its curve a point is.
 #[derive(Debug, Clone, Copy)]
 enum Place {

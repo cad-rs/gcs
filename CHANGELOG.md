@@ -47,7 +47,7 @@ through them from a host's side.
   MajorRadius, MinorRadius, EqualMajorRadius,
   EqualMinorRadius, PointLineDistance, PointCircleDistance,
   CircleLineDistance, CircleCircleDistance, HorizontalPoints, VerticalPoints,
-  LineAngle, Collinear, EqualAngle, LengthRatio}`, `Measure::{MajorRadius, MinorRadius, Start, End}`,
+  LineAngle, Collinear, EqualAngle, LengthRatio, BetweenEnds}`, `Measure::{MajorRadius, MinorRadius, Start, End}`,
   `SketchError::{ContactWithoutCurve, DifferentCurves, SplineDefect}`,
   `Entity::on` (the curve of a contact) and `Entity::spline` (the degree,
   knots and weights of one): an exhaustive match has arms to add, a struct
@@ -399,6 +399,20 @@ through them from a host's side.
   Added).
 ### Added
 
+- **Limits (2D).** `Sketch::set_constraint_limits(index, Some((min, max)))`
+  makes a dimension one that stays in a range instead of being a value; either
+  end may be infinite, so a radius is kept positive, or a point on its side of
+  a line. `Constraint::BetweenEnds(contact)` keeps a contact on what is drawn
+  of its line, arc or spline. A limit that is kept says nothing: it takes no
+  freedom away, the diagnosis and its relatives do not count it, and the
+  geometry is what it would be without it. Where a solve comes out with one
+  passed, it goes on from there, each limit an equation while it is passed and
+  none while it is not: of 3200 sets of ranges of distances that can be kept,
+  more of them than there are freedoms, 3159 are. When the rest cannot hold
+  with the limits kept the solve fails, the geometry is put back and
+  `conflicts()` names the limit among the others; one that may give way gets a
+  priority. The range of an angle holds at any turn of it. A drag does not
+  know limits yet; the solve that ends it does (`tests/limits.rs`).
 - **B-splines, and joints without a jump in curvature (2D).**
   `Sketch::add_spline(degree, control_points)` adds one from the first control
   point to the last, `add_nurbs(Spline { degree, knots, weights }, …)` one

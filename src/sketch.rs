@@ -9,8 +9,9 @@ use crate::curve;
 use crate::drag::{self, Drag, DragFrame};
 use crate::edit::{ConstraintState, SketchError};
 use crate::entity::{Entity, EntityId, EntityKind, PointRef, CENTRED};
+use crate::limits::Range;
 use crate::numerics::CoreOptions;
-use crate::solver::{SketchEquations, SolveOptions, SolveResult};
+use crate::solver::{solve_within, SketchEquations, SolveOptions, SolveResult};
 use crate::spline::{control_points, Spline};
 use crate::system::{self, Equations as _, NoGauge};
 
@@ -74,6 +75,10 @@ pub struct Sketch {
     /// a constraint that has to be satisfied.
     #[cfg_attr(feature = "serde", serde(default))]
     priorities: Vec<u16>,
+    /// Per constraint slot: the range its dimension is to stay in, if it is
+    /// a limit (see [`Sketch::set_constraint_limits`]).
+    #[cfg_attr(feature = "serde", serde(default))]
+    ranges: Vec<Option<Range>>,
     /// Per dimension slot a host has changed since the last solve that
     /// arrived: the value that solve met (see [`crate::jump`]). What a
     /// solve that cannot reach the new value walks from. Not part of what
@@ -136,6 +141,7 @@ impl Sketch {
             plans: PlanCache::default(),
             weights: Vec::new(),
             priorities: Vec::new(),
+            ranges: Vec::new(),
             pending: Vec::new(),
             drag: None,
             drags: 0,
@@ -146,7 +152,8 @@ impl Sketch {
     /// has changed.
     fn current_plans(&mut self) -> Arc<system::Plans> {
         let key = self.plan_key();
-        let eqs = SketchEquations::with_states(&self.entities, &self.constraints, &self.states);
+        let eqs = SketchEquations::with_states(&self.entities, &self.constraints, &self.states)
+            .within(&self.ranges);
         self.plans
             .get(key, || system::Plans::new(&eqs, &self.params))
     }
@@ -361,7 +368,8 @@ impl Sketch {
     /// is on the line, circle or ellipse they are cut from (a spline goes on
     /// as the polynomial its last piece is), as a point held by
     /// `PointOnLine` or `PointOnCircle` is.
-    /// [`Sketch::is_contact_between_ends`] tells where it came to rest.
+    /// [`Sketch::is_contact_between_ends`] tells where it came to rest, and
+    /// [`Constraint::BetweenEnds`] keeps it on what is drawn.
     ///
     /// ```
     /// use rcad_gcs::constraint::Constraint::*;
@@ -560,9 +568,13 @@ impl Sketch {
         true
     }
 
-    /// Put a different constraint in slot `index` and make it active.
+    /// Put a different constraint in slot `index` and make it active, an
+    /// equation: the limits of the old one go with it.
     pub fn replace_constraint(&mut self, index: usize, c: Constraint) {
         self.constraints[index] = c;
+        if let Some(range) = self.ranges.get_mut(index) {
+            *range = None;
+        }
         self.states
             .resize(self.constraints.len(), ConstraintState::Active);
         self.states[index] = ConstraintState::Active;
@@ -765,6 +777,7 @@ impl Sketch {
     /// The enforced constraints of this sketch, as the pipeline sees them.
     fn equations(&self) -> SketchEquations<'_> {
         SketchEquations::with_states(&self.entities, &self.constraints, &self.states)
+            .within(&self.ranges)
     }
 
     // ── DOF analysis ─────────────────────────────────────────────────────────
@@ -918,7 +931,8 @@ impl Sketch {
         for &(slot, value) in met {
             constraints[slot].set_value(value);
         }
-        let eqs = SketchEquations::with_states(&self.entities, &constraints, &self.states);
+        let eqs = SketchEquations::with_states(&self.entities, &constraints, &self.states)
+            .within(&self.ranges);
         crate::branch::of_system(&eqs, &self.params)
     }
 
@@ -948,9 +962,10 @@ impl Sketch {
                 state => state,
             })
             .collect();
-        let eqs = SketchEquations::with_states(&self.entities, &self.constraints, &states);
+        let eqs = SketchEquations::with_states(&self.entities, &self.constraints, &states)
+            .within(&self.ranges);
         let plans = system::Plans::new(&eqs, &self.params);
-        system::solve_planned(
+        solve_within(
             &eqs,
             &mut self.params,
             &self.fixed,
@@ -1008,7 +1023,7 @@ impl Sketch {
         );
         let removed = |e: usize| self.is_entity_removed(e);
         let of_constraint = |c: usize| eqs.acts_on(c).collect();
-        crate::status::status_of(
+        let mut status = crate::status::status_of(
             &eqs,
             &self.params,
             &self.fixed,
@@ -1019,7 +1034,17 @@ impl Sketch {
                 movable: &movable,
                 of_constraint: &of_constraint,
             },
-        )
+        );
+        // A limit is no equation of those. It is kept or it is not.
+        for c in eqs.limits() {
+            let met = eqs.passed_by(c, &self.params).abs() <= crate::numerics::RESIDUAL_TOL;
+            status.constraints[c] = if met {
+                crate::ConstraintStatus::Met
+            } else {
+                crate::ConstraintStatus::Unmet
+            };
+        }
+        status
     }
 
     /// The constraints that conflict, as minimal sets with a suggestion
@@ -1069,7 +1094,9 @@ impl Sketch {
             !solves(&mut t).0
         };
         let groups = crate::conflict::conflicting_groups(&self.diagnose());
-        crate::conflict::find_conflicts(&self.components(), &groups, &fails)
+        // A limit joins what it is between: it can be what does not go.
+        let components = system::components(&self.equations().with_limits(), &self.params);
+        crate::conflict::find_conflicts(&components, &groups, &fails)
     }
 
     /// The size of the drawing: the mean of its active length dimensions
@@ -1134,6 +1161,7 @@ impl Sketch {
             .filter(|&c| {
                 w.constraints[c].value().is_some()
                     || matches!(w.constraints[c], Constraint::Fixed { .. })
+                    || self.equations().is_limit(c)
             })
             .collect();
         let scale = self.drawing_size();
@@ -1147,7 +1175,10 @@ impl Sketch {
         if w.has_degenerate_geometry(scale) {
             return None;
         }
-        for &c in &dimensions {
+        for &c in dimensions
+            .iter()
+            .filter(|&&c| !self.equations().is_limit(c))
+        {
             w.set_constraint_enabled(c, true);
             if let Constraint::Fixed { point, .. } = w.constraints[c] {
                 let at = w.point_coords(point);
@@ -1258,8 +1289,9 @@ impl Sketch {
     ) -> SolveResult {
         let signature = self.branch_signature(met);
         let plans = self.current_plans();
-        let eqs = SketchEquations::with_states(&self.entities, &self.constraints, &self.states);
-        let mut result = system::solve_planned(
+        let eqs = SketchEquations::with_states(&self.entities, &self.constraints, &self.states)
+            .within(&self.ranges);
+        let mut result = solve_within(
             &eqs,
             &mut self.params,
             &self.fixed,
@@ -1341,6 +1373,71 @@ impl Sketch {
     /// [`Sketch::set_constraint_priority`]); 0 unless it was set.
     pub fn constraint_priority(&self, index: usize) -> u16 {
         self.priorities.get(index).copied().unwrap_or(0)
+    }
+
+    /// Make dimension `index` a limit: what it measures is to stay between
+    /// `min` and `max`, the ends included, instead of being its value. An
+    /// infinite end is none: `(0.0, f64::INFINITY)` keeps a radius from going
+    /// negative, or a point on the left of its line. `None` makes it an
+    /// equation again, at the value it has.
+    ///
+    /// A limit that is kept says nothing: it takes no freedom away, the
+    /// diagnosis does not count it, and the geometry is what it would be
+    /// without it. When a solve comes out with one passed, it goes on from
+    /// there until none is; when the rest cannot hold with the limits kept,
+    /// the solve fails as it does when two dimensions disagree, the geometry
+    /// is put back, and [`Sketch::conflicts`] names the limit with what it is
+    /// up against. For a limit that may give way, set its priority
+    /// ([`Sketch::set_constraint_priority`]). The range of an angle holds at
+    /// any turn of it.
+    ///
+    /// A contact is kept between the ends of its curve by a constraint of its
+    /// own, [`Constraint::BetweenEnds`].
+    ///
+    /// ```
+    /// use rcad_gcs::constraint::Constraint;
+    /// use rcad_gcs::Sketch;
+    ///
+    /// // A link of two to three between a held point and one that is moved.
+    /// let mut sk = Sketch::new();
+    /// let (a, b) = (sk.add_point(0.0, 0.0), sk.add_point(2.5, 0.0));
+    /// sk.add_constraint(Constraint::fix_point(a, 0.0, 0.0));
+    /// let at = sk.add_constraint(Constraint::fix_point(b, 2.5, 0.0));
+    /// let link = sk.add_constraint(Constraint::point_distance(a, b, 2.5));
+    /// assert!(sk.set_constraint_limits(link, Some((2.0, 3.0))));
+    /// sk.replace_constraint(at, Constraint::fix_point(b, 2.8, 0.0));
+    /// assert!(sk.solve().converged);
+    /// sk.replace_constraint(at, Constraint::fix_point(b, 4.0, 0.0));
+    /// assert!(!sk.solve().converged);
+    /// assert_eq!(sk.conflicts()[0].constraints, [link, at, 0]);
+    /// ```
+    ///
+    /// `false`, changing nothing, for a constraint without a value
+    /// ([`Constraint::value`]), and for a range with nothing in it or an end
+    /// that is not a number.
+    pub fn set_constraint_limits(&mut self, index: usize, limits: Option<(f64, f64)>) -> bool {
+        let range = match limits {
+            None => None,
+            Some((min, max)) => match Range::new(min, max) {
+                Some(range) => Some(range),
+                None => return false,
+            },
+        };
+        if !(self.constraints.get(index)).is_some_and(|c| c.value().is_some()) {
+            return false;
+        }
+        if self.ranges.len() <= index {
+            self.ranges.resize(index + 1, None);
+        }
+        self.ranges[index] = range;
+        self.revision += 1;
+        true
+    }
+
+    /// The range dimension `index` is to stay in, when it is a limit (see
+    /// [`Sketch::set_constraint_limits`]); infinite where it has no end.
+    pub fn constraint_limits(&self, index: usize) -> Option<(f64, f64)> {
+        Some(self.ranges.get(index)?.as_ref()?.ends())
     }
 
     /// The weight of each parameter: the weight of the entity that owns
@@ -1462,7 +1559,8 @@ impl Sketch {
         let flat: Vec<f64> = cursors.iter().flat_map(|&(x, y)| [x, y]).collect();
         let weights = self.param_weights();
         let plans = self.current_plans();
-        let eqs = SketchEquations::with_states(&self.entities, &self.constraints, &self.states);
+        let eqs = SketchEquations::with_states(&self.entities, &self.constraints, &self.states)
+            .within(&self.ranges);
         let revision = self.revision;
         let session = self.drag.as_mut().expect("the session was just checked");
         drag::frame(
@@ -1548,7 +1646,8 @@ impl WhatIf<'_> {
         let sk = self.sketch;
         let mut constraints = sk.constraints.clone();
         constraints.push(constraint.clone());
-        let with = SketchEquations::with_states(&sk.entities, &constraints, &sk.states);
+        let with =
+            SketchEquations::with_states(&sk.entities, &constraints, &sk.states).within(&sk.ranges);
         // A candidate that puts an end of a tangency's line on its circle
         // changes that tangency's equation (see `SketchEquations::contact`).
         let candidate = sk.constraints.len();

@@ -1951,6 +1951,75 @@ fn push_spline_families(cases: &mut Vec<Case>) {
     }
 }
 
+// ── limits that are kept ────────────────────────────────────────────────────
+
+fn push_limit_families(cases: &mut Vec<Case>) {
+    let mut push = |id: String, build: Box<dyn Fn() -> Sketch>| {
+        cases.push(Case {
+            id,
+            family: "limit",
+            expect: Expect::Solve,
+            build,
+        })
+    };
+    for k in 0..2usize {
+        // The triangle of three distances, the third corner kept on the left
+        // of the base and so far from its middle.
+        let build = move || {
+            let mut sk = Sketch::new();
+            let base = sk.add_line(0.0, 0.0, 6.0, 1.0);
+            sk.fix_entity(base);
+            let p = sk.add_point(2.0 + k as f64, 4.0);
+            let middle = sk.add_point(3.0, 0.5);
+            sk.fix_entity(middle);
+            for (end, distance) in [
+                (PointRef::LineStart(base), 4.5),
+                (PointRef::LineEnd(base), 5.0 + 0.2 * k as f64),
+            ] {
+                sk.add_constraint(Constraint::point_distance(p, end, distance));
+            }
+            let side = sk.add_constraint(PointLineDistance {
+                point: PointRef::Point(p),
+                line: base,
+                distance: 1.0,
+            });
+            assert!(sk.set_constraint_limits(side, Some((0.0, f64::INFINITY))));
+            let reach = sk.add_constraint(Constraint::point_distance(p, middle, 1.0));
+            assert!(sk.set_constraint_limits(reach, Some((1.0, 20.0))));
+            sk
+        };
+        push(format!("limit-triangle-{k}"), Box::new(build));
+        // A line from a held point that touches an arc where there is one.
+        let build = move || {
+            let mut sk = Sketch::new();
+            let (far, r) = (7.0, 1.0 + k as f64);
+            let arc = sk.add_arc(far, 0.0, r, 1.0, 2.8);
+            sk.fix_entity(arc);
+            let angle = (r / far).asin();
+            let end = drawn_end(glam::DVec2::ZERO, angle, far + 3.0, 0.1);
+            let line = sk.add_line(0.0, 0.0, end.x, end.y);
+            let touch = glam::DVec2::from_angle(angle) * far * angle.cos();
+            let c = sk.add_contact(arc, touch);
+            sk.add_constraint(Constraint::fix_point(PointRef::LineStart(line), 0.0, 0.0));
+            sk.add_constraint(LineLength {
+                line,
+                length: far + 3.0,
+            });
+            sk.add_constraint(PointOnLine {
+                point: PointRef::OnCurve(c),
+                line,
+            });
+            sk.add_constraint(TangentAt {
+                a: PointRef::OnCurve(c),
+                b: PointRef::LineStart(line),
+            });
+            sk.add_constraint(BetweenEnds(c));
+            sk
+        };
+        push(format!("limit-tangent-{k}"), Box::new(build));
+    }
+}
+
 // ── the full corpus ─────────────────────────────────────────────────────────
 
 fn generate_all() -> Vec<Case> {
@@ -1961,6 +2030,7 @@ fn generate_all() -> Vec<Case> {
     push_length_families(&mut cases);
     push_vocabulary_families(&mut cases);
     push_spline_families(&mut cases);
+    push_limit_families(&mut cases);
     cases
 }
 

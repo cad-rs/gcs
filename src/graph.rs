@@ -28,7 +28,8 @@ pub fn constraint_components(
     entities: &[Entity],
     constraints: &[Constraint],
 ) -> Vec<Vec<usize>> {
-    system::components(&SketchEquations::new(entities, constraints), params)
+    let eqs = SketchEquations::new(entities, constraints).with_limits();
+    system::components(&eqs, params)
 }
 
 #[cfg(test)]

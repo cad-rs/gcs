@@ -9,6 +9,7 @@ use glam::DVec2;
 
 use crate::curve;
 use crate::entity::{Entity, EntityId, EntityKind, PointRef, CENTRED, ELLIPTICAL};
+use crate::limits;
 use crate::solver::SOLVER_NORM_TOL;
 use crate::system::Alias;
 
@@ -355,6 +356,17 @@ pub enum Constraint {
         length: f64,
     },
 
+    /// A contact stays between the ends of its curve, the ends included. (No
+    /// equation while it does; past an end, the length of curve between the
+    /// two is none)
+    ///
+    /// A **limit**, like a dimension given a range
+    /// ([`crate::Sketch::set_constraint_limits`]): it takes no freedom away
+    /// and the diagnosis does not count it, and a solve that would leave the
+    /// contact past an end goes on to bring it back. It says nothing on a
+    /// whole circle or ellipse, which have no ends.
+    BetweenEnds(EntityId),
+
     /// The angle from the tangent at `a` to the tangent at `b` equals
     /// `angle_rad`. (1 equation: `sin(angle_rad − θ)` for the angle `θ` they
     /// make, as [`Constraint::Angle`]) The points are as for
@@ -408,7 +420,8 @@ impl Constraint {
 
     // ── Equation count ───────────────────────────────────────────────────────
 
-    /// Number of scalar equations this constraint contributes.
+    /// Number of scalar equations this constraint contributes. One for a
+    /// limit ([`Constraint::BetweenEnds`]), which is one while it is passed.
     pub fn equation_count(&self) -> usize {
         match self {
             Constraint::Coincident(..)
@@ -589,6 +602,7 @@ impl Constraint {
             Constraint::EqualCurvatureAt { a, b } => {
                 out[0] = curve::bend(*a, *b, params, entities);
             }
+            Constraint::BetweenEnds(_) => out[0] = limits::residual(self, None, params, entities),
             Constraint::CurveLength { from, to, length } => {
                 out[0] = curve::length(*from, *to, params, entities) - length;
             }
@@ -835,6 +849,9 @@ impl Constraint {
             Constraint::EqualCurvatureAt { a, b } => {
                 out[0].extend(curve::bend_moves(*a, *b, params, entities));
             }
+            Constraint::BetweenEnds(_) => {
+                out[0].extend(limits::jacobian(self, None, params, entities));
+            }
             Constraint::CurveLength { from, to, .. } => {
                 out[0].extend(curve::length_moves(*from, *to, params, entities));
             }
@@ -1030,6 +1047,7 @@ fn per_axis(out: &mut [Vec<(usize, f64)>], points: &[(Vec<(usize, DVec2)>, f64)]
 }
 
 const LINE: &[EntityKind] = &[EntityKind::Line];
+const CONTACT: &[EntityKind] = &[EntityKind::Contact];
 const LINE_OR_ARC: &[EntityKind] = &[EntityKind::Line, EntityKind::Arc];
 const CIRCULAR: &[EntityKind] = &[EntityKind::Circle, EntityKind::Arc];
 
@@ -1149,6 +1167,7 @@ impl Constraint {
                 from: p1, to: p2, ..
             } => (&[p1, p2], vec![]),
             Constraint::SymmetricPoint { p1, p2, about } => (&[p1, p2, about], vec![]),
+            Constraint::BetweenEnds(contact) => (&[], all(&[contact], CONTACT)),
             Constraint::LineLength { line, .. }
             | Constraint::LineAngle { line, .. }
             | Constraint::Horizontal(line)
@@ -1960,6 +1979,10 @@ mod tests {
                     length: -2.0,
                 },
             ),
+            ("BetweenEnds-line", Constraint::BetweenEnds(9)),
+            ("BetweenEnds-arc", Constraint::BetweenEnds(11)),
+            ("BetweenEnds-ellipse-arc", Constraint::BetweenEnds(15)),
+            ("BetweenEnds-spline", Constraint::BetweenEnds(19)),
             (
                 "CurveLength-arc",
                 Constraint::CurveLength {

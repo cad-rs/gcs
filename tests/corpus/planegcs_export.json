@@ -371628,8 +371628,284 @@
       "expect": "redundant",
       "family": "redundant",
       "id": "redundant-spline-end-control-1"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "PointDistance",
+          "p1": [
+            1,
+            1
+          ],
+          "p2": [
+            0,
+            1
+          ],
+          "value": 4.5
+        },
+        {
+          "kind": "PointDistance",
+          "p1": [
+            1,
+            1
+          ],
+          "p2": [
+            0,
+            2
+          ],
+          "value": 5.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "PointLineDistance"
+        },
+        {
+          "kind": "PointDistance",
+          "p1": [
+            1,
+            1
+          ],
+          "p2": [
+            2,
+            1
+          ],
+          "value": 1.0
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            6.0,
+            1.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "point",
+          "params": [
+            2.0,
+            4.0
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "point",
+          "params": [
+            3.0,
+            0.5
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "limit",
+      "id": "limit-triangle-0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            1,
+            1
+          ],
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "kind": "LineLength",
+          "line": 1,
+          "value": 10.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "PointOnLine"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "TangentAt"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "BetweenEnds"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "arc",
+          "params": [
+            7.0,
+            0.0,
+            1.0,
+            1.0,
+            2.8
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            9.99743318610787,
+            1.3785714285714283
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "contact",
+          "params": [
+            1.7141438957002624
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "limit",
+      "id": "limit-tangent-0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "PointDistance",
+          "p1": [
+            1,
+            1
+          ],
+          "p2": [
+            0,
+            1
+          ],
+          "value": 4.5
+        },
+        {
+          "kind": "PointDistance",
+          "p1": [
+            1,
+            1
+          ],
+          "p2": [
+            0,
+            2
+          ],
+          "value": 5.2
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "PointLineDistance"
+        },
+        {
+          "kind": "PointDistance",
+          "p1": [
+            1,
+            1
+          ],
+          "p2": [
+            2,
+            1
+          ],
+          "value": 1.0
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            6.0,
+            1.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "point",
+          "params": [
+            3.0,
+            4.0
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "point",
+          "params": [
+            3.0,
+            0.5
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "limit",
+      "id": "limit-triangle-1"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            1,
+            1
+          ],
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "kind": "LineLength",
+          "line": 1,
+          "value": 10.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "PointOnLine"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "TangentAt"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "BetweenEnds"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "arc",
+          "params": [
+            7.0,
+            0.0,
+            2.0,
+            1.0,
+            2.8
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            9.683148474999099,
+            2.807142857142857
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "contact",
+          "params": [
+            1.860548028230944
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "limit",
+      "id": "limit-tangent-1"
     }
   ],
-  "count": 468,
+  "count": 472,
   "generator": "rcad-gcs corpus planegcs export v1 (fixed-seed, deterministic)"
 }

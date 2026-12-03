@@ -205,9 +205,13 @@ change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
   `src/curve.rs`, and every relation at a point then takes it), the foci of
   an ellipse as points (their distance from the centre is a square root that
   has no derivative where the ellipse is a circle). An arc of exactly one
-  whole turn has a length of zero. A contact is not held between the ends of
-  its curve — of 540 splines fitted through held points with free contacts,
-  about 400 had one past an end — and is no handle for a drag.
+  whole turn has a length of zero. A contact is no handle for a drag.
+- **Limits (2D), beyond what there is:** a drag that stops at one (now it
+  passes, and the solve that ends it comes back); one between two dimensions
+  (this no longer than that); limits in the 3D-geometric and rigid-pose
+  families. Of 3200 random sets of ranges that can be kept 41 were not: a
+  solve from where the geometry stands can end between two limits that pull
+  against each other.
 - **Splines (2D), beyond what there is:** a closed one that a contact can go
   round (now an open one with its ends held together); inserting a knot or
   raising the degree without changing the curve; equal third derivatives

@@ -2339,8 +2339,28 @@
       "expect": "redundant",
       "family": "redundant",
       "id": "redundant-spline-end-control-1"
+    },
+    {
+      "expect": "solve",
+      "family": "limit",
+      "id": "limit-triangle-0"
+    },
+    {
+      "expect": "solve",
+      "family": "limit",
+      "id": "limit-tangent-0"
+    },
+    {
+      "expect": "solve",
+      "family": "limit",
+      "id": "limit-triangle-1"
+    },
+    {
+      "expect": "solve",
+      "family": "limit",
+      "id": "limit-tangent-1"
     }
   ],
-  "count": 468,
+  "count": 472,
   "generator": "rcad-gcs corpus v1 (fixed-seed, deterministic)"
 }

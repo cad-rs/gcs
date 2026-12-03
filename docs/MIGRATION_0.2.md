@@ -330,6 +330,25 @@ sk.add_constraint(Coincident(PointRef::OnCurve(c), PointRef::Point(p)));
 - 闭合样条：FreeCAD 的周期样条有 `n` 个控制点，这里写成 `n + 次数` 个，多出来的与开头几个重合。
 - 逐实体取参数个数的代码：`EntityKind::Spline.param_count()` 是 0，改用 `Entity::param_count()` 或 `entity_params(id).len()`。
 
+### 3.23 限位：尺寸的上下限，接触点不出端点
+
+```rust
+let d = sk.add_constraint(Constraint::point_distance(a, b, 2.0));
+sk.set_constraint_limits(d, Some((1.5, 2.5)));             // 在 1.5 到 2.5 之间就行
+sk.set_constraint_limits(r, Some((0.0, f64::INFINITY)));   // 只有下限：半径不为负
+sk.set_constraint_limits(d, None);                         // 变回等式，值还是原来的
+
+sk.add_constraint(BetweenEnds(contact));                   // 接触点留在线段、弧、样条上
+```
+
+- 任何有值的约束都能改成范围：距离、角度、半径、弧长、长度比，以及点到线的带符号距离（`(0, ∞)` 就是"留在线的左边"）。
+- 在范围内时它什么都不说：不占自由度，`diagnose` / `freedoms` / `what_if` 不算它，解和没有它时一位不差。`status()` 里它是 `Met` 或 `Unmet`。
+- 满足不了时求解失败、几何恢复原状，和其它约束一样；`conflicts()` 会点名它。只想"尽量"，用 `set_constraint_priority` 把它设成软约束。
+- 停下来的位置通常正好在边界上，偶尔在边界内一点。
+- 角度的范围不管转了几圈，`(π − 0.5, π + 0.5)` 这种跨过 ±π 的也对。
+- `replace_constraint` 会清掉那一格的范围。
+- 拖拽的过程中还不看限位，松手时的求解会看，所以松手可能跳一下。
+
 ## 4. 这一版没有动的
 
 以下已知问题仍在，迁移时不要指望它们已经解决（都在 [CATCHUP_PLAN.md](CATCHUP_PLAN.md) 里排了阶段）：

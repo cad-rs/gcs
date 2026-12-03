@@ -15,6 +15,7 @@ use crate::constraint::Constraint;
 use crate::curve;
 use crate::edit::ConstraintState;
 use crate::entity::{Entity, EntityId, EntityKind, PointRef};
+use crate::limits::{self, Range};
 use crate::numerics::CoreOptions;
 use crate::spline::control_points;
 use crate::system::{self, Equations, SparseRow};
@@ -31,6 +32,12 @@ pub(crate) struct SketchEquations<'a> {
     /// The state of each constraint slot; a slot beyond the end of this
     /// list counts as active.
     states: &'a [ConstraintState],
+    /// The range of each dimension slot that is to stay in one; none for a
+    /// slot beyond the end of this list.
+    ranges: &'a [Option<Range>],
+    /// Whether the limits (see [`crate::limits`]) are in: each is then an
+    /// equation while it is passed. Without them they are none at all.
+    limited: bool,
     /// The [`SketchEquations::contact`] of every constraint; found the first
     /// time a tangency asks.
     contacts: OnceLock<Vec<Option<bool>>>,
@@ -58,15 +65,59 @@ impl<'a> SketchEquations<'a> {
             entities,
             constraints,
             states,
+            ranges: &[],
+            limited: false,
             contacts: OnceLock::new(),
             strides: OnceLock::new(),
         }
     }
 
-    fn is_active(&self, index: usize) -> bool {
+    /// The same with the dimensions that have a range in `ranges` limits
+    /// rather than equations.
+    pub(crate) fn within(mut self, ranges: &'a [Option<Range>]) -> Self {
+        self.ranges = ranges;
+        self
+    }
+
+    /// The same with the limits in.
+    pub(crate) fn with_limits(mut self) -> Self {
+        self.limited = true;
+        self
+    }
+
+    fn range(&self, index: usize) -> Option<&Range> {
+        self.ranges.get(index)?.as_ref()
+    }
+
+    /// Whether constraint `index` is a limit.
+    pub(crate) fn is_limit(&self, index: usize) -> bool {
+        self.range(index).is_some() || matches!(self.constraints[index], Constraint::BetweenEnds(_))
+    }
+
+    /// Whether constraint `index` is a limit to be kept.
+    fn is_active_limit(&self, index: usize) -> bool {
+        self.is_limit(index) && self.is_on(index)
+    }
+
+    /// The limits, kept or not, that are to be.
+    pub(crate) fn limits(&self) -> impl Iterator<Item = usize> + '_ {
+        (0..self.constraints.len()).filter(|&i| self.is_active_limit(i))
+    }
+
+    /// How far limit `index` is passed.
+    pub(crate) fn passed_by(&self, index: usize, params: &[f64]) -> f64 {
+        let range = self.range(index);
+        limits::residual(&self.constraints[index], range, params, self.entities)
+    }
+
+    fn is_on(&self, index: usize) -> bool {
         self.states
             .get(index)
             .is_none_or(|state| *state == ConstraintState::Active)
+    }
+
+    fn is_active(&self, index: usize) -> bool {
+        self.is_on(index) && (self.limited || !self.is_limit(index))
     }
 
     /// The entities constraint `index` acts on: those it refers to, and the
@@ -231,6 +282,10 @@ impl Equations for SketchEquations<'_> {
         if !self.is_active(index) {
             return;
         }
+        if self.is_limit(index) {
+            out[0] = self.passed_by(index, params);
+            return;
+        }
         match self.at_contact(index, params) {
             Some((residual, _)) => out[0] = residual,
             None => self.constraints[index].residuals(params, self.entities, out),
@@ -379,6 +434,11 @@ impl Equations for SketchEquations<'_> {
         if !self.is_active(index) {
             return;
         }
+        if self.is_limit(index) {
+            let (c, range) = (&self.constraints[index], self.range(index));
+            out[0].extend(limits::jacobian(c, range, params, self.entities));
+            return;
+        }
         match self.at_contact(index, params) {
             Some((_, row)) => out[0].extend(row),
             None => self.constraints[index].jacobian(params, self.entities, out),
@@ -406,7 +466,7 @@ impl Equations for SketchEquations<'_> {
     }
 
     fn alias(&self, index: usize, row: usize) -> Option<system::Alias> {
-        if self.is_active(index) {
+        if self.is_active(index) && !self.is_limit(index) {
             self.constraints[index].alias(row, self.entities)
         } else {
             None
@@ -461,6 +521,69 @@ impl Equations for SketchEquations<'_> {
         }
         size.is_finite().then_some(size)
     }
+}
+
+/// Solves the components `plans` of `eqs`, in which the limits are not, and
+/// goes on from there with the limits in where one has been passed (see
+/// [`crate::limits`]); if that fails, once more from the start, which solves
+/// another third of what is left. Of a localized solve (`only`) the limits
+/// that count are those on what it solves.
+pub(crate) fn solve_within(
+    eqs: &SketchEquations,
+    params: &mut [f64],
+    fixed: &[bool],
+    plans: &system::Plans,
+    only: Option<&[usize]>,
+    options: &CoreOptions,
+) -> SolveResult {
+    let start = (eqs.limits().next().is_some()).then(|| params.to_vec());
+    let mut result = system::solve_planned(eqs, params, fixed, plans, only, options);
+    let Some(start) = start else {
+        return result;
+    };
+    let limited = SketchEquations::with_states(eqs.entities, eqs.constraints, eqs.states)
+        .within(eqs.ranges)
+        .with_limits();
+    let solved = only.map(|only| {
+        let group: Vec<usize> = (only.iter())
+            .flat_map(|&ordinal| plans.components()[ordinal].iter().copied())
+            .collect();
+        system::touched_params(eqs, &group, params)
+    });
+    let counts = |limit: usize| {
+        solved.as_ref().is_none_or(|solved| {
+            let on = system::touched_params(&limited, &[limit], params);
+            on.iter().any(|p| solved.binary_search(p).is_ok())
+        })
+    };
+    let passed: Vec<usize> = (limited.limits())
+        .filter(|&limit| limited.passed_by(limit, params) != 0.0 && counts(limit))
+        .collect();
+    if passed.is_empty() {
+        return result;
+    }
+    let plans = system::Plans::new(&limited, params);
+    for (ordinal, group) in plans.components().iter().enumerate() {
+        if !group.iter().any(|c| passed.contains(c)) {
+            continue;
+        }
+        let on = system::touched_params(&limited, group, params);
+        let back_to_start = |params: &mut [f64]| on.iter().for_each(|&p| params[p] = start[p]);
+        let solve = |params: &mut [f64]| {
+            system::solve_planned(&limited, params, fixed, &plans, Some(&[ordinal]), options)
+        };
+        let mut one = solve(params);
+        result.iterations += one.iterations;
+        if !one.converged {
+            back_to_start(params);
+            one = solve(params);
+            result.iterations += one.iterations;
+        }
+        result.converged &= one.converged;
+        result.status = result.status.max(one.status);
+    }
+    result.residual = system::residual_rms(&limited, params);
+    result
 }
 
 /// Run the Newton-Raphson solver over every connected component of the
@@ -547,7 +670,7 @@ pub fn solve_components_with(
     only: Option<&[usize]>,
     options: &SolveOptions,
 ) -> SolveResult {
-    let eqs = SketchEquations::new(entities, constraints);
+    let eqs = SketchEquations::new(entities, constraints).with_limits();
     system::solve_components(
         &eqs,
         params,

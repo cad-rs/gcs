@@ -61,6 +61,7 @@ pub mod entity;
 pub mod freedom;
 pub mod graph;
 mod jump;
+mod limits;
 pub mod mobility;
 pub mod numerics;
 pub mod rigid3d;
