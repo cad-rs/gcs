@@ -1049,6 +1049,14 @@ fn per_axis(out: &mut [Vec<(usize, f64)>], points: &[(Vec<(usize, DVec2)>, f64)]
     }
 }
 
+/// One thing a constraint is of.
+#[derive(Debug, Clone, Copy)]
+enum Operand {
+    Point(PointRef),
+    /// An entity named as itself, of one of these kinds.
+    Entity(EntityId, &'static [EntityKind]),
+}
+
 const LINE: &[EntityKind] = &[EntityKind::Line];
 const CONTACT: &[EntityKind] = &[EntityKind::Contact];
 const LINE_OR_ARC: &[EntityKind] = &[EntityKind::Line, EntityKind::Arc];
@@ -1119,43 +1127,47 @@ impl Constraint {
     /// twice. A contact is listed itself, not the curve it is on
     /// ([`Entity::on`]).
     pub fn references(&self) -> Vec<(EntityId, &'static [EntityKind])> {
-        let (points, entities) = self.operands();
-        let kinds = |p: &PointRef| {
-            if self.is_at_a_point() {
-                direction_kinds(p)
-            } else {
-                p.expected_kinds()
-            }
+        let kinds = |p: PointRef| match self {
+            Constraint::TangentAt { .. }
+            | Constraint::NormalAt { .. }
+            | Constraint::AngleAt { .. }
+            | Constraint::EqualCurvatureAt { .. }
+            | Constraint::CurveLength { .. } => direction_kinds(&p),
+            _ => p.expected_kinds(),
         };
-        let points = points.iter().map(|p| (p.entity(), kinds(p)));
-        points.chain(entities).collect()
+        self.operands()
+            .map(|operand| match operand {
+                Operand::Point(p) => (p.entity(), kinds(p)),
+                Operand::Entity(id, kinds) => (id, kinds),
+            })
+            .collect()
+    }
+
+    /// The entities of [`Constraint::references`], without their kinds.
+    pub(crate) fn entities(&self) -> impl Iterator<Item = EntityId> {
+        self.operands().map(|operand| match operand {
+            Operand::Point(p) => p.entity(),
+            Operand::Entity(id, _) => id,
+        })
     }
 
     /// The points it refers to.
-    pub(crate) fn points(&self) -> Vec<PointRef> {
-        self.operands().0
+    pub(crate) fn points(&self) -> impl Iterator<Item = PointRef> {
+        self.operands().filter_map(|operand| match operand {
+            Operand::Point(p) => Some(p),
+            Operand::Entity(..) => None,
+        })
     }
 
-    /// Whether it is of the curves its points are on, at those points.
-    fn is_at_a_point(&self) -> bool {
-        matches!(
-            self,
-            Constraint::TangentAt { .. }
-                | Constraint::NormalAt { .. }
-                | Constraint::AngleAt { .. }
-                | Constraint::EqualCurvatureAt { .. }
-                | Constraint::CurveLength { .. }
-        )
-    }
-
-    /// The points it is of, and the entities it names beside them, with the
-    /// kinds those may be.
-    #[allow(clippy::type_complexity)]
-    fn operands(&self) -> (Vec<PointRef>, Vec<(EntityId, &'static [EntityKind])>) {
-        let all = |ids: &[&EntityId], kinds| ids.iter().map(|id| (**id, kinds)).collect();
-        let points = |points: &[&PointRef]| points.iter().map(|p| **p).collect();
-        let (of, entities): (&[&PointRef], _) = match self {
-            Constraint::Fixed { point, .. } => (&[point], vec![]),
+    /// What it is of: its points, then the entities it names beside them.
+    /// (A list that takes no memory: the size of a component is worked out
+    /// from it at every frame of a drag.)
+    fn operands(&self) -> impl Iterator<Item = Operand> {
+        let point = |p: &PointRef| Some(Operand::Point(*p));
+        let of = |id: &EntityId, kinds| Some(Operand::Entity(*id, kinds));
+        let line = |id| of(id, LINE);
+        let operands: [Option<Operand>; 4] = match self {
+            Constraint::Fixed { point: p, .. } => [point(p), None, None, None],
             Constraint::Coincident(p1, p2)
             | Constraint::HorizontalPoints(p1, p2)
             | Constraint::VerticalPoints(p1, p2)
@@ -1168,48 +1180,56 @@ impl Constraint {
             | Constraint::EqualCurvatureAt { a: p1, b: p2 }
             | Constraint::CurveLength {
                 from: p1, to: p2, ..
-            } => (&[p1, p2], vec![]),
-            Constraint::SymmetricPoint { p1, p2, about } => (&[p1, p2, about], vec![]),
-            Constraint::BetweenEnds(contact) => (&[], all(&[contact], CONTACT)),
-            Constraint::LineLength { line, .. }
-            | Constraint::LineAngle { line, .. }
-            | Constraint::Horizontal(line)
-            | Constraint::Vertical(line) => (&[], all(&[line], LINE)),
+            } => [point(p1), point(p2), None, None],
+            Constraint::SymmetricPoint { p1, p2, about } => {
+                [point(p1), point(p2), point(about), None]
+            }
+            Constraint::BetweenEnds(contact) => [of(contact, CONTACT), None, None, None],
+            Constraint::LineLength { line: l, .. }
+            | Constraint::LineAngle { line: l, .. }
+            | Constraint::Horizontal(l)
+            | Constraint::Vertical(l) => [line(l), None, None, None],
             Constraint::Parallel(l1, l2)
             | Constraint::Perpendicular(l1, l2)
             | Constraint::EqualLength(l1, l2)
             | Constraint::LengthRatio { l1, l2, .. }
             | Constraint::Collinear(l1, l2)
-            | Constraint::Angle { l1, l2, .. } => (&[], all(&[l1, l2], LINE)),
-            Constraint::EqualAngle { l1, l2, l3, l4 } => (&[], all(&[l1, l2, l3, l4], LINE)),
-            Constraint::Concentric(c1, c2) => (&[], all(&[c1, c2], CENTRED)),
+            | Constraint::Angle { l1, l2, .. } => [line(l1), line(l2), None, None],
+            Constraint::EqualAngle { l1, l2, l3, l4 } => [line(l1), line(l2), line(l3), line(l4)],
+            Constraint::Concentric(c1, c2) => [of(c1, CENTRED), of(c2, CENTRED), None, None],
             Constraint::EqualMajorRadius(e1, e2) | Constraint::EqualMinorRadius(e1, e2) => {
-                (&[], all(&[e1, e2], ELLIPTICAL))
+                [of(e1, ELLIPTICAL), of(e2, ELLIPTICAL), None, None]
             }
             Constraint::MajorRadius { ellipse, .. } | Constraint::MinorRadius { ellipse, .. } => {
-                (&[], all(&[ellipse], ELLIPTICAL))
+                [of(ellipse, ELLIPTICAL), None, None, None]
             }
             Constraint::EqualRadius(c1, c2)
             | Constraint::CircleCircleTangent { c1, c2, .. }
             | Constraint::CircleCircleDistance { c1, c2, .. }
-            | Constraint::ArcArcTangent { a1: c1, a2: c2, .. } => (&[], all(&[c1, c2], CIRCULAR)),
+            | Constraint::ArcArcTangent { a1: c1, a2: c2, .. } => {
+                [of(c1, CIRCULAR), of(c2, CIRCULAR), None, None]
+            }
             Constraint::Radius { circle, .. } | Constraint::Diameter { circle, .. } => {
-                (&[], all(&[circle], CIRCULAR))
+                [of(circle, CIRCULAR), None, None, None]
             }
-            Constraint::PointOnCircle { point, circle }
-            | Constraint::PointCircleDistance { point, circle, .. } => {
-                (&[point], all(&[circle], CIRCULAR))
+            Constraint::PointOnCircle { point: p, circle }
+            | Constraint::PointCircleDistance {
+                point: p, circle, ..
+            } => [point(p), of(circle, CIRCULAR), None, None],
+            Constraint::PointOnLine { point: p, line: l }
+            | Constraint::PointLineDistance {
+                point: p, line: l, ..
+            } => [point(p), line(l), None, None],
+            Constraint::Midpoint { point: p, line: l } => {
+                [point(p), of(l, LINE_OR_ARC), None, None]
             }
-            Constraint::PointOnLine { point, line }
-            | Constraint::PointLineDistance { point, line, .. } => (&[point], all(&[line], LINE)),
-            Constraint::Midpoint { point, line } => (&[point], all(&[line], LINE_OR_ARC)),
-            Constraint::Symmetric { p1, p2, line } => (&[p1, p2], all(&[line], LINE)),
-            Constraint::Tangent { circle, line }
-            | Constraint::CircleLineDistance { circle, line, .. } => {
-                (&[], vec![(*circle, CIRCULAR), (*line, LINE)])
-            }
+            Constraint::Symmetric { p1, p2, line: l } => [point(p1), point(p2), line(l), None],
+            Constraint::Tangent { circle, line: l }
+            | Constraint::CircleLineDistance {
+                circle, line: l, ..
+            } => [of(circle, CIRCULAR), line(l), None, None],
         };
-        (points(of), entities)
+        operands.into_iter().flatten()
     }
 
     /// The driving value of a dimensional constraint: the distance, length,

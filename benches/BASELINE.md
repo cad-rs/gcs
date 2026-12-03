@@ -762,6 +762,45 @@ tree:
 The lines on one point are the case the removed cutting into pieces was best
 at: a hundred small problems are now one large one.
 
+## After the 2D vocabulary of P6 (2026-12-04)
+
+Ellipses, curve lengths, the everyday constraints, splines and limits. Every
+solve that could be posed before gives what it gave, to the last bit (but for
+lengths along an elliptical arc and contacts stopped at the end of an arc, new
+in this round); this is what they cost now. Criterion, median of five
+alternating rounds (1 s warm-up, 3 s measurement), against `576978d`.
+
+| Benchmark | before | after | |
+|---|---:|---:|---:|
+| `sketch/resolve_chain/54` | 13.4 µs | 14.9 µs | +12% |
+| `sketch/resolve_chain/198` | 40.2 µs | 46.9 µs | +17% |
+| `sketch/resolve_chain/792` | 154 µs | 181 µs | +18% |
+| `sketch/solve_chain/54` | 43.2 µs | 42.1 µs | −3% |
+| `sketch/solve_chain/198` | 198 µs | 196 µs | −1% |
+| `sketch/solve_chain/792` | 815 µs | 780 µs | −4% |
+| `sketch/solve_field/360` | 419 µs | 459 µs | +9% |
+| `sketch/solve_field/3600` | 4.44 ms | 4.35 ms | −2% |
+| `sketch/drag_begin/free/642` | 0.836 ms | 0.844 ms | +1% |
+| `sketch/drag_begin/braced/642` | 0.955 ms | 0.976 ms | +2% |
+| `sketch/drag_frame/free/642` | 0.510 ms | 0.510 ms | 0% |
+| `sketch/drag_frame/braced/642` | 6.20 ms | 6.39 ms | +3% |
+| `sketch/diagnose_chain/54` | 0.239 ms | 0.250 ms | +4% |
+| `sketch/diagnose_chain/198` | 9.76 ms | 10.0 ms | +3% |
+| `sketch/diagnose_chain/792` | 946 ms | 1036 ms | +9%, one round of the five at 1566 |
+
+The warm re-solve is the one that is slower beyond the noise of the rounds. It
+is the shortest solve there is, and the benchmark takes it on a sketch that was
+just cloned: a `Constraint` is 72 bytes where it was 48 (a control point is
+named by its spline and its index) and an `Entity` 40 where it was 32. Solved
+over and over in place, the same sketch takes 7–10% longer, about half of it
+since the splines and half since the limits. What was tried: naming a control
+point in eight bytes fewer (some 6% of the benchmark, nothing in place; not
+worth an index that is not a `usize`), and taking the ends of a spline out of
+the question of where a point is stored (nothing). What was kept: the role of
+each constraint is worked out once per solve instead of at every evaluation
+(about 3%), and a constraint's points and entities are listed without
+allocating, which took a drag frame from 10% slower back to where it was.
+
 ## Not covered yet
 
 - No automatic regression gate: nothing fails when these numbers get worse.

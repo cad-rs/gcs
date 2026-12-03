@@ -25,13 +25,23 @@ pub use crate::numerics::{
     SOLVER_NORM_TOL,
 };
 
+/// What a constraint slot is to a solve.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Role {
+    /// Suppressed or removed.
+    Off,
+    Equation,
+    /// See [`crate::limits`].
+    Limit,
+}
+
 /// The 2D constraint list as the pipeline's [`Equations`].
 pub(crate) struct SketchEquations<'a> {
     entities: &'a [Entity],
     constraints: &'a [Constraint],
-    /// The state of each constraint slot; a slot beyond the end of this
-    /// list counts as active.
-    states: &'a [ConstraintState],
+    /// The role of each constraint slot. Every evaluation of every constraint
+    /// asks.
+    roles: Vec<Role>,
     /// The range of each dimension slot that is to stay in one; none for a
     /// slot beyond the end of this list.
     ranges: &'a [Option<Range>],
@@ -61,10 +71,15 @@ impl<'a> SketchEquations<'a> {
         constraints: &'a [Constraint],
         states: &'a [ConstraintState],
     ) -> Self {
+        let role = |(index, c): (usize, &Constraint)| match (states.get(index), c) {
+            (Some(ConstraintState::Suppressed | ConstraintState::Removed), _) => Role::Off,
+            (_, Constraint::BetweenEnds(_)) => Role::Limit,
+            _ => Role::Equation,
+        };
         Self {
             entities,
             constraints,
-            states,
+            roles: constraints.iter().enumerate().map(role).collect(),
             ranges: &[],
             limited: false,
             contacts: OnceLock::new(),
@@ -76,6 +91,11 @@ impl<'a> SketchEquations<'a> {
     /// rather than equations.
     pub(crate) fn within(mut self, ranges: &'a [Option<Range>]) -> Self {
         self.ranges = ranges;
+        for (role, range) in self.roles.iter_mut().zip(ranges) {
+            if *role == Role::Equation && range.is_some() {
+                *role = Role::Limit;
+            }
+        }
         self
     }
 
@@ -89,19 +109,17 @@ impl<'a> SketchEquations<'a> {
         self.ranges.get(index)?.as_ref()
     }
 
-    /// Whether constraint `index` is a limit.
+    /// Whether constraint `index` is a limit, in force or not.
     pub(crate) fn is_limit(&self, index: usize) -> bool {
         self.range(index).is_some() || matches!(self.constraints[index], Constraint::BetweenEnds(_))
     }
 
-    /// Whether constraint `index` is a limit to be kept.
-    fn is_active_limit(&self, index: usize) -> bool {
-        self.is_limit(index) && self.is_on(index)
-    }
-
     /// The limits, kept or not, that are to be.
     pub(crate) fn limits(&self) -> impl Iterator<Item = usize> + '_ {
-        (0..self.constraints.len()).filter(|&i| self.is_active_limit(i))
+        let roles = self.roles.iter().enumerate();
+        roles
+            .filter(|(_, role)| **role == Role::Limit)
+            .map(|(i, _)| i)
     }
 
     /// The equation that holds limit `index` to the end it has passed, if it
@@ -117,23 +135,20 @@ impl<'a> SketchEquations<'a> {
         limits::residual(&self.constraints[index], range, params, self.entities)
     }
 
-    fn is_on(&self, index: usize) -> bool {
-        self.states
-            .get(index)
-            .is_none_or(|state| *state == ConstraintState::Active)
-    }
-
     fn is_active(&self, index: usize) -> bool {
-        self.is_on(index) && (self.limited || !self.is_limit(index))
+        match self.roles[index] {
+            Role::Off => false,
+            Role::Equation => true,
+            Role::Limit => self.limited,
+        }
     }
 
     /// The entities constraint `index` acts on: those it refers to, and the
     /// curve of every contact among them.
     pub(crate) fn acts_on(&self, index: usize) -> impl Iterator<Item = EntityId> + '_ {
         self.constraints[index]
-            .references()
-            .into_iter()
-            .flat_map(|(e, _)| [Some(e), self.entities[e].on])
+            .entities()
+            .flat_map(|e| [Some(e), self.entities[e].on])
             .flatten()
     }
 
@@ -289,7 +304,7 @@ impl Equations for SketchEquations<'_> {
         if !self.is_active(index) {
             return;
         }
-        if self.is_limit(index) {
+        if self.roles[index] == Role::Limit {
             out[0] = self.passed_by(index, params);
             return;
         }
@@ -441,7 +456,7 @@ impl Equations for SketchEquations<'_> {
         if !self.is_active(index) {
             return;
         }
-        if self.is_limit(index) {
+        if self.roles[index] == Role::Limit {
             let (c, range) = (&self.constraints[index], self.range(index));
             out[0].extend(limits::jacobian(c, range, params, self.entities));
             return;
@@ -473,7 +488,7 @@ impl Equations for SketchEquations<'_> {
     }
 
     fn alias(&self, index: usize, row: usize) -> Option<system::Alias> {
-        if self.is_active(index) && !self.is_limit(index) {
+        if self.roles[index] == Role::Equation {
             self.constraints[index].alias(row, self.entities)
         } else {
             None
@@ -548,9 +563,11 @@ pub(crate) fn solve_within(
     let Some(start) = start else {
         return result;
     };
-    let limited = SketchEquations::with_states(eqs.entities, eqs.constraints, eqs.states)
-        .within(eqs.ranges)
-        .with_limits();
+    let limited = SketchEquations {
+        roles: eqs.roles.clone(),
+        ..SketchEquations::new(eqs.entities, eqs.constraints)
+    };
+    let limited = limited.within(eqs.ranges).with_limits();
     let solved = only.map(|only| {
         let group: Vec<usize> = (only.iter())
             .flat_map(|&ordinal| plans.components()[ordinal].iter().copied())
