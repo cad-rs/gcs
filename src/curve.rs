@@ -301,6 +301,23 @@ fn place(point: PointRef, entities: &[Entity]) -> Option<(EntityId, Place)> {
     })
 }
 
+/// The middle of the arc `e` (of a circle), and what moves it: `None` for
+/// any other entity.
+pub(crate) fn arc_middle(e: &Entity, params: &[f64]) -> Option<(DVec2, Vec<(usize, DVec2)>)> {
+    if e.kind != EntityKind::Arc {
+        return None;
+    }
+    let (start, end) = (e.param(3), e.param(4));
+    let t = 0.5 * (params[start] + turn_after(params[start], params[end]));
+    let Jet { point, d1, .. } = jet(e, params, t);
+    let mut moves: Vec<(usize, DVec2)> = partials(e, params, t)
+        .into_iter()
+        .map(|of| (of.param, of.point))
+        .collect();
+    moves.extend([(start, d1 * 0.5), (end, d1 * 0.5)]);
+    Some((point, moves))
+}
+
 /// The curve `point` is a point of, if it is of one (see [`place`]).
 pub(crate) fn curve_of(point: PointRef, entities: &[Entity]) -> Option<EntityId> {
     place(point, entities).map(|(curve, _)| curve)

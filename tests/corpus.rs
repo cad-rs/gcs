@@ -1426,6 +1426,329 @@ fn push_length_families(cases: &mut Vec<Case>) {
     }
 }
 
+// ── distances from lines and circles, alignment, ratios, equal angles ───────
+
+fn push_vocabulary_families(cases: &mut Vec<Case>) {
+    use glam::DVec2;
+    let mut push = |id: String, family, expect, build: Box<dyn Fn() -> Sketch>| {
+        cases.push(Case {
+            id,
+            family,
+            expect,
+            build,
+        })
+    };
+    /// A held line from (1, 1), ten long, and the unit vectors along it and to
+    /// its left.
+    fn base(sk: &mut Sketch) -> (usize, DVec2, DVec2) {
+        let line = sk.add_line(1.0, 1.0, 9.0, 7.0);
+        sk.fix_entity(line);
+        (line, DVec2::new(0.8, 0.6), DVec2::new(-0.6, 0.8))
+    }
+
+    for side in [1.0, -1.0] {
+        let name = if side > 0.0 { "left" } else { "right" };
+        for j in [0.0, 0.1] {
+            // A point so far from a line, and so far from its start.
+            let build = move || {
+                let mut sk = Sketch::new();
+                let (line, along, left) = base(&mut sk);
+                let at = DVec2::ONE + along * (5.0 + j) + left * (side * 2.0 - j);
+                let p = sk.add_point(at.x, at.y);
+                sk.add_constraint(PointLineDistance {
+                    point: PointRef::Point(p),
+                    line,
+                    distance: side * 2.0,
+                });
+                sk.add_constraint(Constraint::point_distance(
+                    PointRef::LineStart(line),
+                    p,
+                    29f64.sqrt(),
+                ));
+                sk
+            };
+            let id = format!("distance-point-line-{name}-j{}", j * 100.0);
+            push(id, "distance", Expect::Solve, Box::new(build));
+
+            // A circle with its gap, the x of its centre given.
+            let build = move || {
+                let mut sk = Sketch::new();
+                let (line, along, left) = base(&mut sk);
+                let centre = DVec2::ONE + along * 5.0 + left * (side * 2.5);
+                let circle = sk.add_circle(centre.x + j, centre.y - j, 1.0 + j);
+                sk.add_constraint(Radius {
+                    circle,
+                    radius: 1.0,
+                });
+                sk.add_constraint(CircleLineDistance {
+                    circle,
+                    line,
+                    left: side > 0.0,
+                    distance: 1.5,
+                });
+                sk.add_constraint(Constraint::distance_x(
+                    PointRef::Center(circle),
+                    PointRef::LineStart(line),
+                    centre.x - 1.0,
+                ));
+                sk
+            };
+            let id = format!("distance-circle-line-{name}-j{}", j * 100.0);
+            push(id, "distance", Expect::Solve, Box::new(build));
+        }
+
+        // A line parallel to the held one, a distance off and six long, its
+        // start level with a given height.
+        let build = move || {
+            let mut sk = Sketch::new();
+            let (line, along, left) = base(&mut sk);
+            let start = DVec2::ONE + along * 2.0 + left * (side * 1.5);
+            let end = start + along * 6.1 + left * 0.1;
+            let other = sk.add_line(start.x, start.y + 0.1, end.x, end.y);
+            sk.add_constraint(Parallel(line, other));
+            sk.add_constraint(PointLineDistance {
+                point: PointRef::LineStart(other),
+                line,
+                distance: side * 1.5,
+            });
+            sk.add_constraint(LineLength {
+                line: other,
+                length: 6.0,
+            });
+            let mark = sk.add_point(-4.0, start.y);
+            sk.fix_entity(mark);
+            sk.add_constraint(HorizontalPoints(
+                PointRef::LineStart(other),
+                PointRef::Point(mark),
+            ));
+            sk
+        };
+        let id = format!("distance-parallel-{name}");
+        push(id, "distance", Expect::Solve, Box::new(build));
+
+        // A point outside or inside a held circle, level with its centre.
+        let build = move || {
+            let mut sk = Sketch::new();
+            let circle = sk.add_circle(1.0, -1.0, 5.0);
+            sk.fix_entity(circle);
+            let p = sk.add_point(6.1 + side * 1.2, -0.8);
+            sk.add_constraint(PointCircleDistance {
+                point: PointRef::Point(p),
+                circle,
+                distance: side * 1.2,
+            });
+            sk.add_constraint(HorizontalPoints(
+                PointRef::Point(p),
+                PointRef::Center(circle),
+            ));
+            sk
+        };
+        let id = format!("distance-point-circle-{name}");
+        push(id, "distance", Expect::Solve, Box::new(build));
+
+        // A circle outside or inside a held one, straight above its centre.
+        let build = move || {
+            let mut sk = Sketch::new();
+            let one = sk.add_circle(1.0, -1.0, 6.0);
+            sk.fix_entity(one);
+            let off = if side > 0.0 { 9.0 } else { 3.0 };
+            let other = sk.add_circle(1.1, -1.0 + off - 0.1, 2.05);
+            sk.add_constraint(Radius {
+                circle: other,
+                radius: 2.0,
+            });
+            sk.add_constraint(CircleCircleDistance {
+                c1: one,
+                c2: other,
+                external: side > 0.0,
+                distance: 1.0,
+            });
+            sk.add_constraint(VerticalPoints(
+                PointRef::Center(one),
+                PointRef::Center(other),
+            ));
+            sk
+        };
+        let id = format!(
+            "distance-circles-{}",
+            if side > 0.0 { "outside" } else { "inside" }
+        );
+        push(id, "distance", Expect::Solve, Box::new(build));
+    }
+
+    // survey: a chain of lines, each given by its bearing and its length.
+    for n in [2usize, 5] {
+        for j in [0.0, 0.1] {
+            let build = move || {
+                let mut sk = Sketch::new();
+                let mut at = DVec2::new(1.0, 2.0);
+                let mut last: Option<usize> = None;
+                for k in 0..n {
+                    let (angle, length) = (0.3 + 0.35 * k as f64, 2.0 + 0.5 * k as f64);
+                    let end = at + DVec2::from_angle(angle) * length;
+                    let line = sk.add_line(at.x + j, at.y - j, end.x - j, end.y + j);
+                    let start = PointRef::LineStart(line);
+                    sk.add_constraint(match last {
+                        None => Constraint::fix_point(start, 1.0, 2.0),
+                        Some(before) => Coincident(PointRef::LineEnd(before), start),
+                    });
+                    sk.add_constraint(LineAngle {
+                        line,
+                        angle_rad: angle,
+                    });
+                    sk.add_constraint(LineLength { line, length });
+                    (at, last) = (end, Some(line));
+                }
+                sk
+            };
+            let id = format!("bearing-chain-n{n}-j{}", j * 100.0);
+            push(id, "bearing", Expect::Solve, Box::new(build));
+        }
+    }
+
+    // bisector: of a held line and one at a given angle to it, its length a
+    // multiple of that one's.
+    for angle in [0.8, 1.3] {
+        for ratio in [0.5, 1.5] {
+            let build = move || {
+                let mut sk = Sketch::new();
+                let (line, ..) = base(&mut sk);
+                let bearing = 0.75f64.atan();
+                let mut ray = |turn: f64, length: f64| {
+                    let end = DVec2::ONE + DVec2::from_angle(bearing + turn) * length;
+                    let ray = sk.add_line(1.0, 1.0, end.x, end.y);
+                    sk.fix_param(sk.entities[ray].param(0));
+                    sk.fix_param(sk.entities[ray].param(1));
+                    ray
+                };
+                let side = ray(angle + 0.05, 4.1);
+                let middle = ray(0.5 * angle - 0.05, 4.0 * ratio + 0.1);
+                sk.add_constraint(Angle {
+                    l1: line,
+                    l2: side,
+                    angle_rad: angle,
+                });
+                sk.add_constraint(LineLength {
+                    line: side,
+                    length: 4.0,
+                });
+                sk.add_constraint(EqualAngle {
+                    l1: line,
+                    l2: middle,
+                    l3: middle,
+                    l4: side,
+                });
+                sk.add_constraint(LengthRatio {
+                    l1: middle,
+                    l2: side,
+                    ratio,
+                });
+                sk
+            };
+            let id = format!("bisector-a{angle}-k{ratio}");
+            push(id, "bisector", Expect::Solve, Box::new(build));
+        }
+    }
+
+    // middle: an arc over two held points, its middle at a given height.
+    for height in [1.0, 2.0] {
+        let build = move || {
+            let mut sk = Sketch::new();
+            let radius: f64 = (4.0 + height * height) / (2.0 * height);
+            let half = (2.0 / radius).asin();
+            let up = std::f64::consts::FRAC_PI_2;
+            let y = 1.0 + height - radius;
+            let arc = sk.add_arc(1.1, y, radius + 0.1, up - half, up + half - 0.1);
+            sk.add_constraint(Constraint::fix_point(PointRef::ArcStart(arc), 3.0, 1.0));
+            sk.add_constraint(Constraint::fix_point(PointRef::ArcEnd(arc), -1.0, 1.0));
+            let top = sk.add_point(1.0, 1.1 + height);
+            sk.add_constraint(Midpoint {
+                point: PointRef::Point(top),
+                line: arc,
+            });
+            sk.add_constraint(Constraint::distance_y(top, PointRef::ArcEnd(arc), height));
+            sk
+        };
+        let id = format!("middle-arc-h{height}");
+        push(id, "middle", Expect::Solve, Box::new(build));
+    }
+
+    for k in 0..2usize {
+        // under: a line of given length on a held one, sliding along it.
+        let build = move || {
+            let mut sk = Sketch::new();
+            let (line, along, _) = base(&mut sk);
+            let way = if k == 0 { 1.0 } else { -1.0 };
+            let start = DVec2::ONE + along * 12.0;
+            let end = start + along * (3.0 * way);
+            let other = sk.add_line(start.x, start.y, end.x, end.y);
+            sk.add_constraint(Collinear(line, other));
+            sk.add_constraint(LineLength {
+                line: other,
+                length: 3.0,
+            });
+            sk
+        };
+        push(
+            format!("under-collinear-slides-{k}"),
+            "under",
+            Expect::Under,
+            Box::new(build),
+        );
+        // conflict: on a line and off it.
+        let build = move || {
+            let mut sk = Sketch::new();
+            let (line, along, _) = base(&mut sk);
+            let at = DVec2::ONE + along * 4.0;
+            let p = PointRef::Point(sk.add_point(at.x, at.y));
+            sk.add_constraint(PointOnLine { point: p, line });
+            sk.add_constraint(PointLineDistance {
+                point: p,
+                line,
+                distance: 1.0 + k as f64,
+            });
+            sk
+        };
+        push(
+            format!("conflict-on-and-off-line-{k}"),
+            "conflict",
+            Expect::Conflict,
+            Box::new(build),
+        );
+        // redundant: level, and at no angle to the x axis. (With a length:
+        // a line free to shrink to nothing is at any angle.)
+        let build = move || {
+            let mut sk = Sketch::new();
+            let (angle, end) = if k == 0 {
+                (0.0, (5.0, 2.0))
+            } else {
+                (std::f64::consts::FRAC_PI_2, (1.0, 7.0))
+            };
+            let line = sk.add_line(1.0, 2.0, end.0, end.1);
+            sk.add_constraint(if k == 0 {
+                Horizontal(line)
+            } else {
+                Vertical(line)
+            });
+            sk.add_constraint(LineAngle {
+                line,
+                angle_rad: angle,
+            });
+            sk.add_constraint(LineLength {
+                line,
+                length: 4.0 + k as f64,
+            });
+            sk
+        };
+        push(
+            format!("redundant-level-angle-{k}"),
+            "redundant",
+            Expect::Redundant,
+            Box::new(build),
+        );
+    }
+}
+
 // ── the full corpus ─────────────────────────────────────────────────────────
 
 fn generate_all() -> Vec<Case> {
@@ -1434,6 +1757,7 @@ fn generate_all() -> Vec<Case> {
     push_contact_families(&mut cases);
     push_ellipse_families(&mut cases);
     push_length_families(&mut cases);
+    push_vocabulary_families(&mut cases);
     cases
 }
 
@@ -1943,6 +2267,9 @@ fn expected_entity_status(case: &Case, sk: &Sketch) -> Vec<Option<EntityStatus>>
         // The curve is held; the contact and the point slide along it.
         return vec![Some(WellDefined), Some(UnderDefined), Some(UnderDefined)];
     }
+    if id.starts_with("under-collinear-slides-") {
+        return vec![Some(WellDefined), Some(UnderDefined)];
+    }
     if id.starts_with("under-ellipse-turns-") || id.starts_with("under-arc-length-turns-") {
         return all(UnderDefined);
     }
@@ -2083,6 +2410,13 @@ fn expected_motions(case: &Case, sk: &Sketch) -> Vec<Vec<Moves>> {
             About(Some((1.0, 2.0))),
             Resizes(Measure::MinorRadius),
         ];
+    } else if id.starts_with("under-collinear-slides-")
+        || id.starts_with("conflict-on-and-off-line-")
+    {
+        // Along the held line.
+        v[1] = vec![Along(0.8, 0.6)];
+    } else if id.starts_with("redundant-level-angle-") {
+        v[0] = vec![Along(1.0, 0.0), Along(0.0, 1.0)];
     } else if id == "under-contact-line" {
         v[1] = vec![Along(2.0, 1.0)];
         v[2] = vec![Along(2.0, 1.0)];
@@ -2194,6 +2528,7 @@ fn expected_conflict(id: &str) -> Vec<usize> {
     if id.starts_with("conflict-radius-vs-diameter-")
         || id.starts_with("conflict-double-fixed-")
         || id.starts_with("conflict-major-radius-distance-")
+        || id.starts_with("conflict-on-and-off-line-")
     {
         // The two that disagree.
         vec![1, 0]
@@ -2250,7 +2585,7 @@ fn conflicts_match_the_labels() {
             assert_eq!(sk.conflicts(), Vec::new(), "{}", case.id);
         }
     }
-    assert_eq!(checked, 28);
+    assert_eq!(checked, 30);
 }
 
 /// Candidate constraints on the first few points, lines and circles of a
@@ -2323,6 +2658,8 @@ fn what_if_candidates(sk: &Sketch) -> Vec<Constraint> {
     for (i, &a) in points.iter().enumerate() {
         for &b in &points[i + 1..] {
             out.push(Coincident(a, b));
+            out.push(HorizontalPoints(a, b));
+            out.push(VerticalPoints(a, b));
             for off in [0.0, 0.7] {
                 out.push(with(Constraint::point_distance(a, b, 1.0), off));
                 out.push(with(
@@ -2356,10 +2693,42 @@ fn what_if_candidates(sk: &Sketch) -> Vec<Constraint> {
                 off,
             ));
         }
+        for off in [0.0, 0.2] {
+            let angle_rad = 0.0;
+            out.push(with(LineAngle { line: l, angle_rad }, off));
+            for &p in points.iter().take(2) {
+                let distance = 0.0;
+                out.push(with(
+                    PointLineDistance {
+                        point: p,
+                        line: l,
+                        distance,
+                    },
+                    off,
+                ));
+            }
+        }
         for &m in &lines[i + 1..] {
             out.push(Parallel(l, m));
             out.push(Perpendicular(l, m));
+            out.push(Collinear(l, m));
+            if let Some(&n) = lines.iter().find(|&&n| n != l && n != m) {
+                out.push(EqualAngle {
+                    l1: l,
+                    l2: m,
+                    l3: m,
+                    l4: n,
+                });
+            }
             for off in [0.0, 0.2] {
+                out.push(with(
+                    LengthRatio {
+                        l1: l,
+                        l2: m,
+                        ratio: 1.0,
+                    },
+                    off,
+                ));
                 out.push(with(
                     Angle {
                         l1: l,
@@ -2389,9 +2758,48 @@ fn what_if_candidates(sk: &Sketch) -> Vec<Constraint> {
         }
         for &l in lines.iter().take(2) {
             out.push(Tangent { circle: c, line: l });
+            for left in [true, false] {
+                let distance = 0.0;
+                let circle = c;
+                out.push(with(
+                    CircleLineDistance {
+                        circle,
+                        line: l,
+                        left,
+                        distance,
+                    },
+                    0.0,
+                ));
+            }
+        }
+        for &p in points.iter().take(2) {
+            let distance = 0.0;
+            let circle = c;
+            out.push(with(
+                PointCircleDistance {
+                    point: p,
+                    circle,
+                    distance,
+                },
+                0.4,
+            ));
         }
         for &d in &circles[i + 1..] {
             out.push(EqualRadius(c, d));
+            // The inner gap only where one is inside the other. (Between
+            // two equal circles it has a kink.)
+            let (p, q) = (sk.entity_params(c), sk.entity_params(d));
+            let external = (p[0] - q[0]).hypot(p[1] - q[1]) >= (p[2] - q[2]).abs();
+            let distance = 0.0;
+            out.push(with(
+                CircleCircleDistance {
+                    c1: c,
+                    c2: d,
+                    external,
+                    distance,
+                },
+                0.0,
+            ));
         }
     }
     for (i, &e) in ellipses.iter().enumerate() {
@@ -2598,6 +3006,9 @@ fn expected_dimensions(id: &str, sk: &Sketch) -> Option<Vec<Constraint>> {
         };
         return Some(vec![dx(PointRef::OnCurve(1), datum)]);
     }
+    if id.starts_with("under-collinear-slides-") {
+        return Some(vec![dx(PointRef::LineStart(1), PointRef::LineStart(0))]);
+    }
     if id.starts_with("under-ellipse-turns-") {
         return Some(vec![dx(PointRef::MajorEnd(0), PointRef::Center(0))]);
     }
@@ -2715,7 +3126,7 @@ fn sensitivities_match_finite_differences() {
                 let Some(s) = s else { continue };
                 let mut change =
                     up.measure_constraint(d).unwrap() - down.measure_constraint(d).unwrap();
-                if matches!(d, Angle { .. } | AngleAt { .. }) {
+                if matches!(d, Angle { .. } | AngleAt { .. } | LineAngle { .. }) {
                     // Read in (−π, π]: two ends that run opposite ways are
                     // at either end of that.
                     change -= std::f64::consts::TAU * (change / std::f64::consts::TAU).round();

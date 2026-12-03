@@ -278,6 +278,28 @@ sk.add_constraint(CurveLength { from: PointRef::ArcStart(arc), to: PointRef::OnC
 - 在圆和椭圆上量的是**不足一圈**的那一段。比周长还长的值满足不了，会报不收敛；正好一整圈的弧读成 0。
 - 它是有值的尺寸：`set_constraint_value`、`measure`、`sensitivities` 都能用。
 
+### 3.21 距离、对齐、等角、比例
+
+| 想要的 | 写法 |
+|---|---|
+| 点到线的距离 | `PointLineDistance { point, line, distance }`，从线的起点看向终点，点在左边是正、右边是负 |
+| 两条平行线的距离 | `Parallel(l1, l2)` 加 `PointLineDistance { point: LineStart(l2), line: l1, .. }` |
+| 点到圆的距离 | `PointCircleDistance { point, circle, distance }`，圆外正、圆内负 |
+| 圆与线的间隙 | `CircleLineDistance { circle, line, left, distance }`，`left` 说明圆在线的哪一边；0 就是相切，负数是重叠 |
+| 圆与圆的间隙 | `CircleCircleDistance { c1, c2, external, distance }`，`external: false` 是一个套在另一个里面 |
+| 同心圆的壁厚 | `Concentric` 加 `CircleCircleDistance { external: false, .. }` |
+| 两点水平 / 竖直对齐 | `HorizontalPoints(p1, p2)` / `VerticalPoints(p1, p2)`，以前要写成值为 0 的 `DistanceY` / `DistanceX` |
+| 线与水平方向的夹角 | `LineAngle { line, angle_rad }`，以前要先放一条固定的水平线 |
+| 两线共线 | `Collinear(l1, l2)` |
+| 等角、角平分线 | `EqualAngle { l1, l2, l3, l4 }`；平分线是 `l1: a, l2: m, l3: m, l4: b` |
+| 长度比 | `LengthRatio { l1, l2, ratio }`，`l1` 的长度是 `l2` 的 `ratio` 倍 |
+| 圆弧的中点 | `Midpoint { point, line: arc }` |
+| 圆弧的扫角 | `AngleAt { a: ArcStart(arc), b: ArcEnd(arc), angle_rad }` |
+| 两条线关于第三条对称 | 起点、终点各一条 `Symmetric` |
+
+- 带符号的距离怎么定号：从界面拿到的是正数时，先用 `measure_constraint` 量一次，取它的符号。改值时保持符号，点就留在原来一侧；改号就是换到另一侧。
+- `LengthRatio` 的值是比例，`LineAngle` 的是弧度，都不是长度。
+
 ## 4. 这一版没有动的
 
 以下已知问题仍在，迁移时不要指望它们已经解决（都在 [CATCHUP_PLAN.md](CATCHUP_PLAN.md) 里排了阶段）：

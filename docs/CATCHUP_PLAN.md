@@ -1459,3 +1459,60 @@ SolveSpace 没有椭圆。
 **对应**：planegcs `ArcLength`（整段圆弧）；`CurveLength` 还能量一段弧、椭圆弧和线上的一段。
 
 **验证**：求积节点核对到 19 次多项式；椭圆周长与算术–几何平均的公式比（`b/a` 从 3e-4 到 2.3，误差小于 1e-12），压平的椭圆等于来回 4a。`tests/curve_length.rs` 9 个；雅可比那道门多 4 个变体；语料加 18 例（共 419 例）：`length` 12、欠约束 2、冲突 2、冗余 2，指标全部 1.0，回环 656 次，what-if 14 672 / 14 672，尺寸往返 6 242 次、最差 1.1e-14。只报告不设门槛的"大幅漂移翻面" 8 → 12：两例的漂移恰好是 2π（端角多走了一圈），两例圆角扰动 3 之后翻到别处。变异检查 8 条全部测出。
+
+### 14.9 P6.3 基础约束（完成，2026-12-03）
+
+| P6.3 的条目 | 状态 | 写法 |
+|---|---|---|
+| 点–线距离 | 完成 | `PointLineDistance`，带符号 |
+| 平行线距离 | 现有约束拼 | `Parallel` + `PointLineDistance` |
+| 圆–线、圆–圆距离 | 完成 | `CircleLineDistance { left }`、`CircleCircleDistance { external }`；另加 `PointCircleDistance` |
+| 两点水平 / 竖直 | 完成 | `HorizontalPoints`、`VerticalPoints` |
+| 共线、等角、长度比 | 完成 | `Collinear`（2 个方程）、`EqualAngle`、`LengthRatio` |
+| 线对水平方向的角 | 完成（计划没列；导入 FreeCAD 草图要用） | `LineAngle` |
+| 弧长 / 弧角 | 完成 / 现有约束拼 | `CurveLength`（§14.8）/ `AngleAt(ArcStart, ArcEnd)` |
+| 弧中点 | 完成 | `Midpoint` 也收圆弧（不收椭圆弧：按参数的一半和按长度的一半不是同一点） |
+| 线对称 | 现有约束拼 | 两条 `Symmetric` |
+| 端点相切（G1 接续） | 已有 | 端点重合 + `TangentAt`（§14.4） |
+| 带跨度的弧上点 | 未做 | 限位，P6.4 |
+| 样条 G2 | 未做 | 和 B 样条一起 |
+
+**先量：点到线的距离带不带符号**。一条固定的基准线，4 个点在它两侧交替，每点给到基准线的距离和到前一点的距离，每档 500 例：
+
+| 画偏 | 带符号：解到错的一侧 | 无符号：解到错的一侧 |
+|---|---|---|
+| 0.3 | 0 | 0 |
+| 0.8 | 0 | 88 |
+| 1.5 | 0 | 235 |
+
+两种写法都全部解出，迭代次数相差不到 4%。无符号写法的"错"是因为点一开始就画到了另一侧，它只能留在画的那一侧。
+
+**用户定（2026-12-03，AskUserQuestion，都是推荐项）**：带符号，左正右负；清单如上表，能拼的不另加。
+
+**`CircleLineDistance` 用标志不用符号**：一开始想让值的符号表示哪一侧，做的时候发现圆和线重叠时量不出一个代回去成立的值，所以改成 `left` 标志，和 `CircleCircleTangent` 的 `external` 同一个做法。`left: false`、距离 0 就是现有的 `Tangent`，`left: true` 补上了以前没有的"圆在左边相切"。
+
+**做法**：大多是现有公式加一个常数（`PointOnLine`、`PointOnCircle`、`Tangent`、`CircleCircleTangent`、`EqualLength` 的残差和导数各自多一个分支）。`HorizontalPoints` / `VerticalPoints` 能被别名消元。手性见证：`LineAngle`、`EqualAngle`、`Collinear`、套在里面的 `CircleCircleDistance`；两点对齐不看谁在左边（孔的中心可以拖过一个角点）。
+
+**与其他求解器的对应**：
+
+| 本库 | planegcs | SolveSpace |
+|---|---|---|
+| `PointLineDistance` | `P2LDistance`（无符号） | `PT_LINE_DISTANCE`（带符号） |
+| `PointCircleDistance` | `P2CDistance` | 无 |
+| `CircleLineDistance` | `C2LDistance` | 无 |
+| `CircleCircleDistance` | `C2CDistance` | 无 |
+| `HorizontalPoints` / `VerticalPoints` | 对 y / x 的 `Equal` | `HORIZONTAL` / `VERTICAL`（两点） |
+| `LineAngle` | `P2PAngle` | `ANGLE`（对一条水平线） |
+| `Collinear` | 两条 `PointOnLine` | 两条 `PT_ON_LINE` |
+| `EqualAngle` | 无 | `EQUAL_ANGLE` |
+| `LengthRatio` | 无 | `LENGTH_RATIO` |
+| `Midpoint`（圆弧） | 无 | 无 |
+| `CurveLength`（整段圆弧） | `ArcLength` | 无 |
+
+**验证**：`tests/vocabulary.rs` 14 个；雅可比那道门多 15 个变体；语料加 30 例（共 449 例）：`distance` 14、`bearing` 4、`bisector` 4、`middle` 2、欠约束 2、冲突 2、冗余 2，指标全部 1.0，回环 704 次；实体状态和运动 13 382 / 13 382；what-if 22 320 / 22 320；灵敏度 6 364 条确定、28 041 个导数最差 6.6e-9；尺寸往返 6 342 次、最差 1.1e-14。"大幅漂移翻面" 12 → 14（两例弧中点）。
+
+**已有的约束一位不变**：45 778 次牛顿求解在新树里全部逐位出现。
+
+**变异检查** 11 条全部测出。第一遍有 5 条测不出（三个手性见证、比例和角度被算进图的尺寸），补了 2 个测试。
+
+**语料的对照方法改了两处**：量角度的差分按一整圈折回（起止方向相反时读数在 ±π 之间跳）；"水平又给 0 度角"的冗余例子要给线长，否则线可以缩成一点来满足任何角度。

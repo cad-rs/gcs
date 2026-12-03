@@ -976,12 +976,7 @@ impl Sketch {
     fn drawing_size(&self) -> f64 {
         let sizes: Vec<f64> = (0..self.constraints.len())
             .filter(|&c| self.constraint_state(c) == ConstraintState::Active)
-            .filter(|&c| {
-                !matches!(
-                    self.constraints[c],
-                    Constraint::Angle { .. } | Constraint::AngleAt { .. }
-                )
-            })
+            .filter(|&c| self.constraints[c].has_length())
             .filter_map(|c| self.constraints[c].value())
             .map(f64::abs)
             .filter(|v| v.is_finite() && *v > 0.0)
@@ -1753,6 +1748,40 @@ mod tests {
         assert!(r.converged && r.iterations == 0, "{r:?}");
         // The sketch itself is untouched.
         assert_eq!(sk.point_coords(PointRef::Point(1)), DVec2::new(2.0, 0.0));
+    }
+
+    #[test]
+    fn the_size_of_a_drawing_is_that_of_its_lengths() {
+        // Not of the angles and ratios in it, small numbers next to them.
+        let mut sk = Sketch::new();
+        let a = sk.add_line(0.0, 0.0, 100.0, 0.0);
+        let b = sk.add_line(0.0, 0.0, 50.0, 1.0);
+        let angle_rad = 0.02;
+        for c in [
+            Constraint::Angle {
+                l1: a,
+                l2: b,
+                angle_rad,
+            },
+            Constraint::AngleAt {
+                a: PointRef::LineStart(a),
+                b: PointRef::LineStart(b),
+                angle_rad,
+            },
+            Constraint::LineAngle { line: b, angle_rad },
+            Constraint::LengthRatio {
+                l1: b,
+                l2: a,
+                ratio: 0.5,
+            },
+            Constraint::LineLength {
+                line: a,
+                length: 100.0,
+            },
+        ] {
+            sk.add_constraint(c);
+        }
+        assert_eq!(sk.drawing_size(), 100.0);
     }
 
     #[test]

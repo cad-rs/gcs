@@ -368900,8 +368900,1656 @@
       "expect": "redundant",
       "family": "redundant",
       "id": "redundant-arc-length-sweep-1"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "PointLineDistance"
+        },
+        {
+          "kind": "PointDistance",
+          "p1": [
+            0,
+            1
+          ],
+          "p2": [
+            1,
+            1
+          ],
+          "value": 5.385164807134504
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            1.0,
+            1.0,
+            9.0,
+            7.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "point",
+          "params": [
+            3.8,
+            5.6
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "distance",
+      "id": "distance-point-line-left-j0"
+    },
+    {
+      "constraints": [
+        {
+          "circle": 1,
+          "kind": "Radius",
+          "value": 1.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CircleLineDistance"
+        },
+        {
+          "kind": "DistanceX",
+          "p1": [
+            1,
+            3
+          ],
+          "p2": [
+            0,
+            1
+          ],
+          "value": 2.5
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            1.0,
+            1.0,
+            9.0,
+            7.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "circle",
+          "params": [
+            3.5,
+            6.0,
+            1.0
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "distance",
+      "id": "distance-circle-line-left-j0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "PointLineDistance"
+        },
+        {
+          "kind": "PointDistance",
+          "p1": [
+            0,
+            1
+          ],
+          "p2": [
+            1,
+            1
+          ],
+          "value": 5.385164807134504
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            1.0,
+            1.0,
+            9.0,
+            7.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "point",
+          "params": [
+            3.9400000000000004,
+            5.58
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "distance",
+      "id": "distance-point-line-left-j10"
+    },
+    {
+      "constraints": [
+        {
+          "circle": 1,
+          "kind": "Radius",
+          "value": 1.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CircleLineDistance"
+        },
+        {
+          "kind": "DistanceX",
+          "p1": [
+            1,
+            3
+          ],
+          "p2": [
+            0,
+            1
+          ],
+          "value": 2.5
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            1.0,
+            1.0,
+            9.0,
+            7.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "circle",
+          "params": [
+            3.6,
+            5.9,
+            1.1
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "distance",
+      "id": "distance-circle-line-left-j10"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Parallel",
+          "l1": 0,
+          "l2": 1
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "PointLineDistance"
+        },
+        {
+          "kind": "LineLength",
+          "line": 1,
+          "value": 6.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "HorizontalPoints"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            1.0,
+            1.0,
+            9.0,
+            7.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            1.7000000000000002,
+            3.5000000000000004,
+            6.5200000000000005,
+            7.140000000000001
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "point",
+          "params": [
+            -4.0,
+            3.4000000000000004
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "distance",
+      "id": "distance-parallel-left"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "PointCircleDistance"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "HorizontalPoints"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "circle",
+          "params": [
+            1.0,
+            -1.0,
+            5.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "point",
+          "params": [
+            7.3,
+            -0.8
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "distance",
+      "id": "distance-point-circle-left"
+    },
+    {
+      "constraints": [
+        {
+          "circle": 1,
+          "kind": "Radius",
+          "value": 2.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CircleCircleDistance"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "VerticalPoints"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "circle",
+          "params": [
+            1.0,
+            -1.0,
+            6.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "circle",
+          "params": [
+            1.1,
+            7.9,
+            2.05
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "distance",
+      "id": "distance-circles-outside"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "PointLineDistance"
+        },
+        {
+          "kind": "PointDistance",
+          "p1": [
+            0,
+            1
+          ],
+          "p2": [
+            1,
+            1
+          ],
+          "value": 5.385164807134504
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            1.0,
+            1.0,
+            9.0,
+            7.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "point",
+          "params": [
+            6.2,
+            2.4
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "distance",
+      "id": "distance-point-line-right-j0"
+    },
+    {
+      "constraints": [
+        {
+          "circle": 1,
+          "kind": "Radius",
+          "value": 1.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CircleLineDistance"
+        },
+        {
+          "kind": "DistanceX",
+          "p1": [
+            1,
+            3
+          ],
+          "p2": [
+            0,
+            1
+          ],
+          "value": 5.5
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            1.0,
+            1.0,
+            9.0,
+            7.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "circle",
+          "params": [
+            6.5,
+            2.0,
+            1.0
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "distance",
+      "id": "distance-circle-line-right-j0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "PointLineDistance"
+        },
+        {
+          "kind": "PointDistance",
+          "p1": [
+            0,
+            1
+          ],
+          "p2": [
+            1,
+            1
+          ],
+          "value": 5.385164807134504
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            1.0,
+            1.0,
+            9.0,
+            7.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "point",
+          "params": [
+            6.34,
+            2.3799999999999994
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "distance",
+      "id": "distance-point-line-right-j10"
+    },
+    {
+      "constraints": [
+        {
+          "circle": 1,
+          "kind": "Radius",
+          "value": 1.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CircleLineDistance"
+        },
+        {
+          "kind": "DistanceX",
+          "p1": [
+            1,
+            3
+          ],
+          "p2": [
+            0,
+            1
+          ],
+          "value": 5.5
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            1.0,
+            1.0,
+            9.0,
+            7.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "circle",
+          "params": [
+            6.6,
+            1.9,
+            1.1
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "distance",
+      "id": "distance-circle-line-right-j10"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Parallel",
+          "l1": 0,
+          "l2": 1
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "PointLineDistance"
+        },
+        {
+          "kind": "LineLength",
+          "line": 1,
+          "value": 6.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "HorizontalPoints"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            1.0,
+            1.0,
+            9.0,
+            7.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            3.5,
+            1.1,
+            8.319999999999999,
+            4.74
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "point",
+          "params": [
+            -4.0,
+            1.0
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "distance",
+      "id": "distance-parallel-right"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "PointCircleDistance"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "HorizontalPoints"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "circle",
+          "params": [
+            1.0,
+            -1.0,
+            5.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "point",
+          "params": [
+            4.8999999999999995,
+            -0.8
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "distance",
+      "id": "distance-point-circle-right"
+    },
+    {
+      "constraints": [
+        {
+          "circle": 1,
+          "kind": "Radius",
+          "value": 2.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CircleCircleDistance"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "VerticalPoints"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "circle",
+          "params": [
+            1.0,
+            -1.0,
+            6.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "circle",
+          "params": [
+            1.1,
+            1.9,
+            2.05
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "distance",
+      "id": "distance-circles-inside"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            1
+          ],
+          "x": 1.0,
+          "y": 2.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "LineAngle"
+        },
+        {
+          "kind": "LineLength",
+          "line": 0,
+          "value": 2.0
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            0,
+            2
+          ],
+          "p2": [
+            1,
+            1
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "LineAngle"
+        },
+        {
+          "kind": "LineLength",
+          "line": 1,
+          "value": 2.5
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            1.0,
+            2.0,
+            2.910672978251212,
+            2.591040413322679
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            2.910672978251212,
+            2.591040413322679,
+            4.9008824746238515,
+            4.104006427662778
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "bearing",
+      "id": "bearing-chain-n2-j0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            1
+          ],
+          "x": 1.0,
+          "y": 2.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "LineAngle"
+        },
+        {
+          "kind": "LineLength",
+          "line": 0,
+          "value": 2.0
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            0,
+            2
+          ],
+          "p2": [
+            1,
+            1
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "LineAngle"
+        },
+        {
+          "kind": "LineLength",
+          "line": 1,
+          "value": 2.5
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            1.1,
+            1.9,
+            2.810672978251212,
+            2.6910404133226793
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            3.010672978251212,
+            2.491040413322679,
+            4.800882474623852,
+            4.204006427662778
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "bearing",
+      "id": "bearing-chain-n2-j10"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            1
+          ],
+          "x": 1.0,
+          "y": 2.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "LineAngle"
+        },
+        {
+          "kind": "LineLength",
+          "line": 0,
+          "value": 2.0
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            0,
+            2
+          ],
+          "p2": [
+            1,
+            1
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "LineAngle"
+        },
+        {
+          "kind": "LineLength",
+          "line": 1,
+          "value": 2.5
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            1,
+            2
+          ],
+          "p2": [
+            2,
+            1
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "LineAngle"
+        },
+        {
+          "kind": "LineLength",
+          "line": 2,
+          "value": 3.0
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            2,
+            2
+          ],
+          "p2": [
+            3,
+            1
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "LineAngle"
+        },
+        {
+          "kind": "LineLength",
+          "line": 3,
+          "value": 3.5
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            3,
+            2
+          ],
+          "p2": [
+            4,
+            1
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "LineAngle"
+        },
+        {
+          "kind": "LineLength",
+          "line": 4,
+          "value": 4.0
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            1.0,
+            2.0,
+            2.910672978251212,
+            2.591040413322679
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            2.910672978251212,
+            2.591040413322679,
+            4.9008824746238515,
+            4.104006427662778
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "line",
+          "params": [
+            4.9008824746238515,
+            4.104006427662778,
+            6.521789392228271,
+            6.628419382086467
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "line",
+          "params": [
+            6.521789392228271,
+            6.628419382086467,
+            7.288312797053917,
+            10.043451134479774
+          ]
+        },
+        {
+          "id": 4,
+          "kind": "line",
+          "params": [
+            7.288312797053917,
+            10.043451134479774,
+            6.772934819871819,
+            14.01011037628965
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "bearing",
+      "id": "bearing-chain-n5-j0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            1
+          ],
+          "x": 1.0,
+          "y": 2.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "LineAngle"
+        },
+        {
+          "kind": "LineLength",
+          "line": 0,
+          "value": 2.0
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            0,
+            2
+          ],
+          "p2": [
+            1,
+            1
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "LineAngle"
+        },
+        {
+          "kind": "LineLength",
+          "line": 1,
+          "value": 2.5
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            1,
+            2
+          ],
+          "p2": [
+            2,
+            1
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "LineAngle"
+        },
+        {
+          "kind": "LineLength",
+          "line": 2,
+          "value": 3.0
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            2,
+            2
+          ],
+          "p2": [
+            3,
+            1
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "LineAngle"
+        },
+        {
+          "kind": "LineLength",
+          "line": 3,
+          "value": 3.5
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            3,
+            2
+          ],
+          "p2": [
+            4,
+            1
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "LineAngle"
+        },
+        {
+          "kind": "LineLength",
+          "line": 4,
+          "value": 4.0
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            1.1,
+            1.9,
+            2.810672978251212,
+            2.6910404133226793
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            3.010672978251212,
+            2.491040413322679,
+            4.800882474623852,
+            4.204006427662778
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "line",
+          "params": [
+            5.000882474623851,
+            4.0040064276627785,
+            6.421789392228272,
+            6.728419382086467
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "line",
+          "params": [
+            6.621789392228271,
+            6.528419382086468,
+            7.188312797053918,
+            10.143451134479774
+          ]
+        },
+        {
+          "id": 4,
+          "kind": "line",
+          "params": [
+            7.388312797053917,
+            9.943451134479774,
+            6.672934819871819,
+            14.110110376289649
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "bearing",
+      "id": "bearing-chain-n5-j10"
+    },
+    {
+      "constraints": [
+        {
+          "angle": 0.8,
+          "kind": "Angle",
+          "l1": 0,
+          "l2": 1
+        },
+        {
+          "kind": "LineLength",
+          "line": 1,
+          "value": 4.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "EqualAngle"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "LengthRatio"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            1.0,
+            1.0,
+            9.0,
+            7.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            1.0,
+            1.0,
+            1.3165949218576216,
+            5.0877582677372155
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "line",
+          "params": [
+            1.0,
+            1.0,
+            2.146094920189728,
+            2.7596779347128555
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "bisector",
+      "id": "bisector-a0.8-k0.5"
+    },
+    {
+      "constraints": [
+        {
+          "angle": 0.8,
+          "kind": "Angle",
+          "l1": 0,
+          "l2": 1
+        },
+        {
+          "kind": "LineLength",
+          "line": 1,
+          "value": 4.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "EqualAngle"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "LengthRatio"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            1.0,
+            1.0,
+            9.0,
+            7.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            1.0,
+            1.0,
+            1.3165949218576216,
+            5.0877582677372155
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "line",
+          "params": [
+            1.0,
+            1.0,
+            4.329132863408257,
+            6.111445429404009
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "bisector",
+      "id": "bisector-a0.8-k1.5"
+    },
+    {
+      "constraints": [
+        {
+          "angle": 1.3,
+          "kind": "Angle",
+          "l1": 0,
+          "l2": 1
+        },
+        {
+          "kind": "LineLength",
+          "line": 1,
+          "value": 4.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "EqualAngle"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "LengthRatio"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            1.0,
+            1.0,
+            9.0,
+            7.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            1.0,
+            1.0,
+            -0.6819375265884047,
+            4.739129063920323
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "line",
+          "params": [
+            1.0,
+            1.0,
+            1.6751143165705151,
+            2.9885222300898544
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "bisector",
+      "id": "bisector-a1.3-k0.5"
+    },
+    {
+      "constraints": [
+        {
+          "angle": 1.3,
+          "kind": "Angle",
+          "l1": 0,
+          "l2": 1
+        },
+        {
+          "kind": "LineLength",
+          "line": 1,
+          "value": 4.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "EqualAngle"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "LengthRatio"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            1.0,
+            1.0,
+            9.0,
+            7.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            1.0,
+            1.0,
+            -0.6819375265884047,
+            4.739129063920323
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "line",
+          "params": [
+            1.0,
+            1.0,
+            2.961046348133401,
+            6.776183620737195
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "bisector",
+      "id": "bisector-a1.3-k1.5"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            4
+          ],
+          "x": 3.0,
+          "y": 1.0
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            5
+          ],
+          "x": -1.0,
+          "y": 1.0
+        },
+        {
+          "kind": "Midpoint",
+          "line": 0,
+          "point": [
+            1,
+            1
+          ]
+        },
+        {
+          "kind": "DistanceY",
+          "p1": [
+            1,
+            1
+          ],
+          "p2": [
+            0,
+            5
+          ],
+          "value": 1.0
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "arc",
+          "params": [
+            1.1,
+            -0.5,
+            2.6,
+            0.6435011087932843,
+            2.3980915447965088
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "point",
+          "params": [
+            1.0,
+            2.1
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "middle",
+      "id": "middle-arc-h1"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            4
+          ],
+          "x": 3.0,
+          "y": 1.0
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            5
+          ],
+          "x": -1.0,
+          "y": 1.0
+        },
+        {
+          "kind": "Midpoint",
+          "line": 0,
+          "point": [
+            1,
+            1
+          ]
+        },
+        {
+          "kind": "DistanceY",
+          "p1": [
+            1,
+            1
+          ],
+          "p2": [
+            0,
+            5
+          ],
+          "value": 2.0
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "arc",
+          "params": [
+            1.1,
+            1.0,
+            2.1,
+            0.0,
+            3.041592653589793
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "point",
+          "params": [
+            1.0,
+            3.1
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "middle",
+      "id": "middle-arc-h2"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Collinear"
+        },
+        {
+          "kind": "LineLength",
+          "line": 1,
+          "value": 3.0
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            1.0,
+            1.0,
+            9.0,
+            7.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            10.600000000000001,
+            8.2,
+            13.000000000000002,
+            10.0
+          ]
+        }
+      ],
+      "expect": "under",
+      "family": "under",
+      "id": "under-collinear-slides-0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "PointOnLine"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "PointLineDistance"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            1.0,
+            1.0,
+            9.0,
+            7.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "point",
+          "params": [
+            4.2,
+            3.4
+          ]
+        }
+      ],
+      "expect": "conflict",
+      "family": "conflict",
+      "id": "conflict-on-and-off-line-0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Horizontal",
+          "line": 0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "LineAngle"
+        },
+        {
+          "kind": "LineLength",
+          "line": 0,
+          "value": 4.0
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            1.0,
+            2.0,
+            5.0,
+            2.0
+          ]
+        }
+      ],
+      "expect": "redundant",
+      "family": "redundant",
+      "id": "redundant-level-angle-0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Collinear"
+        },
+        {
+          "kind": "LineLength",
+          "line": 1,
+          "value": 3.0
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            1.0,
+            1.0,
+            9.0,
+            7.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            10.600000000000001,
+            8.2,
+            8.200000000000001,
+            6.3999999999999995
+          ]
+        }
+      ],
+      "expect": "under",
+      "family": "under",
+      "id": "under-collinear-slides-1"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "PointOnLine"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "PointLineDistance"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            1.0,
+            1.0,
+            9.0,
+            7.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "point",
+          "params": [
+            4.2,
+            3.4
+          ]
+        }
+      ],
+      "expect": "conflict",
+      "family": "conflict",
+      "id": "conflict-on-and-off-line-1"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Vertical",
+          "line": 0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "LineAngle"
+        },
+        {
+          "kind": "LineLength",
+          "line": 0,
+          "value": 5.0
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            1.0,
+            2.0,
+            1.0,
+            7.0
+          ]
+        }
+      ],
+      "expect": "redundant",
+      "family": "redundant",
+      "id": "redundant-level-angle-1"
     }
   ],
-  "count": 419,
+  "count": 449,
   "generator": "rcad-gcs corpus planegcs export v1 (fixed-seed, deterministic)"
 }

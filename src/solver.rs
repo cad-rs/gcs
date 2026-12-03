@@ -294,6 +294,12 @@ impl Equations for SketchEquations<'_> {
                 c2,
                 external: false,
             }
+            | Constraint::CircleCircleDistance {
+                c1,
+                c2,
+                external: false,
+                ..
+            }
             | Constraint::ArcArcTangent {
                 a1: c1,
                 a2: c2,
@@ -316,9 +322,19 @@ impl Equations for SketchEquations<'_> {
                 let (a, b) = (direction(l1), direction(l2));
                 out.push(angle_rad.cos() * a.dot(b) + angle_rad.sin() * a.perp_dot(b));
             }
+            Constraint::LineAngle { line, angle_rad } => {
+                out.push(DVec2::from_angle(angle_rad).dot(direction(line)));
+            }
+            Constraint::EqualAngle { l1, l2, l3, l4 } => {
+                let (a, b) = (direction(l1), direction(l2));
+                let (c, d) = (direction(l3), direction(l4));
+                out.push(a.dot(b) * c.dot(d) + a.perp_dot(b) * c.perp_dot(d));
+            }
             // Parallel: the same way round or opposite. Perpendicular:
             // which of the two quarter turns.
-            Constraint::Parallel(a, b) => out.push(direction(a).dot(direction(b))),
+            Constraint::Parallel(a, b) | Constraint::Collinear(a, b) => {
+                out.push(direction(a).dot(direction(b)));
+            }
             Constraint::Perpendicular(a, b) => out.push(direction(a).perp_dot(direction(b))),
             // The same three between the tangents of two curves at a point.
             Constraint::TangentAt { a, b } => {

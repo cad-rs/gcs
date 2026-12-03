@@ -44,7 +44,9 @@ through them from a host's side.
   `EntityKind::{Contact, Ellipse, EllipseArc}`, `PointRef::{OnCurve,
   MajorEnd, MinorEnd}`, `Constraint::{TangentAt, NormalAt, AngleAt,
   CurveLength, MajorRadius, MinorRadius, EqualMajorRadius,
-  EqualMinorRadius}`, `Measure::{MajorRadius, MinorRadius, Start, End}`,
+  EqualMinorRadius, PointLineDistance, PointCircleDistance,
+  CircleLineDistance, CircleCircleDistance, HorizontalPoints, VerticalPoints,
+  LineAngle, Collinear, EqualAngle, LengthRatio}`, `Measure::{MajorRadius, MinorRadius, Start, End}`,
   `SketchError::{ContactWithoutCurve, DifferentCurves}` and `Entity::on` (the
   curve of a contact): an exhaustive match has arms to add, a struct literal of `Entity`
   a field (`Entity::new` is unchanged). A sketch stored without `on` reads
@@ -394,6 +396,26 @@ through them from a host's side.
   Added).
 ### Added
 
+- **Distances from lines and circles, alignment, ratios and equal angles
+  (2D).**
+  - `PointLineDistance { point, line, distance }`, positive with the point on
+    the line's left. The sign puts the point on its side whatever side it was
+    drawn on: of 500 zigzags drawn 1.5 off, none came out with a point on the
+    wrong side, against 235 with the distance taken as a size.
+  - `PointCircleDistance { point, circle, distance }`, positive outside;
+    `CircleLineDistance { circle, line, left, distance }` and
+    `CircleCircleDistance { c1, c2, external, distance }`, the gap between the
+    two (at zero they are tangent; `left: true` is the tangency to a line that
+    `Tangent` does not have).
+  - `HorizontalPoints` and `VerticalPoints` between any two points,
+    `LineAngle { line, angle_rad }` from +X, `Collinear(l1, l2)`,
+    `EqualAngle { l1, l2, l3, l4 }` (with one line twice, a bisector),
+    `LengthRatio { l1, l2, ratio }`.
+  - `Midpoint` takes an arc of a circle for its line: halfway along it, on it.
+
+  They are dimensions and relations like the others: measured, walked,
+  guarded against turning round, known to the diagnosis and its relatives
+  (`tests/vocabulary.rs`, 30 corpus cases).
 - **The length of a curve between two of its points (2D).**
   `Constraint::CurveLength { from, to, length }`, with the points of
   `TangentAt`: an arc's length is from its `ArcStart` to its `ArcEnd`, that of

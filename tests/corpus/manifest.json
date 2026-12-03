@@ -2094,8 +2094,158 @@
       "expect": "redundant",
       "family": "redundant",
       "id": "redundant-arc-length-sweep-1"
+    },
+    {
+      "expect": "solve",
+      "family": "distance",
+      "id": "distance-point-line-left-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "distance",
+      "id": "distance-circle-line-left-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "distance",
+      "id": "distance-point-line-left-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "distance",
+      "id": "distance-circle-line-left-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "distance",
+      "id": "distance-parallel-left"
+    },
+    {
+      "expect": "solve",
+      "family": "distance",
+      "id": "distance-point-circle-left"
+    },
+    {
+      "expect": "solve",
+      "family": "distance",
+      "id": "distance-circles-outside"
+    },
+    {
+      "expect": "solve",
+      "family": "distance",
+      "id": "distance-point-line-right-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "distance",
+      "id": "distance-circle-line-right-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "distance",
+      "id": "distance-point-line-right-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "distance",
+      "id": "distance-circle-line-right-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "distance",
+      "id": "distance-parallel-right"
+    },
+    {
+      "expect": "solve",
+      "family": "distance",
+      "id": "distance-point-circle-right"
+    },
+    {
+      "expect": "solve",
+      "family": "distance",
+      "id": "distance-circles-inside"
+    },
+    {
+      "expect": "solve",
+      "family": "bearing",
+      "id": "bearing-chain-n2-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "bearing",
+      "id": "bearing-chain-n2-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "bearing",
+      "id": "bearing-chain-n5-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "bearing",
+      "id": "bearing-chain-n5-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "bisector",
+      "id": "bisector-a0.8-k0.5"
+    },
+    {
+      "expect": "solve",
+      "family": "bisector",
+      "id": "bisector-a0.8-k1.5"
+    },
+    {
+      "expect": "solve",
+      "family": "bisector",
+      "id": "bisector-a1.3-k0.5"
+    },
+    {
+      "expect": "solve",
+      "family": "bisector",
+      "id": "bisector-a1.3-k1.5"
+    },
+    {
+      "expect": "solve",
+      "family": "middle",
+      "id": "middle-arc-h1"
+    },
+    {
+      "expect": "solve",
+      "family": "middle",
+      "id": "middle-arc-h2"
+    },
+    {
+      "expect": "under",
+      "family": "under",
+      "id": "under-collinear-slides-0"
+    },
+    {
+      "expect": "conflict",
+      "family": "conflict",
+      "id": "conflict-on-and-off-line-0"
+    },
+    {
+      "expect": "redundant",
+      "family": "redundant",
+      "id": "redundant-level-angle-0"
+    },
+    {
+      "expect": "under",
+      "family": "under",
+      "id": "under-collinear-slides-1"
+    },
+    {
+      "expect": "conflict",
+      "family": "conflict",
+      "id": "conflict-on-and-off-line-1"
+    },
+    {
+      "expect": "redundant",
+      "family": "redundant",
+      "id": "redundant-level-angle-1"
     }
   ],
-  "count": 419,
+  "count": 449,
   "generator": "rcad-gcs corpus v1 (fixed-seed, deterministic)"
 }
