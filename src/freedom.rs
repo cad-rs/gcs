@@ -32,6 +32,7 @@
 use glam::{DQuat, DVec2, DVec3};
 
 use crate::numerics::{dot, norm, reject};
+use crate::spline::control_points;
 
 /// A measure of an entity's shape that a motion can change on its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -586,6 +587,21 @@ pub(crate) fn frame_2d(kind: crate::EntityKind, p: &[f64]) -> Frame {
                 translations: vec![of(&[1.0, 0.0, 1.0]), of(&[0.0, 1.0, 0.0, 1.0])],
                 rotations: vec![(DVec3::Z, of(&[0.0, 0.0, -major.y, major.x]))],
                 measures,
+                gauge: Vec::new(),
+            }
+        }
+        Spline => {
+            let controls: Vec<DVec2> = control_points(p).collect();
+            let middle =
+                controls.iter().fold(DVec2::ZERO, |sum, c| sum + *c) / controls.len().max(1) as f64;
+            let each = |of: &dyn Fn(DVec2) -> DVec2| -> Vec<f64> {
+                controls.iter().flat_map(|c| of(*c).to_array()).collect()
+            };
+            Frame {
+                reference: middle.extend(0.0),
+                translations: vec![each(&|_| DVec2::X), each(&|_| DVec2::Y)],
+                rotations: vec![(DVec3::Z, each(&|c| (c - middle).perp()))],
+                measures: Vec::new(),
                 gauge: Vec::new(),
             }
         }

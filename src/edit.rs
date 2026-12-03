@@ -85,8 +85,15 @@ pub enum SketchError<K: 'static = EntityKind> {
         /// The contact entity.
         contact: usize,
     },
+    /// A spline whose degree, knots and weights do not make a curve of its
+    /// control points. Only the 2D family has them.
+    SplineDefect {
+        /// The spline entity.
+        spline: usize,
+        /// What is wrong with it.
+        defect: &'static str,
+    },
     /// A constraint addresses a control point its spline does not have.
-    /// Only the 3D family has splines.
     ControlPointOutOfRange {
         /// Index of the constraint.
         constraint: usize,
@@ -143,8 +150,11 @@ impl<K: std::fmt::Debug> std::fmt::Display for SketchError<K> {
             ),
             SketchError::ContactWithoutCurve { contact } => write!(
                 f,
-                "contact {contact} is on no curve (a line, a circle, an ellipse or an arc)"
+                "contact {contact} is on no curve (a line, a circle, an ellipse, an arc or a spline)"
             ),
+            SketchError::SplineDefect { spline, defect } => {
+                write!(f, "spline {spline} {defect}")
+            }
             SketchError::ControlPointOutOfRange {
                 constraint,
                 entity,

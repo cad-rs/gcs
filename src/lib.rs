@@ -3,9 +3,9 @@
 //! A standalone geometric constraint solver (GCS) with three solver families
 //! over one shared Newton-Raphson least-squares core:
 //!
-//! - **2D sketch** ([`Sketch`]): points, lines, circles, ellipses, arcs and
-//!   contacts on them — the sketcher workhorse (coincidence, tangency,
-//!   dimensions, anchoring, ...).
+//! - **2D sketch** ([`Sketch`]): points, lines, circles, ellipses, arcs,
+//!   B-splines and contacts on them — the sketcher workhorse (coincidence,
+//!   tangency, dimensions, anchoring, ...).
 //! - **3D geometric** ([`space3d::SpaceSketch`]): points, lines, planes,
 //!   spheres, cylinders, circles, arcs and Bezier splines in space.
 //! - **3D rigid pose** ([`rigid3d`]): per-body 6-DoF position + orientation
@@ -68,6 +68,7 @@ pub mod sensitivity;
 pub mod sketch;
 pub mod solver;
 pub mod space3d;
+mod spline;
 pub mod status;
 mod structure;
 mod system;
@@ -83,6 +84,7 @@ pub use freedom::{EntityFreedom, Measure, Motion2, Motion3};
 pub use numerics::{FailurePolicy, SolveOptions, SolveResult, SolveStatus};
 pub use sketch::{DofReport, Sketch, WhatIf};
 pub use space3d::SpaceSketch;
+pub use spline::Spline;
 pub use status::{ConstraintStatus, EntityStatus, Status};
 pub use whatif::{Addition, Verdict};
 

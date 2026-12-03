@@ -17,11 +17,13 @@
 //! | Arc    | angle, as for the circle        | the same                |
 //! | Ellipse | as [`crate::entity`] has it    | `centre + M cos t + N sin t`, with `M` and `N` from the centre to the major and the minor end |
 //! | EllipseArc | as for the ellipse          | the same                |
+//! | Spline | what its knots are in           | [`crate::spline`]       |
 //!
 //! Neither a line nor an arc stops at its ends here: `t` outside them is a
 //! point of the line, the circle or the ellipse it is a piece of, which is
-//! how `PointOnLine` and `PointOnCircle` read them too. [`contains`] tells
-//! whether a parameter is between the ends.
+//! how `PointOnLine` and `PointOnCircle` read them too. A spline goes on as
+//! the polynomials its first and last pieces are. [`contains`] tells whether
+//! a parameter is between the ends.
 
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
@@ -36,6 +38,7 @@ pub(crate) const CURVES: &[EntityKind] = &[
     EntityKind::Arc,
     EntityKind::Ellipse,
     EntityKind::EllipseArc,
+    EntityKind::Spline,
 ];
 
 /// A curve at one value of its parameter.
@@ -47,15 +50,18 @@ pub(crate) struct Jet {
     pub(crate) d1: DVec2,
     /// `C''(t)`.
     pub(crate) d2: DVec2,
+    /// `C'''(t)`.
+    pub(crate) d3: DVec2,
 }
 
-/// How `C(t)` and `C'(t)` move with one stored parameter.
+/// How `C(t)`, `C'(t)` and `C''(t)` move with one stored parameter.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Partial {
     /// Index into the sketch's parameter vector.
     pub(crate) param: usize,
     pub(crate) point: DVec2,
     pub(crate) d1: DVec2,
+    pub(crate) d2: DVec2,
 }
 
 /// The axes of the ellipse `e`: from its centre to its major end, the unit
@@ -85,7 +91,7 @@ pub(crate) fn jet(e: &Entity, params: &[f64], t: f64) -> Jet {
             Jet {
                 point: start + along * t,
                 d1: along,
-                d2: DVec2::ZERO,
+                ..Jet::default()
             }
         }
         EntityKind::Circle | EntityKind::Arc => {
@@ -94,6 +100,7 @@ pub(crate) fn jet(e: &Entity, params: &[f64], t: f64) -> Jet {
                 point: DVec2::new(p(0), p(1)) + out,
                 d1: out.perp(),
                 d2: -out,
+                d3: -out.perp(),
             }
         }
         EntityKind::Ellipse | EntityKind::EllipseArc => {
@@ -101,11 +108,27 @@ pub(crate) fn jet(e: &Entity, params: &[f64], t: f64) -> Jet {
             let minor = across * p(4);
             let (sin, cos) = t.sin_cos();
             let out = major * cos + minor * sin;
+            let d1 = minor * cos - major * sin;
             Jet {
                 point: DVec2::new(p(0), p(1)) + out,
-                d1: minor * cos - major * sin,
+                d1,
                 d2: -out,
+                d3: -d1,
             }
+        }
+        EntityKind::Spline => {
+            let mut of = [DVec2::ZERO; 4];
+            if let Some(spline) = &e.spline {
+                let (first, shares) = spline.shares(t);
+                for (i, share) in (first..).zip(shares) {
+                    let control = DVec2::new(p(2 * i), p(2 * i + 1));
+                    for (sum, by) in of.iter_mut().zip(share) {
+                        *sum += control * by;
+                    }
+                }
+            }
+            let [point, d1, d2, d3] = of;
+            Jet { point, d1, d2, d3 }
         }
         EntityKind::Point | EntityKind::Contact => Jet::default(),
     }
@@ -113,26 +136,30 @@ pub(crate) fn jet(e: &Entity, params: &[f64], t: f64) -> Jet {
 
 /// The [`Partial`]s of the curve `e` at `t`, one per stored parameter that
 /// `C` depends on at fixed `t` (an arc's angles are not among them: they
-/// say where it ends, not where it runs).
+/// say where it ends, not where it runs). Which those are, and their order,
+/// is the same at every `t`: every control point of a spline is there,
+/// whether or not it has a share in the point.
 pub(crate) fn partials(e: &Entity, params: &[f64], t: f64) -> Vec<Partial> {
-    let of = |k: usize, point: DVec2, d1: DVec2| Partial {
+    let of = |k: usize, point: DVec2, d1: DVec2, d2: DVec2| Partial {
         param: e.param(k),
         point,
         d1,
+        d2,
     };
+    let still = DVec2::ZERO;
     match e.kind {
         EntityKind::Line => vec![
-            of(0, DVec2::X * (1.0 - t), -DVec2::X),
-            of(1, DVec2::Y * (1.0 - t), -DVec2::Y),
-            of(2, DVec2::X * t, DVec2::X),
-            of(3, DVec2::Y * t, DVec2::Y),
+            of(0, DVec2::X * (1.0 - t), -DVec2::X, still),
+            of(1, DVec2::Y * (1.0 - t), -DVec2::Y, still),
+            of(2, DVec2::X * t, DVec2::X, still),
+            of(3, DVec2::Y * t, DVec2::Y, still),
         ],
         EntityKind::Circle | EntityKind::Arc => {
             let u = DVec2::from_angle(t);
             vec![
-                of(0, DVec2::X, DVec2::ZERO),
-                of(1, DVec2::Y, DVec2::ZERO),
-                of(2, u, u.perp()),
+                of(0, DVec2::X, still, still),
+                of(1, DVec2::Y, still, still),
+                of(2, u, u.perp(), -u),
             ]
         }
         EntityKind::Ellipse | EntityKind::EllipseArc => {
@@ -150,12 +177,29 @@ pub(crate) fn partials(e: &Entity, params: &[f64], t: f64) -> Vec<Partial> {
             vec![
                 // The centre moving takes everything along, and the major
                 // end is left behind.
-                of(0, DVec2::X - x.0, -x.1),
-                of(1, DVec2::Y - y.0, -y.1),
-                of(2, x.0, x.1),
-                of(3, y.0, y.1),
-                of(4, across * sin, across * cos),
+                of(0, DVec2::X - x.0, -x.1, x.0),
+                of(1, DVec2::Y - y.0, -y.1, y.0),
+                of(2, x.0, x.1, -x.0),
+                of(3, y.0, y.1, -y.0),
+                of(4, across * sin, across * cos, -across * sin),
             ]
+        }
+        EntityKind::Spline => {
+            let Some(spline) = &e.spline else {
+                return Vec::new();
+            };
+            let (first, shares) = spline.shares(t);
+            let share = |i: usize| {
+                let k = i.checked_sub(first);
+                k.and_then(|k| shares.get(k)).copied().unwrap_or_default()
+            };
+            (0..spline.count())
+                .flat_map(|i| {
+                    let [point, d1, d2, _] = share(i);
+                    let along = |k, axis: DVec2| of(2 * i + k, axis * point, axis * d1, axis * d2);
+                    [along(0, DVec2::X), along(1, DVec2::Y)]
+                })
+                .collect()
         }
         EntityKind::Point | EntityKind::Contact => Vec::new(),
     }
@@ -163,7 +207,7 @@ pub(crate) fn partials(e: &Entity, params: &[f64], t: f64) -> Vec<Partial> {
 
 /// The parameter of the point of the curve `e` nearest to `at`. For an arc
 /// it is taken from the turn that puts it between the arc's ends, when
-/// there is one.
+/// there is one; of a spline it is between its ends.
 pub(crate) fn nearest(e: &Entity, params: &[f64], at: DVec2) -> f64 {
     let p = |k: usize| params[e.param(k)];
     let t = match e.kind {
@@ -183,6 +227,10 @@ pub(crate) fn nearest(e: &Entity, params: &[f64], at: DVec2) -> f64 {
             out.y.atan2(out.x)
         }
         EntityKind::Ellipse | EntityKind::EllipseArc => search(e, params, at, -PI, PI),
+        EntityKind::Spline => {
+            let (start, end) = span(e);
+            search(e, params, at, start, end).clamp(start, end)
+        }
         EntityKind::Point | EntityKind::Contact => 0.0,
     };
     match e.kind.ends() {
@@ -197,18 +245,30 @@ fn turn_after(start: f64, t: f64) -> f64 {
     start + (t - start + ENDS).rem_euclid(TAU) - ENDS
 }
 
-/// How many places along a curve [`search`] looks at before it closes in.
-const PLACES: u32 = 32;
+/// The parameters the spline `e` starts and ends at.
+fn span(e: &Entity) -> (f64, f64) {
+    e.spline.as_ref().map_or((0.0, 1.0), |spline| spline.ends())
+}
+
+/// How many pieces the curve `e` is made of: one, unless it is a spline.
+fn pieces(e: &Entity) -> usize {
+    e.spline.as_ref().map_or(1, |s| s.breaks().len() - 1)
+}
+
+/// How many places along a curve [`search`] looks at before it closes in,
+/// in each of its pieces.
+const PLACES: usize = 32;
 
 /// The parameter of the point of the curve `e` nearest to `at`, for a curve
-/// that has no formula for it: the nearest of [`PLACES`] spread evenly over
-/// `lo..=hi`, and from there by halves to the bottom between its two
-/// neighbours.
+/// that has no formula for it: the nearest of [`PLACES`] a piece spread
+/// evenly over `lo..=hi`, and from there by halves to the bottom between its
+/// two neighbours.
 fn search(e: &Entity, params: &[f64], at: DVec2, lo: f64, hi: f64) -> f64 {
-    let apart = (hi - lo) / f64::from(PLACES);
+    let places = PLACES * pieces(e);
+    let apart = (hi - lo) / places as f64;
     let away = |t: &f64| (jet(e, params, *t).point - at).length_squared();
-    let mut t = (0..=PLACES)
-        .map(|k| lo + apart * f64::from(k))
+    let mut t = (0..=places)
+        .map(|k| lo + apart * k as f64)
         .min_by(|a, b| away(a).total_cmp(&away(b)))
         .unwrap_or(lo);
     let (mut left, mut right) = (t - apart, t + apart);
@@ -225,8 +285,8 @@ fn search(e: &Entity, params: &[f64], at: DVec2, lo: f64, hi: f64) -> f64 {
     t
 }
 
-/// How far outside an end still counts as at it: a fraction of a line, an
-/// angle of an arc.
+/// How far outside an end still counts as at it: a fraction of a line or a
+/// spline, an angle of an arc.
 const ENDS: f64 = 1.0e-9;
 
 /// How far one step of a solve may take the parameter of a point on the
@@ -235,6 +295,10 @@ const ENDS: f64 = 1.0e-9;
 pub(crate) fn stride(e: &Entity) -> f64 {
     match e.kind {
         EntityKind::Circle | EntityKind::Arc | EntityKind::Ellipse | EntityKind::EllipseArc => 1.0,
+        EntityKind::Spline => {
+            let (start, end) = span(e);
+            0.5 * (end - start) / pieces(e) as f64
+        }
         EntityKind::Line | EntityKind::Point | EntityKind::Contact => f64::INFINITY,
     }
 }
@@ -246,6 +310,11 @@ pub(crate) fn stride(e: &Entity) -> f64 {
 pub(crate) fn contains(e: &Entity, params: &[f64], t: f64) -> bool {
     match e.kind {
         EntityKind::Line => (-ENDS..=1.0 + ENDS).contains(&t),
+        EntityKind::Spline => {
+            let (start, end) = span(e);
+            let slack = ENDS * (end - start);
+            (start - slack..=end + slack).contains(&t)
+        }
         EntityKind::Circle | EntityKind::Ellipse => t.is_finite(),
         EntityKind::Arc | EntityKind::EllipseArc => {
             let ends = e.param(e.kind.ends().unwrap_or(0));
@@ -264,8 +333,8 @@ pub(crate) fn contains(e: &Entity, params: &[f64], t: f64) -> bool {
 /// Where on its curve a point is.
 #[derive(Debug, Clone, Copy)]
 enum Place {
-    /// At this `t`, whatever moves: an end of a line, an axis end of an
-    /// ellipse.
+    /// At this `t`, whatever moves: an end of a line or a spline, an axis
+    /// end of an ellipse.
     At(f64),
     /// At the `t` this parameter stores: an end of an arc, a contact.
     Stored(usize),
@@ -281,9 +350,9 @@ impl Place {
 }
 
 /// The curve `point` is a point of by its own nature, and where on it.
-/// `None` for a point entity and for a centre, which are on no curve, for a
-/// contact that has lost its curve, and for the end of an entity that is no
-/// arc.
+/// `None` for a point entity, a centre and a control point, which are on no
+/// curve, for a contact that has lost its curve, and for the end of an entity
+/// that is no arc.
 fn place(point: PointRef, entities: &[Entity]) -> Option<(EntityId, Place)> {
     let end = |arc: usize| Some(entities[arc].param(entities[arc].kind.ends()?));
     Some(match point {
@@ -297,7 +366,9 @@ fn place(point: PointRef, entities: &[Entity]) -> Option<(EntityId, Place)> {
             let stored = Place::Stored(entities[contact].param(0));
             (entities[contact].on?, stored)
         }
-        PointRef::Point(_) | PointRef::Center(_) => return None,
+        PointRef::SplineStart(spline) => (spline, Place::At(span(&entities[spline]).0)),
+        PointRef::SplineEnd(spline) => (spline, Place::At(span(&entities[spline]).1)),
+        PointRef::Point(_) | PointRef::Center(_) | PointRef::Control { .. } => return None,
     })
 }
 
@@ -341,14 +412,111 @@ pub(crate) fn partials_at(point: PointRef, params: &[f64], entities: &[Entity]) 
     let (curve, t) = (&entities[curve], at.t(params));
     let mut partials = partials(curve, params, t);
     if let Place::Stored(param) = at {
-        let Jet { d1, d2, .. } = jet(curve, params, t);
+        let Jet { d1, d2, d3, .. } = jet(curve, params, t);
         partials.push(Partial {
             param,
             point: d1,
             d1: d2,
+            d2: d3,
         });
     }
     partials
+}
+
+/// How much more one curve bends at a point than another at a point of it,
+/// for two that are tangent there: the difference of the curvatures, the
+/// second one's counted the other way when it runs the other way, times the
+/// mean of the squares of two lengths, which makes it a length (of two
+/// circles about the difference of the radii).
+///
+/// The lengths are how far each curve goes in one [`stride`], which for the
+/// end of a spline is about the first leg of its control points, whatever its
+/// knots are in. Both curves' second derivatives are measured across one
+/// direction, the mean of the two tangents (the longer one counting for
+/// more), rather than each across its own. Where the curves are tangent that
+/// is the same; on the way there it keeps a spline that is drawn bending the
+/// wrong way from having the bend it likes by shortening its first leg and
+/// turning it a little. Measured over 500 such joints at a time: with each
+/// across its own and the product of the two speeds, up to 113 ran out of
+/// iterations; with this, none, and 18 of 4000 came out with the spline
+/// leaving the other way.
+#[derive(Debug, Clone, Copy)]
+struct Bend {
+    /// The residual.
+    residual: f64,
+    /// Its gradient over `C'` and `C''` of either curve.
+    by: [(DVec2, DVec2); 2],
+}
+
+impl Bend {
+    /// `a` and `b`: `C'` and `C''` of either curve, and its stride. A tangent
+    /// of no length takes the relation with it, met and still.
+    fn between(a: (DVec2, DVec2, f64), b: (DVec2, DVec2, f64)) -> Self {
+        let way = if a.0.dot(b.0) < 0.0 { -1.0 } else { 1.0 };
+        let (a1, a2) = (a.0 * a.2, a.1 * a.2 * a.2);
+        let (b1, b2) = (b.0 * b.2 * way, b.1 * b.2 * b.2);
+        let (la, lb) = (a1.length(), b1.length());
+        if !(la > 0.0 && lb > 0.0) {
+            return Self {
+                residual: 0.0,
+                by: [(DVec2::ZERO, DVec2::ZERO); 2],
+            };
+        }
+        let (qa, qb) = (la * la, lb * lb);
+        let sum = a1 * la + b1 * lb;
+        let mean = sum / sum.length();
+        // The curvatures, and what they are measured in.
+        let (ka, kb) = (mean.perp_dot(a2) / qa, mean.perp_dot(b2) / qb);
+        let square = 0.5 * (qa + qb);
+        // The mean direction turns with either tangent; the length of one is
+        // in its curvature and in the square.
+        let turn = (b2.perp() / qb - a2.perp() / qa) * square;
+        let turn = (turn - mean * mean.dot(turn)) / sum.length();
+        let by_a1 = turn * la + a1 * (a1.dot(turn) / la + ka - kb - 2.0 * square * ka / qa);
+        let by_b1 = turn * lb + b1 * (b1.dot(turn) / lb + ka - kb + 2.0 * square * kb / qb);
+        let across = mean.perp() * square;
+        Self {
+            residual: (ka - kb) * square,
+            by: [
+                (by_a1 * a.2, across * (a.2 * a.2 / qa)),
+                (by_b1 * (b.2 * way), across * (-b.2 * b.2 / qb)),
+            ],
+        }
+    }
+
+    fn at(a: PointRef, b: PointRef, params: &[f64], entities: &[Entity]) -> Self {
+        let [a, b] = [a, b].map(|p| {
+            let Jet { d1, d2, .. } = jet_at(p, params, entities);
+            let stride = curve_of(p, entities).map_or(1.0, |curve| stride(&entities[curve]));
+            // A line is as long as its parameter has it.
+            (d1, d2, if stride.is_finite() { stride } else { 1.0 })
+        });
+        Self::between(a, b)
+    }
+}
+
+/// How much more the curve of `a` bends there than that of `b` (see
+/// [`Bend`]).
+pub(crate) fn bend(a: PointRef, b: PointRef, params: &[f64], entities: &[Entity]) -> f64 {
+    Bend::at(a, b, params, entities).residual
+}
+
+/// The derivatives of [`bend`] over the stored parameters it depends on.
+pub(crate) fn bend_moves(
+    a: PointRef,
+    b: PointRef,
+    params: &[f64],
+    entities: &[Entity],
+) -> Vec<(usize, f64)> {
+    let by = Bend::at(a, b, params, entities).by;
+    [a, b]
+        .into_iter()
+        .zip(by)
+        .flat_map(|(p, (by_d1, by_d2))| {
+            let partials = partials_at(p, params, entities).into_iter();
+            partials.map(move |of| (of.param, by_d1.dot(of.d1) + by_d2.dot(of.d2)))
+        })
+        .collect()
 }
 
 /// The nodes and weights of ten-point Gauss–Legendre quadrature over
@@ -364,6 +532,16 @@ const GAUSS: [(f64, f64); 5] = [
 /// How closely two estimates of the length of a piece of a curve agree,
 /// relative to it, when it is not halved any further.
 const AGREED: f64 = 1.0e-13;
+
+/// The same next to the largest of the numbers the curve is stored in: what
+/// their rounding is worth. A spline with its control points all in one place
+/// has no other speed than that, and no two estimates of it ever agree.
+const ROUNDING: f64 = 1.0e-15;
+
+/// How often a smooth piece of a curve is halved at most, should that not do.
+/// (The whole of an ellipse three thousand times as long as it is high takes
+/// more than two hundred.)
+const HALVINGS: usize = 2_000;
 
 /// The places between `lo` and `hi` along the curve `e`, with their weights,
 /// whose sum gives its length there to rounding. Where its speed is the same
@@ -385,19 +563,34 @@ fn nodes(e: &Entity, params: &[f64], lo: f64, hi: f64) -> Vec<(f64, f64)> {
         let length = sum_speed(e, params, &nodes);
         (nodes, length)
     };
+    // Piece by piece of a spline: where two meet it is not smooth.
+    let mut cuts = vec![lo, hi];
+    if let Some(spline) = &e.spline {
+        let (low, high) = (lo.min(hi), lo.max(hi));
+        let inside = |t: &f64| low < *t && *t < high;
+        cuts.extend(spline.breaks().into_iter().filter(inside));
+        cuts.sort_by(f64::total_cmp);
+        if hi < lo {
+            cuts.reverse();
+        }
+    }
+    let rounding = ROUNDING * crate::numerics::largest(&params[e.params()]);
     let mut out = Vec::new();
-    let mut pieces = vec![(lo, hi, over(lo, hi))];
-    while let Some((lo, hi, (_, whole))) = pieces.pop() {
-        let middle = 0.5 * (lo + hi);
-        let (left, right) = (over(lo, middle), over(middle, hi));
-        let halves = left.1 + right.1;
-        let done = (halves - whole).abs() <= AGREED * halves.abs();
-        if done || !(lo < middle && middle < hi) || !halves.is_finite() {
-            out.extend(left.0);
-            out.extend(right.0);
-        } else {
-            pieces.push((lo, middle, left));
-            pieces.push((middle, hi, right));
+    for ends in cuts.windows(2) {
+        let mut halvings = 0;
+        let mut pieces = vec![(ends[0], ends[1], over(ends[0], ends[1]))];
+        while let Some((lo, hi, (nodes, whole))) = pieces.pop() {
+            let middle = 0.5 * (lo + hi);
+            let (left, right) = (over(lo, middle), over(middle, hi));
+            let halves = left.1 + right.1;
+            let enough = AGREED * halves.abs() + rounding;
+            if (halves - whole).abs() <= enough || halvings == HALVINGS {
+                out.extend(nodes);
+            } else {
+                halvings += 1;
+                pieces.push((lo, middle, left));
+                pieces.push((middle, hi, right));
+            }
         }
     }
     out
@@ -501,10 +694,17 @@ mod tests {
 
     /// A curve of each kind, with parameters that make none of them
     /// special: the ellipse is longer along its major axis, the arc of one
-    /// across it.
+    /// across it, the spline has three uneven pieces and weights.
     fn fixtures() -> (Vec<Entity>, Vec<f64>) {
+        let mut spline = Entity::new(EntityKind::Spline, 24);
+        spline.spline = Some(Box::new(crate::Spline {
+            degree: 3,
+            knots: vec![-1.0, -1.0, -1.0, -1.0, 0.0, 1.5, 3.0, 3.0, 3.0, 3.0],
+            weights: vec![1.0, 0.8, 1.5, 1.0, 2.0, 1.0],
+        }));
         (
             vec![
+                spline,
                 Entity::new(EntityKind::Line, 0),
                 Entity::new(EntityKind::Circle, 4),
                 Entity::new(EntityKind::Arc, 7),
@@ -517,6 +717,7 @@ mod tests {
                 -1.0, 0.4, 1.7, 0.5, 2.9, // arc
                 0.5, -0.3, 3.0, 1.1, 1.2, // ellipse
                 -0.4, 0.9, -1.2, 2.0, 2.8, -0.7, 1.6, // arc of one
+                -3.0, 0.2, -1.9, 2.1, 0.3, 2.4, 0.9, -1.0, 2.8, -1.2, 4.0, 1.1, // spline
             ],
         )
     }
@@ -531,8 +732,10 @@ mod tests {
                 let (up, down) = (jet(e, &params, t + h), jet(e, &params, t - h));
                 let d1 = (up.point - down.point) / (2.0 * h);
                 let d2 = (up.d1 - down.d1) / (2.0 * h);
+                let d3 = (up.d2 - down.d2) / (2.0 * h);
                 assert!((d1 - at.d1).length() < 1e-8, "{:?} at {t}", e.kind);
                 assert!((d2 - at.d2).length() < 1e-8, "{:?} at {t}", e.kind);
+                assert!((d3 - at.d3).length() < 1e-7, "{:?} at {t}", e.kind);
                 let listed = partials(e, &params, t);
                 for i in 0..params.len() {
                     let moved = |by: f64| {
@@ -542,11 +745,13 @@ mod tests {
                     };
                     let (up, down) = (moved(h), moved(-h));
                     let of = listed.iter().find(|d| d.param == i);
-                    let (point, d1) = of.map_or((DVec2::ZERO, DVec2::ZERO), |d| (d.point, d.d1));
+                    let [point, d1, d2] = of.map_or([DVec2::ZERO; 3], |d| [d.point, d.d1, d.d2]);
                     let fd = (up.point - down.point) / (2.0 * h);
                     assert!((fd - point).length() < 1e-8, "{:?} param {i}", e.kind);
                     let fd = (up.d1 - down.d1) / (2.0 * h);
                     assert!((fd - d1).length() < 1e-8, "{:?} param {i}", e.kind);
+                    let fd = (up.d2 - down.d2) / (2.0 * h);
+                    assert!((fd - d2).length() < 1e-8, "{:?} param {i}", e.kind);
                 }
             }
         }
@@ -561,7 +766,9 @@ mod tests {
                 let t = nearest(e, &params, at);
                 let away = |t: f64| (jet(e, &params, t).point - at).length();
                 for step in [-0.01, 0.01, 3.0] {
-                    assert!(away(t) < away(t + step), "{:?} {at} {t}", e.kind);
+                    // Of a spline, what is drawn.
+                    let drawn = e.spline.is_none() || contains(e, &params, t + step);
+                    assert!(!drawn || away(t) < away(t + step), "{:?} {at} {t}", e.kind);
                 }
             }
         }
@@ -662,6 +869,29 @@ mod tests {
         let params = [0.0, 0.0, 3.0, 0.0, 0.0];
         let flat = sum_speed(&e, &params, &nodes(&e, &params, 0.3, 0.3 + TAU));
         assert!((flat - 12.0).abs() < 1e-11, "{flat}");
+    }
+
+    #[test]
+    fn a_bend_is_the_difference_of_two_curvatures() {
+        let circle = |r: f64| (DVec2::Y * r, -DVec2::X * r, 1.0);
+        let of = |a, b| Bend::between(a, b).residual;
+        // Two circles that touch from inside and run the same way; from
+        // outside they run opposite ways, and bend away from each other.
+        let mean = |a: f64, b: f64| 0.5 * (a * a + b * b);
+        let want = (1.0 / 2.0 - 1.0 / 5.0) * mean(2.0, 5.0);
+        assert!((of(circle(2.0), circle(5.0)) - want).abs() < 1e-14);
+        let want = (1.0 / 2.0 + 1.0 / 5.0) * mean(2.0, 5.0);
+        assert!((of(circle(2.0), circle(-5.0)) - want).abs() < 1e-14);
+        // The same of a curve in a parameter of its own, and of its own
+        // stride: it bends as it did.
+        let (d1, d2, _) = circle(5.0);
+        let slow = (d1 * 0.1, d2 * 0.01, 10.0);
+        assert!((of(circle(2.0), slow) - of(circle(2.0), circle(5.0))).abs() < 1e-14);
+        // Of a line the curvature is none.
+        let line = (DVec2::Y * 3.0, DVec2::ZERO, 1.0);
+        assert_eq!(of(line, line), 0.0);
+        assert!((of(circle(2.0), line) - 0.5 * mean(2.0, 3.0)).abs() < 1e-14);
+        assert_eq!(of(circle(2.0), (DVec2::ZERO, DVec2::X, 1.0)), 0.0);
     }
 
     #[test]

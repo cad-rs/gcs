@@ -1749,6 +1749,208 @@ fn push_vocabulary_families(cases: &mut Vec<Case>) {
     }
 }
 
+// ── splines ─────────────────────────────────────────────────────────────────
+
+const ARCH: [(f64, f64); 4] = [(0.0, 0.0), (1.0, 3.0), (4.0, 3.5), (6.0, 1.0)];
+
+/// Where the cubic over [`ARCH`] is at `t`, and which way it runs there.
+fn on_arch(t: f64) -> (glam::DVec2, glam::DVec2) {
+    let [a, b, c, d] = ARCH.map(glam::DVec2::from);
+    let u = 1.0 - t;
+    (
+        a * (u * u * u) + b * (3.0 * u * u * t) + c * (3.0 * u * t * t) + d * (t * t * t),
+        (b - a) * (3.0 * u * u) + (c - b) * (6.0 * u * t) + (d - c) * (3.0 * t * t),
+    )
+}
+
+fn push_spline_families(cases: &mut Vec<Case>) {
+    use glam::DVec2;
+    let mut push = |id: String, family, expect, build: Box<dyn Fn() -> Sketch>| {
+        cases.push(Case {
+            id,
+            family,
+            expect,
+            build,
+        })
+    };
+    let control = |spline, index| PointRef::Control { spline, index };
+
+    // through: given points at given parameters, as many as it has control
+    // points.
+    for n in [4usize, 7] {
+        for degree in [2usize, 3] {
+            let build = move || {
+                let mut sk = Sketch::new();
+                let at = |k: usize| DVec2::new(1.5 * k as f64, (1.7 * k as f64).sin() + 1.0);
+                let drawn: Vec<DVec2> = (0..n).map(|k| at(k) + DVec2::splat(0.1)).collect();
+                let s = sk.add_spline(degree, &drawn);
+                for k in 0..n {
+                    let c = sk.add_contact(s, (0.0, 0.0));
+                    let mut params = sk.params_snapshot();
+                    params[sk.entities[c].param(0)] = k as f64 / (n - 1) as f64;
+                    sk.set_params(params);
+                    sk.fix_entity(c);
+                    sk.add_constraint(Constraint::fix_point(
+                        PointRef::OnCurve(c),
+                        at(k).x,
+                        at(k).y,
+                    ));
+                }
+                sk
+            };
+            let id = format!("spline-through-n{n}-p{degree}");
+            push(id, "spline", Expect::Solve, Box::new(build));
+        }
+    }
+
+    // blend: a cubic from one held line into another, smooth at both, its
+    // first and last legs as long as given.
+    for leg in [1.0, 2.0] {
+        for j in [0.0, 0.1] {
+            let build = move || {
+                let mut sk = Sketch::new();
+                let one = sk.add_line(-4.0, 0.0, 0.0, 0.0);
+                let other = sk.add_line(6.0, 4.0, 6.0, 9.0);
+                sk.fix_entity(one);
+                sk.fix_entity(other);
+                let s = sk.add_spline(
+                    3,
+                    &[
+                        (j, -j),
+                        (leg, 2.0 * j),
+                        (6.0 - j, 4.0 - leg),
+                        (6.0 + j, 4.0),
+                    ],
+                );
+                for (a, b) in [
+                    (PointRef::LineEnd(one), PointRef::SplineStart(s)),
+                    (PointRef::SplineEnd(s), PointRef::LineStart(other)),
+                ] {
+                    sk.add_constraint(Coincident(a, b));
+                    sk.add_constraint(TangentAt { a, b });
+                }
+                for k in [0, 2] {
+                    let legs = (control(s, k), control(s, k + 1));
+                    sk.add_constraint(Constraint::point_distance(legs.0, legs.1, leg));
+                }
+                sk
+            };
+            let id = format!("spline-blend-l{leg}-j{}", j * 100.0);
+            push(id, "spline", Expect::Solve, Box::new(build));
+        }
+    }
+
+    // curvature: out of a held arc with no jump in curvature, two legs as
+    // long as given and the rest held. One of them is drawn bending away.
+    for (k, rise) in [0.3, 0.0, -0.3].into_iter().enumerate() {
+        let build = move || {
+            let mut sk = Sketch::new();
+            let arc = sk.add_arc(0.0, 4.0, 4.0, -2.5, -std::f64::consts::FRAC_PI_2);
+            sk.fix_entity(arc);
+            let s = sk.add_spline(
+                3,
+                &[(0.0, 0.0), (0.5, 0.05), (2.0, rise), (4.0, 1.0), (6.0, 0.5)],
+            );
+            for k in 6..10 {
+                sk.fix_param(sk.entities[s].param(k));
+            }
+            let (a, b) = (PointRef::ArcEnd(arc), PointRef::SplineStart(s));
+            sk.add_constraint(Coincident(a, b));
+            sk.add_constraint(TangentAt { a, b });
+            sk.add_constraint(EqualCurvatureAt { a, b });
+            for (k, leg) in [0.5, 1.5].into_iter().enumerate() {
+                let legs = (control(s, k), control(s, k + 1));
+                sk.add_constraint(Constraint::point_distance(legs.0, legs.1, leg));
+            }
+            sk
+        };
+        push(
+            format!("spline-curvature-{k}"),
+            "spline",
+            Expect::Solve,
+            Box::new(build),
+        );
+    }
+
+    // length: a parabola between two held points, its control point above a
+    // third, as long as given.
+    for length in [5.0, 7.0] {
+        let build = move || {
+            let mut sk = Sketch::new();
+            let s = sk.add_spline(2, &[(0.0, 0.0), (1.1, 2.0), (4.0, 0.0)]);
+            let mark = sk.add_point(1.0, -1.0);
+            sk.fix_entity(mark);
+            sk.add_constraint(Constraint::fix_point(PointRef::SplineStart(s), 0.0, 0.0));
+            sk.add_constraint(Constraint::fix_point(PointRef::SplineEnd(s), 4.0, 0.0));
+            sk.add_constraint(VerticalPoints(control(s, 1), PointRef::Point(mark)));
+            sk.add_constraint(CurveLength {
+                from: PointRef::SplineStart(s),
+                to: PointRef::SplineEnd(s),
+                length,
+            });
+            sk
+        };
+        push(
+            format!("spline-length-l{length}"),
+            "spline",
+            Expect::Solve,
+            Box::new(build),
+        );
+    }
+
+    // under: a point sliding along a held spline.
+    for percent in [30, 80] {
+        let build = move || {
+            let mut sk = Sketch::new();
+            let s = sk.add_spline(3, &ARCH);
+            sk.fix_entity(s);
+            let (at, _) = on_arch(f64::from(percent) / 100.0);
+            let c = sk.add_contact(s, at);
+            let p = sk.add_point(at.x, at.y);
+            sk.add_constraint(Coincident(PointRef::OnCurve(c), PointRef::Point(p)));
+            sk
+        };
+        push(
+            format!("under-contact-spline-t{percent}"),
+            "under",
+            Expect::Under,
+            Box::new(build),
+        );
+    }
+
+    // conflict / redundant: where it starts, and its first control point.
+    for (kind, off, expect) in [
+        ("conflict", 1.0, Expect::Conflict),
+        ("redundant", 0.0, Expect::Redundant),
+    ] {
+        for k in 0..2usize {
+            let build = move || {
+                let mut sk = Sketch::new();
+                let s = sk.add_spline(3, &ARCH);
+                let (end, index) = if k == 0 {
+                    (PointRef::SplineStart(s), 0)
+                } else {
+                    (PointRef::SplineEnd(s), 3)
+                };
+                for i in (0..4).filter(|&i| i != index) {
+                    sk.fix_param(sk.entities[s].param(2 * i));
+                    sk.fix_param(sk.entities[s].param(2 * i + 1));
+                }
+                let (x, y) = ARCH[index];
+                sk.add_constraint(Constraint::fix_point(end, x, y));
+                sk.add_constraint(Constraint::fix_point(control(s, index), x + off, y));
+                sk
+            };
+            push(
+                format!("{kind}-spline-end-control-{k}"),
+                kind,
+                expect,
+                Box::new(build),
+            );
+        }
+    }
+}
+
 // ── the full corpus ─────────────────────────────────────────────────────────
 
 fn generate_all() -> Vec<Case> {
@@ -1758,6 +1960,7 @@ fn generate_all() -> Vec<Case> {
     push_ellipse_families(&mut cases);
     push_length_families(&mut cases);
     push_vocabulary_families(&mut cases);
+    push_spline_families(&mut cases);
     cases
 }
 
@@ -1825,8 +2028,8 @@ fn point_ref_json(p: &PointRef) -> serde_json::Value {
         Center(id) => serde_json::json!([id, 3]),
         ArcStart(id) => serde_json::json!([id, 4]),
         ArcEnd(id) => serde_json::json!([id, 5]),
-        MajorEnd(_) | MinorEnd(_) | OnCurve(_) => {
-            unreachable!("a constraint on an ellipse or a contact is not exported")
+        MajorEnd(_) | MinorEnd(_) | Control { .. } | SplineStart(_) | SplineEnd(_) | OnCurve(_) => {
+            unreachable!("a constraint on {p:?} is not exported")
         }
     }
 }
@@ -1834,8 +2037,8 @@ fn point_ref_json(p: &PointRef) -> serde_json::Value {
 /// One constraint in the neutral export schema. Only the kinds the corpus
 /// actually generates are mapped; anything else exports as `Unsupported`
 /// (the comparison driver skips and counts those cases), and so does any
-/// constraint on a contact or an axis end of an ellipse, which the neutral
-/// schema has no point for.
+/// constraint on a contact, an axis end of an ellipse or a point of a spline,
+/// which the neutral schema has no point for.
 fn constraint_json(c: &Constraint) -> serde_json::Value {
     use serde_json::json;
     use Constraint::*;
@@ -1845,7 +2048,10 @@ fn constraint_json(c: &Constraint) -> serde_json::Value {
         json!({"kind": "Unsupported", "variant": variant})
     };
     let no_point = |(_, kinds): &(usize, &[EntityKind])| {
-        kinds.contains(&EntityKind::Contact) || kinds[..1] == [EntityKind::Ellipse]
+        let first = kinds.first();
+        [EntityKind::Contact, EntityKind::Ellipse, EntityKind::Spline]
+            .iter()
+            .any(|kind| first == Some(kind))
     };
     if c.references().iter().any(no_point) {
         return unsupported();
@@ -2400,6 +2606,10 @@ fn expected_motions(case: &Case, sk: &Sketch) -> Vec<Vec<Moves>> {
         let along = u.perp() * (3.0 * cos) - u * (5.0 * sin);
         v[1] = vec![Along(along.x, along.y)];
         v[2] = vec![Along(along.x, along.y)];
+    } else if let Some(percent) = id.strip_prefix("under-contact-spline-t") {
+        let (_, along) = on_arch(percent.parse::<f64>().unwrap() / 100.0);
+        v[1] = vec![Along(along.x, along.y)];
+        v[2] = vec![Along(along.x, along.y)];
     } else if id.starts_with("under-ellipse-turns-") || id.contains("-arc-length-") {
         v[0] = vec![About(Some((1.0, 2.0)))];
     } else if id.contains("-major-radius-distance-") {
@@ -2529,6 +2739,7 @@ fn expected_conflict(id: &str) -> Vec<usize> {
         || id.starts_with("conflict-double-fixed-")
         || id.starts_with("conflict-major-radius-distance-")
         || id.starts_with("conflict-on-and-off-line-")
+        || id.starts_with("conflict-spline-end-control-")
     {
         // The two that disagree.
         vec![1, 0]
@@ -2585,7 +2796,7 @@ fn conflicts_match_the_labels() {
             assert_eq!(sk.conflicts(), Vec::new(), "{}", case.id);
         }
     }
-    assert_eq!(checked, 30);
+    assert_eq!(checked, 32);
 }
 
 /// Candidate constraints on the first few points, lines and circles of a
@@ -2620,6 +2831,14 @@ fn what_if_candidates(sk: &Sketch) -> Vec<Constraint> {
                 points.push(PointRef::Center(e));
                 directed.extend([PointRef::ArcStart(e), PointRef::ArcEnd(e)]);
                 ellipses.push(e);
+            }
+            EntityKind::Spline => {
+                points.push(PointRef::Control {
+                    spline: e,
+                    index: 1,
+                });
+                points.push(PointRef::SplineEnd(e));
+                directed.extend([PointRef::SplineStart(e), PointRef::SplineEnd(e)]);
             }
             EntityKind::Contact => {
                 points.insert(0, PointRef::OnCurve(e));
@@ -2839,6 +3058,7 @@ fn what_if_candidates(sk: &Sketch) -> Vec<Constraint> {
             }
             out.push(TangentAt { a, b });
             out.push(NormalAt { a, b });
+            out.push(EqualCurvatureAt { a, b });
             for off in [0.0, 0.2] {
                 out.push(with(
                     AngleAt {
@@ -3002,6 +3222,10 @@ fn expected_dimensions(id: &str, sk: &Sketch) -> Option<Vec<Constraint>> {
         // circle's centre or the held line's start.
         let datum = match sk.entities[0].kind {
             EntityKind::Line => PointRef::LineStart(0),
+            EntityKind::Spline => PointRef::Control {
+                spline: 0,
+                index: 0,
+            },
             _ => PointRef::Center(0),
         };
         return Some(vec![dx(PointRef::OnCurve(1), datum)]);

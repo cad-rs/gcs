@@ -300,6 +300,36 @@ sk.add_constraint(CurveLength { from: PointRef::ArcStart(arc), to: PointRef::OnC
 - 带符号的距离怎么定号：从界面拿到的是正数时，先用 `measure_constraint` 量一次，取它的符号。改值时保持符号，点就留在原来一侧；改号就是换到另一侧。
 - `LengthRatio` 的值是比例，`LineAngle` 的是弧度，都不是长度。
 
+### 3.22 B 样条
+
+```rust
+// 三次，从第一个控制点到最后一个，节点均匀，参数 0 到 1
+let s = sk.add_spline(3, &[(0.0, 0.0), (1.0, 2.0), (3.0, 2.0), (4.0, 0.0)]);
+// 自带节点和权重
+let n = sk.add_nurbs(Spline { degree: 2, knots, weights }, &controls);
+
+// 控制点是草图里的点，可以标注、重合、拖拽
+sk.add_constraint(Constraint::fix_point(PointRef::Control { spline: s, index: 0 }, 0.0, 0.0));
+
+// 和线光滑连接；再加一条就是曲率也连续（G2）
+let (a, b) = (PointRef::LineEnd(line), PointRef::SplineStart(s));
+sk.add_constraint(Coincident(a, b));
+sk.add_constraint(TangentAt { a, b });
+sk.add_constraint(EqualCurvatureAt { a, b });
+
+// 曲线在某个固定参数处经过一点（插值）：接触点的参数固定住
+let c = sk.add_contact(s, (2.0, 1.5));
+sk.fix_entity(c);
+sk.add_constraint(Coincident(PointRef::OnCurve(c), PointRef::Point(p)));
+```
+
+- 参数只有控制点（每个 2 个）。次数、节点、权重在 `Entity::spline` 里，求解不动它们；要改就直接改这个字段，`validate()` 会查它们是不是一条样条（`SplineDefect`）。
+- `Control` 不在曲线上，哪怕它是第一个或最后一个；要方向时用 `SplineStart` / `SplineEnd`。节点不夹住端点时，这两个是导出的点，不能直接拖。
+- `EqualCurvatureAt` 要和 `TangentAt` 一起用，单独用没有意义。
+- 样条过几个固定点又**不固定**接触点的参数时，接触点可能滑到端点外（`is_contact_between_ends` 能看出来），首尾两点最好直接和 `SplineStart` / `SplineEnd` 重合。
+- 闭合样条：FreeCAD 的周期样条有 `n` 个控制点，这里写成 `n + 次数` 个，多出来的与开头几个重合。
+- 逐实体取参数个数的代码：`EntityKind::Spline.param_count()` 是 0，改用 `Entity::param_count()` 或 `entity_params(id).len()`。
+
 ## 4. 这一版没有动的
 
 以下已知问题仍在，迁移时不要指望它们已经解决（都在 [CATCHUP_PLAN.md](CATCHUP_PLAN.md) 里排了阶段）：

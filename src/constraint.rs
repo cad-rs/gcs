@@ -325,6 +325,18 @@ pub enum Constraint {
     /// normal to the curve of `a`.
     NormalAt { a: PointRef, b: PointRef },
 
+    /// Two curves that are tangent at a point of each are as strongly curved
+    /// there, and to the same side. (1 equation: the difference of the
+    /// curvatures, times the square of a length)
+    ///
+    /// The points are as for [`Constraint::TangentAt`], which goes with it:
+    /// what it says of curves that are not tangent is no more than a way to
+    /// get there. With the points in one place ([`Constraint::Coincident`])
+    /// as well, the joint is smooth to the second order (G2): two splines, or
+    /// a spline and an arc or a line, with no jump in curvature. A line has
+    /// none, so the other curve runs out flat.
+    EqualCurvatureAt { a: PointRef, b: PointRef },
+
     /// How far it is along a curve from one point of it to another equals
     /// `length`. (1 equation)
     ///
@@ -574,6 +586,9 @@ impl Constraint {
                 let b = curve::jet_at(*b, params, entities).d1;
                 out[0] = curve::angular(a, b, s, k).0;
             }
+            Constraint::EqualCurvatureAt { a, b } => {
+                out[0] = curve::bend(*a, *b, params, entities);
+            }
             Constraint::CurveLength { from, to, length } => {
                 out[0] = curve::length(*from, *to, params, entities) - length;
             }
@@ -817,6 +832,9 @@ impl Constraint {
                 push_point(&mut out[0], by_a, &tangent_moves(a, params, entities));
                 push_point(&mut out[0], by_b, &tangent_moves(b, params, entities));
             }
+            Constraint::EqualCurvatureAt { a, b } => {
+                out[0].extend(curve::bend_moves(*a, *b, params, entities));
+            }
             Constraint::CurveLength { from, to, .. } => {
                 out[0].extend(curve::length_moves(*from, *to, params, entities));
             }
@@ -1016,11 +1034,11 @@ const LINE_OR_ARC: &[EntityKind] = &[EntityKind::Line, EntityKind::Arc];
 const CIRCULAR: &[EntityKind] = &[EntityKind::Circle, EntityKind::Arc];
 
 /// The kinds a point reference may point into where the direction of its
-/// curve is wanted: none for a point entity and a centre, which are on no
-/// curve whatever entity they name.
+/// curve is wanted: none for a point entity, a centre and a control point,
+/// which are on no curve whatever entity they name.
 fn direction_kinds(p: &PointRef) -> &'static [EntityKind] {
     match p {
-        PointRef::Point(_) | PointRef::Center(_) => &[],
+        PointRef::Point(_) | PointRef::Center(_) | PointRef::Control { .. } => &[],
         _ => p.expected_kinds(),
     }
 }
@@ -1080,70 +1098,96 @@ impl Constraint {
     /// twice. A contact is listed itself, not the curve it is on
     /// ([`Entity::on`]).
     pub fn references(&self) -> Vec<(EntityId, &'static [EntityKind])> {
-        let point = |p: &PointRef| (p.entity(), p.expected_kinds());
-        match self {
-            Constraint::Fixed { point: p, .. } => vec![point(p)],
+        let (points, entities) = self.operands();
+        let kinds = |p: &PointRef| {
+            if self.is_at_a_point() {
+                direction_kinds(p)
+            } else {
+                p.expected_kinds()
+            }
+        };
+        let points = points.iter().map(|p| (p.entity(), kinds(p)));
+        points.chain(entities).collect()
+    }
+
+    /// The points it refers to.
+    pub(crate) fn points(&self) -> Vec<PointRef> {
+        self.operands().0
+    }
+
+    /// Whether it is of the curves its points are on, at those points.
+    fn is_at_a_point(&self) -> bool {
+        matches!(
+            self,
+            Constraint::TangentAt { .. }
+                | Constraint::NormalAt { .. }
+                | Constraint::AngleAt { .. }
+                | Constraint::EqualCurvatureAt { .. }
+                | Constraint::CurveLength { .. }
+        )
+    }
+
+    /// The points it is of, and the entities it names beside them, with the
+    /// kinds those may be.
+    #[allow(clippy::type_complexity)]
+    fn operands(&self) -> (Vec<PointRef>, Vec<(EntityId, &'static [EntityKind])>) {
+        let all = |ids: &[&EntityId], kinds| ids.iter().map(|id| (**id, kinds)).collect();
+        let points = |points: &[&PointRef]| points.iter().map(|p| **p).collect();
+        let (of, entities): (&[&PointRef], _) = match self {
+            Constraint::Fixed { point, .. } => (&[point], vec![]),
             Constraint::Coincident(p1, p2)
             | Constraint::HorizontalPoints(p1, p2)
             | Constraint::VerticalPoints(p1, p2)
             | Constraint::PointDistance { p1, p2, .. }
             | Constraint::DistanceX { p1, p2, .. }
-            | Constraint::DistanceY { p1, p2, .. } => vec![point(p1), point(p2)],
+            | Constraint::DistanceY { p1, p2, .. }
+            | Constraint::TangentAt { a: p1, b: p2 }
+            | Constraint::NormalAt { a: p1, b: p2 }
+            | Constraint::AngleAt { a: p1, b: p2, .. }
+            | Constraint::EqualCurvatureAt { a: p1, b: p2 }
+            | Constraint::CurveLength {
+                from: p1, to: p2, ..
+            } => (&[p1, p2], vec![]),
+            Constraint::SymmetricPoint { p1, p2, about } => (&[p1, p2, about], vec![]),
             Constraint::LineLength { line, .. }
             | Constraint::LineAngle { line, .. }
             | Constraint::Horizontal(line)
-            | Constraint::Vertical(line) => vec![(*line, LINE)],
+            | Constraint::Vertical(line) => (&[], all(&[line], LINE)),
             Constraint::Parallel(l1, l2)
             | Constraint::Perpendicular(l1, l2)
             | Constraint::EqualLength(l1, l2)
             | Constraint::LengthRatio { l1, l2, .. }
             | Constraint::Collinear(l1, l2)
-            | Constraint::Angle { l1, l2, .. } => vec![(*l1, LINE), (*l2, LINE)],
-            Constraint::EqualAngle { l1, l2, l3, l4 } => {
-                [l1, l2, l3, l4].map(|line| (*line, LINE)).to_vec()
-            }
-            Constraint::Concentric(c1, c2) => vec![(*c1, CENTRED), (*c2, CENTRED)],
+            | Constraint::Angle { l1, l2, .. } => (&[], all(&[l1, l2], LINE)),
+            Constraint::EqualAngle { l1, l2, l3, l4 } => (&[], all(&[l1, l2, l3, l4], LINE)),
+            Constraint::Concentric(c1, c2) => (&[], all(&[c1, c2], CENTRED)),
             Constraint::EqualMajorRadius(e1, e2) | Constraint::EqualMinorRadius(e1, e2) => {
-                vec![(*e1, ELLIPTICAL), (*e2, ELLIPTICAL)]
+                (&[], all(&[e1, e2], ELLIPTICAL))
             }
             Constraint::MajorRadius { ellipse, .. } | Constraint::MinorRadius { ellipse, .. } => {
-                vec![(*ellipse, ELLIPTICAL)]
+                (&[], all(&[ellipse], ELLIPTICAL))
             }
             Constraint::EqualRadius(c1, c2)
             | Constraint::CircleCircleTangent { c1, c2, .. }
             | Constraint::CircleCircleDistance { c1, c2, .. }
-            | Constraint::ArcArcTangent { a1: c1, a2: c2, .. } => {
-                vec![(*c1, CIRCULAR), (*c2, CIRCULAR)]
+            | Constraint::ArcArcTangent { a1: c1, a2: c2, .. } => (&[], all(&[c1, c2], CIRCULAR)),
+            Constraint::Radius { circle, .. } | Constraint::Diameter { circle, .. } => {
+                (&[], all(&[circle], CIRCULAR))
             }
-            Constraint::PointOnCircle { point: p, circle }
-            | Constraint::PointCircleDistance {
-                point: p, circle, ..
-            } => vec![point(p), (*circle, CIRCULAR)],
-            Constraint::PointOnLine { point: p, line }
-            | Constraint::PointLineDistance { point: p, line, .. } => vec![point(p), (*line, LINE)],
-            Constraint::Midpoint { point: p, line } => vec![point(p), (*line, LINE_OR_ARC)],
+            Constraint::PointOnCircle { point, circle }
+            | Constraint::PointCircleDistance { point, circle, .. } => {
+                (&[point], all(&[circle], CIRCULAR))
+            }
+            Constraint::PointOnLine { point, line }
+            | Constraint::PointLineDistance { point, line, .. } => (&[point], all(&[line], LINE)),
+            Constraint::Midpoint { point, line } => (&[point], all(&[line], LINE_OR_ARC)),
+            Constraint::Symmetric { p1, p2, line } => (&[p1, p2], all(&[line], LINE)),
             Constraint::Tangent { circle, line }
             | Constraint::CircleLineDistance { circle, line, .. } => {
-                vec![(*circle, CIRCULAR), (*line, LINE)]
+                (&[], vec![(*circle, CIRCULAR), (*line, LINE)])
             }
-            Constraint::Radius { circle, .. } | Constraint::Diameter { circle, .. } => {
-                vec![(*circle, CIRCULAR)]
-            }
-            Constraint::Symmetric { p1, p2, line } => vec![point(p1), point(p2), (*line, LINE)],
-            Constraint::SymmetricPoint { p1, p2, about } => {
-                vec![point(p1), point(p2), point(about)]
-            }
-            Constraint::TangentAt { a, b }
-            | Constraint::NormalAt { a, b }
-            | Constraint::AngleAt { a, b, .. } => vec![
-                (a.entity(), direction_kinds(a)),
-                (b.entity(), direction_kinds(b)),
-            ],
-            Constraint::CurveLength { from, to, .. } => vec![
-                (from.entity(), direction_kinds(from)),
-                (to.entity(), direction_kinds(to)),
-            ],
-        }
+        };
+        (points(of), entities)
     }
 
     /// The driving value of a dimensional constraint: the distance, length,
@@ -1301,7 +1345,18 @@ mod tests {
             Entity::new(EntityKind::Arc, 2),
             Entity::contact(1, 7),
             Entity::new(EntityKind::EllipseArc, 8),
+            Entity::new(EntityKind::Spline, 15),
+            Entity::new(EntityKind::Spline, 23),
         ];
+        // One that starts and ends at control points, and one that does not.
+        let mut entities = entities;
+        let clamped = crate::Spline::clamped(3, 4);
+        let knots = (0..8).map(f64::from).collect();
+        entities[5].spline = Some(Box::new(crate::Spline {
+            knots,
+            ..clamped.clone()
+        }));
+        entities[4].spline = Some(Box::new(clamped));
         let stored = PointRef::Point(0);
         for derived in [
             PointRef::ArcStart(1),
@@ -1309,6 +1364,8 @@ mod tests {
             PointRef::OnCurve(2),
             PointRef::ArcStart(3),
             PointRef::MinorEnd(3),
+            PointRef::SplineStart(5),
+            PointRef::SplineEnd(5),
         ] {
             for (a, b) in [(stored, derived), (derived, stored)] {
                 for c in [
@@ -1330,7 +1387,16 @@ mod tests {
             let fixed = Constraint::fix_point(derived, 0.0, 0.0);
             assert!(fixed.alias(0, &entities).is_none(), "{fixed:?}");
         }
-        for at in [PointRef::Center(1), PointRef::MajorEnd(3)] {
+        let control = |spline, index| PointRef::Control { spline, index };
+        assert_eq!(PointRef::SplineStart(4).stored(&entities), Some((15, 16)));
+        assert_eq!(PointRef::SplineEnd(4).stored(&entities), Some((21, 22)));
+        assert_eq!(control(5, 2).stored(&entities), Some((27, 28)));
+        for at in [
+            PointRef::Center(1),
+            PointRef::MajorEnd(3),
+            PointRef::SplineEnd(4),
+            control(5, 1),
+        ] {
             let c = Constraint::Coincident(stored, at);
             assert!(c.alias(0, &entities).is_some(), "{c:?}");
         }
@@ -1345,8 +1411,9 @@ mod tests {
     fn analytic_jacobian_matches_finite_difference() {
         // Entity layout: points 0-2, lines 3-4, circles 5-6, arcs 7-8,
         // contacts 9-11 on line 3, circle 5 and arc 8, ellipse 12 and
-        // elliptical arc 13 with contacts 14 and 15, lines 16 and 17.
-        let entities: Vec<Entity> = vec![
+        // elliptical arc 13 with contacts 14 and 15, lines 16 and 17,
+        // spline 18 with contact 19.
+        let mut entities: Vec<Entity> = vec![
             Entity::new(EntityKind::Point, 0),   // params 0-1
             Entity::new(EntityKind::Point, 2),   // params 2-3
             Entity::new(EntityKind::Point, 4),   // params 4-5
@@ -1363,10 +1430,17 @@ mod tests {
             Entity::new(EntityKind::EllipseArc, 38), // params 38-44
             Entity::contact(12, 45),
             Entity::contact(13, 46),
-            Entity::new(EntityKind::Line, 47), // params 47-50
-            Entity::new(EntityKind::Line, 51), // params 51-54
+            Entity::new(EntityKind::Line, 47),   // params 47-50
+            Entity::new(EntityKind::Line, 51),   // params 51-54
+            Entity::new(EntityKind::Spline, 55), // params 55-66
+            Entity::contact(18, 67),
         ];
-        let n_params = 55;
+        entities[18].spline = Some(Box::new(crate::Spline {
+            degree: 3,
+            knots: vec![0.0, 0.0, 0.0, 0.0, 1.0, 2.5, 4.0, 4.0, 4.0, 4.0],
+            weights: vec![1.0, 0.8, 1.5, 1.0, 2.0, 1.0],
+        }));
+        let n_params = 68;
 
         // Deterministic sample configurations (non-degenerate: no zero
         // lengths, no point-on-circle, no coincident points — the FD
@@ -1430,6 +1504,19 @@ mod tests {
                     0.1,
                     0.4,
                     -1.9, // line 17
+                    -4.0,
+                    0.2,
+                    -2.9 + 0.3 * t,
+                    2.1,
+                    -0.7,
+                    2.4,
+                    0.9,
+                    -1.0 - 0.4 * t,
+                    2.8,
+                    -1.2,
+                    4.0,
+                    1.1,           // spline 18
+                    0.6 + 1.3 * t, // contact 19, a piece on each time
                 ]
             })
             .collect();
@@ -1797,6 +1884,80 @@ mod tests {
                 Constraint::Midpoint {
                     point: PointRef::Point(2),
                     line: 8,
+                },
+            ),
+            (
+                "PointDistance-control",
+                Constraint::PointDistance {
+                    p1: PointRef::Control {
+                        spline: 18,
+                        index: 2,
+                    },
+                    p2: PointRef::OnCurve(19),
+                    distance: 2.0,
+                },
+            ),
+            (
+                "Coincident-spline",
+                Constraint::Coincident(PointRef::OnCurve(19), PointRef::SplineEnd(18)),
+            ),
+            (
+                "TangentAt-spline",
+                Constraint::TangentAt {
+                    a: PointRef::OnCurve(19),
+                    b: PointRef::LineStart(4),
+                },
+            ),
+            (
+                "AngleAt-spline-start",
+                Constraint::AngleAt {
+                    a: PointRef::SplineStart(18),
+                    b: PointRef::OnCurve(10),
+                    angle_rad: 0.7,
+                },
+            ),
+            (
+                "EqualCurvatureAt-spline-circle",
+                Constraint::EqualCurvatureAt {
+                    a: PointRef::OnCurve(19),
+                    b: PointRef::OnCurve(10),
+                },
+            ),
+            (
+                "EqualCurvatureAt-ellipse-spline",
+                Constraint::EqualCurvatureAt {
+                    a: PointRef::OnCurve(14),
+                    b: PointRef::SplineEnd(18),
+                },
+            ),
+            (
+                "EqualCurvatureAt-line-spline",
+                Constraint::EqualCurvatureAt {
+                    a: PointRef::LineEnd(3),
+                    b: PointRef::SplineStart(18),
+                },
+            ),
+            (
+                "EqualCurvatureAt-one-spline",
+                Constraint::EqualCurvatureAt {
+                    a: PointRef::SplineStart(18),
+                    b: PointRef::OnCurve(19),
+                },
+            ),
+            (
+                "CurveLength-spline",
+                Constraint::CurveLength {
+                    from: PointRef::OnCurve(19),
+                    to: PointRef::SplineEnd(18),
+                    length: 2.0,
+                },
+            ),
+            (
+                "CurveLength-spline-back",
+                Constraint::CurveLength {
+                    from: PointRef::OnCurve(19),
+                    to: PointRef::SplineStart(18),
+                    length: -2.0,
                 },
             ),
             (

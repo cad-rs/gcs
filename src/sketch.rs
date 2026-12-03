@@ -11,6 +11,7 @@ use crate::edit::{ConstraintState, SketchError};
 use crate::entity::{Entity, EntityId, EntityKind, PointRef, CENTRED};
 use crate::numerics::CoreOptions;
 use crate::solver::{SketchEquations, SolveOptions, SolveResult};
+use crate::spline::{control_points, Spline};
 use crate::system::{self, Equations as _, NoGauge};
 
 /// Detailed DOF analysis result.
@@ -269,8 +270,83 @@ impl Sketch {
         )
     }
 
+    /// Add a B-spline of `degree` over `control_points`, from the first of
+    /// them to the last, with knots evenly spread from `t = 0` to `t = 1`
+    /// ([`Spline::clamped`]).
+    ///
+    /// The control points are what a solve moves; constraints refer to them
+    /// as [`PointRef::Control`]. The curve starts and ends at the first and
+    /// the last, and there it has a direction
+    /// ([`PointRef::SplineStart`], [`PointRef::SplineEnd`]), so it runs
+    /// smoothly into a line or an arc with a coincidence and a
+    /// [`Constraint::TangentAt`], and without a jump in curvature with
+    /// [`Constraint::EqualCurvatureAt`] as well. A point on it in between is
+    /// by way of a contact ([`Sketch::add_contact`]): free to slide, or, with
+    /// its parameter fixed ([`Sketch::fix_entity`]), the point the curve is
+    /// at there.
+    ///
+    /// ```
+    /// use rcad_gcs::constraint::Constraint::*;
+    /// use rcad_gcs::{PointRef, Sketch};
+    ///
+    /// // A cubic through the top of a hill, level where it starts.
+    /// let mut sk = Sketch::new();
+    /// let s = sk.add_spline(3, &[(0.0, 0.0), (1.0, 0.2), (2.0, 2.0), (3.0, 2.0), (4.0, 0.0)]);
+    /// let ground = sk.add_line(-3.0, 0.0, 0.0, 0.0);
+    /// sk.fix_entity(ground);
+    /// let joint = (PointRef::LineEnd(ground), PointRef::SplineStart(s));
+    /// sk.add_constraint(Coincident(joint.0, joint.1));
+    /// sk.add_constraint(TangentAt { a: joint.0, b: joint.1 });
+    /// let top = sk.add_contact(s, (2.5, 2.0));
+    /// sk.add_constraint(Fixed { point: PointRef::OnCurve(top), x: 2.5, y: 2.0 });
+    /// assert!(sk.solve().converged);
+    /// assert!(sk.entity_params(s)[3].abs() < 1e-9); // the second control point
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// If the degree is zero or there are too few control points for it.
+    pub fn add_spline<P: Copy + Into<DVec2>>(
+        &mut self,
+        degree: usize,
+        control_points: &[P],
+    ) -> EntityId {
+        self.add_nurbs(
+            Spline::clamped(degree, control_points.len()),
+            control_points,
+        )
+    }
+
+    /// Add a B-spline with knots and weights of its own ([`Spline`]). They
+    /// are data: a solve moves the control points and nothing else.
+    ///
+    /// A closed spline is an open one whose ends are held together: with the
+    /// knots of a periodic one, its first `degree` control points coincident
+    /// with its last.
+    ///
+    /// # Panics
+    ///
+    /// If `spline` is not one over that many control points (what
+    /// [`Sketch::validate`] would report as [`SketchError::SplineDefect`]).
+    pub fn add_nurbs<P: Copy + Into<DVec2>>(
+        &mut self,
+        spline: Spline,
+        control_points: &[P],
+    ) -> EntityId {
+        if let Some(defect) = spline.defect(control_points.len()) {
+            panic!("the spline {defect}: {spline:?}");
+        }
+        let coordinates: Vec<f64> = control_points
+            .iter()
+            .flat_map(|&p| p.into().to_array())
+            .collect();
+        let id = self.push_entity(EntityKind::Spline, &coordinates);
+        self.entities[id].spline = Some(Box::new(spline));
+        id
+    }
+
     /// Add a contact: a point that lives on `curve` (a line, a circle, an
-    /// ellipse or an arc), at the place nearest to `near`. Returns its [`EntityId`];
+    /// ellipse, an arc or a spline), at the place nearest to `near`. Returns its [`EntityId`];
     /// constraints refer to it as [`PointRef::OnCurve`].
     ///
     /// A contact stores one parameter, where along its curve it is (see
@@ -281,8 +357,9 @@ impl Sketch {
     /// happens ([`Constraint::TangentAt`]). Until something holds it, a
     /// contact is one degree of freedom, sliding along its curve.
     ///
-    /// The ends of a line or an arc do not stop it: beyond them it is on
-    /// the line, circle or ellipse they are cut from, as a point held by
+    /// The ends of a line, an arc or a spline do not stop it: beyond them it
+    /// is on the line, circle or ellipse they are cut from (a spline goes on
+    /// as the polynomial its last piece is), as a point held by
     /// `PointOnLine` or `PointOnCircle` is.
     /// [`Sketch::is_contact_between_ends`] tells where it came to rest.
     ///
@@ -586,9 +663,10 @@ impl Sketch {
 
     /// Check the model for defects that would make a solve meaningless or
     /// panic: constraints referring to entities that do not exist, were
-    /// removed, or are of the wrong kind, a curve length between points of
-    /// two curves, contacts on no curve, and values or parameters that are
-    /// not finite. Removed constraints are not
+    /// removed, or are of the wrong kind, control points a spline does not
+    /// have, a curve length between points of two curves, contacts on no
+    /// curve, splines that are none, and values or parameters that are not
+    /// finite. Removed constraints are not
     /// checked.
     pub fn validate(&self) -> Result<(), Vec<SketchError>> {
         let mut errors = Vec::new();
@@ -606,6 +684,16 @@ impl Sketch {
             });
             if e.kind == EntityKind::Contact && !on_a_curve && !self.is_entity_removed(contact) {
                 errors.push(SketchError::ContactWithoutCurve { contact });
+            }
+            if e.kind == EntityKind::Spline {
+                let defect = match &e.spline {
+                    Some(spline) => spline.defect(spline.count()),
+                    None => Some("has no degree and no knots"),
+                };
+                if let Some(defect) = defect {
+                    let spline = contact;
+                    errors.push(SketchError::SplineDefect { spline, defect });
+                }
             }
         }
         for (constraint, c) in self.constraints.iter().enumerate() {
@@ -625,6 +713,20 @@ impl Sketch {
                             curves: [a, b],
                         });
                     }
+                }
+            }
+            for point in c.points() {
+                let PointRef::Control { spline, index } = point else {
+                    continue;
+                };
+                let of = self.entities.get(spline).and_then(|e| e.spline.as_ref());
+                if let Some(count) = of.map(|s| s.count()).filter(|&count| index >= count) {
+                    errors.push(SketchError::ControlPointOutOfRange {
+                        constraint,
+                        entity: spline,
+                        index,
+                        count,
+                    });
                 }
             }
             for (entity, expected) in references {
@@ -988,7 +1090,8 @@ impl Sketch {
     }
 
     /// Per entity, whether it has collapsed — a line of no length, a
-    /// circle or arc of no radius, an ellipse with either radius gone — next to a drawing of size `size`;
+    /// circle or arc of no radius, an ellipse with either radius gone, a
+    /// spline with its control points all in one place — next to a drawing of size `size`;
     /// `false` for a removed entity.
     fn collapsed(&self, size: f64) -> Vec<bool> {
         let tiny = 1.0e-6 * size;
@@ -1003,6 +1106,10 @@ impl Sketch {
                     EntityKind::Circle | EntityKind::Arc => p[2].abs() < tiny,
                     EntityKind::Ellipse | EntityKind::EllipseArc => {
                         (p[2] - p[0]).hypot(p[3] - p[1]).min(p[4].abs()) < tiny
+                    }
+                    EntityKind::Spline => {
+                        let first = DVec2::new(p[0], p[1]);
+                        control_points(p).all(|c| (c - first).length() < tiny)
                     }
                     EntityKind::Point | EntityKind::Contact => false,
                 }
@@ -1550,6 +1657,9 @@ impl Sketch {
                     PointRef::ArcStart(e),
                     PointRef::ArcEnd(e),
                 ],
+                EntityKind::Spline => (0..self.entities[e].param_count() / 2)
+                    .map(|index| PointRef::Control { spline: e, index })
+                    .collect(),
                 EntityKind::Contact => vec![PointRef::OnCurve(e)],
             }
         };
@@ -1630,7 +1740,7 @@ impl Sketch {
                         offer(measured(radius), &mut space);
                     }
                 }
-                EntityKind::Point | EntityKind::Contact => {}
+                EntityKind::Point | EntityKind::Contact | EntityKind::Spline => {}
             }
             for p in points_of(e) {
                 if p == datum {

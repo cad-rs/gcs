@@ -16,6 +16,7 @@ use crate::curve;
 use crate::edit::ConstraintState;
 use crate::entity::{Entity, EntityId, EntityKind, PointRef};
 use crate::numerics::CoreOptions;
+use crate::spline::control_points;
 use crate::system::{self, Equations, SparseRow};
 
 pub use crate::numerics::{
@@ -443,6 +444,10 @@ impl Equations for SketchEquations<'_> {
                     EntityKind::Ellipse | EntityKind::EllipseArc => {
                         let major = (p(2) - p(0)).hypot(p(3) - p(1));
                         add(p(0), p(1), major.max(p(4).abs()))
+                    }
+                    EntityKind::Spline => {
+                        let controls = control_points(&params[e.params()]);
+                        controls.fold(size, |_, c| add(c.x, c.y, 0.0))
                     }
                     EntityKind::Contact => {
                         let (x, y) = PointRef::OnCurve(id).point_coords(params, self.entities);

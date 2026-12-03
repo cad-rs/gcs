@@ -365,7 +365,7 @@ tells which of each body's six coordinates can still move.
 
 ## Constraint catalog (summary)
 
-- **2D** (42): Coincident, Fixed, PointDistance, DistanceX, DistanceY,
+- **2D** (43): Coincident, Fixed, PointDistance, DistanceX, DistanceY,
   PointLineDistance, PointCircleDistance, CircleLineDistance,
   CircleCircleDistance, HorizontalPoints, VerticalPoints, LineLength,
   Horizontal, Vertical, LineAngle, Parallel, Perpendicular, Collinear,
@@ -374,10 +374,10 @@ tells which of each body's six coordinates can still move.
   ArcArcTangent, Symmetric, SymmetricPoint, Concentric, Midpoint, Diameter;
   of an ellipse, MajorRadius, MinorRadius, EqualMajorRadius,
   EqualMinorRadius; and between two curves at a point of each, TangentAt,
-  NormalAt, AngleAt, or along one between two of its points, CurveLength. The
-  points of those are ends of lines and arcs or *contacts*
-  (`Sketch::add_contact`): points that live on a line, a circle, an ellipse
-  or an arc and slide along it.
+  NormalAt, AngleAt, EqualCurvatureAt, or along one between two of its
+  points, CurveLength. The points of those are ends of lines, arcs and
+  splines or *contacts* (`Sketch::add_contact`): points that live on a line,
+  a circle, an ellipse, an arc or a B-spline and slide along it.
 - **3D geometric** (43): point / line / plane / sphere / cylinder /
   circle / arc / spline incidence, distance / length / angle / radius
   families, tangency, symmetry, midpoint.

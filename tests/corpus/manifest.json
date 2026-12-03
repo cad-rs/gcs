@@ -2244,8 +2244,103 @@
       "expect": "redundant",
       "family": "redundant",
       "id": "redundant-level-angle-1"
+    },
+    {
+      "expect": "solve",
+      "family": "spline",
+      "id": "spline-through-n4-p2"
+    },
+    {
+      "expect": "solve",
+      "family": "spline",
+      "id": "spline-through-n4-p3"
+    },
+    {
+      "expect": "solve",
+      "family": "spline",
+      "id": "spline-through-n7-p2"
+    },
+    {
+      "expect": "solve",
+      "family": "spline",
+      "id": "spline-through-n7-p3"
+    },
+    {
+      "expect": "solve",
+      "family": "spline",
+      "id": "spline-blend-l1-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "spline",
+      "id": "spline-blend-l1-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "spline",
+      "id": "spline-blend-l2-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "spline",
+      "id": "spline-blend-l2-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "spline",
+      "id": "spline-curvature-0"
+    },
+    {
+      "expect": "solve",
+      "family": "spline",
+      "id": "spline-curvature-1"
+    },
+    {
+      "expect": "solve",
+      "family": "spline",
+      "id": "spline-curvature-2"
+    },
+    {
+      "expect": "solve",
+      "family": "spline",
+      "id": "spline-length-l5"
+    },
+    {
+      "expect": "solve",
+      "family": "spline",
+      "id": "spline-length-l7"
+    },
+    {
+      "expect": "under",
+      "family": "under",
+      "id": "under-contact-spline-t30"
+    },
+    {
+      "expect": "under",
+      "family": "under",
+      "id": "under-contact-spline-t80"
+    },
+    {
+      "expect": "conflict",
+      "family": "conflict",
+      "id": "conflict-spline-end-control-0"
+    },
+    {
+      "expect": "conflict",
+      "family": "conflict",
+      "id": "conflict-spline-end-control-1"
+    },
+    {
+      "expect": "redundant",
+      "family": "redundant",
+      "id": "redundant-spline-end-control-0"
+    },
+    {
+      "expect": "redundant",
+      "family": "redundant",
+      "id": "redundant-spline-end-control-1"
     }
   ],
-  "count": 449,
+  "count": 468,
   "generator": "rcad-gcs corpus v1 (fixed-seed, deterministic)"
 }

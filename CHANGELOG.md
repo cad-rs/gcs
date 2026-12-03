@@ -41,17 +41,20 @@ through them from a host's side.
 ### Changed
 
 - **The 2D enums have new variants and `Entity` a new field.**
-  `EntityKind::{Contact, Ellipse, EllipseArc}`, `PointRef::{OnCurve,
-  MajorEnd, MinorEnd}`, `Constraint::{TangentAt, NormalAt, AngleAt,
-  CurveLength, MajorRadius, MinorRadius, EqualMajorRadius,
+  `EntityKind::{Contact, Ellipse, EllipseArc, Spline}`, `PointRef::{OnCurve,
+  MajorEnd, MinorEnd, Control, SplineStart, SplineEnd}`,
+  `Constraint::{TangentAt, NormalAt, AngleAt, EqualCurvatureAt, CurveLength,
+  MajorRadius, MinorRadius, EqualMajorRadius,
   EqualMinorRadius, PointLineDistance, PointCircleDistance,
   CircleLineDistance, CircleCircleDistance, HorizontalPoints, VerticalPoints,
   LineAngle, Collinear, EqualAngle, LengthRatio}`, `Measure::{MajorRadius, MinorRadius, Start, End}`,
-  `SketchError::{ContactWithoutCurve, DifferentCurves}` and `Entity::on` (the
-  curve of a contact): an exhaustive match has arms to add, a struct literal of `Entity`
-  a field (`Entity::new` is unchanged). A sketch stored without `on` reads
-  back. Every solve of a sketch without contacts and ellipses is bitwise what
-  it was.
+  `SketchError::{ContactWithoutCurve, DifferentCurves, SplineDefect}`,
+  `Entity::on` (the curve of a contact) and `Entity::spline` (the degree,
+  knots and weights of one): an exhaustive match has arms to add, a struct
+  literal of `Entity` two fields (`Entity::new` is unchanged). A sketch stored
+  without them reads back. `EntityKind::param_count` of a spline is zero;
+  `Entity::param_count` knows how many it has. Every solve of a sketch that
+  could be drawn before is bitwise what it was.
 - **A dimension a solve cannot reach in one go is walked there**
   (`Sketch::solve`, `SpaceSketch::solve` and their `_with` forms). A solve
   that stalls, runs out of iterations or lands on another branch, and has
@@ -396,6 +399,22 @@ through them from a host's side.
   Added).
 ### Added
 
+- **B-splines, and joints without a jump in curvature (2D).**
+  `Sketch::add_spline(degree, control_points)` adds one from the first control
+  point to the last, `add_nurbs(Spline { degree, knots, weights }, …)` one
+  with knots and weights of its own. The control points are what a solve moves
+  (`PointRef::Control { spline, index }`, which a drag takes hold of); knots
+  and weights are data. The curve is one like the others:
+  `PointRef::SplineStart` and `SplineEnd` are on it and have its direction,
+  contacts slide along it, and `TangentAt`, `NormalAt`, `AngleAt` and
+  `CurveLength` take it. With a contact whose parameter is held it is bent
+  through a given point. `Constraint::EqualCurvatureAt { a, b }`, with a
+  coincidence and a `TangentAt`, joins two splines, or a spline and an arc, an
+  ellipse or a line, smoothly to the second order; of 4000 such joints drawn
+  with the spline bending any way, all were solved, in at most 16 iterations
+  (18 with the spline turned round at the joint, as `BranchFlip`).
+  A closed spline is one whose first and last control points are coincident
+  (`tests/splines.rs`, 19 corpus cases).
 - **Distances from lines and circles, alignment, ratios and equal angles
   (2D).**
   - `PointLineDistance { point, line, distance }`, positive with the point on

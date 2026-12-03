@@ -71,7 +71,11 @@ change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
   that is not a literal copy, on coordinates far from the origin, might
   read as partially redundant (not observed; an exact duplicate cancels
   exactly). Arc angles are columns in radians,
-  not lengths, and have not been looked at for scale.
+  not lengths, and have not been looked at for scale; nor is the parameter
+  of a contact a length, so in a small drawing a contact slides less and its
+  curve gives more (a cubic with three of its points held and one moved by a
+  tenth of its width: its control points move 0.13 of the width at unit size
+  and above, 0.24 at a hundredth of that).
 - **Degenerate starts.** A distance-like relation whose points start in
   one place — a line of zero length given a length, a distance between
   coincident points, a point on a circle at its centre — has no gradient
@@ -197,12 +201,18 @@ change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
 
 ## 3. Constraint vocabulary
 
-- **2D:** splines and the rest of the curves (a new kind is an arm in
+- **2D:** offset curves, hyperbolas and parabolas (a new kind is an arm in
   `src/curve.rs`, and every relation at a point then takes it), the foci of
   an ellipse as points (their distance from the centre is a square root that
-  has no derivative where the ellipse is a circle), curvature continuity
-  (G2). An arc of exactly one whole turn has a length of zero. A contact is
-  not held between the ends of its curve, and is no handle for a drag.
+  has no derivative where the ellipse is a circle). An arc of exactly one
+  whole turn has a length of zero. A contact is not held between the ends of
+  its curve — of 540 splines fitted through held points with free contacts,
+  about 400 had one past an end — and is no handle for a drag.
+- **Splines (2D), beyond what there is:** a closed one that a contact can go
+  round (now an open one with its ends held together); inserting a knot or
+  raising the degree without changing the curve; equal third derivatives
+  (G3). Of 4000 joints without a jump in curvature drawn at random, 18 came
+  out with the spline leaving its joint the other way, as `BranchFlip`.
 - **3D geometric (`space3d`):** torus and B-spline surface incidence, more
   plane/angle families, distance-to-surface.
 - **Rigid pose (`rigid3d`):** the host (rcad) currently models

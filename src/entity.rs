@@ -11,12 +11,14 @@
 //! | Arc    | `[0]`=cx, `[1]`=cy, `[2]`=r, `[3]`=start_angle, `[4]`=end_angle |
 //! | Ellipse | `[0]`=cx, `[1]`=cy, `[2]`=mx, `[3]`=my, `[4]`=minor radius |
 //! | EllipseArc | as the ellipse, then `[5]`=start, `[6]`=end          |
+//! | Spline | `[2i]`=x, `[2i + 1]`=y of control point `i`; the rest is [`Entity::spline`] |
 //! | Contact | `[0]`=t, the place on its curve ([`Entity::on`])  |
 //!
 //! All but points and contacts are **curves**: each has a point for every
 //! value of a parameter `t` — the fraction of the way from start to end of
 //! a line, the angle from +X (counter-clockwise, in radians) of a circle or
-//! an arc. A [`Contact`](EntityKind::Contact) is a point that lives on one
+//! an arc, what its knots are in for a spline. A
+//! [`Contact`](EntityKind::Contact) is a point that lives on one
 //! of them: it stores its `t` and nothing else.
 //!
 //! An **ellipse** stores its centre `c`, the end `m` of its major axis and
@@ -35,6 +37,7 @@
 //! ellipse passes through being a circle without anything happening to it.
 
 use crate::curve;
+use crate::spline::Spline;
 
 /// Index into the entity list of a [`crate::Sketch`].
 pub type EntityId = usize;
@@ -52,15 +55,20 @@ pub enum EntityKind {
     /// The piece of an ellipse between two values of its parameter: see
     /// [`crate::Sketch::add_ellipse_arc`].
     EllipseArc,
+    /// A B-spline: see [`crate::Sketch::add_spline`].
+    Spline,
     /// A point on a curve, which stores where on it: see
     /// [`crate::Sketch::add_contact`].
     Contact,
 }
 
 impl EntityKind {
-    /// Number of scalar parameters this entity type uses.
+    /// Number of scalar parameters this entity type uses. Zero for a
+    /// spline, where it depends on how many control points that one has:
+    /// [`Entity::param_count`] knows.
     pub fn param_count(self) -> usize {
         match self {
+            EntityKind::Spline => 0,
             EntityKind::Point => 2,
             EntityKind::Line => 4,
             EntityKind::Circle => 3,
@@ -92,6 +100,10 @@ pub struct Entity {
     /// kind.
     #[cfg_attr(feature = "serde", serde(default))]
     pub on: Option<EntityId>,
+    /// The degree, knots and weights of a [`EntityKind::Spline`]; `None` for
+    /// every other kind.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub spline: Option<Box<Spline>>,
 }
 
 impl Entity {
@@ -100,21 +112,29 @@ impl Entity {
             kind,
             param_start,
             on: None,
+            spline: None,
         }
     }
 
     /// A contact on the curve `on`.
     pub fn contact(on: EntityId, param_start: usize) -> Self {
         Self {
-            kind: EntityKind::Contact,
-            param_start,
             on: Some(on),
+            ..Self::new(EntityKind::Contact, param_start)
+        }
+    }
+
+    /// Number of scalar parameters it uses.
+    pub fn param_count(&self) -> usize {
+        match &self.spline {
+            Some(spline) => 2 * spline.count(),
+            None => self.kind.param_count(),
         }
     }
 
     /// The indices of its parameters in the sketch's `params` vector.
     pub(crate) fn params(&self) -> std::ops::Range<usize> {
-        self.param_start..self.param_start + self.kind.param_count()
+        self.param_start..self.param_start + self.param_count()
     }
 
     /// Absolute parameter index for a relative offset within this entity.
@@ -162,6 +182,16 @@ pub enum PointRef {
     /// counter-clockwise from the major one (derived: the point at
     /// `t = π/2`).
     MinorEnd(EntityId),
+    /// A control point of a `Spline` entity (params `[2 index, 2 index + 1]`).
+    /// It is on no curve, the first and the last one of a spline that starts
+    /// and ends there included: for the direction the curve has at those
+    /// there are [`PointRef::SplineStart`] and [`PointRef::SplineEnd`].
+    Control { spline: EntityId, index: usize },
+    /// The point a `Spline` entity starts at: its first control point, unless
+    /// its knots have it start somewhere else (then it is derived).
+    SplineStart(EntityId),
+    /// The point a `Spline` entity ends at, likewise.
+    SplineEnd(EntityId),
     /// The point of a `Contact` entity: where its curve is at its `t`
     /// (derived from the curve's parameters and `t`).
     OnCurve(EntityId),
@@ -179,6 +209,9 @@ impl PointRef {
             | PointRef::ArcEnd(id)
             | PointRef::MajorEnd(id)
             | PointRef::MinorEnd(id)
+            | PointRef::Control { spline: id, .. }
+            | PointRef::SplineStart(id)
+            | PointRef::SplineEnd(id)
             | PointRef::OnCurve(id) => id,
         }
     }
@@ -193,6 +226,9 @@ impl PointRef {
                 &[EntityKind::Arc, EntityKind::EllipseArc]
             }
             PointRef::MajorEnd(_) | PointRef::MinorEnd(_) => ELLIPTICAL,
+            PointRef::Control { .. } | PointRef::SplineStart(_) | PointRef::SplineEnd(_) => {
+                &[EntityKind::Spline]
+            }
             PointRef::OnCurve(_) => &[EntityKind::Contact],
         }
     }
@@ -205,6 +241,15 @@ impl PointRef {
         let (id, first) = match *self {
             PointRef::Point(id) | PointRef::LineStart(id) | PointRef::Center(id) => (id, 0),
             PointRef::LineEnd(id) | PointRef::MajorEnd(id) => (id, 2),
+            PointRef::Control { spline, index } => (spline, 2 * index),
+            PointRef::SplineStart(id) | PointRef::SplineEnd(id) => {
+                let at_end = matches!(self, PointRef::SplineEnd(_));
+                let spline = entities[id].spline.as_deref()?;
+                if !spline.is_clamped(at_end) {
+                    return None;
+                }
+                (id, if at_end { 2 * spline.count() - 2 } else { 0 })
+            }
             PointRef::ArcStart(_)
             | PointRef::ArcEnd(_)
             | PointRef::MinorEnd(_)
@@ -234,10 +279,11 @@ impl PointRef {
     }
 
     /// Compute the actual (x, y) coordinates of this point reference.
-    /// For stored points (Point, LineStart, LineEnd, Center, MajorEnd), reads
-    /// directly from the parameter vector. For the others it computes where
-    /// their curve is at their parameter: the angle an arc starts or ends at,
-    /// the `t` of a contact.
+    /// For stored points (Point, LineStart, LineEnd, Center, MajorEnd,
+    /// Control, and where a spline starts and ends if those are control
+    /// points), reads directly from the parameter vector. For the others it
+    /// computes where their curve is at their parameter: the angle an arc
+    /// starts or ends at, the `t` of a contact.
     pub fn point_coords(&self, params: &[f64], entities: &[Entity]) -> (f64, f64) {
         match self.stored(entities) {
             Some((x, y)) => (params[x], params[y]),
