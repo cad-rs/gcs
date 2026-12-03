@@ -1634,3 +1634,47 @@ SolveSpace 只有三次曲线：`CUBIC_LINE_TANGENT`、`CURVE_CURVE_TANGENT` 对
 **验证**：`tests/limits.rs` 加 5 个（框和角落、连杆、四种曲线的两端、肘角、不相干的限位不动），`tests/curve_length.rs` 加 1 个。**没有限位的求解一位不变**：上一棵树的 47 554 次牛顿求解，除限位测试里 5 次（接触点停在弧的端点，参数差最后一位）以外全部逐位出现。
 
 **变异检查** 7 条，4 条测出。测不出的：先固定越得最少的那条（现有夹具里次序不影响结果）；不相干的限位也算（结果一样，多走一遍）；不把拖拽会话放回帧首（留下的手柄映射对不上会自动作废，只有手性记录可能错，没找到能显出来的夹具）。
+
+### 14.13 P6 验收：与 planegcs 约束清单的逐项映射（2026-12-04）
+
+清单取自 FreeCAD 主分支 `src/Mod/Sketcher/App/planegcs/Constraints.h` 的 `enum ConstraintType`（2026-12-04 读取，除 `None` 外 36 种）。按公开的定义对应，没有对拍；本机没有 FreeCAD。
+
+| planegcs | 本库 |
+|---|---|
+| `Equal`（两个参数相等） | `EqualRadius`、`EqualMinorRadius`、`HorizontalPoints`、`VerticalPoints`、`Horizontal`、`Vertical`、`Coincident`、`Radius`；任意两个参数相等要等 P6.5 |
+| `Difference` | `DistanceX`、`DistanceY` |
+| `P2PDistance` | `PointDistance`、`LineLength` |
+| `P2PAngle` | `LineAngle`（两点之间要有一条线） |
+| `P2LDistance` | `PointLineDistance`（带符号） |
+| `PointOnLine` | `PointOnLine` |
+| `PointOnPerpBisector` | 拼：两条辅助线加 `EqualLength`；用来做对称时直接用 `Symmetric` |
+| `Parallel` / `Perpendicular` / `L2LAngle` | `Parallel` / `Perpendicular` / `Angle` |
+| `MidpointOnLine` | 拼：`Midpoint` 加 `PointOnLine` |
+| `TangentCircumf` | `CircleCircleTangent`、`ArcArcTangent` |
+| `PointOnEllipse` | 椭圆上的接触点加 `Coincident` |
+| `TangentEllipseLine` | 接触点加 `PointOnLine`、`TangentAt` |
+| `InternalAlignmentPoint2Ellipse` | `MajorEnd`、`MinorEnd`，另一头用 `SymmetricPoint`；**焦点没有** |
+| `EqualMajorAxesConic` | `EqualMajorRadius`（只有椭圆） |
+| `EllipticalArcRangeToEndPoints` | 不需要：`ArcStart` / `ArcEnd` 就是端点（planegcs 里也没有对应的类） |
+| `AngleViaPoint`、`AngleViaTwoPoints`、`AngleViaPointAndParam`、`AngleViaPointAndTwoParams` | `AngleAt`、`TangentAt`、`NormalAt`，点是接触点或端点 |
+| `CurveValue` | 接触点，参数可以固定 |
+| `EqualLineLength` | `EqualLength` |
+| `WeightedLinearCombination` | 样条上参数固定的接触点（FreeCAD 用它对齐节点） |
+| `SlopeAtBSplineKnot` | `AngleAt` / `TangentAt`，接触点的参数固定在节点上 |
+| `PointOnBSpline` | 样条上的接触点加 `Coincident` |
+| `C2CDistance` / `C2LDistance` / `P2CDistance` | `CircleCircleDistance` / `CircleLineDistance` / `PointCircleDistance` |
+| `ArcLength` | `CurveLength` |
+| `PointOnHyperbola`、`InternalAlignmentPoint2Hyperbola`、`PointOnParabola`、`EqualFocalDistance` | **没有**：双曲线、抛物线在计划里是低优先级 |
+| `Snell` | **不做**：光的折射，不是草图约束 |
+| `CenterOfGravity` | **没有**：一个点是几个点的加权平均；两个点的用 `SymmetricPoint` |
+
+36 种里 28 种有直接对应（其中 `Equal` 和椭圆的内部对齐只对应一部分），2 种能拼，6 种没有。
+
+**验收对照**：
+
+| 条目 | 结果 |
+|---|---|
+| 与 planegcs 的逐项映射表，除明确排除项外全部覆盖 | 上表。缺的是双曲线 / 抛物线 4 种、`CenterOfGravity`、椭圆焦点，`Snell` 排除 |
+| 真实草图样本的约束实例覆盖率 ≥ 99% | **没有量**：还没有真实草图样本，排在 P8.3 |
+
+**P6 还没做的**：P6.5 变量与方程、P6.6 阵列 / 镜像 / 刚性组、P6.2 的偏移曲线。
