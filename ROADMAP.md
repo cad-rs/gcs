@@ -6,8 +6,10 @@ today, so the gap is explicit.
 
 The survey of other solvers behind this list, the gap analysis and the phased
 plan (P0–P8) are in [docs/CATCHUP_PLAN.md](docs/CATCHUP_PLAN.md) (in Chinese).
-Phases P0 (baseline fixes) and P1 (one pipeline for the three families, an
-editable model) are done; see the changelog and, for what a host has to
+Phases P0 (baseline fixes), P1 (one pipeline for the three families, an
+editable model), P4 (diagnosis) and P5 (dragging and staying on a branch)
+are done, P2 and P3 (the numerical core, elimination and decomposition) in
+part; see the changelog and, for what a host has to
 change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
 
 ## 1. Numerical core
