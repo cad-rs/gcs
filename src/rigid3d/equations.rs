@@ -341,7 +341,8 @@ impl Equations for RigidEquations<'_> {
         Box::new(PoseSpace::new(free))
     }
 
-    /// Orientation columns step by a rotation of the stored quaternion.
+    /// Orientation columns step by a rotation of the stored quaternion. (The
+    /// family has a test of its own of its Jacobian against differences.)
     fn steps_are_additive(&self) -> bool {
         false
     }
@@ -357,13 +358,6 @@ impl Equations for RigidEquations<'_> {
         } else {
             1.0
         }
-    }
-
-    /// The family has its own analytic-vs-finite-difference gate test, and
-    /// the per-solve check would cost two whole-cluster residual
-    /// evaluations per column here.
-    fn debug_check_jacobian(&self) -> bool {
-        false
     }
 }
 

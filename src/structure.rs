@@ -28,15 +28,16 @@ pub(crate) struct Block {
     pub(crate) cols: Vec<usize>,
 }
 
-/// The blocks of `pattern` (with `n_cols` columns) in the order they can be
-/// solved, leaving out the rows `skip` marks. Rows with no column (other
-/// than skipped ones) go with the over-determined part: nothing can move
-/// them, so they are checked first.
-pub(crate) fn blocks(pattern: &SparseJacobian, n_cols: usize, skip: &[bool]) -> Vec<Block> {
+/// The blocks of `pattern` in the order they can be solved, leaving out the
+/// rows `skip` marks. Rows with no column (other than skipped ones) go with
+/// the over-determined part: nothing can move them, so they are checked
+/// first.
+pub(crate) fn blocks(pattern: &SparseJacobian, skip: &[bool]) -> Vec<Block> {
+    let n_cols = pattern.n_cols();
     let n_rows = pattern.n_rows();
     let row_cols = |r: usize| pattern.row_cols(r);
     let live: Vec<usize> = (0..n_rows).filter(|&r| !skip[r]).collect();
-    let (col_of, row_of) = matching(pattern, &live, n_cols);
+    let (col_of, row_of) = matching(pattern, &live);
 
     // The rows touching each column (live rows only).
     let mut starts = vec![0usize; n_cols + 1];
@@ -150,10 +151,10 @@ pub(crate) fn blocks(pattern: &SparseJacobian, n_cols: usize, skip: &[bool]) -> 
     out
 }
 
-/// A maximum matching of the rows `live` of `pattern` to its `n_cols`
-/// columns (Hopcroft–Karp): per row its column, per column its row, or
-/// `NONE`.
-fn matching(pattern: &SparseJacobian, live: &[usize], n_cols: usize) -> (Vec<usize>, Vec<usize>) {
+/// A maximum matching of the rows `live` of `pattern` to its columns
+/// (Hopcroft–Karp): per row its column, per column its row, or `NONE`.
+fn matching(pattern: &SparseJacobian, live: &[usize]) -> (Vec<usize>, Vec<usize>) {
+    let n_cols = pattern.n_cols();
     let n_rows = pattern.n_rows();
     let mut col_of = vec![NONE; n_rows];
     let mut row_of = vec![NONE; n_cols];
@@ -313,7 +314,7 @@ mod tests {
     fn a_lower_triangle_falls_into_single_blocks_in_order() {
         // x0 = .., x1(x0), x2(x1, x0): three blocks, x0 first.
         let p = pattern(3, &[&[1, 2], &[0], &[0, 1]]);
-        let b = blocks(&p, 3, &[false; 3]);
+        let b = blocks(&p, &[false; 3]);
         let order: Vec<(Vec<usize>, Vec<usize>)> =
             b.into_iter().map(|b| (b.rows, b.cols)).collect();
         assert_eq!(
@@ -325,7 +326,7 @@ mod tests {
     #[test]
     fn a_coupled_pair_is_one_block() {
         let p = pattern(3, &[&[0, 1], &[0, 1], &[1, 2]]);
-        let b = blocks(&p, 3, &[false; 3]);
+        let b = blocks(&p, &[false; 3]);
         assert_eq!(b.len(), 2);
         assert_eq!(
             (b[0].rows.clone(), b[0].cols.clone()),
@@ -339,7 +340,7 @@ mod tests {
         // Rows 0, 1 both only on column 0 (over); row 2 on columns 0, 1, 2
         // (under: two unknowns for one equation); row 3 on column 3 alone.
         let p = pattern(4, &[&[0], &[0], &[0, 1, 2], &[3]]);
-        let b = blocks(&p, 4, &[false; 4]);
+        let b = blocks(&p, &[false; 4]);
         assert_eq!(
             (b[0].rows.clone(), b[0].cols.clone()),
             (vec![0, 1], vec![0])
@@ -355,7 +356,7 @@ mod tests {
     #[test]
     fn skipped_rows_are_left_out_and_empty_rows_are_checked_first() {
         let p = pattern(2, &[&[0, 1], &[], &[1], &[]]);
-        let b = blocks(&p, 2, &[false, false, false, true]);
+        let b = blocks(&p, &[false, false, false, true]);
         assert_eq!((b[0].rows.clone(), b[0].cols.clone()), (vec![1], vec![]));
         let rows: Vec<usize> = b.iter().flat_map(|b| b.rows.clone()).collect();
         assert!(!rows.contains(&3));
@@ -367,7 +368,7 @@ mod tests {
         // Greedy gives row 0 column 0, leaving row 1 (only column 0)
         // unmatched; augmenting moves row 0 to column 1.
         let p = pattern(2, &[&[0, 1], &[0]]);
-        let (col_of, _) = matching(&p, &[0, 1], 2);
+        let (col_of, _) = matching(&p, &[0, 1]);
         assert_eq!(col_of, vec![1, 0]);
     }
 
@@ -378,7 +379,7 @@ mod tests {
             .map(|i| if i == 0 { vec![0] } else { vec![i - 1, i] })
             .collect();
         let p = SparseJacobian::from_rows(n, &rows);
-        let b = blocks(&p, n, &vec![false; n]);
+        let b = blocks(&p, &vec![false; n]);
         assert_eq!(b.len(), n);
         assert_eq!(b[0].cols, vec![0]);
         assert_eq!(b[n - 1].cols, vec![n - 1]);

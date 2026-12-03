@@ -88,7 +88,7 @@ use crate::branch;
 use crate::cholesky::Symbolic;
 use crate::entity::PointRef;
 use crate::numerics::{dot, CoreOptions, SolveStatus};
-use crate::system::{self, Equations, HandleMap, Plans, SparseRow};
+use crate::system::{self, Equations, HandleMap, Plans};
 
 /// How many predictor–corrector pairs one frame may walk. A cursor that
 /// moves by a frame's worth of pixels is one step; the cap is for a frame
@@ -301,7 +301,7 @@ impl Session {
         let signature = branch::signature(eqs, &group, params);
         let touched = system::touched_params(eqs, &group, params);
         let mut symbolic = None;
-        let map = handle_map(
+        let map = system::handle_map(
             eqs,
             &group,
             params,
@@ -374,25 +374,6 @@ impl Kept {
             map,
         })
     }
-}
-
-/// The handle map of the parameters `pulled` over the constraints `group`
-/// (one pull per parameter, the parameter itself), or `None` for an
-/// empty group.
-fn handle_map<E: Equations + ?Sized>(
-    eqs: &E,
-    group: &[usize],
-    params: &[f64],
-    fixed: &[bool],
-    pulled: &[usize],
-    weight_of: &dyn Fn(usize) -> f64,
-    symbolic: &mut Option<Symbolic>,
-) -> Option<HandleMap> {
-    if group.is_empty() {
-        return None;
-    }
-    let rows: Vec<SparseRow> = pulled.iter().map(|&p| vec![(p, 1.0)]).collect();
-    system::handle_map(eqs, group, params, fixed, &rows, weight_of, symbolic)
 }
 
 /// The constraints of the components `ordinals`, in one list.
@@ -474,7 +455,7 @@ pub(crate) fn frame<E: Equations + ?Sized>(
     let pulled = &session.pulled;
     let map_at = |at: &[f64]| {
         let mut symbolic = symbolic.borrow_mut();
-        handle_map(eqs, &group, at, fixed, pulled, weight_of, &mut symbolic)
+        system::handle_map(eqs, &group, at, fixed, pulled, weight_of, &mut symbolic)
     };
     let scale = eqs.length_scale(&group, params).unwrap_or(1.0).max(1.0);
     let (cap, track_tol) = (ADVANCE * scale, TRACK_TOL * scale);

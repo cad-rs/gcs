@@ -303,11 +303,6 @@ impl ClassSpace {
         members.sort_unstable();
         members
     }
-
-    /// Per member of [`StepSpace::storage`], its column.
-    pub(crate) fn columns(&self) -> &[usize] {
-        &self.column
-    }
 }
 
 impl StepSpace for ClassSpace {
@@ -321,6 +316,14 @@ impl StepSpace for ClassSpace {
 
     fn coordinate(&self, at: usize) -> Option<usize> {
         Some(self.column[at])
+    }
+
+    /// The largest member of each class.
+    fn sizes(&self, _: &[usize], size: &dyn Fn(usize) -> f64, out: &mut [f64]) {
+        out.fill(0.0);
+        for (&member, &k) in self.storage.iter().zip(&self.column) {
+            out[k] = out[k].max(size(member));
+        }
     }
 
     fn apply(&self, params: &mut [f64], saved: &[f64], step: &[f64]) {

@@ -2,15 +2,14 @@
 //!
 //! All three families run the same loop: evaluate residuals, build the
 //! Jacobian (analytic rows supplied by the family; central finite
-//! differences for callers of [`newton_solve`] that have none), solve the
-//! regularised normal equations `(JᵀJ + λI) Δx = Jᵀ(−F)`, and take a step
-//! inside a trust radius. The residual and Jacobian evaluation differ per
-//! family, so they are injected as closures; the rigid-pose family also
-//! supplies how a step is applied to a pose.
+//! differences for callers of [`newton_solve`] that have none), find the
+//! Gauss–Newton step, and take it inside a trust radius. The residual and
+//! Jacobian evaluation differ per family, so they are injected as closures;
+//! the rigid-pose family also supplies how a step is applied to a pose.
 //!
-//! The Moore-Penrose pseudo-inverse J⁺ is realised through the normal
-//! equations with Tikhonov regularisation λ: under-constrained systems get
-//! the minimum-norm step instead of diverging.
+//! The step comes from the normal equations `JᵀJ Δx = Jᵀ(−F)` while they are
+//! well conditioned, and from a rank-truncated QR of `J` otherwise: an
+//! under-constrained system gets the minimum-norm step.
 //!
 //! Step control is Powell's dogleg. The Gauss–Newton step is taken whole
 //! while it fits inside the trust radius, which starts out unbounded, so a
@@ -23,6 +22,7 @@
 //! ([`SolveStatus`]) and, by default, puts the starting parameters back
 //! ([`FailurePolicy`]).
 
+use std::borrow::Cow;
 use std::cmp::Ordering;
 
 /// Result returned by every [`solve`][`crate::solver::solve`] entry point.
@@ -107,7 +107,7 @@ pub enum SolveStatus {
     /// all. This is how a conflicting system ends: at its least-squares
     /// compromise.
     Stalled,
-    /// The regularised normal equations were numerically singular; no step
+    /// The equations of the step were numerically singular; no step
     /// could be computed.
     Singular,
     /// A residual or a step became NaN or infinite.
@@ -254,19 +254,13 @@ pub const LAMBDA: f64 = 1e-10;
 ///
 /// Where the normal equations are singular or ill-conditioned (their
 /// smallest pivot below [`QR_TRIGGER`] of the largest) the step comes from a
-/// rank-truncated QR of the Jacobian, so a term guarded nothing there.
-/// Where the pivots look well conditioned but a direction is not, it did
-/// harm: near a double root — a tangency whose contact point other
-/// constraints put on the circle, where the Jacobian's smallest singular
-/// value shrinks with the distance to the solution — the term of `1e-10`
-/// this used to be shortened the step along that direction once its
-/// squared singular value came down to that size, and the solve crawled
-/// (from a residual of 2e-10 on, a sixth of the way a step), so that a
-/// tolerance of 1e-12 ran out of its hundred iterations where the
-/// unregularised step converges in 16–18. Over the test suite it saves 2%
-/// of the Newton iterations and changes no status but one, for the better
-/// (a needle triangle at a tolerance of 1e-16, met exactly instead of to
-/// the precision of its numbers).
+/// rank-truncated QR of the Jacobian, so a term guards nothing there. Near a
+/// double root — a tangency whose contact point other constraints put on the
+/// circle, where the Jacobian's smallest singular value shrinks with the
+/// distance to the solution — any term shortens the step along that
+/// direction once its squared singular value comes down to the size of the
+/// term, and the solve crawls: with `1e-10`, a tolerance of 1e-12 runs out
+/// of its hundred iterations where this takes 16–18.
 const STEP_LAMBDA: f64 = 0.0;
 /// Pivot threshold for Gaussian elimination.
 pub const PIVOT_TOL: f64 = 1e-14;
@@ -353,13 +347,15 @@ pub fn newton_solve_with<F>(
 where
     F: FnMut(&[f64], &mut [f64]),
 {
-    newton_solve_with_jacobian(
+    let free = (0..params.len()).filter(|&i| !fixed[i]).collect();
+    newton_solve_in(
         params,
-        fixed,
+        &AdditiveSpace::new(free),
         n_eq,
         eval_residuals,
         Jacobian::FiniteDifference,
-        options,
+        None,
+        &CoreOptions::from(options),
     )
 }
 
@@ -482,6 +478,10 @@ impl SparseJacobian {
         &self.vals[self.starts[r]..self.starts[r + 1]]
     }
 
+    pub(crate) fn row_values_mut(&mut self, r: usize) -> &mut [f64] {
+        &mut self.vals[self.starts[r]..self.starts[r + 1]]
+    }
+
     /// The values, slot by slot (see [`SparseJacobian::row_start`]).
     pub(crate) fn values_mut(&mut self) -> &mut [f64] {
         &mut self.vals
@@ -503,8 +503,15 @@ impl SparseJacobian {
         (0..self.n_rows()).map(|r| self.row(r))
     }
 
-    fn clear_values(&mut self) {
-        self.vals.fill(0.0);
+    /// `−Jᵀ·f`: the direction the squared residual falls fastest along.
+    fn descent(&self, f: &[f64]) -> Vec<f64> {
+        let mut b = vec![0.0_f64; self.n_cols];
+        for (row, fi) in self.rows().zip(f) {
+            for (col, v) in row {
+                b[col] -= v * fi;
+            }
+        }
+        b
     }
 
     /// Take the values of the pattern's entries from a dense matrix.
@@ -553,16 +560,19 @@ pub(crate) trait StepSpace {
         None
     }
 
+    /// Per coordinate, the size of what it moves, into `out`: `size` gives it
+    /// for a column of the family, and `columns` are those the coordinates
+    /// stand for, in order.
+    fn sizes(&self, columns: &[usize], size: &dyn Fn(usize) -> f64, out: &mut [f64]) {
+        for (out, &column) in out.iter_mut().zip(columns) {
+            *out = size(column);
+        }
+    }
+
     /// Write `saved ⊕ step` into the stored parameters: `saved` holds the
     /// values of [`StepSpace::storage`] the step starts from, `step` has
     /// [`StepSpace::dim`] entries.
     fn apply(&self, params: &mut [f64], saved: &[f64], step: &[f64]);
-
-    /// The free parameters themselves, when every coordinate is a stored
-    /// parameter and steps are additions.
-    fn additive_params(&self) -> Option<&[usize]> {
-        None
-    }
 }
 
 /// The step space of plain parameters: coordinate `k` is the stored
@@ -575,11 +585,6 @@ impl AdditiveSpace {
     /// `free` lists the parameters that may move.
     pub(crate) fn new(free: Vec<usize>) -> Self {
         Self { free }
-    }
-
-    /// Every parameter not held by the `fixed` mask.
-    pub(crate) fn from_mask(fixed: &[bool]) -> Self {
-        Self::new((0..fixed.len()).filter(|&i| !fixed[i]).collect())
     }
 }
 
@@ -601,47 +606,18 @@ impl StepSpace for AdditiveSpace {
             params[i] = saved[k] + step[k];
         }
     }
-
-    fn additive_params(&self) -> Option<&[usize]> {
-        Some(&self.free)
-    }
 }
 
 /// The values of the stored parameters `storage` in `params`.
-fn save(params: &[f64], storage: &[usize]) -> Vec<f64> {
+pub(crate) fn save(params: &[f64], storage: &[usize]) -> Vec<f64> {
     storage.iter().map(|&i| params[i]).collect()
 }
 
 /// Put `saved` back into the stored parameters `storage`.
-fn restore(params: &mut [f64], storage: &[usize], saved: &[f64]) {
+pub(crate) fn restore(params: &mut [f64], storage: &[usize], saved: &[f64]) {
     for (&i, &v) in storage.iter().zip(saved) {
         params[i] = v;
     }
-}
-
-/// The damped Newton loop over the parameters not held by `fixed`, each
-/// stepped additively.
-pub(crate) fn newton_solve_with_jacobian<F>(
-    params: &mut [f64],
-    fixed: &[bool],
-    n_eq: usize,
-    eval_residuals: F,
-    jacobian: Jacobian<'_>,
-    options: &SolveOptions,
-) -> SolveResult
-where
-    F: FnMut(&[f64], &mut [f64]),
-{
-    let space = AdditiveSpace::from_mask(&fixed[..params.len()]);
-    newton_solve_in(
-        params,
-        &space,
-        n_eq,
-        eval_residuals,
-        jacobian,
-        None,
-        &CoreOptions::from(options),
-    )
 }
 
 /// How large the numbers of a system are, for judging what a rounding of
@@ -693,11 +669,6 @@ pub(crate) fn weight_of(size: f64, tolerance: f64, unit: f64) -> f64 {
     } else {
         unit
     }
-}
-
-/// The unit of [`Magnitudes`], if any: one for a family that has none.
-fn unit_of(magnitudes: &Option<Magnitudes<'_>>) -> f64 {
-    magnitudes.as_ref().map_or(1.0, |m| m.unit)
 }
 
 /// Move residuals weighted by `old` onto the weights `new`.
@@ -768,16 +739,19 @@ fn weigh(f: &mut [f64], weights: &[f64]) {
     }
 }
 
-/// Divide each Jacobian row by the weight of its equation.
-fn weigh_rows(j: &mut SparseJacobian, weights: &[f64]) {
+/// Divide each Jacobian row by the weight of its equation and multiply each
+/// column by its scale ([`column_scales`]), which is returned.
+fn weigh_jacobian(j: &mut SparseJacobian, weights: &[f64]) -> Vec<f64> {
+    let scales = column_scales(j, weights);
     for (r, weight) in weights.iter().enumerate() {
         if *weight != 1.0 {
-            let span = j.starts[r]..j.starts[r + 1];
-            for v in j.vals[span].iter_mut() {
+            for v in j.row_values_mut(r) {
                 *v /= weight;
             }
         }
     }
+    scale_columns(j, &scales);
+    scales
 }
 
 /// Per column, the scale the step is computed in when the equations are
@@ -785,15 +759,14 @@ fn weigh_rows(j: &mut SparseJacobian, weights: &[f64]) {
 ///
 /// Dividing a row by a weight of 1e7 divides its share of `JᵀJ` by 1e14. A
 /// column that only such rows touch is left with entries of that size,
-/// while the regularisation `λ` and the pivot threshold of the elimination
-/// are small absolute numbers sized for entries of order one: the column
-/// would read as singular, or `λ` would swallow it and its step vanish. So
+/// while the pivot threshold of the elimination is a small absolute number
+/// sized for entries of order one: the column would read as singular. So
 /// each column is scaled back up by the smallest weight among the rows
 /// that touch it ([`scale_columns`]), the step is found in those scaled
 /// coordinates, and scaled back before it is applied. A column touched by
 /// an unweighted row has scale one.
-fn column_scales(j: &SparseJacobian, weights: &[f64], n: usize) -> Vec<f64> {
-    let mut scales = vec![f64::INFINITY; n];
+fn column_scales(j: &SparseJacobian, weights: &[f64]) -> Vec<f64> {
+    let mut scales = vec![f64::INFINITY; j.n_cols];
     for (row, weight) in j.rows().zip(weights) {
         for (col, _) in row {
             if *weight < scales[col] {
@@ -818,9 +791,13 @@ pub(crate) fn scale_columns(j: &mut SparseJacobian, scales: &[f64]) {
     }
 }
 
-/// The step in the parameters for a step `y` in scaled coordinates.
-pub(crate) fn unscaled(y: &[f64], scales: &[f64]) -> Vec<f64> {
-    y.iter().zip(scales).map(|(y, scale)| y * scale).collect()
+/// The step in the parameters for a step `y`, which is in coordinates scaled
+/// by `scales` when there are any.
+fn unscaled<'y>(y: &'y [f64], scales: &Option<Vec<f64>>) -> Cow<'y, [f64]> {
+    match scales {
+        None => Cow::Borrowed(y),
+        Some(scales) => y.iter().zip(scales).map(|(y, scale)| y * scale).collect(),
+    }
 }
 
 /// RMS of the residuals as the equations state them, from the weighted
@@ -880,7 +857,7 @@ where
     // One per equation; `weighted` says whether any is not one. Until the
     // first Jacobian gives the precision of each equation, every weight is
     // the unit of the equations (see `Magnitudes::unit`).
-    let unit = unit_of(&magnitudes);
+    let unit = magnitudes.as_ref().map_or(1.0, |m| m.unit);
     let limits: &[(usize, f64)] = magnitudes.as_ref().map_or(&[], |m| m.limits);
     let mut weights = vec![unit; n_eq];
     let mut weighted = unit != 1.0;
@@ -928,21 +905,23 @@ where
 
     let mut residual;
     let mut iters = 0;
-    // The Jacobian source is matched once (it is consumed by value); the
-    // per-iteration branch checks the option. The pattern is laid out here
-    // and its values rewritten by every Jacobian (the analytic builder
-    // receives them zeroed; differences are taken into a dense scratch
-    // matrix and copied over).
-    let (mut j, mut analytic, mut fd_scratch) = match jacobian {
-        Jacobian::FiniteDifference => (
-            SparseJacobian::dense(n_eq, n_free),
-            None,
-            vec![vec![0.0_f64; n_free]; n_eq],
-        ),
-        Jacobian::Analytic { pattern, build } => (pattern, Some(build), Vec::new()),
+    // The pattern is laid out once; every Jacobian rewrites its values.
+    let (mut j, mut analytic) = match jacobian {
+        Jacobian::FiniteDifference => (SparseJacobian::dense(n_eq, n_free), None),
+        Jacobian::Analytic { pattern, build } => (pattern, Some(build)),
     };
     debug_assert_eq!(j.n_rows(), n_eq);
     debug_assert_eq!(j.n_cols, n_free);
+    let mut differentiate = |params: &[f64], eval_residuals: &mut F, j: &mut SparseJacobian| {
+        if let Some(build) = analytic.as_mut() {
+            j.vals.fill(0.0);
+            build(params, j);
+        } else {
+            let mut dense = vec![vec![0.0_f64; n_free]; n_eq];
+            numerical_jacobian_into(params, storage, n_eq, eval_residuals, &mut dense);
+            j.copy_from_dense(&dense);
+        }
+    };
 
     // The residual vector at the current iterate (weighted, once there are
     // weights). An accepted trial step hands its residuals over, so each
@@ -975,15 +954,7 @@ where
                 break;
             }
 
-            // Jacobian J (n_eq × n_free).
-            if let Some(build) = analytic.as_mut() {
-                j.clear_values();
-                build(params, &mut j);
-            } else {
-                numerical_jacobian_for(params, space, n_eq, &mut eval_residuals, &mut fd_scratch);
-                j.copy_from_dense(&fd_scratch);
-            }
-
+            differentiate(params, &mut eval_residuals, &mut j);
             if !primed {
                 primed = true;
                 if let Some(magnitudes) = magnitudes.as_mut() {
@@ -1001,11 +972,7 @@ where
                     }
                 }
             }
-            let scales = weighted.then(|| column_scales(&j, &weights, n_free));
-            if let Some(scales) = &scales {
-                weigh_rows(&mut j, &weights);
-                scale_columns(&mut j, scales);
-            }
+            let scales = weighted.then(|| weigh_jacobian(&mut j, &weights));
 
             // The linear model f + J·h at this iterate, and a dogleg step
             // inside the trust radius. A trial that gains nothing is undone
@@ -1014,7 +981,7 @@ where
             // it. (With weights, the model, its steps and the radius are in
             // the scaled coordinates.)
             let saved = save(params, storage);
-            let model = LinearModel::new(&j, &f, n_free, options);
+            let model = LinearModel::new(&j, &f, options);
             // The residuals of the trial step that was accepted, if one was.
             let mut accepted: Option<Vec<f64>> = None;
             for _ in 0..TRUST_ATTEMPTS {
@@ -1022,19 +989,13 @@ where
                     break;
                 };
                 if !limits.is_empty() {
-                    let fraction = match &scales {
-                        None => within_limits(&step, limits),
-                        Some(scales) => within_limits(&unscaled(&step, scales), limits),
-                    };
+                    let fraction = within_limits(&unscaled(&step, &scales), limits);
                     if fraction < 1.0 {
                         step.iter_mut().for_each(|h| *h *= fraction);
                     }
                 }
                 let length = norm(&step);
-                match &scales {
-                    None => space.apply(params, &saved, &step),
-                    Some(scales) => space.apply(params, &saved, &unscaled(&step, scales)),
-                }
+                space.apply(params, &saved, &unscaled(&step, &scales));
                 let mut f_new = eval_vec(&mut eval_residuals, params, n_eq);
                 if weighted {
                     weigh(&mut f_new, &weights);
@@ -1088,117 +1049,58 @@ where
     let mut f_final = f;
     residual = rms(&f_final);
 
-    // Convergence polish (solver roadmap follow-up): the loop stops at
-    // the first iterate under RESIDUAL_TOL, which is path-dependent at
-    // that scale. Accepted-if-not-worse steps on the UNREGULARISED normal
-    // equations nail nonzero exactly-representable fixed points to
-    // machine zero (half-ulp absorption), collapsing the terminal
-    // path-dependence that used to change serialized floats. The main
-    // loop's Tikhonov λ would shorten every step by ~λ/σ², and even
-    // unregularised single steps carry linear-solve rounding (~1e-16
-    // relative), which strands 0.0-targets — zero-width absorption
-    // window — on a sub-noise power-of-two ladder (measured: 2^-110)
-    // instead of exact zeros; the representation last mile for those is
-    // the persistence zero band in the rcad-sketcher write-back. Hence
-    // the bounded strictly-improving run. Singular systems
-    // (rank-deficient or under-constrained components) yield a zero step
-    // and the polish declines to act.
+    // Convergence polish: the loop stops at the first iterate under the
+    // tolerance, which is path-dependent at that scale. Strictly improving
+    // steps of the unregularised normal equations nail nonzero exactly
+    // representable fixed points to machine zero (half-ulp absorption),
+    // which keeps serialized floats from depending on the path. A target of
+    // zero has no such window and ends on a sub-noise power-of-two ladder
+    // (measured: 2^-110) instead; the representation last mile for those is
+    // the persistence zero band in the rcad-sketcher write-back. Hence the
+    // bounded run.
     //
-    // The Jacobian is built and the normal equations factored once, at the
-    // first polish step; later steps reuse them (a chord iteration). The
-    // iterate has already converged, so the Jacobian barely moves between
-    // polish steps, and each further step costs a back-substitution
-    // instead of a Jacobian and a factorisation: the polish used to be two
-    // thirds of the factorisations of an easy solve.
-    let mut polish_steps = 0usize;
-    let mut chord: Option<Chord> = None;
-    while residual > 0.0 && residual < tolerance && polish_steps < options.polish_steps {
-        if chord.is_none() {
-            if let Some(build) = analytic.as_mut() {
-                j.clear_values();
-                build(params, &mut j);
-            } else {
-                numerical_jacobian_for(params, space, n_eq, &mut eval_residuals, &mut fd_scratch);
-                j.copy_from_dense(&fd_scratch);
-            }
-            let scales = weighted.then(|| column_scales(&j, &weights, n_free));
-            if let Some(scales) = &scales {
-                weigh_rows(&mut j, &weights);
-                scale_columns(&mut j, scales);
-            }
-            // Unregularised step: see the block comment above. A singular
-            // system has none; a family that asks for it gets the
-            // regularised step there instead, so an under-constrained
-            // component is polished too (toward its minimum-norm
-            // correction). Otherwise there is no polish.
-            let (normal, b) = j.normal_equations(&f_final);
-            // The matrix is copied only where a regularised retry may
-            // need it.
-            let factors = if options.polish_singular {
-                LuFactors::factor(normal.clone()).or_else(|| {
-                    let mut normal = normal;
-                    normal.add_diagonal(options.lambda);
-                    LuFactors::factor(normal)
-                })
-            } else {
-                LuFactors::factor(normal)
-            };
-            let Some(factors) = factors else {
+    // The Jacobian is built and the normal equations factored once (a chord
+    // iteration): the iterate has already converged, so the Jacobian barely
+    // moves between the steps, and each further one costs a
+    // back-substitution instead of a Jacobian and a factorisation.
+    if residual > 0.0 && residual < tolerance && options.polish_steps > 0 {
+        differentiate(params, &mut eval_residuals, &mut j);
+        let scales = weighted.then(|| weigh_jacobian(&mut j, &weights));
+        // A singular system (rank-deficient or under-constrained) has no
+        // such step and is not polished, unless the family asks for the
+        // regularised one there (toward its minimum-norm correction).
+        let (normal, _) = j.normal_equations(&f_final);
+        let regularised = options.polish_singular.then(|| {
+            let mut normal = normal.clone();
+            normal.add_diagonal(options.lambda);
+            normal
+        });
+        let factors = LuFactors::factor(normal).or_else(|| regularised.and_then(LuFactors::factor));
+        let mut steps = 0;
+        while let Some(factors) = &factors {
+            if residual == 0.0 || steps == options.polish_steps {
                 break;
-            };
-            chord = Some(Chord {
-                factors,
-                scales,
-                first: Some(b),
-            });
-        }
-        let Some(Chord {
-            factors,
-            scales,
-            first,
-        }) = &mut chord
-        else {
-            break;
-        };
-        // b = Jᵀ(−f). The first step has it from the normal equations; a
-        // later one forms it over the same Jacobian (still in `j`), in the
-        // order they sum it.
-        let mut b = match first.take() {
-            Some(b) => b,
-            None => {
-                let mut b = vec![0.0_f64; n_free];
-                for (row, fi) in j.rows().zip(&f_final) {
-                    for (col, v) in row {
-                        b[col] -= v * fi;
-                    }
-                }
-                b
             }
-        };
-        let delta = factors.solve(&mut b);
-        if delta.iter().any(|d| !d.is_finite()) {
-            break;
-        }
-        let delta = match scales {
-            None => delta,
-            Some(scales) => unscaled(&delta, scales),
-        };
-        let saved = save(params, storage);
-        space.apply(params, &saved, &delta);
-        let mut f_polish = eval_vec(&mut eval_residuals, params, n_eq);
-        if weighted {
-            weigh(&mut f_polish, &weights);
-        }
-        let residual_polish = rms(&f_polish);
-        if residual_polish < residual {
-            residual = residual_polish;
-            f_final = f_polish;
-            polish_steps += 1;
-        } else {
-            // Worsened (or NaN, or no strict gain) — reject the polish
-            // step, restore, and stop.
-            restore(params, storage, &saved);
-            break;
+            let delta = factors.solve(&mut j.descent(&f_final));
+            if delta.iter().any(|d| !d.is_finite()) {
+                break;
+            }
+            let saved = save(params, storage);
+            space.apply(params, &saved, &unscaled(&delta, &scales));
+            let mut f_polish = eval_vec(&mut eval_residuals, params, n_eq);
+            if weighted {
+                weigh(&mut f_polish, &weights);
+            }
+            let residual_polish = rms(&f_polish);
+            if residual_polish < residual {
+                residual = residual_polish;
+                f_final = f_polish;
+                steps += 1;
+            } else {
+                // Worsened (or NaN, or no strict gain): not taken.
+                restore(params, storage, &saved);
+                break;
+            }
         }
     }
 
@@ -1293,36 +1195,23 @@ pub(crate) fn orthonormal(vs: Vec<Vec<f64>>) -> Vec<Vec<f64>> {
     q
 }
 
-/// What the convergence polish keeps from its first step.
-struct Chord {
-    /// The factored normal matrix.
-    factors: LuFactors,
-    /// The column scales, when the equations are weighted.
-    scales: Option<Vec<f64>>,
-    /// The right-hand side of the first step, until it is taken.
-    first: Option<Vec<f64>>,
-}
-
 /// Columns whose remaining norm falls to this fraction of the largest
 /// column norm or below end the rank of a [`min_norm_step`]: such a
-/// direction is too weakly determined to step along. (The Tikhonov term of
-/// the normal equations did the same job less sharply, by damping every
-/// direction whose squared singular value is near `λ`.)
+/// direction is too weakly determined to step along.
 pub(crate) const STEP_RCOND: f64 = 1e-12;
 
 /// When the smallest pivot of the factored normal equations falls below
 /// this fraction of the largest, the Gauss–Newton step is taken from
 /// [`min_norm_step`] instead. The normal equations square the condition
-/// number, so at this ratio they have lost about half the digits; and in a
-/// direction whose pivot is near `λ` the regularisation, not the geometry,
-/// sets the step (rank deficiency, or a direction as weakly determined as
-/// the side of a needle-thin triangle).
+/// number, so at this ratio they have lost about half the digits (rank
+/// deficiency, or a direction as weakly determined as the side of a
+/// needle-thin triangle).
 pub(crate) const QR_TRIGGER: f64 = 1e-8;
 
-/// The Gauss–Newton step `h` of `J·h ≈ −f`: from the regularised normal
-/// equations `(JᵀJ + λI)·h = −Jᵀf` while they are well conditioned (the
-/// fast path, bitwise what elimination gives), otherwise from a
-/// rank-truncated QR of `J` (see [`QR_TRIGGER`]).
+/// The Gauss–Newton step `h` of `J·h ≈ −f`: from the normal equations
+/// `(JᵀJ + λI)·h = −Jᵀf` while they are well conditioned (the fast path),
+/// otherwise from a rank-truncated QR of `J` (see [`QR_TRIGGER`]). `λ` is
+/// zero except for the rigid-pose family.
 fn gauss_newton_step(j: &SparseJacobian, f: &[f64], lambda: f64) -> Option<Vec<f64>> {
     let (mut a, mut b) = j.normal_equations(f);
     a.add_diagonal(lambda);
@@ -1366,15 +1255,6 @@ fn householder(x: &[f64]) -> Option<(Vec<f64>, f64, f64)> {
 /// `None` when `J` has no column above the threshold. A `J` or `f` that is
 /// not finite gives a step of NaN, for the caller to report.
 pub(crate) fn min_norm_step(j: &SparseJacobian, f: &[f64]) -> Option<Vec<f64>> {
-    min_norm_step_within(j, f, STEP_RCOND)
-}
-
-/// [`min_norm_step`] with the rank threshold given: a caller that knows
-/// what a direction of its own matrix is worth (a drag asks for the
-/// motions the constraints leave free, which are the ones its projector
-/// damps least) sets where the rank ends instead of taking the numerical
-/// one.
-pub(crate) fn min_norm_step_within(j: &SparseJacobian, f: &[f64], rcond: f64) -> Option<Vec<f64>> {
     let n = j.n_cols;
     if f.iter().any(|v| !v.is_finite()) || j.vals.iter().any(|v| !v.is_finite()) {
         return Some(vec![f64::NAN; n]);
@@ -1418,7 +1298,7 @@ pub(crate) fn min_norm_step_within(j: &SparseJacobian, f: &[f64], rcond: f64) ->
         let Some((v, v_norm2, alpha)) = householder(&cols[k][k..]) else {
             break;
         };
-        if !gt(alpha.abs(), rcond * largest) {
+        if !gt(alpha.abs(), STEP_RCOND * largest) {
             break;
         }
         for col in cols[k + 1..].iter_mut() {
@@ -1506,8 +1386,8 @@ struct LinearModel<'a> {
     cost: f64,
     /// `Jᵀf`: the squared residual falls fastest along `−g`.
     g: Vec<f64>,
-    /// The Gauss–Newton step: the regularised normal equations, scaled by
-    /// the caller's step factor. `None` when they are numerically singular.
+    /// The Gauss–Newton step, scaled by the caller's step factor. `None` when
+    /// there is none.
     newton: Option<Vec<f64>>,
     /// The Cauchy step: where the model is smallest along `−g`. `None` at a
     /// stationary point, where `g` vanishes.
@@ -1517,8 +1397,8 @@ struct LinearModel<'a> {
 }
 
 impl<'a> LinearModel<'a> {
-    fn new(j: &'a SparseJacobian, f: &'a [f64], n_free: usize, options: &CoreOptions) -> Self {
-        let mut g = vec![0.0_f64; n_free];
+    fn new(j: &'a SparseJacobian, f: &'a [f64], options: &CoreOptions) -> Self {
+        let mut g = vec![0.0_f64; j.n_cols];
         for (row, fi) in j.rows().zip(f) {
             for (col, v) in row {
                 g[col] += v * fi;
@@ -1642,43 +1522,6 @@ where
     let mut f = vec![0.0_f64; n_eq];
     eval(params, &mut f);
     f
-}
-
-/// Jacobian by central finite differences over the free coordinates of
-/// `space`, written into the caller's buffer. `params` is perturbed in place
-/// and put back.
-pub(crate) fn numerical_jacobian_for<F>(
-    params: &mut [f64],
-    space: &dyn StepSpace,
-    n_eq: usize,
-    eval_residuals: &mut F,
-    out: &mut [Vec<f64>],
-) where
-    F: FnMut(&[f64], &mut [f64]),
-{
-    if let Some(free) = space.additive_params() {
-        numerical_jacobian_into(params, free, n_eq, eval_residuals, out);
-        return;
-    }
-
-    let storage = space.storage();
-    let saved = save(params, storage);
-    let mut step = vec![0.0_f64; space.dim()];
-    for col in 0..space.dim() {
-        step[col] = FD_H;
-        space.apply(params, &saved, &step);
-        let f_plus = eval_vec(eval_residuals, params, n_eq);
-
-        step[col] = -FD_H;
-        space.apply(params, &saved, &step);
-        let f_minus = eval_vec(eval_residuals, params, n_eq);
-
-        step[col] = 0.0;
-        for (row, o) in out.iter_mut().enumerate() {
-            o[col] = (f_plus[row] - f_minus[row]) / (2.0 * FD_H);
-        }
-    }
-    restore(params, storage, &saved);
 }
 
 /// The spacing of floats near a parameter, in units of which a

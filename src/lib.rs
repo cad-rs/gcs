@@ -12,9 +12,8 @@
 //!
 //! The core treats a constraint system as `F(x) = 0` over a flat parameter
 //! vector. Every constraint supplies its residuals and its analytic Jacobian
-//! rows; the step comes from the Tikhonov-regularised normal equations
-//! `(JᵀJ + λI) Δx = Jᵀ(−F)` (minimum-norm steps for under-constrained
-//! systems), and each update stays inside a trust radius. Systems are split into
+//! rows; the step is the Gauss–Newton step (the shortest one for an
+//! under-constrained system), taken inside a trust radius. Systems are split into
 //! the connected components of the constraint graph and solved one
 //! component at a time. See [`numerics`].
 //!

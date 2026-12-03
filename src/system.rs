@@ -97,7 +97,8 @@ pub(crate) trait Equations: SharedAcrossThreads {
 
     /// Whether [`Equations::step_space`] is the additive one, column `i`
     /// being parameter `i`: then a component can be solved in parts (see
-    /// [`crate::structure`]), each over some of its parameters.
+    /// [`crate::structure`]), each over some of its parameters, and a debug
+    /// build checks its Jacobian against finite differences at every solve.
     fn steps_are_additive(&self) -> bool {
         true
     }
@@ -135,13 +136,6 @@ pub(crate) trait Equations: SharedAcrossThreads {
     /// Only a family whose steps are additive may return one.
     fn alias(&self, _index: usize, _row: usize) -> Option<Alias> {
         None
-    }
-
-    /// Whether a solve cross-checks the Jacobian against finite differences
-    /// in debug builds (two residual evaluations per free column).
-    #[cfg_attr(not(debug_assertions), allow(dead_code))]
-    fn debug_check_jacobian(&self) -> bool {
-        true
     }
 
     /// The signed quantities of constraint `index` whose sign a continuous
@@ -983,25 +977,6 @@ impl Plan {
             )
         })
     }
-
-    /// [`Plan::whole`], taken out of a plan that is not kept.
-    fn into_whole<E: Equations + ?Sized>(
-        self,
-        eqs: &E,
-        group: &[usize],
-        params: &[f64],
-        fixed: &[bool],
-        scratch: &mut Vec<SparseRow>,
-    ) -> (Assembly, SparseJacobian) {
-        match self.whole.into_inner() {
-            Some(whole) => whole,
-            None => Assembly::lay_out(
-                Listing::new(eqs, group, params, scratch),
-                fixed,
-                Shape::default(),
-            ),
-        }
-    }
 }
 
 /// The connected components of a system and the [`Plan`] of each, made at
@@ -1055,22 +1030,8 @@ struct BlockPlan {
     kept: usize,
     assembly: Assembly,
     pattern: SparseJacobian,
-    space: BlockSpace,
-}
-
-/// The step space of a block: over classes, or over plain parameters.
-enum BlockSpace {
-    Classes(ClassSpace),
-    Plain(AdditiveSpace),
-}
-
-impl BlockSpace {
-    fn space(&self) -> &dyn StepSpace {
-        match self {
-            BlockSpace::Classes(space) => space,
-            BlockSpace::Plain(space) => space,
-        }
-    }
+    /// Over classes, or over plain parameters.
+    space: Box<dyn StepSpace + Send + Sync>,
 }
 
 /// The blocks of the component `group`, laid out on `pattern` (over the
@@ -1088,7 +1049,7 @@ fn block_plans<E: Equations + ?Sized>(
     skip: &[bool],
     scratch: &mut Vec<SparseRow>,
 ) -> Option<Vec<BlockPlan>> {
-    let blocks = structure::blocks(pattern, keys.len(), skip);
+    let blocks = structure::blocks(pattern, skip);
     if blocks.len() < 2 {
         return None;
     }
@@ -1124,9 +1085,9 @@ fn block_plans<E: Equations + ?Sized>(
                 columns: Some(&block_keys),
             };
             let (assembly, pattern) = Assembly::lay_out(listing, fixed, shape);
-            let space = match &members {
-                Some(members) => BlockSpace::Classes(ClassSpace::of_roots(members, &assembly.free)),
-                None => BlockSpace::Plain(AdditiveSpace::new(assembly.free.clone())),
+            let space: Box<dyn StepSpace + Send + Sync> = match &members {
+                Some(members) => Box::new(ClassSpace::of_roots(members, &assembly.free)),
+                None => Box::new(AdditiveSpace::new(assembly.free.clone())),
             };
             BlockPlan {
                 sub,
@@ -1157,38 +1118,20 @@ fn solve_blocks<E: Equations + ?Sized>(
     let mut iterations = 0;
     let mut status = SolveStatus::Converged;
     for block in blocks {
-        let result = match solve_small_block(eqs, block, params, unit, scratch, options) {
-            Some(result) => result,
-            None => {
-                let space = block.space.space();
-                let mut columns = |p: &[f64], out: &mut [f64]| match &block.space {
-                    BlockSpace::Classes(space) => {
-                        out.fill(0.0);
-                        for (&member, &k) in space.storage().iter().zip(space.columns()) {
-                            out[k] = out[k].max(eqs.column_magnitude(member, p));
-                        }
-                    }
-                    BlockSpace::Plain(space) => {
-                        for (magnitude, &column) in out.iter_mut().zip(space.storage()) {
-                            *magnitude = eqs.column_magnitude(column, p);
-                        }
-                    }
-                };
-                newton_over(
-                    eqs,
-                    &block.sub,
-                    Some(&block.keep),
-                    params,
-                    space,
-                    &block.assembly,
-                    block.pattern.clone(),
-                    &mut columns,
-                    unit,
-                    scratch,
-                    options,
-                )
-            }
-        };
+        let small = solve_small_block(eqs, block, params, unit, scratch, options);
+        let result = small.unwrap_or_else(|| {
+            newton_over(
+                eqs,
+                &block.sub,
+                Some(&block.keep),
+                params,
+                &*block.space,
+                (&block.assembly, &block.pattern),
+                unit,
+                scratch,
+                options,
+            )
+        });
         iterations += result.iterations;
         status = status.max(result.status);
         if !result.converged {
@@ -1222,6 +1165,14 @@ fn limits_in<E: Equations + ?Sized>(eqs: &E, space: &dyn StepSpace) -> Vec<(usiz
         .collect()
 }
 
+/// The entries of `all` that `keep` marks, into the first of `out`.
+fn compact(all: &[f64], keep: &[bool], out: &mut [f64]) {
+    let kept = all.iter().zip(keep).filter(|(_, &keep)| keep);
+    for (out, (v, _)) in out.iter_mut().zip(kept) {
+        *out = *v;
+    }
+}
+
 /// The largest square block solved by [`solve_small_block`].
 const SMALL_BLOCK: usize = 3;
 
@@ -1242,7 +1193,7 @@ fn solve_small_block<E: Equations + ?Sized>(
     scratch: &mut Vec<SparseRow>,
     options: &CoreOptions,
 ) -> Option<SolveResult> {
-    let space = block.space.space();
+    let space = &*block.space;
     let n = space.dim();
     if n == 0 || n > SMALL_BLOCK || block.kept != n || options.norm != numerics::ResidualNorm::Rms {
         return None;
@@ -1250,23 +1201,15 @@ fn solve_small_block<E: Equations + ?Sized>(
     let tolerance = options.tolerance * unit;
     let limits = limits_in(eqs, space);
     let storage = space.storage();
-    let start: Vec<f64> = storage.iter().map(|&p| params[p]).collect();
+    let start = numerics::save(params, storage);
     let mut all = vec![0.0_f64; block.keep.len()];
     let mut eval = |p: &[f64], f: &mut [f64; SMALL_BLOCK]| {
         eval_residuals_into(eqs, &block.sub, p, &mut all);
-        let mut at = 0;
-        for (v, &k) in all.iter().zip(&block.keep) {
-            if k {
-                f[at] = *v;
-                at += 1;
-            }
-        }
-        (f[..n].iter().map(|v| v * v).sum::<f64>() / n as f64).sqrt()
+        compact(&all, &block.keep, f);
+        numerics::rms(&f[..n])
     };
     let give_up = |params: &mut [f64]| {
-        for (&p, &v) in storage.iter().zip(&start) {
-            params[p] = v;
-        }
+        numerics::restore(params, storage, &start);
         None
     };
     let mut j = block.pattern.clone();
@@ -1286,9 +1229,7 @@ fn solve_small_block<E: Equations + ?Sized>(
             return give_up(params);
         }
         // The dense Jacobian of the block.
-        for v in j.values_mut() {
-            *v = 0.0;
-        }
+        j.values_mut().fill(0.0);
         block
             .assembly
             .assemble(eqs, &block.sub, params, &mut j, scratch);
@@ -1304,7 +1245,7 @@ fn solve_small_block<E: Equations + ?Sized>(
             }
             return give_up(params);
         };
-        let saved: Vec<f64> = storage.iter().map(|&p| params[p]).collect();
+        let saved = numerics::save(params, storage);
         let mut taken = None;
         let mut scale = numerics::within_limits(&step[..n], &limits);
         for _ in 0..if converged { 1 } else { 20 } {
@@ -1329,9 +1270,7 @@ fn solve_small_block<E: Equations + ?Sized>(
                 }
             }
             None => {
-                for (&p, &v) in storage.iter().zip(&saved) {
-                    params[p] = v;
-                }
+                numerics::restore(params, storage, &saved);
                 if converged {
                     break;
                 }
@@ -1418,33 +1357,16 @@ fn solve_one<E: Equations + ?Sized>(
 ) -> Solved {
     let mut scratch: Vec<SparseRow> = Vec::new();
     let unit = equation_unit(eqs.length_scale(group, params));
-    // A plan that is kept, or one made for this solve alone (which the
-    // solve may then take apart instead of copying from).
-    let mut local: Option<Plan> = None;
+    // The component's plan, or one made for this solve alone.
+    let own = OnceLock::new();
+    let slot = plans.and_then(|plans| plans.slot(group)).unwrap_or(&own);
     let mut fresh: Option<Classes> = None;
-    let kept: Option<&Plan> = match plans.and_then(|plans| plans.slot(group)) {
-        Some(slot) => Some(match slot.get() {
-            Some(plan) => plan,
-            None => {
-                let (made, classes) = Plan::new(eqs, group, params, fixed, &mut scratch);
-                fresh = classes;
-                // Components are solved once each per call, so nobody else
-                // fills this slot meanwhile; if somebody did, theirs is the
-                // same plan.
-                let _ = slot.set(made);
-                slot.get().expect("the plan was just set")
-            }
-        }),
-        None => {
-            let (made, classes) = Plan::new(eqs, group, params, fixed, &mut scratch);
-            fresh = classes;
-            local = Some(made);
-            None
-        }
-    };
-    let plan: &Plan = kept.unwrap_or_else(|| local.as_ref().expect("made above"));
-    let touched_owned = plan.touched.clone();
-    let touched = &touched_owned;
+    let plan = slot.get_or_init(|| {
+        let (plan, classes) = Plan::new(eqs, group, params, fixed, &mut scratch);
+        fresh = classes;
+        plan
+    });
+    let touched = &plan.touched;
 
     // One-shot integration check (debug builds): the analytic assembly
     // must agree with central differences at the starting point, over
@@ -1452,141 +1374,91 @@ fn solve_one<E: Equations + ?Sized>(
     // per-variant gates live with the constraint definitions; this catches
     // per-call assembly bugs (column mapping, mask filtering).
     #[cfg(debug_assertions)]
-    if equation_total(eqs, group) > 0 && eqs.debug_check_jacobian() {
+    if eqs.steps_are_additive() {
         let (assembly, pattern) = plan.whole(eqs, group, params, fixed, &mut scratch);
-        let free = &assembly.free;
-        if !free.is_empty() {
-            let space = eqs.step_space(free);
-            let mut build = |p: &[f64], j: &mut SparseJacobian| {
-                assembly.assemble(eqs, group, p, j, &mut scratch);
-            };
-            debug_check_jacobian(eqs, group, params, free, &*space, pattern, &mut build);
-        }
+        let mut built = pattern.clone();
+        assembly.assemble(eqs, group, params, &mut built, &mut scratch);
+        debug_check_jacobian(eqs, group, params, &assembly.free, &built.to_dense());
     }
 
     // A start that is not a number is reported as it stands (`Diverged`),
     // not mended by putting the parameters where their classes say.
     let finite = touched.iter().all(|&p| params[p].is_finite());
-    if let (true, Some(class_plan)) = (finite, &plan.classes) {
-        // The offsets and the known values follow the dimensions, so the
-        // classes are found afresh; what they absorb does not change.
-        let classes = fresh.or_else(|| Aliases::classes_of(eqs, group, touched, params, fixed));
-        if let Some(classes) = classes {
-            debug_assert_eq!(classes.absorbed, class_plan.absorbed);
-            let movable: Vec<usize> = touched.iter().copied().filter(|&p| !fixed[p]).collect();
-            let start: Vec<f64> = movable.iter().map(|&p| params[p]).collect();
+    // The offsets and the known values follow the dimensions, so the classes
+    // are found afresh; what they absorb does not change.
+    let classes = (plan.classes.as_ref().filter(|_| finite)).and_then(|class_plan| {
+        let found = fresh.or_else(|| Aliases::classes_of(eqs, group, touched, params, fixed))?;
+        debug_assert_eq!(found.absorbed, class_plan.absorbed);
+        Some((class_plan, found))
+    });
+    let movable: Vec<usize> = touched.iter().copied().filter(|&p| !fixed[p]).collect();
+    let solved = |result: SolveResult, _moved: &[usize]| Solved {
+        result,
+        #[cfg(feature = "rayon")]
+        moved: _moved.to_vec(),
+        touched: touched.clone(),
+    };
+    // One way of solving it, from the start with the parameters put where
+    // their classes say; one that does not get there leaves no trace.
+    let mut attempt = |solve: &mut dyn FnMut(&mut [f64]) -> SolveResult| {
+        let start = numerics::save(params, &movable);
+        if let Some((_, classes)) = &classes {
             classes.snap(params, fixed);
-            if let Some(blocks) = &plan.blocks {
-                let result = solve_blocks(eqs, group, blocks, params, unit, &mut scratch, options);
-                if result.converged {
-                    return Solved {
-                        result,
-                        #[cfg(feature = "rayon")]
-                        moved: movable,
-                        touched: touched_owned,
-                    };
-                }
-                for (&p, &v) in movable.iter().zip(&start) {
-                    params[p] = v;
-                }
-                classes.snap(params, fixed);
-            }
-            let space = &class_plan.space;
-            let mut columns = |p: &[f64], out: &mut [f64]| {
-                out.fill(0.0);
-                for (&member, &k) in space.storage().iter().zip(space.columns()) {
-                    out[k] = out[k].max(eqs.column_magnitude(member, p));
-                }
-            };
-            let result = newton_over(
+        }
+        let result = solve(params);
+        if !result.converged {
+            numerics::restore(params, &movable, &start);
+        }
+        result.converged.then_some(result)
+    };
+    let blocks = plan.blocks.as_ref().filter(|_| finite);
+    if let Some(blocks) = blocks.filter(|_| classes.is_some() || plan.classes.is_none()) {
+        let by_blocks = attempt(&mut |params| {
+            solve_blocks(eqs, group, blocks, params, unit, &mut scratch, options)
+        });
+        if let Some(result) = by_blocks {
+            return solved(result, &movable);
+        }
+    }
+    if let Some((class_plan, _)) = &classes {
+        let by_classes = attempt(&mut |params| {
+            newton_over(
                 eqs,
                 group,
                 None,
                 params,
-                space,
-                &class_plan.assembly,
-                class_plan.pattern.clone(),
-                &mut columns,
+                &class_plan.space,
+                (&class_plan.assembly, &class_plan.pattern),
                 unit,
                 &mut scratch,
                 options,
-            );
-            if result.converged {
-                return Solved {
-                    result,
-                    #[cfg(feature = "rayon")]
-                    moved: movable,
-                    touched: touched_owned,
-                };
-            }
-            for (&p, &v) in movable.iter().zip(&start) {
-                params[p] = v;
-            }
+            )
+        });
+        if let Some(result) = by_classes {
+            return solved(result, &movable);
         }
     }
 
-    // Only this component's own free columns move: the Newton loop's free
-    // list is exactly its movable coordinates.
-    if let (true, None, Some(blocks)) = (finite, &plan.classes, &plan.blocks) {
-        let movable: Vec<usize> = touched.iter().copied().filter(|&p| !fixed[p]).collect();
-        let start: Vec<f64> = movable.iter().map(|&p| params[p]).collect();
-        let result = solve_blocks(eqs, group, blocks, params, unit, &mut scratch, options);
-        if result.converged {
-            return Solved {
-                result,
-                #[cfg(feature = "rayon")]
-                moved: movable,
-                touched: touched_owned,
-            };
-        }
-        for (&p, &v) in movable.iter().zip(&start) {
-            params[p] = v;
-        }
-    }
-    let owned: Assembly;
-    let (assembly, pattern) = match (kept, local.take()) {
-        (Some(plan), _) => {
-            let (assembly, pattern) = plan.whole(eqs, group, params, fixed, &mut scratch);
-            (assembly, pattern.clone())
-        }
-        (None, Some(plan)) => {
-            let (assembly, pattern) = plan.into_whole(eqs, group, params, fixed, &mut scratch);
-            owned = assembly;
-            (&owned, pattern)
-        }
-        (None, None) => unreachable!("a plan is kept or made"),
-    };
-    let free = &assembly.free;
-    let space = eqs.step_space(free);
-    let mut columns = |p: &[f64], out: &mut [f64]| {
-        for (magnitude, &column) in out.iter_mut().zip(free) {
-            *magnitude = eqs.column_magnitude(column, p);
-        }
-    };
+    // Over every free column the constraints touch.
+    let (assembly, pattern) = plan.whole(eqs, group, params, fixed, &mut scratch);
+    let space = eqs.step_space(&assembly.free);
     let result = newton_over(
         eqs,
         group,
         None,
         params,
         &*space,
-        assembly,
-        pattern,
-        &mut columns,
+        (assembly, pattern),
         unit,
         &mut scratch,
         options,
     );
-    Solved {
-        result,
-        #[cfg(feature = "rayon")]
-        moved: space.storage().to_vec(),
-        touched: touched_owned,
-    }
+    solved(result, space.storage())
 }
 
 /// The Newton solve of the constraints `group` over the columns of
-/// `space`, whose Jacobian `assembly` builds into `pattern`; with `keep`,
-/// of only the equations it marks (one flag per equation of `group`).
+/// `space`, whose Jacobian is laid out as `layout` says; with `keep`, of only
+/// the equations it marks (one flag per equation of `group`).
 #[allow(clippy::too_many_arguments)]
 fn newton_over<E: Equations + ?Sized>(
     eqs: &E,
@@ -1594,80 +1466,51 @@ fn newton_over<E: Equations + ?Sized>(
     keep: Option<&[bool]>,
     params: &mut [f64],
     space: &dyn StepSpace,
-    assembly: &Assembly,
-    pattern: SparseJacobian,
-    columns: &mut dyn FnMut(&[f64], &mut [f64]),
+    layout: (&Assembly, &SparseJacobian),
     unit: f64,
     scratch: &mut Vec<SparseRow>,
     options: &CoreOptions,
 ) -> SolveResult {
-    let mut build = |p: &[f64], j: &mut SparseJacobian| {
-        assembly.assemble(eqs, group, p, j, scratch);
-    };
-    let limits = limits_in(eqs, space);
-    match keep {
-        None => {
-            let n_eq = equation_total(eqs, group);
-            let mut rows = |p: &[f64], out: &mut [f64]| row_magnitudes(eqs, group, p, out);
-            numerics::newton_solve_in(
-                params,
-                space,
-                n_eq,
-                |p, f| eval_residuals_into(eqs, group, p, f),
-                numerics::Jacobian::Analytic {
-                    pattern,
-                    build: &mut build,
-                },
-                Some(numerics::Magnitudes {
-                    columns,
-                    rows: &mut rows,
-                    unit,
-                    limits: &limits,
-                }),
-                options,
-            )
-        }
+    let (assembly, pattern) = layout;
+    // With `keep`, every equation of the constraints is evaluated and the
+    // kept ones are passed on.
+    let total = equation_total(eqs, group);
+    let mut all = vec![0.0_f64; keep.map_or(0, |_| total)];
+    let residuals = |p: &[f64], out: &mut [f64]| match keep {
+        None => eval_residuals_into(eqs, group, p, out),
         Some(keep) => {
-            // Every equation of the constraints is evaluated; the kept ones
-            // are passed on.
-            let n_eq = keep.iter().filter(|&&k| k).count();
-            let mut all = vec![0.0_f64; keep.len()];
-            let mut all_rows = vec![0.0_f64; keep.len()];
-            let compact = |all: &[f64], out: &mut [f64]| {
-                let mut at = 0;
-                for (v, &k) in all.iter().zip(keep) {
-                    if k {
-                        out[at] = *v;
-                        at += 1;
-                    }
-                }
-            };
-            let mut rows = |p: &[f64], out: &mut [f64]| {
-                row_magnitudes(eqs, group, p, &mut all_rows);
-                compact(&all_rows, out);
-            };
-            numerics::newton_solve_in(
-                params,
-                space,
-                n_eq,
-                |p, f| {
-                    eval_residuals_into(eqs, group, p, &mut all);
-                    compact(&all, f);
-                },
-                numerics::Jacobian::Analytic {
-                    pattern,
-                    build: &mut build,
-                },
-                Some(numerics::Magnitudes {
-                    columns,
-                    rows: &mut rows,
-                    unit,
-                    limits: &limits,
-                }),
-                options,
-            )
+            eval_residuals_into(eqs, group, p, &mut all);
+            compact(&all, keep, out);
         }
-    }
+    };
+    let mut rows = |p: &[f64], out: &mut [f64]| match keep {
+        None => row_magnitudes(eqs, group, p, out),
+        Some(keep) => {
+            let mut all = vec![0.0_f64; total];
+            row_magnitudes(eqs, group, p, &mut all);
+            compact(&all, keep, out);
+        }
+    };
+    let mut columns = |p: &[f64], out: &mut [f64]| {
+        space.sizes(&assembly.free, &|c| eqs.column_magnitude(c, p), out);
+    };
+    numerics::newton_solve_in(
+        params,
+        space,
+        pattern.n_rows(),
+        residuals,
+        numerics::Jacobian::Analytic {
+            pattern: pattern.clone(),
+            build: &mut |p, j| assembly.assemble(eqs, group, p, j, scratch),
+        },
+        Some(numerics::Magnitudes {
+            columns: &mut columns,
+            rows: &mut rows,
+            unit,
+            limits: &limits_in(eqs, space),
+        }),
+        options,
+    )
 }
 
 /// The unit a component's equations are measured in, from its
@@ -1705,32 +1548,17 @@ pub(crate) fn equation_unit(length_scale: Option<f64>) -> f64 {
 /// disagreeing — for a smooth residual they agree to within the step —
 /// and is left unjudged too.
 #[cfg(debug_assertions)]
-struct HalfStep {
-    /// The central difference of each row at half the step.
-    central: Vec<f64>,
-    /// The difference of each row over the half step above the point.
-    above: Vec<f64>,
-    /// The difference of each row over the half step below it.
-    below: Vec<f64>,
-}
-
-#[cfg(debug_assertions)]
 fn debug_check_jacobian<E: Equations + ?Sized>(
     eqs: &E,
     group: &[usize],
     params: &mut [f64],
     free: &[usize],
-    space: &dyn StepSpace,
-    pattern: &SparseJacobian,
-    build: &mut numerics::JacobianBuilder<'_>,
+    analytic: &[Vec<f64>],
 ) {
-    let n_eq = equation_total(eqs, group);
+    let n_eq = analytic.len();
     let mut eval = |p: &[f64], f: &mut [f64]| eval_residuals_into(eqs, group, p, f);
-    let mut built = pattern.clone();
-    build(params, &mut built);
-    let j_analytic = built.to_dense();
     let mut j_fd = vec![vec![0.0_f64; free.len()]; n_eq];
-    numerics::numerical_jacobian_for(params, space, n_eq, &mut eval, &mut j_fd);
+    numerics::numerical_jacobian_into(params, free, n_eq, &mut eval, &mut j_fd);
 
     // Rounding of the residuals, blown up by the division by the step.
     let mut size = vec![0.0_f64; n_eq];
@@ -1738,63 +1566,33 @@ fn debug_check_jacobian<E: Equations + ?Sized>(
     let allowed = |row: usize, fd: f64| {
         1.0e-4 * (1.0 + fd.abs()) + 4.0 * f64::EPSILON * size[row] / (2.0 * numerics::FD_H)
     };
-    let additive = space.additive_params().is_some();
 
-    for ci in 0..free.len() {
+    for (ci, &param) in free.iter().enumerate() {
         let off: Vec<usize> = (0..n_eq)
-            .filter(|&ri| (j_analytic[ri][ci] - j_fd[ri][ci]).abs() > allowed(ri, j_fd[ri][ci]))
+            .filter(|&ri| (analytic[ri][ci] - j_fd[ri][ci]).abs() > allowed(ri, j_fd[ri][ci]))
             .collect();
         if off.is_empty() {
             continue;
         }
-        // A second opinion at half the step, for plain parameters. (The
-        // rigid-pose family, whose columns are not parameters, does not run
-        // this check.)
-        let second: Option<HalfStep> = additive.then(|| {
-            let gi = free[ci];
-            let orig = params[gi];
-            let h = 0.5 * numerics::fd_step(orig);
-            params[gi] = orig + h;
-            let above = params[gi];
-            let f_plus = eval_residuals(eqs, group, params);
-            params[gi] = orig - h;
-            let below = params[gi];
-            let f_minus = eval_residuals(eqs, group, params);
-            params[gi] = orig;
-            let f_here = eval_residuals(eqs, group, params);
-            HalfStep {
-                central: f_plus
-                    .iter()
-                    .zip(&f_minus)
-                    .map(|(a, b)| (a - b) / (above - below))
-                    .collect(),
-                // The two sides on their own: a corner in the residual
-                // shows up as these two disagreeing.
-                above: f_plus
-                    .iter()
-                    .zip(&f_here)
-                    .map(|(a, b)| (a - b) / (above - orig))
-                    .collect(),
-                below: f_here
-                    .iter()
-                    .zip(&f_minus)
-                    .map(|(a, b)| (a - b) / (orig - below))
-                    .collect(),
-            }
-        });
+        // The second difference, and the two sides it is made of.
+        let here = params[param];
+        let h = 0.5 * numerics::fd_step(here);
+        let (above, below) = (here + h, here - h);
+        let mut at = |x: f64| {
+            params[param] = x;
+            eval_residuals(eqs, group, params)
+        };
+        let (f_above, f_below, f_here) = (at(above), at(below), at(here));
         for ri in off {
-            let (va, vf) = (j_analytic[ri][ci], j_fd[ri][ci]);
-            let wrong = match &second {
-                None => true,
-                Some(half) => {
-                    let limit = allowed(ri, vf);
-                    let corner = (half.above[ri] - half.below[ri]).abs() > 4.0 * limit;
-                    let extrapolated = (4.0 * half.central[ri] - vf) / 3.0;
-                    !corner
-                        && (va - extrapolated).abs() > limit
-                        && (half.central[ri] - vf).abs() <= 0.25 * limit
-                }
-            };
+            let (va, vf) = (analytic[ri][ci], j_fd[ri][ci]);
+            let limit = allowed(ri, vf);
+            let half = (f_above[ri] - f_below[ri]) / (above - below);
+            let up = (f_above[ri] - f_here[ri]) / (above - here);
+            let down = (f_here[ri] - f_below[ri]) / (here - below);
+            let corner = (up - down).abs() > 4.0 * limit;
+            let extrapolated = (4.0 * half - vf) / 3.0;
+            let wrong =
+                !corner && (va - extrapolated).abs() > limit && (half - vf).abs() <= 0.25 * limit;
             assert!(
                 !wrong,
                 "analytic Jacobian drifts from finite differences at row {ri} col {ci}: {va} vs {vf}"
@@ -2402,22 +2200,20 @@ const DRAG_LAMBDA: f64 = 1.0e-8;
 
 /// What a drag's cursors can move at one configuration.
 ///
-/// For each pull — the gradient of a dragged quantity over the stored
-/// parameters — its row of `A = R P`, where `P` is the projector onto the
-/// motions the constraints leave free (see [`DRAG_LAMBDA`]): row `i` times
-/// a motion is how far that motion, as the constraints allow it, moves
-/// the quantity of pull `i`. A pull the constraints hold has a row of the
-/// size of `λ`; a pull nothing holds has its own gradient for a row.
+/// For each pulled parameter its row of `A = R P`, where `P` is the projector
+/// onto the motions the constraints leave free (see [`DRAG_LAMBDA`]): row `i`
+/// times a motion is how far that motion, as the constraints allow it, moves
+/// parameter `i`. One the constraints hold has a row of the size of `λ`.
 ///
 /// Motions are in the scaled coordinates `u = W Δp` of the drag weights,
 /// over the free parameters of the component: column `k` is parameter
 /// `free[k]`, and a scaled step `u` moves it by `scales[k] · u[k]`.
 #[derive(Debug, Clone)]
 pub(crate) struct HandleMap {
-    /// One row of `A` per pull, over the columns.
+    /// One row of `A` per pulled parameter, over the columns.
     pub(crate) rows: Vec<Vec<f64>>,
-    /// The norm of each pull's own gradient in the scaled coordinates:
-    /// what its row would be if nothing held it.
+    /// How far one scaled unit of each moves it: the norm its row would have
+    /// if nothing held it.
     pub(crate) norms: Vec<f64>,
     /// The free parameters, in column order.
     pub(crate) free: Vec<usize>,
@@ -2436,8 +2232,8 @@ pub(crate) fn drag_scale(w: f64) -> f64 {
     }
 }
 
-/// The [`HandleMap`] of `pulls` over the free parameters of the component
-/// `group` at `params`.
+/// The [`HandleMap`] of the parameters `pulled` over the free parameters of
+/// the component `group` at `params`.
 ///
 /// "Moves as little as possible" is measured with `weight_of`: in the
 /// scaled coordinates the columns of the Jacobian are divided by the
@@ -2457,11 +2253,11 @@ pub(crate) fn handle_map<E: Equations + ?Sized>(
     group: &[usize],
     params: &[f64],
     fixed: &[bool],
-    pulls: &[SparseRow],
+    pulled: &[usize],
     weight_of: &dyn Fn(usize) -> f64,
     symbolic: &mut Option<Symbolic>,
 ) -> Option<HandleMap> {
-    if pulls.is_empty() {
+    if pulled.is_empty() {
         return None;
     }
     let mut scratch: Vec<SparseRow> = Vec::new();
@@ -2486,30 +2282,18 @@ pub(crate) fn handle_map<E: Equations + ?Sized>(
 
     // Every equation scaled to a largest entry of one, so that λ is
     // relative to the geometry rather than to the units of the equations.
-    let mut offset = 0;
     for r in 0..n_rows {
-        let len = j.row_values(r).len();
-        let scale = j.row_values(r).iter().fold(0.0_f64, |m, v| m.max(v.abs()));
-        if scale > 0.0 {
-            for v in &mut j.values_mut()[offset..offset + len] {
-                *v /= scale;
-            }
-        }
-        offset += len;
+        numerics::equilibrate(j.row_values_mut(r));
     }
 
-    // The Jacobian column of each free parameter, and the diagonal of JᵀJ.
-    let mut col_of: Vec<usize> = vec![usize::MAX; params.len()];
-    for (k, &p) in assembly.free.iter().enumerate() {
-        col_of[p] = k;
-    }
+    // The diagonal of JᵀJ.
     let mut diagonal = vec![0.0_f64; n];
     for r in 0..n_rows {
         for (&c, v) in j.row_cols(r).iter().zip(j.row_values(r)) {
             diagonal[c] += v * v;
         }
     }
-    let largest = diagonal.iter().fold(0.0_f64, |m, &v| m.max(v));
+    let largest = numerics::largest(&diagonal);
     if largest <= 0.0 {
         return None;
     }
@@ -2519,44 +2303,21 @@ pub(crate) fn handle_map<E: Equations + ?Sized>(
     }
     let factors = Cholesky::factor(symbolic.as_ref()?, &j, lambda)?;
 
-    // One column of the projector for each parameter a pull names.
-    let mut named: Vec<usize> = pulls
-        .iter()
-        .flat_map(|row| row.iter().map(|&(p, _)| p))
-        .filter(|&p| col_of[p] != usize::MAX)
-        .collect();
-    named.sort_unstable();
-    named.dedup();
-    let mut projected: HashMap<usize, Vec<f64>> = HashMap::new();
-    for &p in &named {
-        let mut rhs = vec![0.0_f64; n];
-        rhs[col_of[p]] = lambda;
-        projected.insert(p, factors.solve(&rhs));
-    }
-
-    // Each pull's row of `A = R P`. What a pull asks of the scaled
-    // coordinates is its gradient entry over the weight of the parameter,
-    // since `Δpᵢ = uᵢ / wᵢ`.
-    let mut rows: Vec<Vec<f64>> = Vec::with_capacity(pulls.len());
-    let mut norms: Vec<f64> = Vec::with_capacity(pulls.len());
-    for pull in pulls {
-        let mut a = vec![0.0_f64; n];
-        let mut norm2 = 0.0_f64;
-        for &(p, w) in pull {
-            let k = col_of[p];
-            if k == usize::MAX {
-                continue;
-            }
-            let c = w * scales[k];
-            norm2 += c * c;
-            if let Some(column) = projected.get(&p) {
-                for (entry, v) in a.iter_mut().zip(column) {
-                    *entry += c * v;
-                }
-            }
+    // The column of the projector of each pulled parameter, times what one
+    // scaled unit is in it (`Δpᵢ = uᵢ / wᵢ`): its row of `A = R P`.
+    let mut rows: Vec<Vec<f64>> = Vec::with_capacity(pulled.len());
+    let mut norms: Vec<f64> = Vec::with_capacity(pulled.len());
+    for p in pulled {
+        let mut row = vec![0.0_f64; n];
+        let mut norm = 0.0;
+        if let Ok(k) = assembly.free.binary_search(p) {
+            row[k] = lambda;
+            row = factors.solve(&row);
+            row.iter_mut().for_each(|v| *v *= scales[k]);
+            norm = scales[k];
         }
-        rows.push(a);
-        norms.push(norm2.sqrt());
+        rows.push(row);
+        norms.push(norm);
     }
     Some(HandleMap {
         rows,
