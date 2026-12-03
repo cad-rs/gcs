@@ -774,6 +774,12 @@ through them from a host's side.
 
 ### Fixed
 
+- **A mate between two features of one body takes none of its freedoms.**
+  The Jacobian of `Coincident`, `Distance`, `Angle`, `Perpendicular`,
+  `PointOnPlane` and `Lock` kept only the second body's share when both
+  ends are on the same body, so such a mate counted as holding it (a
+  distance between two of its points: five freedoms left instead of six) and
+  a solve tried to move the body to meet it.
 - **The diagnosis finds a redundancy that runs through many constraints.**
   It asked for the combination of independent rows that makes up a
   dependent one from normal equations with a Tikhonov term of `1e-10`,

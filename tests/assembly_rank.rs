@@ -275,3 +275,46 @@ fn mobility_names_the_coordinates_that_can_move() {
     let d = diagnose_assembly(&system, &solved.positions, &solved.rotations);
     assert_eq!(d.dof, 1 + 1 + 6);
 }
+
+/// A mate between two features of one body holds or does not, however the
+/// body moves: it takes none of its freedoms.
+#[test]
+fn a_mate_of_a_body_to_itself_takes_no_freedom() {
+    let (p, q) = (DVec3::new(0.4, -0.3, 0.2), DVec3::new(0.4, 0.5, 0.2));
+    let mates = [
+        ("coincident", Constraint::coincident(1, 0, p, 0, p)),
+        ("distance", Constraint::distance(1, 0, p, 0, q, 0.8)),
+        (
+            "angle",
+            Constraint::angle(1, 0, DVec3::X, 0, DVec3::Y, std::f64::consts::FRAC_PI_2),
+        ),
+        (
+            "perpendicular",
+            Constraint::perpendicular(1, 0, DVec3::X, 0, DVec3::Y),
+        ),
+        (
+            "parallel",
+            Constraint::parallel(1, 0, DVec3::X, 0, DVec3::X),
+        ),
+        (
+            "concentric",
+            Constraint::concentric(1, 0, p, DVec3::Y, 0, q, DVec3::Y),
+        ),
+        (
+            "point on plane",
+            Constraint::point_on_plane(1, 0, p, DVec3::Z, 0, q),
+        ),
+        (
+            "lock",
+            Constraint::lock(1, 0, 0, DVec3::ZERO, DQuat::IDENTITY),
+        ),
+    ];
+    for (name, mate) in mates {
+        let mut system = ConstraintSystem::with_components(1);
+        system.add_constraint(mate);
+        let rotation = DQuat::from_rotation_x(0.6) * DQuat::from_rotation_z(-1.1);
+        let d = diagnose_assembly(&system, &[DVec3::new(1.0, 2.0, 3.0)], &[rotation]);
+        assert_eq!((d.rank, d.dof), (0, 6), "{name}: {d:?}");
+        assert_eq!(d.conflicting, Vec::<usize>::new(), "{name}");
+    }
+}

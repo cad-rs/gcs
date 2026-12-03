@@ -341,6 +341,7 @@ impl ConstraintSolver {
 
         let mut row = 0usize;
         for (_, constraint) in system.active_constraints() {
+            let first_row = row;
             match constraint.kind {
                 ConstraintKind::Fixed {
                     body: c,
@@ -385,11 +386,10 @@ impl ConstraintSolver {
                     rj.r[row + 1] = diff.y;
                     rj.r[row + 2] = diff.z;
                     for k in 0..3 {
-                        // Translation
-                        for jt in 0..3 {
-                            rj.j[row + k][c1 * 6 + jt] = if jt == k { 1.0 } else { 0.0 };
-                            rj.j[row + k][c2 * 6 + jt] = if jt == k { -1.0 } else { 0.0 };
-                        }
+                        // Translation. (Added, as the rotation below is: the
+                        // two points may be on one body.)
+                        rj.j[row + k][c1 * 6 + k] += 1.0;
+                        rj.j[row + k][c2 * 6 + k] -= 1.0;
                         // Rotation columns: the solver's increment is a
                         // BODY-frame omega (quaternion right-multiply), so
                         // the perturbed world offset is
@@ -401,8 +401,8 @@ impl ConstraintSolver {
                             let axis2 = rots[c2].mul_vec3(e_axis(jw));
                             let om1 = axis1.cross(rw1);
                             let om2 = axis2.cross(rw2);
-                            rj.j[row + k][c1 * 6 + 3 + jw] = om1[k];
-                            rj.j[row + k][c2 * 6 + 3 + jw] = -om2[k];
+                            rj.j[row + k][c1 * 6 + 3 + jw] += om1[k];
+                            rj.j[row + k][c2 * 6 + 3 + jw] -= om2[k];
                         }
                     }
                     row += 3;
@@ -503,18 +503,18 @@ impl ConstraintSolver {
                         let r = row + 2 + k;
                         rj.r[r] = e.dot(off);
                         for jt in 0..3 {
-                            rj.j[r][c1 * 6 + jt] += -e[jt];
-                            rj.j[r][c2 * 6 + jt] += e[jt];
+                            rj.j[r][c1 * 6 + jt] = -e[jt];
+                            rj.j[r][c2 * 6 + jt] = e[jt];
                         }
                         for jw in 0..3 {
                             // Body 1 turns the basis vector and moves p1:
                             // δr = δe·off − e·δp1.
                             let axis1 = rots[c1].mul_vec3(e_axis(jw));
-                            rj.j[r][c1 * 6 + 3 + jw] +=
+                            rj.j[r][c1 * 6 + 3 + jw] =
                                 axis1.cross(e).dot(off) - e.dot(axis1.cross(rw1));
                             // Body 2 moves p2: δr = e·δp2.
                             let axis2 = rots[c2].mul_vec3(e_axis(jw));
-                            rj.j[r][c2 * 6 + 3 + jw] += e.dot(axis2.cross(rw2));
+                            rj.j[r][c2 * 6 + 3 + jw] = e.dot(axis2.cross(rw2));
                         }
                     }
                     row += 4;
@@ -578,10 +578,8 @@ impl ConstraintSolver {
                         let by_body1 = log_step(res, -back.mul_vec3(e_axis(jw)));
                         let by_body2 = log_step(res, rel_q.mul_vec3(e_axis(jw)));
                         for k in 0..3 {
-                            // Added, so that a lock of a body to itself sums
-                            // its two contributions.
-                            rj.j[row + 3 + k][c1 * 6 + 3 + jw] += by_body1[k];
-                            rj.j[row + 3 + k][c2 * 6 + 3 + jw] += by_body2[k];
+                            rj.j[row + 3 + k][c1 * 6 + 3 + jw] = by_body1[k];
+                            rj.j[row + 3 + k][c2 * 6 + 3 + jw] = by_body2[k];
                         }
                     }
                     for k in 0..3 {
@@ -599,6 +597,17 @@ impl ConstraintSolver {
                     }
                     row += 6;
                 }
+            }
+            // A mate of a body to itself does not change as the body moves,
+            // and what its two ends add up to is rounding, which the
+            // diagnosis would scale up to a row like any other. (Only the
+            // vector between two points that should coincide turns with it.)
+            let (first, second) = constraint.kind.bodies();
+            let turns = matches!(constraint.kind, ConstraintKind::Coincident { .. });
+            if second == Some(first) && !turns {
+                rj.j[first_row..row]
+                    .iter_mut()
+                    .for_each(|row| row.fill(0.0));
             }
         }
 
@@ -619,8 +628,7 @@ impl ConstraintSolver {
     ///
     /// δr_k = δe_k·d2 + e_k·δd2, where a vector carried by body i turns by
     /// (R_i·e_j)×v for the body-frame omega column j. The translation
-    /// columns are zero. Entries are added, so that a mate between a body
-    /// and itself sums its two contributions.
+    /// columns are zero.
     fn fill_direction_tangent_rows(
         (c1, basis): (usize, [DVec3; 2]),
         (c2, d2w): (usize, DVec3),
@@ -632,9 +640,9 @@ impl ConstraintSolver {
             rj.r[row + k] = e.dot(d2w);
             for jw in 0..3 {
                 let axis1 = rots[c1].mul_vec3(e_axis(jw));
-                rj.j[row + k][c1 * 6 + 3 + jw] += axis1.cross(e).dot(d2w);
+                rj.j[row + k][c1 * 6 + 3 + jw] = axis1.cross(e).dot(d2w);
                 let axis2 = rots[c2].mul_vec3(e_axis(jw));
-                rj.j[row + k][c2 * 6 + 3 + jw] += e.dot(axis2.cross(d2w));
+                rj.j[row + k][c2 * 6 + 3 + jw] = e.dot(axis2.cross(d2w));
             }
         }
     }
@@ -1329,14 +1337,29 @@ mod gate_tests {
             DVec3::new(0.2, -0.5, 0.4),
             DVec3::new(1.0, 1.0, 0.2),
         ));
-        // Both directions on one body: the residual cannot change, and the
-        // two contributions to each column have to cancel.
+        // Both directions on one body: the residual cannot change.
         system.add_constraint(Constraint::parallel(
             11,
             1,
             DVec3::new(0.2, 0.9, -0.4),
             1,
             DVec3::new(1.0, 0.3, 0.5),
+        ));
+
+        // So with every other mate between a body and itself, but for the
+        // vector between two of its points.
+        let (p, q) = (DVec3::new(0.4, -0.3, 0.2), DVec3::new(-0.1, 0.5, 0.7));
+        system.add_constraint(Constraint::coincident(13, 1, p, 1, q));
+        system.add_constraint(Constraint::distance(14, 1, p, 1, q, 0.9));
+        system.add_constraint(Constraint::angle(15, 1, p, 1, q, 0.8));
+        system.add_constraint(Constraint::perpendicular(16, 1, p, 1, q));
+        system.add_constraint(Constraint::point_on_plane(17, 1, p, q, 1, q));
+        system.add_constraint(Constraint::lock(
+            18,
+            1,
+            1,
+            DVec3::new(0.1, 0.2, 0.3),
+            DQuat::from_rotation_x(0.4),
         ));
 
         // A full pose asked of body 2 that it is far from: the orientation
