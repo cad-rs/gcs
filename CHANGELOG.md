@@ -777,6 +777,16 @@ through them from a host's side.
 
 ### Fixed
 
+- **An arc's end taken to the top of its circle comes back the way it went.**
+  With only its height (or its x) given, the end hardly moves along that at
+  the top, and the Newton step back down was tens of thousands of radians: it
+  landed anywhere on the circle, with an end angle that had lost half its
+  digits. One step now turns the end of an arc by at most a radian, as it
+  does a contact. Of 300 arcs driven to or near the top and back, 48 used to
+  come back to another place and 60 solves left an angle beyond 50 radians;
+  none does now. Of the 44 009 solves of the test suite, 12 take one
+  iteration more and end in the same place; the others are the same to the
+  last bit.
 - **A mate between two features of one body takes none of its freedoms.**
   The Jacobian of `Coincident`, `Distance`, `Angle`, `Perpendicular`,
   `PointOnPlane` and `Lock` kept only the second body's share when both

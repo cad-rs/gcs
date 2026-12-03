@@ -444,6 +444,52 @@ fn a_contact_taken_to_the_top_of_its_circle_comes_back_the_way_it_went() {
     }
 }
 
+/// The same of the ends of an arc, which stores their angles.
+#[test]
+fn an_arc_end_taken_to_the_top_of_its_circle_comes_back_the_way_it_went() {
+    for at_end in [false, true] {
+        for upright in [false, true] {
+            let mut sk = Sketch::new();
+            let angles = if at_end { (-2.0, 0.6) } else { (0.6, 3.5) };
+            let arc = sk.add_arc(1.0, -3.0, 2.0, angles.0, angles.1);
+            for k in [0, 1, 2, if at_end { 3 } else { 4 }] {
+                sk.fix_param(sk.entities[arc].param(k));
+            }
+            let (p1, p2, angle) = if at_end {
+                (PointRef::ArcEnd(arc), PointRef::Center(arc), 4)
+            } else {
+                (PointRef::ArcStart(arc), PointRef::Center(arc), 3)
+            };
+            let (distance, driven) = if upright {
+                let distance = 2.0 * 0.6f64.sin();
+                (distance, DistanceY { p1, p2, distance })
+            } else {
+                let distance = 2.0 * 0.6f64.cos();
+                (distance, DistanceX { p1, p2, distance })
+            };
+            let driven = sk.add_constraint(driven);
+            assert!(sk.solve().converged);
+            for path in [vec![2.0], vec![1.9, 2.0, 1.9], vec![2.0, -2.0]] {
+                for &value in path.iter().chain([&distance]) {
+                    let what = format!("at_end {at_end}, upright {upright}, {path:?} at {value}");
+                    sk.set_constraint_value(driven, value);
+                    assert!(sk.solve().converged, "{what}");
+                    let t = sk.entity_params(arc)[angle];
+                    assert!(t.abs() < 4.0, "{what}: turned to {t}");
+                }
+                let t = sk.entity_params(arc)[angle];
+                // Over the top the place with the same height, or x, on the
+                // other side is as good; a full turn on is not.
+                let mirrored = if upright { PI - 0.6 } else { -0.6 };
+                assert!(
+                    (t - 0.6).abs() < 1e-9 || (t - mirrored).abs() < 1e-9,
+                    "at_end {at_end}, upright {upright}, {path:?}: back at {t}"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn a_contact_moved_to_another_curve_is_solved_there() {
     // The entity list is public: a host may hang a contact on another

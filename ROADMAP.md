@@ -121,14 +121,6 @@ change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
   `ArcArcTangent`) that also share a point. `TangentAt` at the shared point
   is the regular form of those; the older constraints are not turned into
   it on their own, as `Tangent` is.
-- **An angle that runs away.** Where a point of an arc or a circle has only
-  a height (or an x) given and stands at the top, a Newton step back down is
-  tens of thousands of radians: an arc of radius 2 whose end is taken up to
-  a height of 2 and back to 1 ends with an end angle of −138 422 (measured
-  2026-12-03; the geometry is right, to the digits an angle that size has
-  left). A contact's angle is held to a radian a step
-  (`Equations::step_limits`) and comes back the way it went; the stored
-  angles of an arc are not, because that changes solves that work today.
 - **Hard starts.** The step control is a dogleg trust region, but the
   radius is measured in the raw parameter vector, where a length and an
   angle weigh the same, and there is no homotopy/continuation path for

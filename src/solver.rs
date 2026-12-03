@@ -33,8 +33,9 @@ pub(crate) struct SketchEquations<'a> {
     /// The [`SketchEquations::contact`] of every constraint; found the first
     /// time a tangency asks.
     contacts: OnceLock<Vec<Option<bool>>>,
-    /// The contacts a step is not to take too far ([`curve::stride`]);
-    /// found the first time a solve asks.
+    /// The contacts and the ends of arcs, which a step is not to take too far
+    /// along their curve ([`curve::stride`]); found the first time a solve
+    /// asks.
     strides: OnceLock<Vec<(usize, f64)>>,
 }
 
@@ -369,12 +370,19 @@ impl Equations for SketchEquations<'_> {
 
     fn step_limits(&self) -> &[(usize, f64)] {
         self.strides.get_or_init(|| {
-            let mut limits: Vec<(usize, f64)> = self
-                .entities
-                .iter()
-                .filter_map(|e| Some((e.param(0), curve::stride(&self.entities[e.on?]))))
-                .filter(|(_, stride)| stride.is_finite())
-                .collect();
+            let mut limits: Vec<(usize, f64)> = Vec::new();
+            for e in self.entities {
+                let curve = e.on.map_or(e, |on| &self.entities[on]);
+                let stride = curve::stride(curve);
+                let places: &[usize] = match e.kind {
+                    EntityKind::Contact => &[0],
+                    EntityKind::Arc => &[3, 4],
+                    _ => &[],
+                };
+                if stride.is_finite() {
+                    limits.extend(places.iter().map(|&k| (e.param(k), stride)));
+                }
+            }
             limits.sort_unstable_by_key(|&(param, _)| param);
             limits
         })
