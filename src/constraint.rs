@@ -237,6 +237,24 @@ pub enum Constraint {
     /// normal to the curve of `a`.
     NormalAt { a: PointRef, b: PointRef },
 
+    /// How far it is along a curve from one point of it to another equals
+    /// `length`. (1 equation)
+    ///
+    /// `from` and `to` are points on one curve, as for
+    /// [`Constraint::TangentAt`]: the length of an arc is from its `ArcStart`
+    /// to its `ArcEnd`, that of a piece of it from an end to a contact, or
+    /// between two contacts. It is measured the way the curve's parameter
+    /// grows — from start to end of a line, counter-clockwise round a circle,
+    /// an ellipse and an arc of either — so a line's is negative when `to`
+    /// comes first. Round a circle or an ellipse it is less than once round:
+    /// what is measured is the piece that is drawn, and a length of more than
+    /// there is cannot be met.
+    CurveLength {
+        from: PointRef,
+        to: PointRef,
+        length: f64,
+    },
+
     /// The angle from the tangent at `a` to the tangent at `b` equals
     /// `angle_rad`. (1 equation: `sin(angle_rad − θ)` for the angle `θ` they
     /// make, as [`Constraint::Angle`]) The points are as for
@@ -411,6 +429,9 @@ impl Constraint {
                 let a = curve::jet_at(*a, params, entities).d1;
                 let b = curve::jet_at(*b, params, entities).d1;
                 out[0] = curve::angular(a, b, s, k).0;
+            }
+            Constraint::CurveLength { from, to, length } => {
+                out[0] = curve::length(*from, *to, params, entities) - length;
             }
         }
     }
@@ -598,6 +619,9 @@ impl Constraint {
                 let (_, by_a, by_b) = curve::angular(of(a), of(b), s, k);
                 push_point(&mut out[0], by_a, &tangent_moves(a, params, entities));
                 push_point(&mut out[0], by_b, &tangent_moves(b, params, entities));
+            }
+            Constraint::CurveLength { from, to, .. } => {
+                out[0].extend(curve::length_moves(*from, *to, params, entities));
             }
         }
     }
@@ -874,6 +898,10 @@ impl Constraint {
                 (a.entity(), direction_kinds(a)),
                 (b.entity(), direction_kinds(b)),
             ],
+            Constraint::CurveLength { from, to, .. } => vec![
+                (from.entity(), direction_kinds(from)),
+                (to.entity(), direction_kinds(to)),
+            ],
         }
     }
 
@@ -886,7 +914,9 @@ impl Constraint {
             Constraint::PointDistance { distance, .. }
             | Constraint::DistanceX { distance, .. }
             | Constraint::DistanceY { distance, .. } => Some(*distance),
-            Constraint::LineLength { length, .. } => Some(*length),
+            Constraint::LineLength { length, .. } | Constraint::CurveLength { length, .. } => {
+                Some(*length)
+            }
             Constraint::Angle { angle_rad, .. } | Constraint::AngleAt { angle_rad, .. } => {
                 Some(*angle_rad)
             }
@@ -906,7 +936,9 @@ impl Constraint {
             Constraint::PointDistance { distance, .. }
             | Constraint::DistanceX { distance, .. }
             | Constraint::DistanceY { distance, .. } => *distance = value,
-            Constraint::LineLength { length, .. } => *length = value,
+            Constraint::LineLength { length, .. } | Constraint::CurveLength { length, .. } => {
+                *length = value
+            }
             Constraint::Angle { angle_rad, .. } | Constraint::AngleAt { angle_rad, .. } => {
                 *angle_rad = value
             }
@@ -954,6 +986,9 @@ impl Constraint {
                 curve::jet_at(*a, params, entities).d1,
                 curve::jet_at(*b, params, entities).d1,
             )),
+            Constraint::CurveLength { from, to, .. } => {
+                Some(curve::length(*from, *to, params, entities))
+            }
             Constraint::Radius { circle, .. } => Some(params[entities[*circle].param(2)]),
             Constraint::Diameter { circle, .. } => Some(2.0 * params[entities[*circle].param(2)]),
             _ => None,
@@ -1349,6 +1384,38 @@ mod tests {
                     a: PointRef::ArcEnd(13),
                     b: PointRef::LineEnd(4),
                     angle_rad: 0.4,
+                },
+            ),
+            (
+                "CurveLength-arc",
+                Constraint::CurveLength {
+                    from: PointRef::ArcStart(8),
+                    to: PointRef::ArcEnd(8),
+                    length: 2.0,
+                },
+            ),
+            (
+                "CurveLength-line-contact",
+                Constraint::CurveLength {
+                    from: PointRef::OnCurve(9),
+                    to: PointRef::LineEnd(3),
+                    length: 2.0,
+                },
+            ),
+            (
+                "CurveLength-ellipse-contact",
+                Constraint::CurveLength {
+                    from: PointRef::MinorEnd(12),
+                    to: PointRef::OnCurve(14),
+                    length: 2.0,
+                },
+            ),
+            (
+                "CurveLength-ellipse-arc",
+                Constraint::CurveLength {
+                    from: PointRef::OnCurve(15),
+                    to: PointRef::ArcEnd(13),
+                    length: 2.0,
                 },
             ),
         ];

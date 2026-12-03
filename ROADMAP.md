@@ -200,10 +200,9 @@ change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
 - **2D:** splines and the rest of the curves (a new kind is an arm in
   `src/curve.rs`, and every relation at a point then takes it), the foci of
   an ellipse as points (their distance from the centre is a square root that
-  has no derivative where the ellipse is a circle),
-  the length of a curve between two of its points, curvature continuity
-  (G2). A contact is not held between the ends of its curve, and is no
-  handle for a drag.
+  has no derivative where the ellipse is a circle), curvature continuity
+  (G2). An arc of exactly one whole turn has a length of zero. A contact is
+  not held between the ends of its curve, and is no handle for a drag.
 - **3D geometric (`space3d`):** torus and B-spline surface incidence, more
   plane/angle families, distance-to-surface.
 - **Rigid pose (`rigid3d`):** the host (rcad) currently models

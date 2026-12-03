@@ -1275,6 +1275,157 @@ fn push_ellipse_families(cases: &mut Vec<Case>) {
     }
 }
 
+// ── lengths along a curve ───────────────────────────────────────────────────
+
+fn arc_length(arc: usize, length: f64) -> Constraint {
+    CurveLength {
+        from: PointRef::ArcStart(arc),
+        to: PointRef::ArcEnd(arc),
+        length,
+    }
+}
+
+fn push_length_families(cases: &mut Vec<Case>) {
+    use glam::DVec2;
+    use std::f64::consts::{FRAC_PI_2, PI};
+    let mut push = |id: String, family, expect, build: Box<dyn Fn() -> Sketch>| {
+        cases.push(Case {
+            id,
+            family,
+            expect,
+            build,
+        })
+    };
+
+    // span: an arc over two held points, as long as given.
+    for degrees in [60.0, 150.0, 240.0] {
+        for j in [0.0, 0.1] {
+            let build = move || {
+                let mut sk = Sketch::new();
+                let half = 0.5 * f64::to_radians(degrees);
+                let radius = 2.0 / half.sin();
+                let arc = sk.add_arc(
+                    1.0 + j,
+                    1.0 - radius * half.cos(),
+                    radius + j,
+                    FRAC_PI_2 - half + j,
+                    FRAC_PI_2 + half,
+                );
+                sk.add_constraint(Constraint::fix_point(PointRef::ArcStart(arc), 3.0, 1.0));
+                sk.add_constraint(Constraint::fix_point(PointRef::ArcEnd(arc), -1.0, 1.0));
+                sk.add_constraint(arc_length(arc, 2.0 * half * radius));
+                sk
+            };
+            let id = format!("length-span-a{degrees}-j{}", j * 100.0);
+            push(id, "length", Expect::Solve, Box::new(build));
+        }
+    }
+
+    // fillet: between two sides that stay where they are, given by its
+    // length instead of its radius.
+    for length in [2.0, 4.0] {
+        let build = move || {
+            let mut sk = Sketch::new();
+            let r = length / FRAC_PI_2;
+            let bottom = sk.add_line(0.0, 0.0, 8.0 - r + 0.1, 0.0);
+            let side = sk.add_line(8.0, r - 0.1, 8.0, 9.0);
+            let arc = sk.add_arc(8.0 - r, r + 0.1, r, -FRAC_PI_2, 0.05);
+            sk.add_constraint(Constraint::fix_point(PointRef::LineStart(bottom), 0.0, 0.0));
+            sk.add_constraint(Constraint::fix_point(PointRef::LineEnd(side), 8.0, 9.0));
+            sk.add_constraint(Horizontal(bottom));
+            sk.add_constraint(Vertical(side));
+            for (a, b) in [
+                (PointRef::LineEnd(bottom), PointRef::ArcStart(arc)),
+                (PointRef::ArcEnd(arc), PointRef::LineStart(side)),
+            ] {
+                sk.add_constraint(Coincident(a, b));
+                sk.add_constraint(TangentAt { a, b });
+            }
+            sk.add_constraint(arc_length(arc, length));
+            sk
+        };
+        let id = format!("length-fillet-l{length}");
+        push(id, "length", Expect::Solve, Box::new(build));
+    }
+
+    // place: a point on a held curve, so far along it from its start.
+    for (name, length) in [
+        ("circle", 2.0),
+        ("circle", 5.0),
+        ("ellipse", 3.0),
+        ("ellipse", 8.0),
+    ] {
+        let build = move || {
+            let mut sk = Sketch::new();
+            let centre = DVec2::new(1.0, 2.0);
+            let (curve, start) = if name == "circle" {
+                let arc = sk.add_arc(1.0, 2.0, 4.0, 0.3, 4.0);
+                (arc, PointRef::ArcStart(arc))
+            } else {
+                let e = add_ellipse(&mut sk, (1.0, 2.0), 5.0, 3.0, 0.3);
+                (e, PointRef::MajorEnd(e))
+            };
+            sk.fix_entity(curve);
+            let at = centre + DVec2::from_angle(0.3 + length / 4.0 + 0.2) * 4.0;
+            let c = PointRef::OnCurve(sk.add_contact(curve, at));
+            let p = sk.add_point(at.x, at.y);
+            sk.add_constraint(Coincident(c, PointRef::Point(p)));
+            sk.add_constraint(CurveLength {
+                from: start,
+                to: c,
+                length,
+            });
+            sk
+        };
+        let id = format!("length-place-{name}-l{length}");
+        push(id, "length", Expect::Solve, Box::new(build));
+    }
+
+    // An arc about a held centre with its radius and length given, which
+    // turns about it; and with its sweep given as well, the same or not.
+    for k in 0..2usize {
+        let turning = move || {
+            let mut sk = Sketch::new();
+            let (radius, sweep) = (2.0 + k as f64, 1.0 + 1.1 * k as f64);
+            let arc = sk.add_arc(1.0, 2.0, radius, 0.4, 0.4 + sweep);
+            sk.add_constraint(Constraint::fix_point(PointRef::Center(arc), 1.0, 2.0));
+            sk.add_constraint(Radius {
+                circle: arc,
+                radius,
+            });
+            sk.add_constraint(arc_length(arc, radius * sweep));
+            (sk, arc, sweep)
+        };
+        push(
+            format!("under-arc-length-turns-{k}"),
+            "under",
+            Expect::Under,
+            Box::new(move || turning().0),
+        );
+        for (kind, off, expect) in [
+            ("conflict", 0.3, Expect::Conflict),
+            ("redundant", 0.0, Expect::Redundant),
+        ] {
+            let build = move || {
+                let (mut sk, arc, sweep) = turning();
+                sk.add_constraint(AngleAt {
+                    a: PointRef::ArcStart(arc),
+                    b: PointRef::ArcEnd(arc),
+                    angle_rad: sweep + off,
+                });
+                debug_assert!(sweep + off < PI);
+                sk
+            };
+            push(
+                format!("{kind}-arc-length-sweep-{k}"),
+                kind,
+                expect,
+                Box::new(build),
+            );
+        }
+    }
+}
+
 // ── the full corpus ─────────────────────────────────────────────────────────
 
 fn generate_all() -> Vec<Case> {
@@ -1282,6 +1433,7 @@ fn generate_all() -> Vec<Case> {
     push_fault_families(&mut cases);
     push_contact_families(&mut cases);
     push_ellipse_families(&mut cases);
+    push_length_families(&mut cases);
     cases
 }
 
@@ -1791,7 +1943,7 @@ fn expected_entity_status(case: &Case, sk: &Sketch) -> Vec<Option<EntityStatus>>
         // The curve is held; the contact and the point slide along it.
         return vec![Some(WellDefined), Some(UnderDefined), Some(UnderDefined)];
     }
-    if id.starts_with("under-ellipse-turns-") {
+    if id.starts_with("under-ellipse-turns-") || id.starts_with("under-arc-length-turns-") {
         return all(UnderDefined);
     }
     match case.expect {
@@ -1921,7 +2073,7 @@ fn expected_motions(case: &Case, sk: &Sketch) -> Vec<Vec<Moves>> {
         let along = u.perp() * (3.0 * cos) - u * (5.0 * sin);
         v[1] = vec![Along(along.x, along.y)];
         v[2] = vec![Along(along.x, along.y)];
-    } else if id.starts_with("under-ellipse-turns-") {
+    } else if id.starts_with("under-ellipse-turns-") || id.contains("-arc-length-") {
         v[0] = vec![About(Some((1.0, 2.0)))];
     } else if id.contains("-major-radius-distance-") {
         // Nothing but the major radius is constrained.
@@ -2063,6 +2215,9 @@ fn expected_conflict(id: &str) -> Vec<usize> {
         // The same at a contact: without the line's start being there (0),
         // again only a line of no length would do.
         vec![2, 1]
+    } else if id.starts_with("conflict-arc-length-sweep-") {
+        // Radius, length and sweep; where the centre is held does not matter.
+        vec![3, 2, 1]
     } else {
         panic!("{id}: no conflict label")
     }
@@ -2095,7 +2250,7 @@ fn conflicts_match_the_labels() {
             assert_eq!(sk.conflicts(), Vec::new(), "{}", case.id);
         }
     }
-    assert_eq!(checked, 26);
+    assert_eq!(checked, 28);
 }
 
 /// Candidate constraints on the first few points, lines and circles of a
@@ -2262,6 +2417,18 @@ fn what_if_candidates(sk: &Sketch) -> Vec<Constraint> {
     }
     for (i, &a) in directed.iter().enumerate() {
         for &b in &directed[i + 1..] {
+            let curve = |p: PointRef| sk.entities[p.entity()].on.unwrap_or(p.entity());
+            if curve(a) == curve(b) {
+                for off in [0.0, 0.3] {
+                    let length = 0.0;
+                    let c = CurveLength {
+                        from: a,
+                        to: b,
+                        length,
+                    };
+                    out.push(with(c, off));
+                }
+            }
             out.push(TangentAt { a, b });
             out.push(NormalAt { a, b });
             for off in [0.0, 0.2] {
@@ -2433,6 +2600,9 @@ fn expected_dimensions(id: &str, sk: &Sketch) -> Option<Vec<Constraint>> {
     }
     if id.starts_with("under-ellipse-turns-") {
         return Some(vec![dx(PointRef::MajorEnd(0), PointRef::Center(0))]);
+    }
+    if id.starts_with("under-arc-length-turns-") {
+        return Some(vec![dx(PointRef::ArcStart(0), PointRef::Center(0))]);
     }
     None
 }

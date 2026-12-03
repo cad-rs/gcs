@@ -2004,8 +2004,98 @@
       "expect": "redundant",
       "family": "redundant",
       "id": "redundant-major-radius-distance-2"
+    },
+    {
+      "expect": "solve",
+      "family": "length",
+      "id": "length-span-a60-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "length",
+      "id": "length-span-a60-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "length",
+      "id": "length-span-a150-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "length",
+      "id": "length-span-a150-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "length",
+      "id": "length-span-a240-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "length",
+      "id": "length-span-a240-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "length",
+      "id": "length-fillet-l2"
+    },
+    {
+      "expect": "solve",
+      "family": "length",
+      "id": "length-fillet-l4"
+    },
+    {
+      "expect": "solve",
+      "family": "length",
+      "id": "length-place-circle-l2"
+    },
+    {
+      "expect": "solve",
+      "family": "length",
+      "id": "length-place-circle-l5"
+    },
+    {
+      "expect": "solve",
+      "family": "length",
+      "id": "length-place-ellipse-l3"
+    },
+    {
+      "expect": "solve",
+      "family": "length",
+      "id": "length-place-ellipse-l8"
+    },
+    {
+      "expect": "under",
+      "family": "under",
+      "id": "under-arc-length-turns-0"
+    },
+    {
+      "expect": "conflict",
+      "family": "conflict",
+      "id": "conflict-arc-length-sweep-0"
+    },
+    {
+      "expect": "redundant",
+      "family": "redundant",
+      "id": "redundant-arc-length-sweep-0"
+    },
+    {
+      "expect": "under",
+      "family": "under",
+      "id": "under-arc-length-turns-1"
+    },
+    {
+      "expect": "conflict",
+      "family": "conflict",
+      "id": "conflict-arc-length-sweep-1"
+    },
+    {
+      "expect": "redundant",
+      "family": "redundant",
+      "id": "redundant-arc-length-sweep-1"
     }
   ],
-  "count": 401,
+  "count": 419,
   "generator": "rcad-gcs corpus v1 (fixed-seed, deterministic)"
 }

@@ -43,10 +43,10 @@ through them from a host's side.
 - **The 2D enums have new variants and `Entity` a new field.**
   `EntityKind::{Contact, Ellipse, EllipseArc}`, `PointRef::{OnCurve,
   MajorEnd, MinorEnd}`, `Constraint::{TangentAt, NormalAt, AngleAt,
-  MajorRadius, MinorRadius, EqualMajorRadius, EqualMinorRadius}`,
-  `Measure::{MajorRadius, MinorRadius, Start, End}`,
-  `SketchError::ContactWithoutCurve` and `Entity::on` (the curve of a
-  contact): an exhaustive match has arms to add, a struct literal of `Entity`
+  CurveLength, MajorRadius, MinorRadius, EqualMajorRadius,
+  EqualMinorRadius}`, `Measure::{MajorRadius, MinorRadius, Start, End}`,
+  `SketchError::{ContactWithoutCurve, DifferentCurves}` and `Entity::on` (the
+  curve of a contact): an exhaustive match has arms to add, a struct literal of `Entity`
   a field (`Entity::new` is unchanged). A sketch stored without `on` reads
   back. Every solve of a sketch without contacts and ellipses is bitwise what
   it was.
@@ -394,6 +394,16 @@ through them from a host's side.
   Added).
 ### Added
 
+- **The length of a curve between two of its points (2D).**
+  `Constraint::CurveLength { from, to, length }`, with the points of
+  `TangentAt`: an arc's length is from its `ArcStart` to its `ArcEnd`, that of
+  a piece of it from an end to a contact, or between contacts. It is measured
+  the way the curve's parameter grows, and round a circle or an ellipse it is
+  less than once round, so changing the length of an arc keeps the arc on its
+  side. An ellipse is integrated to rounding (ten-point Gauss–Legendre,
+  halved until that changes nothing), and the derivatives over the same
+  nodes. Points of two curves are reported by `validate()`
+  (`SketchError::DifferentCurves`).
 - **Ellipses and elliptical arcs (2D).** `Sketch::add_ellipse(centre,
   major_end, minor_radius)` and `add_ellipse_arc(…, start, end)`, the last
   two in the parameter STEP and the modelling kernels trim ellipses by. An

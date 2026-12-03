@@ -264,6 +264,20 @@ sk.add_constraint(Coincident(PointRef::Point(p), PointRef::OnCurve(c)));
 - `PointOnCircle`、`Tangent`、`Radius` 等仍然只收圆和弧，给它们椭圆时 `validate()` 报 `WrongEntityKind`。
 - `freedoms()` 里多了 `Measure::MajorRadius`、`MinorRadius`，椭圆弧另有 `Start`、`End`（圆弧仍是 `Sweep`）。
 
+### 3.20 曲线长度
+
+```rust
+// 整段弧
+sk.add_constraint(CurveLength { from: PointRef::ArcStart(arc), to: PointRef::ArcEnd(arc), length: 12.0 });
+// 从弧的起点到一个接触点
+sk.add_constraint(CurveLength { from: PointRef::ArcStart(arc), to: PointRef::OnCurve(c), length: 5.0 });
+```
+
+- 两点要在同一条曲线上（线端、弧端、椭圆的轴端点、接触点），否则 `validate()` 报 `DifferentCurves`。
+- 沿曲线参数增加的方向量：圆、椭圆和它们的弧是逆时针，从 `from` 到 `to`；线是从起点到终点，`to` 在前面时是负数。
+- 在圆和椭圆上量的是**不足一圈**的那一段。比周长还长的值满足不了，会报不收敛；正好一整圈的弧读成 0。
+- 它是有值的尺寸：`set_constraint_value`、`measure`、`sensitivities` 都能用。
+
 ## 4. 这一版没有动的
 
 以下已知问题仍在，迁移时不要指望它们已经解决（都在 [CATCHUP_PLAN.md](CATCHUP_PLAN.md) 里排了阶段）：

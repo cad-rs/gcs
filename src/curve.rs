@@ -27,7 +27,7 @@ use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 use glam::DVec2;
 
-use crate::entity::{Entity, EntityKind, PointRef};
+use crate::entity::{Entity, EntityId, EntityKind, PointRef, CENTRED};
 
 /// The kinds of entity that are curves.
 pub(crate) const CURVES: &[EntityKind] = &[
@@ -186,13 +186,15 @@ pub(crate) fn nearest(e: &Entity, params: &[f64], at: DVec2) -> f64 {
         EntityKind::Point | EntityKind::Contact => 0.0,
     };
     match e.kind.ends() {
-        // The turn that comes after the arc's start, give or take the
-        // tolerance `contains` has there.
-        Some(start) if contains(e, params, t) => {
-            p(start) + (t - p(start) + ENDS).rem_euclid(TAU) - ENDS
-        }
+        Some(start) if contains(e, params, t) => turn_after(p(start), t),
         _ => t,
     }
+}
+
+/// `t`, taken from the turn that comes after `start`, give or take the
+/// tolerance [`contains`] has there.
+fn turn_after(start: f64, t: f64) -> f64 {
+    start + (t - start + ENDS).rem_euclid(TAU) - ENDS
 }
 
 /// How many places along a curve [`search`] looks at before it closes in.
@@ -259,46 +261,69 @@ pub(crate) fn contains(e: &Entity, params: &[f64], t: f64) -> bool {
     }
 }
 
-/// The curve `point` is a point of by its own nature, the `t` it is at and
-/// the parameter that `t` is stored in, if it is: the ends of a line and the
-/// axis ends of an ellipse (which nothing moves along them), the ends of an
-/// arc, and a contact. `None` for a point entity and for a centre, which are
-/// on no curve, for a contact that has lost its curve, and for the end of an
-/// entity that is no arc.
-fn place<'a>(
-    point: PointRef,
-    params: &[f64],
-    entities: &'a [Entity],
-) -> Option<(&'a Entity, f64, Option<usize>)> {
+/// Where on its curve a point is.
+#[derive(Debug, Clone, Copy)]
+enum Place {
+    /// At this `t`, whatever moves: an end of a line, an axis end of an
+    /// ellipse.
+    At(f64),
+    /// At the `t` this parameter stores: an end of an arc, a contact.
+    Stored(usize),
+}
+
+impl Place {
+    fn t(self, params: &[f64]) -> f64 {
+        match self {
+            Place::At(t) => t,
+            Place::Stored(param) => params[param],
+        }
+    }
+}
+
+/// The curve `point` is a point of by its own nature, and where on it.
+/// `None` for a point entity and for a centre, which are on no curve, for a
+/// contact that has lost its curve, and for the end of an entity that is no
+/// arc.
+fn place(point: PointRef, entities: &[Entity]) -> Option<(EntityId, Place)> {
     let end = |arc: usize| Some(entities[arc].param(entities[arc].kind.ends()?));
-    let (curve, at) = match point {
-        PointRef::LineStart(line) => return Some((&entities[line], 0.0, None)),
-        PointRef::LineEnd(line) => return Some((&entities[line], 1.0, None)),
-        PointRef::MajorEnd(ellipse) => return Some((&entities[ellipse], 0.0, None)),
-        PointRef::MinorEnd(ellipse) => return Some((&entities[ellipse], FRAC_PI_2, None)),
-        PointRef::ArcStart(arc) => (arc, end(arc)?),
-        PointRef::ArcEnd(arc) => (arc, end(arc)? + 1),
-        PointRef::OnCurve(contact) => (entities[contact].on?, entities[contact].param(0)),
+    Some(match point {
+        PointRef::LineStart(line) => (line, Place::At(0.0)),
+        PointRef::LineEnd(line) => (line, Place::At(1.0)),
+        PointRef::MajorEnd(ellipse) => (ellipse, Place::At(0.0)),
+        PointRef::MinorEnd(ellipse) => (ellipse, Place::At(FRAC_PI_2)),
+        PointRef::ArcStart(arc) => (arc, Place::Stored(end(arc)?)),
+        PointRef::ArcEnd(arc) => (arc, Place::Stored(end(arc)? + 1)),
+        PointRef::OnCurve(contact) => {
+            let stored = Place::Stored(entities[contact].param(0));
+            (entities[contact].on?, stored)
+        }
         PointRef::Point(_) | PointRef::Center(_) => return None,
-    };
-    Some((&entities[curve], params[at], Some(at)))
+    })
+}
+
+/// The curve `point` is a point of, if it is of one (see [`place`]).
+pub(crate) fn curve_of(point: PointRef, entities: &[Entity]) -> Option<EntityId> {
+    place(point, entities).map(|(curve, _)| curve)
 }
 
 /// The curve of `point` at that point. Its tangent `C'` is not a unit
 /// vector: it is as long as the curve is fast, a line's length, a circle's
 /// radius. All zero for a point that is on no curve.
 pub(crate) fn jet_at(point: PointRef, params: &[f64], entities: &[Entity]) -> Jet {
-    place(point, params, entities).map_or(Jet::default(), |(curve, t, _)| jet(curve, params, t))
+    place(point, entities).map_or(Jet::default(), |(curve, at)| {
+        jet(&entities[curve], params, at.t(params))
+    })
 }
 
 /// How [`jet_at`] moves with every stored parameter it depends on: those of
 /// the curve, then the one that says where on it the point is.
 pub(crate) fn partials_at(point: PointRef, params: &[f64], entities: &[Entity]) -> Vec<Partial> {
-    let Some((curve, t, stored)) = place(point, params, entities) else {
+    let Some((curve, at)) = place(point, entities) else {
         return Vec::new();
     };
+    let (curve, t) = (&entities[curve], at.t(params));
     let mut partials = partials(curve, params, t);
-    if let Some(param) = stored {
+    if let Place::Stored(param) = at {
         let Jet { d1, d2, .. } = jet(curve, params, t);
         partials.push(Partial {
             param,
@@ -307,6 +332,123 @@ pub(crate) fn partials_at(point: PointRef, params: &[f64], entities: &[Entity]) 
         });
     }
     partials
+}
+
+/// The nodes and weights of ten-point Gauss–Legendre quadrature over
+/// `[−1, 1]`, those on one side of the middle.
+const GAUSS: [(f64, f64); 5] = [
+    (0.148_874_338_981_631_2, 0.295_524_224_714_752_9),
+    (0.433_395_394_129_247_2, 0.269_266_719_309_996_3),
+    (0.679_409_568_299_024_4, 0.219_086_362_515_982),
+    (0.865_063_366_688_984_5, 0.149_451_349_150_580_6),
+    (0.973_906_528_517_171_7, 0.066_671_344_308_688_1),
+];
+
+/// How closely two estimates of the length of a piece of a curve agree,
+/// relative to it, when it is not halved any further.
+const AGREED: f64 = 1.0e-13;
+
+/// The places between `lo` and `hi` along the curve `e`, with their weights,
+/// whose sum gives its length there to rounding. Where its speed is the same
+/// all along one will do; elsewhere a piece is halved until that changes
+/// nothing.
+fn nodes(e: &Entity, params: &[f64], lo: f64, hi: f64) -> Vec<(f64, f64)> {
+    if matches!(
+        e.kind,
+        EntityKind::Line | EntityKind::Circle | EntityKind::Arc
+    ) {
+        return vec![(0.5 * (lo + hi), hi - lo)];
+    }
+    let over = |lo: f64, hi: f64| {
+        let (middle, half) = (0.5 * (lo + hi), 0.5 * (hi - lo));
+        let nodes: Vec<(f64, f64)> = GAUSS
+            .iter()
+            .flat_map(|&(x, w)| [(middle - half * x, half * w), (middle + half * x, half * w)])
+            .collect();
+        let length = sum_speed(e, params, &nodes);
+        (nodes, length)
+    };
+    let mut out = Vec::new();
+    let mut pieces = vec![(lo, hi, over(lo, hi))];
+    while let Some((lo, hi, (_, whole))) = pieces.pop() {
+        let middle = 0.5 * (lo + hi);
+        let (left, right) = (over(lo, middle), over(middle, hi));
+        let halves = left.1 + right.1;
+        let done = (halves - whole).abs() <= AGREED * halves.abs();
+        if done || !(lo < middle && middle < hi) || !halves.is_finite() {
+            out.extend(left.0);
+            out.extend(right.0);
+        } else {
+            pieces.push((lo, middle, left));
+            pieces.push((middle, hi, right));
+        }
+    }
+    out
+}
+
+fn sum_speed(e: &Entity, params: &[f64], nodes: &[(f64, f64)]) -> f64 {
+    nodes
+        .iter()
+        .map(|&(t, w)| w * jet(e, params, t).d1.length())
+        .sum()
+}
+
+/// The piece of a curve from `from` to `to`: the curve, and the two places
+/// with the `t` each is at, the second one after the first where the curve
+/// closes on itself. `None` when they are on no curve, or not on one.
+fn piece<'a>(
+    from: PointRef,
+    to: PointRef,
+    params: &[f64],
+    entities: &'a [Entity],
+) -> Option<(&'a Entity, [(Place, f64); 2])> {
+    let ((curve, start), (other, end)) = (place(from, entities)?, place(to, entities)?);
+    if curve != other {
+        return None;
+    }
+    let e = &entities[curve];
+    let (lo, mut hi) = (start.t(params), end.t(params));
+    if CENTRED.contains(&e.kind) {
+        hi = turn_after(lo, hi);
+    }
+    Some((e, [(start, lo), (end, hi)]))
+}
+
+/// How far it is from `from` to `to` along the curve they are on, in the
+/// direction in which its parameter grows: less than once round, where it
+/// goes round. Zero when there is no such curve.
+pub(crate) fn length(from: PointRef, to: PointRef, params: &[f64], entities: &[Entity]) -> f64 {
+    piece(from, to, params, entities).map_or(0.0, |(e, [(_, lo), (_, hi)])| {
+        sum_speed(e, params, &nodes(e, params, lo, hi))
+    })
+}
+
+/// The derivatives of [`length`] over the stored parameters it depends on.
+pub(crate) fn length_moves(
+    from: PointRef,
+    to: PointRef,
+    params: &[f64],
+    entities: &[Entity],
+) -> Vec<(usize, f64)> {
+    let Some((e, [start, end])) = piece(from, to, params, entities) else {
+        return Vec::new();
+    };
+    let mut moves: Vec<(usize, f64)> = Vec::new();
+    for (t, w) in nodes(e, params, start.1, end.1) {
+        let along = jet(e, params, t).d1.normalize_or_zero();
+        for (k, of) in partials(e, params, t).into_iter().enumerate() {
+            if moves.len() == k {
+                moves.push((of.param, 0.0));
+            }
+            moves[k].1 += w * along.dot(of.d1);
+        }
+    }
+    for ((place, t), sign) in [(start, -1.0), (end, 1.0)] {
+        if let Place::Stored(param) = place {
+            moves.push((param, sign * jet(e, params, t).d1.length()));
+        }
+    }
+    moves
 }
 
 /// An angular relation between two tangents, `√(|a|·|b|)·c`, with
@@ -448,6 +590,61 @@ mod tests {
         // A whole turn contains everything.
         let (e, p) = arc(0.3, 0.3 + TAU);
         assert!((0..20).all(|i| contains(&e, &p, i as f64 * 0.37 - 3.0)));
+    }
+
+    #[test]
+    fn ten_nodes_integrate_every_power_up_to_the_nineteenth() {
+        for power in 0..20 {
+            let sum: f64 = GAUSS
+                .iter()
+                .map(|&(x, w)| w * (x.powi(power) + (-x).powi(power)))
+                .sum();
+            let want = if power % 2 == 0 {
+                2.0 / f64::from(power + 1)
+            } else {
+                0.0
+            };
+            assert!((sum - want).abs() < 1e-15, "{power}: {sum} not {want}");
+        }
+    }
+
+    /// The length of a whole ellipse by the arithmetic–geometric mean, which
+    /// has nothing in common with how it is measured here.
+    fn perimeter(a: f64, b: f64) -> f64 {
+        let (mut x, mut y) = (a, b);
+        let mut c = (a * a - b * b).abs();
+        let mut sum = 0.5 * c;
+        let mut power = 0.5;
+        while c > 1e-30 * a * a {
+            let half = 0.5 * (x - y);
+            (x, y) = (0.5 * (x + y), (x * y).sqrt());
+            c = half * half;
+            power *= 2.0;
+            sum += power * c;
+        }
+        TAU * (a.max(b).powi(2) - sum) / x
+    }
+
+    #[test]
+    fn an_ellipse_is_as_long_as_the_arithmetic_geometric_mean_has_it() {
+        for b in [3.0, 2.999, 1.0, 0.1, 1e-3, 7.0] {
+            let params = [1.0, 2.0, 1.0 + 3.0 * 0.6, 2.0 + 3.0 * 0.8, b];
+            let e = Entity::new(EntityKind::Ellipse, 0);
+            let want = perimeter(3.0, b);
+            // All of it at once, and in pieces from anywhere.
+            for cuts in [vec![0.0, TAU], vec![-1.3, 0.2, 0.21, 3.0, TAU - 1.3]] {
+                let got: f64 = cuts
+                    .windows(2)
+                    .map(|w| sum_speed(&e, &params, &nodes(&e, &params, w[0], w[1])))
+                    .sum();
+                assert!((got - want).abs() < 1e-12 * want, "{b}: {got} not {want}");
+            }
+        }
+        // Flat, it is there and back.
+        let e = Entity::new(EntityKind::Ellipse, 0);
+        let params = [0.0, 0.0, 3.0, 0.0, 0.0];
+        let flat = sum_speed(&e, &params, &nodes(&e, &params, 0.3, 0.3 + TAU));
+        assert!((flat - 12.0).abs() < 1e-11, "{flat}");
     }
 
     #[test]

@@ -586,8 +586,9 @@ impl Sketch {
 
     /// Check the model for defects that would make a solve meaningless or
     /// panic: constraints referring to entities that do not exist, were
-    /// removed, or are of the wrong kind, contacts on no curve, and values
-    /// or parameters that are not finite. Removed constraints are not
+    /// removed, or are of the wrong kind, a curve length between points of
+    /// two curves, contacts on no curve, and values or parameters that are
+    /// not finite. Removed constraints are not
     /// checked.
     pub fn validate(&self) -> Result<(), Vec<SketchError>> {
         let mut errors = Vec::new();
@@ -611,7 +612,22 @@ impl Sketch {
             if self.constraint_state(constraint) == ConstraintState::Removed {
                 continue;
             }
-            for (entity, expected) in c.references() {
+            let references = c.references();
+            let known = |(e, _): &(EntityId, _)| *e < self.entities.len();
+            if let (Constraint::CurveLength { from, to, .. }, true) =
+                (c, references.iter().all(known))
+            {
+                let on = |p: &PointRef| curve::curve_of(*p, &self.entities);
+                if let (Some(a), Some(b)) = (on(from), on(to)) {
+                    if a != b {
+                        errors.push(SketchError::DifferentCurves {
+                            constraint,
+                            curves: [a, b],
+                        });
+                    }
+                }
+            }
+            for (entity, expected) in references {
                 match self.entities.get(entity) {
                     None => errors.push(SketchError::EntityOutOfRange { constraint, entity }),
                     Some(_) if self.is_entity_removed(entity) => {

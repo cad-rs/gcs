@@ -70,6 +70,14 @@ pub enum SketchError<K: 'static = EntityKind> {
         /// Index into the parameter vector.
         index: usize,
     },
+    /// A constraint on two points of one curve, given points of two. Only
+    /// the 2D family has such a constraint (`CurveLength`).
+    DifferentCurves {
+        /// Index of the constraint.
+        constraint: usize,
+        /// The curves the two points are on.
+        curves: [usize; 2],
+    },
     /// A contact that is on no curve: the entity it names does not exist,
     /// has been removed, or is not one that has points along it. Only the
     /// 2D family has contacts.
@@ -126,6 +134,13 @@ impl<K: std::fmt::Debug> std::fmt::Display for SketchError<K> {
             SketchError::NonFiniteParameter { index } => {
                 write!(f, "parameter {index} is not finite")
             }
+            SketchError::DifferentCurves {
+                constraint,
+                curves: [a, b],
+            } => write!(
+                f,
+                "constraint {constraint} is between two points of one curve, and is given one of {a} and one of {b}"
+            ),
             SketchError::ContactWithoutCurve { contact } => write!(
                 f,
                 "contact {contact} is on no curve (a line, a circle, an ellipse or an arc)"

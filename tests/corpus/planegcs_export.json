@@ -368032,8 +368032,876 @@
       "expect": "redundant",
       "family": "redundant",
       "id": "redundant-major-radius-distance-2"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            4
+          ],
+          "x": 3.0,
+          "y": 1.0
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            5
+          ],
+          "x": -1.0,
+          "y": 1.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "arc",
+          "params": [
+            1.0,
+            -2.4641016151377557,
+            4.000000000000001,
+            1.0471975511965979,
+            2.0943951023931953
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "length",
+      "id": "length-span-a60-j0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            4
+          ],
+          "x": 3.0,
+          "y": 1.0
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            5
+          ],
+          "x": -1.0,
+          "y": 1.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "arc",
+          "params": [
+            1.1,
+            -2.4641016151377557,
+            4.1000000000000005,
+            1.147197551196598,
+            2.0943951023931953
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "length",
+      "id": "length-span-a60-j10"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            4
+          ],
+          "x": 3.0,
+          "y": 1.0
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            5
+          ],
+          "x": -1.0,
+          "y": 1.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "arc",
+          "params": [
+            1.0,
+            0.4641016151377547,
+            2.070552360820166,
+            0.26179938779914935,
+            2.879793265790644
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "length",
+      "id": "length-span-a150-j0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            4
+          ],
+          "x": 3.0,
+          "y": 1.0
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            5
+          ],
+          "x": -1.0,
+          "y": 1.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "arc",
+          "params": [
+            1.1,
+            0.4641016151377547,
+            2.170552360820166,
+            0.36179938779914933,
+            2.879793265790644
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "length",
+      "id": "length-span-a150-j10"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            4
+          ],
+          "x": 3.0,
+          "y": 1.0
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            5
+          ],
+          "x": -1.0,
+          "y": 1.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "arc",
+          "params": [
+            1.0,
+            2.154700538379251,
+            2.309401076758503,
+            -0.5235987755982987,
+            3.665191429188092
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "length",
+      "id": "length-span-a240-j0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            4
+          ],
+          "x": 3.0,
+          "y": 1.0
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            5
+          ],
+          "x": -1.0,
+          "y": 1.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "arc",
+          "params": [
+            1.1,
+            2.154700538379251,
+            2.409401076758503,
+            -0.4235987755982987,
+            3.665191429188092
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "length",
+      "id": "length-span-a240-j10"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            1
+          ],
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            1,
+            2
+          ],
+          "x": 8.0,
+          "y": 9.0
+        },
+        {
+          "kind": "Horizontal",
+          "line": 0
+        },
+        {
+          "kind": "Vertical",
+          "line": 1
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            0,
+            2
+          ],
+          "p2": [
+            2,
+            4
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "TangentAt"
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            2,
+            5
+          ],
+          "p2": [
+            1,
+            1
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "TangentAt"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            6.826760455264837,
+            0.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            8.0,
+            1.1732395447351627,
+            8.0,
+            9.0
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "arc",
+          "params": [
+            6.726760455264837,
+            1.3732395447351629,
+            1.2732395447351628,
+            -1.5707963267948966,
+            0.05
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "length",
+      "id": "length-fillet-l2"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            1
+          ],
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            1,
+            2
+          ],
+          "x": 8.0,
+          "y": 9.0
+        },
+        {
+          "kind": "Horizontal",
+          "line": 0
+        },
+        {
+          "kind": "Vertical",
+          "line": 1
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            0,
+            2
+          ],
+          "p2": [
+            2,
+            4
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "TangentAt"
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            2,
+            5
+          ],
+          "p2": [
+            1,
+            1
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "TangentAt"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            5.553520910529674,
+            0.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            8.0,
+            2.4464790894703254,
+            8.0,
+            9.0
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "arc",
+          "params": [
+            5.453520910529674,
+            2.6464790894703256,
+            2.5464790894703255,
+            -1.5707963267948966,
+            0.05
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "length",
+      "id": "length-fillet-l4"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Coincident"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "arc",
+          "params": [
+            1.0,
+            2.0,
+            4.0,
+            0.3,
+            4.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "contact",
+          "params": [
+            0.9999999999999999
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "point",
+          "params": [
+            3.161209223472559,
+            5.365883939231586
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "length",
+      "id": "length-place-circle-l2"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Coincident"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "arc",
+          "params": [
+            1.0,
+            2.0,
+            4.0,
+            0.3,
+            4.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "contact",
+          "params": [
+            1.75
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "point",
+          "params": [
+            0.28701577740203166,
+            5.935943787495748
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "length",
+      "id": "length-place-circle-l5"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Coincident"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "ellipse",
+          "params": [
+            1.0,
+            2.0,
+            5.77668244562803,
+            3.477601033306698,
+            3.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "contact",
+          "params": [
+            1.12234236054379
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "point",
+          "params": [
+            2.2612894495810747,
+            5.795938477422345
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "length",
+      "id": "length-place-ellipse-l3"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Coincident"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "ellipse",
+          "params": [
+            1.0,
+            2.0,
+            5.77668244562803,
+            3.477601033306698,
+            3.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "contact",
+          "params": [
+            2.025495951287806
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "point",
+          "params": [
+            -2.204574462187735,
+            4.393888576415826
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "length",
+      "id": "length-place-ellipse-l8"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            3
+          ],
+          "x": 1.0,
+          "y": 2.0
+        },
+        {
+          "circle": 0,
+          "kind": "Radius",
+          "value": 2.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "arc",
+          "params": [
+            1.0,
+            2.0,
+            2.0,
+            0.4,
+            1.4
+          ]
+        }
+      ],
+      "expect": "under",
+      "family": "under",
+      "id": "under-arc-length-turns-0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            3
+          ],
+          "x": 1.0,
+          "y": 2.0
+        },
+        {
+          "circle": 0,
+          "kind": "Radius",
+          "value": 2.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "AngleAt"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "arc",
+          "params": [
+            1.0,
+            2.0,
+            2.0,
+            0.4,
+            1.4
+          ]
+        }
+      ],
+      "expect": "conflict",
+      "family": "conflict",
+      "id": "conflict-arc-length-sweep-0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            3
+          ],
+          "x": 1.0,
+          "y": 2.0
+        },
+        {
+          "circle": 0,
+          "kind": "Radius",
+          "value": 2.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "AngleAt"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "arc",
+          "params": [
+            1.0,
+            2.0,
+            2.0,
+            0.4,
+            1.4
+          ]
+        }
+      ],
+      "expect": "redundant",
+      "family": "redundant",
+      "id": "redundant-arc-length-sweep-0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            3
+          ],
+          "x": 1.0,
+          "y": 2.0
+        },
+        {
+          "circle": 0,
+          "kind": "Radius",
+          "value": 3.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "arc",
+          "params": [
+            1.0,
+            2.0,
+            3.0,
+            0.4,
+            2.5
+          ]
+        }
+      ],
+      "expect": "under",
+      "family": "under",
+      "id": "under-arc-length-turns-1"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            3
+          ],
+          "x": 1.0,
+          "y": 2.0
+        },
+        {
+          "circle": 0,
+          "kind": "Radius",
+          "value": 3.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "AngleAt"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "arc",
+          "params": [
+            1.0,
+            2.0,
+            3.0,
+            0.4,
+            2.5
+          ]
+        }
+      ],
+      "expect": "conflict",
+      "family": "conflict",
+      "id": "conflict-arc-length-sweep-1"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            3
+          ],
+          "x": 1.0,
+          "y": 2.0
+        },
+        {
+          "circle": 0,
+          "kind": "Radius",
+          "value": 3.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "AngleAt"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "arc",
+          "params": [
+            1.0,
+            2.0,
+            3.0,
+            0.4,
+            2.5
+          ]
+        }
+      ],
+      "expect": "redundant",
+      "family": "redundant",
+      "id": "redundant-arc-length-sweep-1"
     }
   ],
-  "count": 401,
+  "count": 419,
   "generator": "rcad-gcs corpus planegcs export v1 (fixed-seed, deterministic)"
 }
