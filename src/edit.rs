@@ -55,7 +55,8 @@ pub enum SketchError<K: 'static = EntityKind> {
         entity: usize,
         /// The kind that entity has.
         found: K,
-        /// The kinds the reference accepts.
+        /// The kinds the reference accepts; empty where the reference itself
+        /// is of the wrong form (a centre, asked which way its curve runs).
         expected: &'static [K],
     },
     /// A constraint that carries a number which is NaN or infinite: a
@@ -100,6 +101,15 @@ impl<K: std::fmt::Debug> std::fmt::Display for SketchError<K> {
             SketchError::EntityRemoved { constraint, entity } => write!(
                 f,
                 "constraint {constraint} refers to entity {entity}, which has been removed"
+            ),
+            SketchError::WrongEntityKind {
+                constraint,
+                entity,
+                found,
+                expected: [],
+            } => write!(
+                f,
+                "constraint {constraint} asks which way a curve runs at a point of entity {entity}, a {found:?}, that is on no curve"
             ),
             SketchError::WrongEntityKind {
                 constraint,

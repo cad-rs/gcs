@@ -598,22 +598,31 @@ fn the_model_check_names_a_contact_without_a_curve_and_a_point_without_a_directi
         a: PointRef::Center(circle),
         b: PointRef::OnCurve(c),
     });
+    // The contact, but not by the reference that says it is on its curve
+    // (what `c.into()` gives): it would be met whatever the curves do.
+    let by_index = sk.add_constraint(TangentAt {
+        a: PointRef::Point(c),
+        b: PointRef::OnCurve(c),
+    });
     let errors = sk.validate().unwrap_err();
     let wrong = |constraint, entity, found| SketchError::WrongEntityKind {
         constraint,
         entity,
         found,
-        expected: &[EntityKind::Contact][..],
+        expected: &[],
     };
     assert_eq!(
         errors,
         vec![
             wrong(at_point, p, EntityKind::Point),
             wrong(at_centre, circle, EntityKind::Circle),
+            wrong(by_index, c, EntityKind::Contact),
         ]
     );
-    sk.remove_constraint(at_point);
-    sk.remove_constraint(at_centre);
+    assert!(errors[0].to_string().ends_with("that is on no curve"));
+    for constraint in [at_point, at_centre, by_index] {
+        sk.remove_constraint(constraint);
+    }
     for on in [None, Some(p), Some(c), Some(99)] {
         sk.entities[c].on = on;
         assert_eq!(

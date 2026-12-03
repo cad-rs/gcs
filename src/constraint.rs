@@ -731,11 +731,11 @@ const LINE: &[EntityKind] = &[EntityKind::Line];
 const CIRCULAR: &[EntityKind] = &[EntityKind::Circle, EntityKind::Arc];
 
 /// The kinds a point reference may point into where the direction of its
-/// curve is wanted. A point entity and a centre are on no curve, whatever
-/// entity they name: what would do in their place is a contact.
+/// curve is wanted: none for a point entity and a centre, which are on no
+/// curve whatever entity they name.
 fn direction_kinds(p: &PointRef) -> &'static [EntityKind] {
     match p {
-        PointRef::Point(_) | PointRef::Center(_) => &[EntityKind::Contact],
+        PointRef::Point(_) | PointRef::Center(_) => &[],
         _ => p.expected_kinds(),
     }
 }
