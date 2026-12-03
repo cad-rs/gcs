@@ -5,6 +5,8 @@
 //! current parameter vector, and [`Constraint::equation_count`] returns how
 //! many equations the constraint contributes.
 
+use glam::DVec2;
+
 use crate::curve;
 use crate::entity::{Entity, EntityId, EntityKind, PointRef};
 use crate::solver::SOLVER_NORM_TOL;
@@ -288,246 +290,87 @@ impl Constraint {
     /// `out` must have length == `equation_count()`.
     /// Returns `false` if the constraint references an entity of the wrong kind.
     pub fn residuals(&self, params: &[f64], entities: &[Entity], out: &mut [f64]) -> bool {
+        let at = |p: &PointRef| DVec2::from(p.point_coords(params, entities));
+        // Two parameters of an entity from `k` on: an end of a line, a centre.
+        let pair = |id: &EntityId, k: usize| pair(params, &entities[*id], k);
+        let radius = |id: &EntityId| params[entities[*id].param(2)];
+        let direction = |line: &EntityId| line_direction(params, &entities[*line]);
         match self {
-            // ── Coincident ───────────────────────────────────────────────────
-            Constraint::Coincident(p1, p2) => {
-                let (x1, y1) = p1.point_coords(params, entities);
-                let (x2, y2) = p2.point_coords(params, entities);
-                out[0] = x1 - x2;
-                out[1] = y1 - y2;
-            }
-
-            // ── Fixed ────────────────────────────────────────────────────────
+            // ── Points ───────────────────────────────────────────────────────
+            Constraint::Coincident(p1, p2) => (at(p1) - at(p2)).write_to_slice(out),
             Constraint::Fixed { point, x, y } => {
-                let (px, py) = point.point_coords(params, entities);
-                out[0] = px - x;
-                out[1] = py - y;
+                (at(point) - DVec2::new(*x, *y)).write_to_slice(out);
             }
-
-            // ── PointDistance ────────────────────────────────────────────────
             Constraint::PointDistance { p1, p2, distance } => {
-                let (x1, y1) = p1.point_coords(params, entities);
-                let (x2, y2) = p2.point_coords(params, entities);
-                let dx = x1 - x2;
-                let dy = y1 - y2;
-                // Use sqrt form for better conditioning near solution.
-                out[0] = (dx * dx + dy * dy).sqrt() - distance;
+                out[0] = (at(p1) - at(p2)).length() - distance;
+            }
+            Constraint::DistanceX { p1, p2, distance } => out[0] = at(p1).x - at(p2).x - distance,
+            Constraint::DistanceY { p1, p2, distance } => out[0] = at(p1).y - at(p2).y - distance,
+            Constraint::Midpoint { point, line } => {
+                (at(point) - (pair(line, 0) + pair(line, 2)) * 0.5).write_to_slice(out);
+            }
+            Constraint::SymmetricPoint { p1, p2, about } => {
+                (at(p1) + at(p2) - at(about) * 2.0).write_to_slice(out);
+            }
+            Constraint::Symmetric { p1, p2, line } => {
+                let (start, p1, p2) = (pair(line, 0), at(p1), at(p2));
+                let d = pair(line, 2) - start;
+                // The midpoint lies on the line, and the segment p1–p2 is
+                // perpendicular to it.
+                let (distance, ..) = line_distance((p1 + p2) * 0.5 - start, d);
+                out[0] = distance;
+                out[1] = (p2 - p1).dot(d) / d.length().max(SOLVER_NORM_TOL);
             }
 
-            // ── DistanceX ────────────────────────────────────────────────────
-            Constraint::DistanceX { p1, p2, distance } => {
-                let (x1, _) = p1.point_coords(params, entities);
-                let (x2, _) = p2.point_coords(params, entities);
-                out[0] = x1 - x2 - distance;
-            }
-
-            // ── DistanceY ────────────────────────────────────────────────────
-            Constraint::DistanceY { p1, p2, distance } => {
-                let (_, y1) = p1.point_coords(params, entities);
-                let (_, y2) = p2.point_coords(params, entities);
-                out[0] = y1 - y2 - distance;
-            }
-
-            // ── LineLength ───────────────────────────────────────────────────
+            // ── Lines ────────────────────────────────────────────────────────
             Constraint::LineLength { line, length } => {
-                let e = &entities[*line];
-                let dx = params[e.param(2)] - params[e.param(0)];
-                let dy = params[e.param(3)] - params[e.param(1)];
-                out[0] = (dx * dx + dy * dy).sqrt() - length;
+                out[0] = (pair(line, 2) - pair(line, 0)).length() - length;
             }
-
-            // ── Horizontal ───────────────────────────────────────────────────
-            Constraint::Horizontal(id) => {
-                let e = &entities[*id];
-                out[0] = params[e.param(1)] - params[e.param(3)]; // y1 - y2
-            }
-
-            // ── Vertical ─────────────────────────────────────────────────────
-            Constraint::Vertical(id) => {
-                let e = &entities[*id];
-                out[0] = params[e.param(0)] - params[e.param(2)]; // x1 - x2
-            }
-
-            // ── Line–line relations ───────────────────────────────────────────
+            Constraint::Horizontal(line) => out[0] = pair(line, 0).y - pair(line, 2).y,
+            Constraint::Vertical(line) => out[0] = pair(line, 0).x - pair(line, 2).x,
             // Stated on the unit directions and measured in the lines' own
             // length (see `angular_length`), so that each is a length
             // whatever the size of the lines.
-            Constraint::Parallel(l1, l2) => {
-                let (a, b) = (
-                    line_direction(params, &entities[*l1]),
-                    line_direction(params, &entities[*l2]),
-                );
-                // sin of the angle from l1 to l2
-                out[0] = angular_length(&a, &b) * (a.x * b.y - a.y * b.x);
+            Constraint::Parallel(l1, l2)
+            | Constraint::Perpendicular(l1, l2)
+            | Constraint::Angle { l1, l2, .. } => {
+                let (a, b) = (direction(l1), direction(l2));
+                let (s, k) = self.angular_form();
+                let c = s * a.unit.dot(b.unit) - k * a.unit.perp_dot(b.unit);
+                out[0] = angular_length(&a, &b) * c;
             }
-            Constraint::Perpendicular(l1, l2) => {
-                let (a, b) = (
-                    line_direction(params, &entities[*l1]),
-                    line_direction(params, &entities[*l2]),
-                );
-                // cos of the angle from l1 to l2
-                out[0] = angular_length(&a, &b) * (a.x * b.x + a.y * b.y);
-            }
-            Constraint::EqualLength(l1, l2) => {
-                let (a, b) = (
-                    line_direction(params, &entities[*l1]),
-                    line_direction(params, &entities[*l2]),
-                );
-                out[0] = a.length - b.length;
-            }
-            Constraint::Angle { l1, l2, angle_rad } => {
-                let (a, b) = (
-                    line_direction(params, &entities[*l1]),
-                    line_direction(params, &entities[*l2]),
-                );
-                // sin(angle − θ), θ the angle from l1 to l2:
-                // sin(angle)·cos θ − cos(angle)·sin θ
-                let dot = a.x * b.x + a.y * b.y;
-                let cross = a.x * b.y - a.y * b.x;
-                out[0] = angular_length(&a, &b) * (angle_rad.sin() * dot - angle_rad.cos() * cross);
-            }
-
-            // ── EqualRadius ───────────────────────────────────────────────────
-            Constraint::EqualRadius(c1, c2) => {
-                let e1 = &entities[*c1];
-                let e2 = &entities[*c2];
-                // radius is param[2] for both Circle and Arc
-                out[0] = params[e1.param(2)] - params[e2.param(2)];
-            }
-
-            // ── Radius ────────────────────────────────────────────────────────
-            Constraint::Radius { circle, radius } => {
-                let e = &entities[*circle];
-                out[0] = params[e.param(2)] - radius;
-            }
-
-            // ── PointOnCircle ─────────────────────────────────────────────────
-            Constraint::PointOnCircle { point, circle } => {
-                let (px, py) = point.point_coords(params, entities);
-                let ec = &entities[*circle];
-                let cx = params[ec.param(0)];
-                let cy = params[ec.param(1)];
-                let r = params[ec.param(2)];
-                let dx = px - cx;
-                let dy = py - cy;
-                out[0] = (dx * dx + dy * dy).sqrt() - r;
-            }
-
-            // ── PointOnLine ───────────────────────────────────────────────────
+            Constraint::EqualLength(l1, l2) => out[0] = direction(l1).length - direction(l2).length,
             Constraint::PointOnLine { point, line } => {
-                let (px, py) = point.point_coords(params, entities);
-                let el = &entities[*line];
-                let x1 = params[el.param(0)];
-                let y1 = params[el.param(1)];
-                let x2 = params[el.param(2)];
-                let y2 = params[el.param(3)];
-                // Normalize by line length to improve conditioning.
-                let len = ((x2 - x1).powi(2) + (y2 - y1).powi(2))
-                    .sqrt()
-                    .max(SOLVER_NORM_TOL);
-                out[0] = ((x2 - x1) * (py - y1) - (y2 - y1) * (px - x1)) / len;
+                let start = pair(line, 0);
+                out[0] = line_distance(at(point) - start, pair(line, 2) - start).0;
             }
 
-            // ── Tangent (circle–line) ─────────────────────────────────────────
+            // ── Circles ──────────────────────────────────────────────────────
+            Constraint::Radius { circle, radius: r } => out[0] = radius(circle) - r,
+            Constraint::Diameter { circle, diameter } => out[0] = radius(circle) - diameter / 2.0,
+            Constraint::EqualRadius(c1, c2) => out[0] = radius(c1) - radius(c2),
+            Constraint::Concentric(c1, c2) => (pair(c1, 0) - pair(c2, 0)).write_to_slice(out),
+            Constraint::PointOnCircle { point, circle } => {
+                out[0] = (at(point) - pair(circle, 0)).length() - radius(circle);
+            }
+            // The centre is the radius away from the line, on its right.
             Constraint::Tangent { circle, line } => {
-                let ec = &entities[*circle];
-                let el = &entities[*line];
-                let cx = params[ec.param(0)];
-                let cy = params[ec.param(1)];
-                let r = params[ec.param(2)];
-                let x1 = params[el.param(0)];
-                let y1 = params[el.param(1)];
-                let x2 = params[el.param(2)];
-                let y2 = params[el.param(3)];
-                let dx = x2 - x1;
-                let dy = y2 - y1;
-                let len = (dx * dx + dy * dy).sqrt().max(SOLVER_NORM_TOL);
-                // dist(center, line) - r = 0
-                let num = (cx - x1) * dy - (cy - y1) * dx;
-                out[0] = num / len - r;
+                let start = pair(line, 0);
+                let (left, ..) = line_distance(pair(circle, 0) - start, pair(line, 2) - start);
+                out[0] = -left - radius(circle);
             }
-
-            // ── CircleCircleTangent / ArcArcTangent ───────────────────────────
             Constraint::CircleCircleTangent { c1, c2, external }
             | Constraint::ArcArcTangent {
                 a1: c1,
                 a2: c2,
                 external,
             } => {
-                let e1 = &entities[*c1];
-                let e2 = &entities[*c2];
-                let cx1 = params[e1.param(0)];
-                let cy1 = params[e1.param(1)];
-                let r1 = params[e1.param(2)];
-                let cx2 = params[e2.param(0)];
-                let cy2 = params[e2.param(1)];
-                let r2 = params[e2.param(2)];
-                let dx = cx2 - cx1;
-                let dy = cy2 - cy1;
-                let dist = (dx * dx + dy * dy).sqrt();
-                if *external {
-                    // External tangency: dist = r1 + r2
-                    out[0] = dist - (r1 + r2);
+                let distance = (pair(c2, 0) - pair(c1, 0)).length();
+                out[0] = if *external {
+                    distance - (radius(c1) + radius(c2))
                 } else {
-                    // Internal tangency: dist = |r1 - r2|
-                    out[0] = dist - (r1 - r2).abs();
-                }
-            }
-
-            // ── Symmetric ─────────────────────────────────────────────────────
-            Constraint::Symmetric { p1, p2, line } => {
-                let (x1, y1) = p1.point_coords(params, entities);
-                let (x2, y2) = p2.point_coords(params, entities);
-                let el = &entities[*line];
-                let lx1 = params[el.param(0)];
-                let ly1 = params[el.param(1)];
-                let lx2 = params[el.param(2)];
-                let ly2 = params[el.param(3)];
-                let ldx = lx2 - lx1;
-                let ldy = ly2 - ly1;
-                let len = (ldx * ldx + ldy * ldy).sqrt().max(SOLVER_NORM_TOL);
-                // Midpoint of p1–p2
-                let mx = (x1 + x2) * 0.5;
-                let my = (y1 + y2) * 0.5;
-                // Eq 1: midpoint lies on the line (cross product = 0)
-                out[0] = ((lx2 - lx1) * (my - ly1) - (ly2 - ly1) * (mx - lx1)) / len;
-                // Eq 2: segment p1–p2 is perpendicular to line direction (dot = 0)
-                let sdx = x2 - x1;
-                let sdy = y2 - y1;
-                out[1] = (sdx * ldx + sdy * ldy) / len;
-            }
-
-            // ── SymmetricPoint ───────────────────────────────────────────────
-            Constraint::SymmetricPoint { p1, p2, about } => {
-                let (x1, y1) = p1.point_coords(params, entities);
-                let (x2, y2) = p2.point_coords(params, entities);
-                let (xa, ya) = about.point_coords(params, entities);
-                out[0] = x1 + x2 - 2.0 * xa;
-                out[1] = y1 + y2 - 2.0 * ya;
-            }
-
-            // ── Concentric ────────────────────────────────────────────────────
-            Constraint::Concentric(c1, c2) => {
-                let e1 = &entities[*c1];
-                let e2 = &entities[*c2];
-                out[0] = params[e1.param(0)] - params[e2.param(0)];
-                out[1] = params[e1.param(1)] - params[e2.param(1)];
-            }
-
-            // ── Midpoint ──────────────────────────────────────────────────────
-            Constraint::Midpoint { point, line } => {
-                let (px, py) = point.point_coords(params, entities);
-                let el = &entities[*line];
-                let mx = (params[el.param(0)] + params[el.param(2)]) * 0.5;
-                let my = (params[el.param(1)] + params[el.param(3)]) * 0.5;
-                out[0] = px - mx;
-                out[1] = py - my;
-            }
-
-            // ── Diameter ──────────────────────────────────────────────────────
-            Constraint::Diameter { circle, diameter } => {
-                let e = &entities[*circle];
-                out[0] = params[e.param(2)] - diameter / 2.0;
+                    distance - (radius(c1) - radius(c2)).abs()
+                };
             }
 
             // ── Curves at a point ─────────────────────────────────────────────
@@ -543,6 +386,8 @@ impl Constraint {
         true
     }
 
+    // ── Analytic Jacobian ────────────────────────────────────────────────────
+
     /// Analytic Jacobian of this constraint's equations — the companion of
     /// [`Constraint::residuals`], kept in lockstep with it by the generic
     /// `analytic_jacobian_matches_finite_difference` test (a variant added
@@ -553,298 +398,161 @@ impl Constraint {
     /// Rows are sparse — a constraint touches 1–8 parameters. Parameter
     /// indices held by the solver's fixed mask are filtered by the caller.
     pub fn jacobian(&self, params: &[f64], entities: &[Entity], out: &mut [Vec<(usize, f64)>]) {
-        // Push (param, derivative) entries; local shorthand for readability.
-        macro_rules! row {
-            ($r:expr, $($p:expr => $d:expr),+ $(,)?) => {{
-                $( $r.push(($p, $d)); )+
-            }};
-        }
+        let at = |p: &PointRef| DVec2::from(p.point_coords(params, entities));
+        let moves = |p: &PointRef| point_moves(p, params, entities);
+        let pair = |id: &EntityId, k: usize| pair(params, &entities[*id], k);
+        let index = |id: &EntityId, k: usize| entities[*id].param(k);
+        let direction = |line: &EntityId| line_direction(params, &entities[*line]);
         match self {
-            // ── Coincident ───────────────────────────────────────────────────
+            // ── Points ───────────────────────────────────────────────────────
             Constraint::Coincident(p1, p2) => {
-                let deps1 = point_param_deps(p1, params, entities);
-                let deps2 = point_param_deps(p2, params, entities);
-                // r0 = px1 - px2, r1 = py1 - py2
-                accumulate_point_jacobian(&mut out[0], 1.0, 0.0, &deps1);
-                accumulate_point_jacobian(&mut out[0], -1.0, 0.0, &deps2);
-                accumulate_point_jacobian(&mut out[1], 0.0, 1.0, &deps1);
-                accumulate_point_jacobian(&mut out[1], 0.0, -1.0, &deps2);
+                per_axis(out, &[(moves(p1), 1.0), (moves(p2), -1.0)]);
             }
-
-            // ── Fixed ────────────────────────────────────────────────────────
-            Constraint::Fixed { point, .. } => {
-                let deps = point_param_deps(point, params, entities);
-                // r0 = px - x, r1 = py - y
-                accumulate_point_jacobian(&mut out[0], 1.0, 0.0, &deps);
-                accumulate_point_jacobian(&mut out[1], 0.0, 1.0, &deps);
-            }
-
-            // ── PointDistance ────────────────────────────────────────────────
+            Constraint::Fixed { point, .. } => per_axis(out, &[(moves(point), 1.0)]),
             Constraint::PointDistance { p1, p2, .. } => {
-                let (x1, y1) = p1.point_coords(params, entities);
-                let (x2, y2) = p2.point_coords(params, entities);
-                let dx = x1 - x2;
-                let dy = y1 - y2;
+                let d = at(p1) - at(p2);
                 // Guarded: at a coincident pair the residual's |·| kink makes
                 // the derivative undefined; a zero gradient beats NaN
                 // poisoning the whole system.
-                let l = (dx * dx + dy * dy).sqrt().max(SOLVER_NORM_TOL);
-                let deps1 = point_param_deps(p1, params, entities);
-                let deps2 = point_param_deps(p2, params, entities);
-                accumulate_point_jacobian(&mut out[0], dx / l, dy / l, &deps1);
-                accumulate_point_jacobian(&mut out[0], -dx / l, -dy / l, &deps2);
+                let u = d / d.length().max(SOLVER_NORM_TOL);
+                push_point(&mut out[0], u, &moves(p1));
+                push_point(&mut out[0], -u, &moves(p2));
             }
-
-            // ── DistanceX / DistanceY ────────────────────────────────────────
             Constraint::DistanceX { p1, p2, .. } => {
-                let deps1 = point_param_deps(p1, params, entities);
-                let deps2 = point_param_deps(p2, params, entities);
-                // r0 = px1 - px2 - distance
-                accumulate_point_jacobian(&mut out[0], 1.0, 0.0, &deps1);
-                accumulate_point_jacobian(&mut out[0], -1.0, 0.0, &deps2);
+                push_point(&mut out[0], DVec2::X, &moves(p1));
+                push_point(&mut out[0], -DVec2::X, &moves(p2));
             }
             Constraint::DistanceY { p1, p2, .. } => {
-                let deps1 = point_param_deps(p1, params, entities);
-                let deps2 = point_param_deps(p2, params, entities);
-                // r0 = py1 - py2 - distance
-                accumulate_point_jacobian(&mut out[0], 0.0, 1.0, &deps1);
-                accumulate_point_jacobian(&mut out[0], 0.0, -1.0, &deps2);
+                push_point(&mut out[0], DVec2::Y, &moves(p1));
+                push_point(&mut out[0], -DVec2::Y, &moves(p2));
+            }
+            Constraint::Midpoint { point, line } => {
+                per_axis(out, &[(moves(point), 1.0)]);
+                for (axis, row) in out.iter_mut().enumerate() {
+                    row.extend([(index(line, axis), -0.5), (index(line, 2 + axis), -0.5)]);
+                }
+            }
+            Constraint::SymmetricPoint { p1, p2, about } => per_axis(
+                out,
+                &[(moves(p1), 1.0), (moves(p2), 1.0), (moves(about), -2.0)],
+            ),
+            Constraint::Symmetric { p1, p2, line } => {
+                let (moves1, moves2) = (moves(p1), moves(p2));
+                let (start, p1, p2) = (pair(line, 0), at(p1), at(p2));
+                let d = pair(line, 2) - start;
+                let l = d.length().max(SOLVER_NORM_TOL);
+                // The midpoint on the line: each point moves it by half.
+                let mid = (p1 + p2) * 0.5;
+                let (distance, by_mid, _, by_end) = line_distance(mid - start, d);
+                push_point(&mut out[0], by_mid * 0.5, &moves1);
+                push_point(&mut out[0], by_mid * 0.5, &moves2);
+                let by_start = DVec2::new(d.y - mid.y + start.y, mid.x - start.x - d.x);
+                push(
+                    &mut out[0],
+                    index(line, 0),
+                    by_start / l + d * distance / (l * l),
+                );
+                push(&mut out[0], index(line, 2), by_end);
+                // The segment p1–p2 perpendicular to it: r = s·d / |d|.
+                let s = p2 - p1;
+                let by_d = s / l - d * (s.dot(d) / l) / (l * l);
+                push_point(&mut out[1], -d / l, &moves1);
+                push_point(&mut out[1], d / l, &moves2);
+                push(&mut out[1], index(line, 0), -by_d);
+                push(&mut out[1], index(line, 2), by_d);
             }
 
-            // ── LineLength ───────────────────────────────────────────────────
+            // ── Lines ────────────────────────────────────────────────────────
+            // Each end moves the length along the line. A line of zero
+            // length has no direction and so no gradient.
             Constraint::LineLength { line, .. } => {
-                let e = &entities[*line];
-                let (p0, p1, p2, p3) = (e.param(0), e.param(1), e.param(2), e.param(3));
-                // Each end moves the length along the line. A line of zero
-                // length has no direction and so no gradient.
-                let u = line_direction(params, e);
-                row!(out[0], p0 => -u.x, p1 => -u.y, p2 => u.x, p3 => u.y);
-            }
-
-            // ── Horizontal / Vertical ────────────────────────────────────────
-            Constraint::Horizontal(id) => {
-                let e = &entities[*id];
-                row!(out[0], e.param(1) => 1.0, e.param(3) => -1.0);
-            }
-            Constraint::Vertical(id) => {
-                let e = &entities[*id];
-                row!(out[0], e.param(0) => 1.0, e.param(2) => -1.0);
-            }
-
-            // ── Line–line relations ───────────────────────────────────────────
-            // Each residual is `m·c`, `c` bilinear in the two unit directions
-            // `a`, `b` and `m` their `angular_length`; given `∂c/∂a` and
-            // `∂c/∂b` the entries are `direction_row`'s.
-            Constraint::Parallel(l1, l2) => {
-                let (e1, e2) = (&entities[*l1], &entities[*l2]);
-                let (a, b) = (line_direction(params, e1), line_direction(params, e2));
-                // c = a.x·b.y − a.y·b.x
-                let (c, m) = (a.x * b.y - a.y * b.x, angular_length(&a, &b));
-                direction_row(&mut out[0], e1, &a, (b.y, -b.x), c, m);
-                direction_row(&mut out[0], e2, &b, (-a.y, a.x), c, m);
-            }
-            Constraint::Perpendicular(l1, l2) => {
-                let (e1, e2) = (&entities[*l1], &entities[*l2]);
-                let (a, b) = (line_direction(params, e1), line_direction(params, e2));
-                // c = a·b
-                let (c, m) = (a.x * b.x + a.y * b.y, angular_length(&a, &b));
-                direction_row(&mut out[0], e1, &a, (b.x, b.y), c, m);
-                direction_row(&mut out[0], e2, &b, (a.x, a.y), c, m);
+                let u = direction(line).unit;
+                push(&mut out[0], index(line, 0), -u);
+                push(&mut out[0], index(line, 2), u);
             }
             Constraint::EqualLength(l1, l2) => {
-                let (e1, e2) = (&entities[*l1], &entities[*l2]);
-                let (a, b) = (line_direction(params, e1), line_direction(params, e2));
-                // r = |d1| − |d2|: each end moves its length along the line.
-                row!(out[0],
-                    e1.param(0) => -a.x, e1.param(2) => a.x,
-                    e1.param(1) => -a.y, e1.param(3) => a.y,
-                    e2.param(0) => b.x,  e2.param(2) => -b.x,
-                    e2.param(1) => b.y,  e2.param(3) => -b.y,
-                );
+                let (a, b) = (direction(l1).unit, direction(l2).unit);
+                push(&mut out[0], index(l1, 0), -a);
+                push(&mut out[0], index(l1, 2), a);
+                push(&mut out[0], index(l2, 0), b);
+                push(&mut out[0], index(l2, 2), -b);
             }
-            Constraint::Angle { l1, l2, angle_rad } => {
-                let (e1, e2) = (&entities[*l1], &entities[*l2]);
-                let (a, b) = (line_direction(params, e1), line_direction(params, e2));
-                // c = sin·(a·b) − cos·(a×b)
-                let (sin, cos) = (angle_rad.sin(), angle_rad.cos());
-                let c = sin * (a.x * b.x + a.y * b.y) - cos * (a.x * b.y - a.y * b.x);
+            Constraint::Horizontal(line) => {
+                out[0].extend([(index(line, 1), 1.0), (index(line, 3), -1.0)]);
+            }
+            Constraint::Vertical(line) => {
+                out[0].extend([(index(line, 0), 1.0), (index(line, 2), -1.0)]);
+            }
+            // The residual is `m·c`, with `c = s·(a·b) − k·(a×b)` bilinear in
+            // the unit directions and `m` their `angular_length`.
+            Constraint::Parallel(l1, l2)
+            | Constraint::Perpendicular(l1, l2)
+            | Constraint::Angle { l1, l2, .. } => {
+                let (a, b) = (direction(l1), direction(l2));
+                let (s, k) = self.angular_form();
+                let c = s * a.unit.dot(b.unit) - k * a.unit.perp_dot(b.unit);
                 let m = angular_length(&a, &b);
-                let ga = (sin * b.x - cos * b.y, sin * b.y + cos * b.x);
-                let gb = (sin * a.x + cos * a.y, sin * a.y - cos * a.x);
-                direction_row(&mut out[0], e1, &a, ga, c, m);
-                direction_row(&mut out[0], e2, &b, gb, c, m);
+                // ∂(a×b)/∂a = −b⊥, ∂(a×b)/∂b = a⊥.
+                let by_a = b.unit * s + b.unit.perp() * k;
+                let by_b = a.unit * s - a.unit.perp() * k;
+                push_direction(&mut out[0], index(l1, 0), &a, by_a, c, m);
+                push_direction(&mut out[0], index(l2, 0), &b, by_b, c, m);
             }
-
-            // ── EqualRadius / Radius / Diameter ───────────────────────────────
-            Constraint::EqualRadius(c1, c2) => {
-                let e1 = &entities[*c1];
-                let e2 = &entities[*c2];
-                row!(out[0], e1.param(2) => 1.0, e2.param(2) => -1.0);
-            }
-            Constraint::Radius { circle, .. } | Constraint::Diameter { circle, .. } => {
-                let e = &entities[*circle];
-                row!(out[0], e.param(2) => 1.0);
-            }
-
-            // ── PointOnCircle ─────────────────────────────────────────────────
-            Constraint::PointOnCircle { point, circle } => {
-                let (px, py) = point.point_coords(params, entities);
-                let ec = &entities[*circle];
-                let (cx, cy, cr) = (ec.param(0), ec.param(1), ec.param(2));
-                let dx = px - params[cx];
-                let dy = py - params[cy];
-                let l = (dx * dx + dy * dy).sqrt().max(SOLVER_NORM_TOL);
-                let deps = point_param_deps(point, params, entities);
-                accumulate_point_jacobian(&mut out[0], dx / l, dy / l, &deps);
-                row!(out[0], cx => -dx / l, cy => -dy / l, cr => -1.0);
-            }
-
-            // ── PointOnLine ───────────────────────────────────────────────────
             Constraint::PointOnLine { point, line } => {
-                let (px, py) = point.point_coords(params, entities);
-                let el = &entities[*line];
-                let (lx1, ly1, lx2, ly2) = (el.param(0), el.param(1), el.param(2), el.param(3));
-                let a = params[lx2] - params[lx1];
-                let b = params[ly2] - params[ly1];
-                let ux = px - params[lx1];
-                let uy = py - params[ly1];
-                // r = (A·uy − B·ux)/L; ∂r/∂q = (∂N/∂q)/L − r·(∂L/∂q)/L
-                let l = (a * a + b * b).sqrt().max(SOLVER_NORM_TOL);
-                let n = a * uy - b * ux;
-                let big_r = n / l;
-                let deps = point_param_deps(point, params, entities);
-                accumulate_point_jacobian(&mut out[0], -b / l, a / l, &deps);
-                row!(out[0],
-                    lx1 => (b - uy) / l + big_r * a / (l * l),
-                    ly1 => (ux - a) / l + big_r * b / (l * l),
-                    lx2 => uy / l - big_r * a / (l * l),
-                    ly2 => -ux / l - big_r * b / (l * l),
-                );
+                let start = pair(line, 0);
+                let (_, by_point, by_start, by_end) =
+                    line_distance(at(point) - start, pair(line, 2) - start);
+                push_point(&mut out[0], by_point, &moves(point));
+                push(&mut out[0], index(line, 0), by_start);
+                push(&mut out[0], index(line, 2), by_end);
             }
 
-            // ── Tangent (circle–line) ─────────────────────────────────────────
+            // ── Circles ──────────────────────────────────────────────────────
+            Constraint::Radius { circle, .. } | Constraint::Diameter { circle, .. } => {
+                out[0].push((index(circle, 2), 1.0));
+            }
+            Constraint::EqualRadius(c1, c2) => {
+                out[0].extend([(index(c1, 2), 1.0), (index(c2, 2), -1.0)]);
+            }
+            Constraint::Concentric(c1, c2) => {
+                for (axis, row) in out.iter_mut().enumerate() {
+                    row.extend([(index(c1, axis), 1.0), (index(c2, axis), -1.0)]);
+                }
+            }
+            Constraint::PointOnCircle { point, circle } => {
+                let d = at(point) - pair(circle, 0);
+                let u = d / d.length().max(SOLVER_NORM_TOL);
+                push_point(&mut out[0], u, &moves(point));
+                push(&mut out[0], index(circle, 0), -u);
+                out[0].push((index(circle, 2), -1.0));
+            }
             Constraint::Tangent { circle, line } => {
-                let ec = &entities[*circle];
-                let el = &entities[*line];
-                let (cx, cy, cr) = (ec.param(0), ec.param(1), ec.param(2));
-                let (lx1, ly1, lx2, ly2) = (el.param(0), el.param(1), el.param(2), el.param(3));
-                let a = params[lx2] - params[lx1];
-                let b = params[ly2] - params[ly1];
-                let ux = params[cx] - params[lx1];
-                let uy = params[cy] - params[ly1];
-                // r = (ux·B − uy·A)/L − rc; big_r = N/L
-                // ∂N/∂ly1 = A − ux (B depends on ly1!), ∂L/∂ly1 = −B/L
-                let l = (a * a + b * b).sqrt().max(SOLVER_NORM_TOL);
-                let n = ux * b - uy * a;
-                let big_r = n / l;
-                row!(out[0],
-                    cr => -1.0,
-                    cx => b / l,
-                    cy => -a / l,
-                    lx1 => (uy - b) / l + big_r * a / (l * l),
-                    ly1 => (a - ux) / l + big_r * b / (l * l),
-                    lx2 => -uy / l - big_r * a / (l * l),
-                    ly2 => ux / l - big_r * b / (l * l),
-                );
+                let start = pair(line, 0);
+                let (_, by_centre, by_start, by_end) =
+                    line_distance(pair(circle, 0) - start, pair(line, 2) - start);
+                out[0].push((index(circle, 2), -1.0));
+                push(&mut out[0], index(circle, 0), -by_centre);
+                push(&mut out[0], index(line, 0), -by_start);
+                push(&mut out[0], index(line, 2), -by_end);
             }
-
-            // ── CircleCircleTangent / ArcArcTangent ───────────────────────────
             Constraint::CircleCircleTangent { c1, c2, external }
             | Constraint::ArcArcTangent {
                 a1: c1,
                 a2: c2,
                 external,
             } => {
-                let (e1, e2) = (&entities[*c1], &entities[*c2]);
-                let (cx1, cy1, r1i) = (e1.param(0), e1.param(1), e1.param(2));
-                let (cx2, cy2, r2i) = (e2.param(0), e2.param(1), e2.param(2));
-                let dx = params[cx2] - params[cx1];
-                let dy = params[cy2] - params[cy1];
-                let d = (dx * dx + dy * dy).sqrt().max(SOLVER_NORM_TOL);
+                let d = pair(c2, 0) - pair(c1, 0);
+                let u = d / d.length().max(SOLVER_NORM_TOL);
                 // ∂/∂r₁ and ∂/∂r₂ of −(r₁ + r₂), of −|r₁ − r₂|.
                 let (by_r1, by_r2) = if *external {
                     (-1.0, -1.0)
                 } else {
-                    let s = (params[r1i] - params[r2i]).signum();
+                    let s = (params[index(c1, 2)] - params[index(c2, 2)]).signum();
                     (-s, s)
                 };
-                row!(out[0],
-                    cx1 => -dx / d, cy1 => -dy / d,
-                    cx2 => dx / d, cy2 => dy / d,
-                    r1i => by_r1, r2i => by_r2,
-                );
-            }
-
-            // ── Symmetric ─────────────────────────────────────────────────────
-            Constraint::Symmetric { p1, p2, line } => {
-                let (x1, y1) = p1.point_coords(params, entities);
-                let (x2, y2) = p2.point_coords(params, entities);
-                let el = &entities[*line];
-                let (lx1, ly1, lx2, ly2) = (el.param(0), el.param(1), el.param(2), el.param(3));
-                let a = params[lx2] - params[lx1];
-                let b = params[ly2] - params[ly1];
-                let mx = (x1 + x2) * 0.5;
-                let my = (y1 + y2) * 0.5;
-                let sdx = x2 - x1;
-                let sdy = y2 - y1;
-                let l = (a * a + b * b).sqrt().max(SOLVER_NORM_TOL);
-                let deps1 = point_param_deps(p1, params, entities);
-                let deps2 = point_param_deps(p2, params, entities);
-                // Eq 0: r0 = (A·(my − ly1) − B·(mx − lx1))/L
-                let big_r0 = (a * (my - params[ly1]) - b * (mx - params[lx1])) / l;
-                // Point derivatives for eq 0: dr0/dpx1 = -b/(2L), dr0/dpy1 = a/(2L)
-                accumulate_point_jacobian(&mut out[0], -b / (2.0 * l), a / (2.0 * l), &deps1);
-                accumulate_point_jacobian(&mut out[0], -b / (2.0 * l), a / (2.0 * l), &deps2);
-                row!(out[0],
-                    lx1 => (b - my + params[ly1]) / l + big_r0 * a / (l * l),
-                    ly1 => (mx - params[lx1] - a) / l + big_r0 * b / (l * l),
-                    lx2 => (my - params[ly1]) / l - big_r0 * a / (l * l),
-                    ly2 => (params[lx1] - mx) / l - big_r0 * b / (l * l),
-                );
-                // Eq 1: r1 = (sdx·A + sdy·B)/L
-                let big_r1 = (sdx * a + sdy * b) / l;
-                // Point derivatives for eq 1: dr1/dpx1 = -a/L, dr1/dpy1 = -b/L
-                accumulate_point_jacobian(&mut out[1], -a / l, -b / l, &deps1);
-                accumulate_point_jacobian(&mut out[1], a / l, b / l, &deps2);
-                row!(out[1],
-                    lx1 => -sdx / l + big_r1 * a / (l * l),
-                    ly1 => -sdy / l + big_r1 * b / (l * l),
-                    lx2 => sdx / l - big_r1 * a / (l * l),
-                    ly2 => sdy / l - big_r1 * b / (l * l),
-                );
-            }
-
-            // ── SymmetricPoint ────────────────────────────────────────────────
-            Constraint::SymmetricPoint { p1, p2, about } => {
-                let deps1 = point_param_deps(p1, params, entities);
-                let deps2 = point_param_deps(p2, params, entities);
-                let deps_about = point_param_deps(about, params, entities);
-                // r0 = px1 + px2 - 2*pxa, r1 = py1 + py2 - 2*pya
-                accumulate_point_jacobian(&mut out[0], 1.0, 0.0, &deps1);
-                accumulate_point_jacobian(&mut out[0], 1.0, 0.0, &deps2);
-                accumulate_point_jacobian(&mut out[0], -2.0, 0.0, &deps_about);
-                accumulate_point_jacobian(&mut out[1], 0.0, 1.0, &deps1);
-                accumulate_point_jacobian(&mut out[1], 0.0, 1.0, &deps2);
-                accumulate_point_jacobian(&mut out[1], 0.0, -2.0, &deps_about);
-            }
-
-            // ── Concentric ────────────────────────────────────────────────────
-            Constraint::Concentric(c1, c2) => {
-                let e1 = &entities[*c1];
-                let e2 = &entities[*c2];
-                row!(out[0], e1.param(0) => 1.0, e2.param(0) => -1.0);
-                row!(out[1], e1.param(1) => 1.0, e2.param(1) => -1.0);
-            }
-
-            // ── Midpoint ──────────────────────────────────────────────────────
-            Constraint::Midpoint { point, line } => {
-                let deps = point_param_deps(point, params, entities);
-                let el = &entities[*line];
-                // r0 = px - mx, r1 = py - my
-                accumulate_point_jacobian(&mut out[0], 1.0, 0.0, &deps);
-                accumulate_point_jacobian(&mut out[1], 0.0, 1.0, &deps);
-                row!(out[0], el.param(0) => -0.5, el.param(2) => -0.5);
-                row!(out[1], el.param(1) => -0.5, el.param(3) => -0.5);
+                push(&mut out[0], index(c1, 0), -u);
+                push(&mut out[0], index(c2, 0), u);
+                out[0].extend([(index(c1, 2), by_r1), (index(c2, 2), by_r2)]);
             }
 
             // ── Curves at a point ─────────────────────────────────────────────
@@ -852,24 +560,25 @@ impl Constraint {
             | Constraint::NormalAt { a, b }
             | Constraint::AngleAt { a, b, .. } => {
                 let (s, k) = self.angular_form();
-                let deps_a = tangent_param_deps(a, params, entities);
-                let deps_b = tangent_param_deps(b, params, entities);
-                let a = curve::jet_at(*a, params, entities).d1;
-                let b = curve::jet_at(*b, params, entities).d1;
-                let (_, by_a, by_b) = curve::angular(a, b, s, k);
-                accumulate_point_jacobian(&mut out[0], by_a.x, by_a.y, &deps_a);
-                accumulate_point_jacobian(&mut out[0], by_b.x, by_b.y, &deps_b);
+                let of = |p: &PointRef| curve::jet_at(*p, params, entities).d1;
+                let (_, by_a, by_b) = curve::angular(of(a), of(b), s, k);
+                push_point(&mut out[0], by_a, &tangent_moves(a, params, entities));
+                push_point(&mut out[0], by_b, &tangent_moves(b, params, entities));
             }
         }
     }
 
-    /// Which angular relation a `TangentAt`, `NormalAt` or `AngleAt` is:
-    /// the coefficients of `curve::angular`.
+    /// Which relation between two directions an angular constraint asks for:
+    /// the `(s, k)` with which `s·cos θ − k·sin θ`, for the angle `θ` from
+    /// the first to the second, is the sine of it, its cosine or
+    /// `sin(angle − θ)`.
     fn angular_form(&self) -> (f64, f64) {
         match self {
-            Constraint::NormalAt { .. } => (1.0, 0.0),
-            Constraint::AngleAt { angle_rad, .. } => angle_rad.sin_cos(),
-            // The sine of the angle between the tangents.
+            Constraint::Perpendicular(..) | Constraint::NormalAt { .. } => (1.0, 0.0),
+            Constraint::Angle { angle_rad, .. } | Constraint::AngleAt { angle_rad, .. } => {
+                angle_rad.sin_cos()
+            }
+            // Parallel, tangent.
             _ => (0.0, -1.0),
         }
     }
@@ -883,42 +592,38 @@ impl From<EntityId> for PointRef {
     }
 }
 
-/// The parameters a point depends on, each with how the point moves with
-/// it: `(param_idx, dpx/dparam, dpy/dparam)`. For a stored point they are
-/// its own two coordinates; a derived one (an arc's endpoint, a contact)
-/// moves with its curve and along it.
-fn point_param_deps(
-    pref: &PointRef,
-    params: &[f64],
-    entities: &[Entity],
-) -> Vec<(usize, f64, f64)> {
-    match pref.stored(entities) {
-        Some((x, y)) => vec![(x, 1.0, 0.0), (y, 0.0, 1.0)],
-        None => curve::partials_at(*pref, params, entities)
+/// The two parameters of `e` from `k` on.
+fn pair(params: &[f64], e: &Entity, k: usize) -> DVec2 {
+    DVec2::new(params[e.param(k)], params[e.param(k + 1)])
+}
+
+/// The parameters a point depends on, each with how the point moves with it.
+/// For a stored point they are its own two coordinates; a derived one (an
+/// arc's endpoint, a contact) moves with its curve and along it.
+fn point_moves(p: &PointRef, params: &[f64], entities: &[Entity]) -> Vec<(usize, DVec2)> {
+    match p.stored(entities) {
+        Some((x, y)) => vec![(x, DVec2::X), (y, DVec2::Y)],
+        None => curve::partials_at(*p, params, entities)
             .into_iter()
-            .map(|d| (d.param, d.point.x, d.point.y))
+            .map(|d| (d.param, d.point))
             .collect(),
     }
 }
 
 /// The parameters the tangent of a point's curve depends on there, as
-/// [`point_param_deps`].
-fn tangent_param_deps(
-    pref: &PointRef,
-    params: &[f64],
-    entities: &[Entity],
-) -> Vec<(usize, f64, f64)> {
-    curve::partials_at(*pref, params, entities)
+/// [`point_moves`].
+fn tangent_moves(p: &PointRef, params: &[f64], entities: &[Entity]) -> Vec<(usize, DVec2)> {
+    curve::partials_at(*p, params, entities)
         .into_iter()
-        .map(|d| (d.param, d.d1.x, d.d1.y))
+        .map(|d| (d.param, d.d1))
         .collect()
 }
 
 /// The direction of a Line entity: its unit vector, its length and the
 /// reciprocal of that.
+#[derive(Default)]
 struct Direction {
-    x: f64,
-    y: f64,
+    unit: DVec2,
     length: f64,
     /// `1 / length`, or zero for a line of zero length.
     inverse: f64,
@@ -929,82 +634,95 @@ struct Direction {
 /// relations it takes part in unmet and still (rather than NaN) until
 /// something else gives it a length.
 fn line_direction(params: &[f64], e: &Entity) -> Direction {
-    let dx = params[e.param(2)] - params[e.param(0)];
-    let dy = params[e.param(3)] - params[e.param(1)];
+    let d = pair(params, e, 2) - pair(params, e, 0);
     // `hypot` rather than a sum of squares: no underflow on tiny lines.
-    let length = dx.hypot(dy);
+    let length = d.x.hypot(d.y);
     if length > 0.0 {
         let inverse = 1.0 / length;
         Direction {
-            x: dx * inverse,
-            y: dy * inverse,
+            unit: d * inverse,
             length,
             inverse,
         }
     } else {
-        Direction {
-            x: 0.0,
-            y: 0.0,
-            length: 0.0,
-            inverse: 0.0,
-        }
+        Direction::default()
     }
 }
 
 /// The length an angular relation between lines `a` and `b` is measured
 /// in: the geometric mean of their lengths. A relation `c(a, b)` on the
 /// unit directions is a pure number; stated as `√(|a|·|b|)·c` it is a
-/// length, like every other 2D equation, so that one tolerance and one
-/// regularisation suit them all at any size. (A product of the two lengths
-/// instead would be an area, and would fall under the tolerance on small
-/// geometry long before the relation held.)
+/// length, like every other 2D equation, so that one tolerance suits them
+/// all at any size. (A product of the two lengths instead would be an area,
+/// and would fall under the tolerance on small geometry long before the
+/// relation held.)
 fn angular_length(a: &Direction, b: &Direction) -> f64 {
     // Two roots rather than the root of the product: no underflow.
     a.length.sqrt() * b.length.sqrt()
 }
 
-/// The entries for line `e` of a residual `m·c`, where `c` depends on the
-/// line through its unit direction `u` with `g = ∂c/∂u` and is bilinear in
-/// the directions (so `g·u = c`), and `m` is the [`angular_length`].
+/// How far a point at `u` from the start of a line along `d` is from the
+/// line, positive on its left, and the gradients of that over the point, the
+/// line's start and its end.
+fn line_distance(u: DVec2, d: DVec2) -> (f64, DVec2, DVec2, DVec2) {
+    let l = d.length().max(SOLVER_NORM_TOL);
+    let distance = d.perp_dot(u) / l;
+    let by_length = d * distance / (l * l);
+    (
+        distance,
+        d.perp() / l,
+        -(d - u).perp() / l + by_length,
+        -u.perp() / l - by_length,
+    )
+}
+
+/// Adds the entries of the two parameters from `first` on.
+fn push(row: &mut Vec<(usize, f64)>, first: usize, by: DVec2) {
+    row.extend([(first, by.x), (first + 1, by.y)]);
+}
+
+/// Adds the entries of a line, stored from `first` on, of a residual `m·c`,
+/// where `c` depends on the line through its unit direction `u` with
+/// `g = ∂c/∂u` and is bilinear in the directions (so `g·u = c`), and `m` is
+/// the [`angular_length`].
 ///
 /// Moving the end of the line by `δ` turns `u` by `(I − u·uᵀ)·δ / length`
 /// and stretches `m` by `½·m·(u·δ) / length`, so the derivative with
 /// respect to the end is `m·(g − ½·c·u) / length`. The start moves it the
 /// other way.
-fn direction_row(
+fn push_direction(
     row: &mut Vec<(usize, f64)>,
-    e: &Entity,
+    first: usize,
     u: &Direction,
-    g: (f64, f64),
+    g: DVec2,
     c: f64,
     m: f64,
 ) {
-    let dx = m * (g.0 - 0.5 * c * u.x) * u.inverse;
-    let dy = m * (g.1 - 0.5 * c * u.y) * u.inverse;
-    row.extend([
-        (e.param(0), -dx),
-        (e.param(1), -dy),
-        (e.param(2), dx),
-        (e.param(3), dy),
-    ]);
+    let by_end = (g - u.unit * (0.5 * c)) * m * u.inverse;
+    push(row, first, -by_end);
+    push(row, first + 2, by_end);
 }
 
-/// Accumulate Jacobian entries for a point using the chain rule.
-/// Given the point derivatives (dr/dpx, dr/dpy) and the parameter dependencies
-/// from `point_param_deps`, accumulate the total derivative dr/dparam into `row`.
-fn accumulate_point_jacobian(
-    row: &mut Vec<(usize, f64)>,
-    dr_dpx: f64,
-    dr_dpy: f64,
-    deps: &[(usize, f64, f64)],
-) {
-    for &(pidx, dpx, dpy) in deps {
-        let deriv = dr_dpx * dpx + dr_dpy * dpy;
-        // Merge with existing entry for the same parameter
-        if let Some(entry) = row.iter_mut().find(|(p, _)| *p == pidx) {
-            entry.1 += deriv;
+/// Adds the entries of a point by the chain rule: `by` is the gradient over
+/// the point, `moves` what moves it ([`point_moves`]).
+fn push_point(row: &mut Vec<(usize, f64)>, by: DVec2, moves: &[(usize, DVec2)]) {
+    for &(param, motion) in moves {
+        let v = by.dot(motion);
+        // Merge with an existing entry for the same parameter.
+        if let Some(entry) = row.iter_mut().find(|(p, _)| *p == param) {
+            entry.1 += v;
         } else {
-            row.push((pidx, deriv));
+            row.push((param, v));
+        }
+    }
+}
+
+/// Adds to two equations, one per axis, the entries of a combination of
+/// points taken coordinate by coordinate: what moves each, and its weight.
+fn per_axis(out: &mut [Vec<(usize, f64)>], points: &[(Vec<(usize, DVec2)>, f64)]) {
+    for (row, axis) in out.iter_mut().zip(DVec2::AXES) {
+        for (moves, weight) in points {
+            push_point(row, axis * *weight, moves);
         }
     }
 }
@@ -1168,39 +886,22 @@ impl Constraint {
     /// An angle is reported from `l1` to `l2` (from the tangent at `a` to the
     /// tangent at `b`) in `(-π, π]`.
     pub fn measure(&self, params: &[f64], entities: &[Entity]) -> Option<f64> {
-        let direction = |line: EntityId| {
-            let e = &entities[line];
-            (
-                params[e.param(2)] - params[e.param(0)],
-                params[e.param(3)] - params[e.param(1)],
-            )
+        let at = |p: &PointRef| DVec2::from(p.point_coords(params, entities));
+        let along = |line: &EntityId| {
+            let e = &entities[*line];
+            pair(params, e, 2) - pair(params, e, 0)
         };
+        let angle = |a: DVec2, b: DVec2| a.perp_dot(b).atan2(a.dot(b));
         match self {
-            Constraint::PointDistance { p1, p2, .. } => {
-                let (x1, y1) = p1.point_coords(params, entities);
-                let (x2, y2) = p2.point_coords(params, entities);
-                Some(((x1 - x2).powi(2) + (y1 - y2).powi(2)).sqrt())
-            }
-            Constraint::DistanceX { p1, p2, .. } => {
-                Some(p1.point_coords(params, entities).0 - p2.point_coords(params, entities).0)
-            }
-            Constraint::DistanceY { p1, p2, .. } => {
-                Some(p1.point_coords(params, entities).1 - p2.point_coords(params, entities).1)
-            }
-            Constraint::LineLength { line, .. } => {
-                let (dx, dy) = direction(*line);
-                Some((dx * dx + dy * dy).sqrt())
-            }
-            Constraint::Angle { l1, l2, .. } => {
-                let (dx1, dy1) = direction(*l1);
-                let (dx2, dy2) = direction(*l2);
-                Some((dx1 * dy2 - dy1 * dx2).atan2(dx1 * dx2 + dy1 * dy2))
-            }
-            Constraint::AngleAt { a, b, .. } => {
-                let a = curve::jet_at(*a, params, entities).d1;
-                let b = curve::jet_at(*b, params, entities).d1;
-                Some(a.perp_dot(b).atan2(a.dot(b)))
-            }
+            Constraint::PointDistance { p1, p2, .. } => Some((at(p1) - at(p2)).length()),
+            Constraint::DistanceX { p1, p2, .. } => Some(at(p1).x - at(p2).x),
+            Constraint::DistanceY { p1, p2, .. } => Some(at(p1).y - at(p2).y),
+            Constraint::LineLength { line, .. } => Some(along(line).length()),
+            Constraint::Angle { l1, l2, .. } => Some(angle(along(l1), along(l2))),
+            Constraint::AngleAt { a, b, .. } => Some(angle(
+                curve::jet_at(*a, params, entities).d1,
+                curve::jet_at(*b, params, entities).d1,
+            )),
             Constraint::Radius { circle, .. } => Some(params[entities[*circle].param(2)]),
             Constraint::Diameter { circle, .. } => Some(2.0 * params[entities[*circle].param(2)]),
             _ => None,
