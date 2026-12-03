@@ -5,6 +5,8 @@
 //! current parameter vector, and [`SpaceConstraint::equation_count`] returns how
 //! many equations the constraint contributes.
 
+use glam::DVec3;
+
 use crate::solver::SOLVER_NORM_TOL;
 use crate::space3d::entity::{SpaceEntity, SpaceEntityId, SpaceEntityKind, SpacePointRef};
 
@@ -366,44 +368,21 @@ impl SpaceConstraint {
     /// `out` must have length == `equation_count()`.
     /// Returns `false` if the constraint references an entity of the wrong kind.
     pub fn residuals(&self, params: &[f64], entities: &[SpaceEntity], out: &mut [f64]) -> bool {
+        let at = |p: &SpacePointRef| point(params, entities, p);
+        let line = |id: &SpaceEntityId| line_dir(params, &entities[*id]);
+        let normal = |id: &SpaceEntityId| plane_normal(params, &entities[*id]);
+        // Parameter `k` of an entity, and the three from `k` on.
+        let param = |id: &SpaceEntityId, k: usize| params[entities[*id].param(k)];
+        let triple = |id: &SpaceEntityId, k: usize| vec3(params, entities[*id].param(k));
         match self {
-            // ── Coincident ───────────────────────────────────────────────────
-            SpaceConstraint::Coincident(p1, p2) => {
-                let (x1, y1, z1) = p1.param_indices(entities);
-                let (x2, y2, z2) = p2.param_indices(entities);
-                out[0] = params[x1] - params[x2];
-                out[1] = params[y1] - params[y2];
-                out[2] = params[z1] - params[z2];
-            }
-
-            // ── Fixed ────────────────────────────────────────────────────────
+            // ── Points ───────────────────────────────────────────────────────
+            SpaceConstraint::Coincident(p1, p2) => (at(p1) - at(p2)).write_to_slice(out),
             SpaceConstraint::Fixed { point, x, y, z } => {
-                let (xi, yi, zi) = point.param_indices(entities);
-                out[0] = params[xi] - x;
-                out[1] = params[yi] - y;
-                out[2] = params[zi] - z;
+                (at(point) - DVec3::new(*x, *y, *z)).write_to_slice(out);
             }
-
-            // ── PointDistance ────────────────────────────────────────────────
             SpaceConstraint::PointDistance { p1, p2, distance } => {
-                let (x1, y1, z1) = p1.param_indices(entities);
-                let (x2, y2, z2) = p2.param_indices(entities);
-                let dx = params[x1] - params[x2];
-                let dy = params[y1] - params[y2];
-                let dz = params[z1] - params[z2];
-                out[0] = (dx * dx + dy * dy + dz * dz).sqrt() - distance;
+                out[0] = (at(p1) - at(p2)).length() - distance;
             }
-
-            // ── LineLength ───────────────────────────────────────────────────
-            SpaceConstraint::LineLength { line, length } => {
-                let e = &entities[*line];
-                let dx = params[e.param(3)] - params[e.param(0)];
-                let dy = params[e.param(4)] - params[e.param(1)];
-                let dz = params[e.param(5)] - params[e.param(2)];
-                out[0] = (dx * dx + dy * dy + dz * dz).sqrt() - length;
-            }
-
-            // ── PointDistanceAlongDir ────────────────────────────────────────
             SpaceConstraint::PointDistanceAlongDir {
                 p1,
                 p2,
@@ -412,734 +391,217 @@ impl SpaceConstraint {
                 dz,
                 distance,
             } => {
-                let (x1, y1, z1) = p1.param_indices(entities);
-                let (x2, y2, z2) = p2.param_indices(entities);
-                let len_d = (dx * dx + dy * dy + dz * dz).sqrt().max(SOLVER_NORM_TOL);
-                let ux = dx / len_d;
-                let uy = dy / len_d;
-                let uz = dz / len_d;
-                out[0] = (params[x1] - params[x2]) * ux
-                    + (params[y1] - params[y2]) * uy
-                    + (params[z1] - params[z2]) * uz
-                    - distance;
+                let along = unit(DVec3::new(*dx, *dy, *dz));
+                out[0] = (at(p1) - at(p2)).dot(along) - distance;
+            }
+            SpaceConstraint::Midpoint { point, line } => {
+                (at(point) - (triple(line, 0) + triple(line, 3)) * 0.5).write_to_slice(out);
+            }
+            SpaceConstraint::Symmetric { p1, p2, line } => {
+                symmetric(params, at(p1), at(p2), &entities[*line], out);
             }
 
-            // ── PointOnLine ──────────────────────────────────────────────────
-            SpaceConstraint::PointOnLine { point, line } => {
-                let (px, py, pz) = point.param_indices(entities);
-                let el = &entities[*line];
-                let x1 = params[el.param(0)];
-                let y1 = params[el.param(1)];
-                let z1 = params[el.param(2)];
-                let x2 = params[el.param(3)];
-                let y2 = params[el.param(4)];
-                let z2 = params[el.param(5)];
-                let ldx = x2 - x1;
-                let ldy = y2 - y1;
-                let ldz = z2 - z1;
-                let len = (ldx * ldx + ldy * ldy + ldz * ldz)
-                    .sqrt()
-                    .max(SOLVER_NORM_TOL);
-                // Cross product of (point - p1) with line direction = 0.
-                // The cross is orthogonal to the line direction, so the
-                // component along that direction's dominant axis is implied
-                // by the other two. Selecting the retained pair from the
-                // direction (instead of a fixed y/z pair) keeps both rows
-                // independent for every line orientation — a fixed pair
-                // degenerates for an X-aligned line (row 0 vanishes and z
-                // stays free).
-                let dx = params[px] - x1;
-                let dy = params[py] - y1;
-                let dz = params[pz] - z1;
-                let (i0, i1) = cross_pair(dominant_axis(ldx, ldy, ldz));
-                let c = cross3((dx, dy, dz), (ldx, ldy, ldz));
-                out[0] = comp(c, i0) / len;
-                out[1] = comp(c, i1) / len;
+            // ── Lines ────────────────────────────────────────────────────────
+            SpaceConstraint::LineLength { line: l, length } => {
+                out[0] = line(l).length() - length;
             }
-
-            // ── PointOnPlane ─────────────────────────────────────────────────
-            SpaceConstraint::PointOnPlane { point, plane } => {
-                let (px, py, pz) = point.param_indices(entities);
-                let ep = &entities[*plane];
-                let nx = params[ep.param(0)];
-                let ny = params[ep.param(1)];
-                let nz = params[ep.param(2)];
-                let d = params[ep.param(3)];
-                out[0] = nx * params[px] + ny * params[py] + nz * params[pz] - d;
-            }
-
-            // ── PointOnSphere ────────────────────────────────────────────────
-            SpaceConstraint::PointOnSphere { point, sphere } => {
-                let (px, py, pz) = point.param_indices(entities);
-                let es = &entities[*sphere];
-                let cx = params[es.param(0)];
-                let cy = params[es.param(1)];
-                let cz = params[es.param(2)];
-                let r = params[es.param(3)];
-                let dx = params[px] - cx;
-                let dy = params[py] - cy;
-                let dz = params[pz] - cz;
-                out[0] = (dx * dx + dy * dy + dz * dz).sqrt() - r;
-            }
-
-            // ── LineParallelToDir ────────────────────────────────────────────
-            SpaceConstraint::LineParallelToDir { line, dx, dy, dz } => {
-                let e = &entities[*line];
-                let ldx = params[e.param(3)] - params[e.param(0)];
-                let ldy = params[e.param(4)] - params[e.param(1)];
-                let ldz = params[e.param(5)] - params[e.param(2)];
-                let len_l = (ldx * ldx + ldy * ldy + ldz * ldz)
-                    .sqrt()
-                    .max(SOLVER_NORM_TOL);
-                let len_d = (dx * dx + dy * dy + dz * dz).sqrt().max(SOLVER_NORM_TOL);
-                // Cross product = 0 (normalized). The cross is orthogonal to
-                // the target direction, so the component along the target's
-                // dominant axis is implied by the other two.
-                let ndx = dx / len_d;
-                let ndy = dy / len_d;
-                let ndz = dz / len_d;
-                let (i0, i1) = cross_pair(dominant_axis(*dx, *dy, *dz));
-                let c = cross3((ldx, ldy, ldz), (ndx, ndy, ndz));
-                out[0] = comp(c, i0) / len_l;
-                out[1] = comp(c, i1) / len_l;
-            }
-
-            // ── LineParallelLine ─────────────────────────────────────────────
-            SpaceConstraint::LineParallelLine(l1, l2) => {
-                let e1 = &entities[*l1];
-                let e2 = &entities[*l2];
-                let dx1 = params[e1.param(3)] - params[e1.param(0)];
-                let dy1 = params[e1.param(4)] - params[e1.param(1)];
-                let dz1 = params[e1.param(5)] - params[e1.param(2)];
-                let dx2 = params[e2.param(3)] - params[e2.param(0)];
-                let dy2 = params[e2.param(4)] - params[e2.param(1)];
-                let dz2 = params[e2.param(5)] - params[e2.param(2)];
-                let len1 = (dx1 * dx1 + dy1 * dy1 + dz1 * dz1)
-                    .sqrt()
-                    .max(SOLVER_NORM_TOL);
-                let len2 = (dx2 * dx2 + dy2 * dy2 + dz2 * dz2)
-                    .sqrt()
-                    .max(SOLVER_NORM_TOL);
-                // Cross product = 0 (normalized). The cross is orthogonal to
-                // the first line's direction: dropping the component along
-                // that direction's dominant axis keeps two independent rows.
-                let (i0, i1) = cross_pair(dominant_axis(dx1, dy1, dz1));
-                let c = cross3((dx1, dy1, dz1), (dx2, dy2, dz2));
-                out[0] = comp(c, i0) / (len1 * len2);
-                out[1] = comp(c, i1) / (len1 * len2);
-            }
-
-            // ── LinePerpendicularLine ────────────────────────────────────────
-            SpaceConstraint::LinePerpendicularLine(l1, l2) => {
-                let e1 = &entities[*l1];
-                let e2 = &entities[*l2];
-                let dx1 = params[e1.param(3)] - params[e1.param(0)];
-                let dy1 = params[e1.param(4)] - params[e1.param(1)];
-                let dz1 = params[e1.param(5)] - params[e1.param(2)];
-                let dx2 = params[e2.param(3)] - params[e2.param(0)];
-                let dy2 = params[e2.param(4)] - params[e2.param(1)];
-                let dz2 = params[e2.param(5)] - params[e2.param(2)];
-                let len1 = (dx1 * dx1 + dy1 * dy1 + dz1 * dz1)
-                    .sqrt()
-                    .max(SOLVER_NORM_TOL);
-                let len2 = (dx2 * dx2 + dy2 * dy2 + dz2 * dz2)
-                    .sqrt()
-                    .max(SOLVER_NORM_TOL);
-                // Dot product = 0 (normalized)
-                out[0] = (dx1 * dx2 + dy1 * dy2 + dz1 * dz2) / (len1 * len2);
-            }
-
-            // ── EqualLineLength ──────────────────────────────────────────────
             SpaceConstraint::EqualLineLength(l1, l2) => {
-                let e1 = &entities[*l1];
-                let e2 = &entities[*l2];
-                let dx1 = params[e1.param(3)] - params[e1.param(0)];
-                let dy1 = params[e1.param(4)] - params[e1.param(1)];
-                let dz1 = params[e1.param(5)] - params[e1.param(2)];
-                let dx2 = params[e2.param(3)] - params[e2.param(0)];
-                let dy2 = params[e2.param(4)] - params[e2.param(1)];
-                let dz2 = params[e2.param(5)] - params[e2.param(2)];
                 // The difference of the lengths, not of their squares: a
                 // length, so it is judged on the scale of the geometry.
-                out[0] = dx1.hypot(dy1).hypot(dz1) - dx2.hypot(dy2).hypot(dz2);
+                out[0] = hypot(line(l1)) - hypot(line(l2));
             }
-
-            // ── PlaneNormal ──────────────────────────────────────────────────
-            SpaceConstraint::PlaneNormal { plane, nx, ny, nz } => {
-                let e = &entities[*plane];
-                let enx = params[e.param(0)];
-                let eny = params[e.param(1)];
-                let enz = params[e.param(2)];
-                let len = (nx * nx + ny * ny + nz * nz).sqrt().max(SOLVER_NORM_TOL);
-                let nnx = nx / len;
-                let nny = ny / len;
-                let nnz = nz / len;
-                // Cross product of current normal and target normal = 0;
-                // the target's dominant axis component is implied.
-                let (i0, i1) = cross_pair(dominant_axis(*nx, *ny, *nz));
-                let c = cross3((enx, eny, enz), (nnx, nny, nnz));
-                out[0] = comp(c, i0);
-                out[1] = comp(c, i1);
+            SpaceConstraint::PointOnLine { point, line: l } => {
+                let d = line(l);
+                let [a, b] = two_of(d, (at(point) - triple(l, 0)).cross(d));
+                let (len, _) = guarded_norm(d);
+                (out[0], out[1]) = (a / len, b / len);
             }
-
-            // ── PlaneParallel ────────────────────────────────────────────────
-            SpaceConstraint::PlaneParallel(p1, p2) => {
-                let e1 = &entities[*p1];
-                let e2 = &entities[*p2];
-                let nx1 = params[e1.param(0)];
-                let ny1 = params[e1.param(1)];
-                let nz1 = params[e1.param(2)];
-                let nx2 = params[e2.param(0)];
-                let ny2 = params[e2.param(1)];
-                let nz2 = params[e2.param(2)];
-                let len1 = (nx1 * nx1 + ny1 * ny1 + nz1 * nz1)
-                    .sqrt()
-                    .max(SOLVER_NORM_TOL);
-                let len2 = (nx2 * nx2 + ny2 * ny2 + nz2 * nz2)
-                    .sqrt()
-                    .max(SOLVER_NORM_TOL);
-                // Cross product = 0 (normalized); two independent components
-                // are selected against the first normal's dominant axis.
-                let (i0, i1) = cross_pair(dominant_axis(nx1, ny1, nz1));
-                let c = cross3((nx1, ny1, nz1), (nx2, ny2, nz2));
-                out[0] = comp(c, i0) / (len1 * len2);
-                out[1] = comp(c, i1) / (len1 * len2);
-            }
-
-            // ── PlanePerpendicular ───────────────────────────────────────────
-            SpaceConstraint::PlanePerpendicular(p1, p2) => {
-                let e1 = &entities[*p1];
-                let e2 = &entities[*p2];
-                let nx1 = params[e1.param(0)];
-                let ny1 = params[e1.param(1)];
-                let nz1 = params[e1.param(2)];
-                let nx2 = params[e2.param(0)];
-                let ny2 = params[e2.param(1)];
-                let nz2 = params[e2.param(2)];
-                let len1 = (nx1 * nx1 + ny1 * ny1 + nz1 * nz1)
-                    .sqrt()
-                    .max(SOLVER_NORM_TOL);
-                let len2 = (nx2 * nx2 + ny2 * ny2 + nz2 * nz2)
-                    .sqrt()
-                    .max(SOLVER_NORM_TOL);
-                out[0] = (nx1 * nx2 + ny1 * ny2 + nz1 * nz2) / (len1 * len2);
-            }
-
-            // ── LineInPlane ──────────────────────────────────────────────────
-            SpaceConstraint::LineInPlane { line, plane } => {
-                let el = &entities[*line];
-                let ep = &entities[*plane];
-                let nx = params[ep.param(0)];
-                let ny = params[ep.param(1)];
-                let nz = params[ep.param(2)];
-                let d = params[ep.param(3)];
-                // Both endpoints must satisfy plane equation
-                let x1 = params[el.param(0)];
-                let y1 = params[el.param(1)];
-                let z1 = params[el.param(2)];
-                let x2 = params[el.param(3)];
-                let y2 = params[el.param(4)];
-                let z2 = params[el.param(5)];
-                out[0] = nx * x1 + ny * y1 + nz * z1 - d;
-                out[1] = nx * x2 + ny * y2 + nz * z2 - d;
-            }
-
-            // ── LinePerpendicularPlane ───────────────────────────────────────
-            SpaceConstraint::LinePerpendicularPlane { line, plane } => {
-                let el = &entities[*line];
-                let ep = &entities[*plane];
-                let ldx = params[el.param(3)] - params[el.param(0)];
-                let ldy = params[el.param(4)] - params[el.param(1)];
-                let ldz = params[el.param(5)] - params[el.param(2)];
-                let nx = params[ep.param(0)];
-                let ny = params[ep.param(1)];
-                let nz = params[ep.param(2)];
-                let len_l = (ldx * ldx + ldy * ldy + ldz * ldz)
-                    .sqrt()
-                    .max(SOLVER_NORM_TOL);
-                let len_n = (nx * nx + ny * ny + nz * nz).sqrt().max(SOLVER_NORM_TOL);
-                // Cross product of line direction and plane normal = 0; the
-                // normal's dominant axis component is implied.
-                let (i0, i1) = cross_pair(dominant_axis(nx, ny, nz));
-                let c = cross3((ldx, ldy, ldz), (nx, ny, nz));
-                out[0] = comp(c, i0) / (len_l * len_n);
-                out[1] = comp(c, i1) / (len_l * len_n);
-            }
-
-            // ── LineParallelPlane ────────────────────────────────────────────
-            SpaceConstraint::LineParallelPlane { line, plane } => {
-                let el = &entities[*line];
-                let ep = &entities[*plane];
-                let ldx = params[el.param(3)] - params[el.param(0)];
-                let ldy = params[el.param(4)] - params[el.param(1)];
-                let ldz = params[el.param(5)] - params[el.param(2)];
-                let nx = params[ep.param(0)];
-                let ny = params[ep.param(1)];
-                let nz = params[ep.param(2)];
-                let len_l = (ldx * ldx + ldy * ldy + ldz * ldz)
-                    .sqrt()
-                    .max(SOLVER_NORM_TOL);
-                let len_n = (nx * nx + ny * ny + nz * nz).sqrt().max(SOLVER_NORM_TOL);
-                // Dot product = 0 (line direction perpendicular to plane normal)
-                out[0] = (ldx * nx + ldy * ny + ldz * nz) / (len_l * len_n);
-            }
-
-            // ── SphereRadius ─────────────────────────────────────────────────
-            SpaceConstraint::SphereRadius { sphere, radius } => {
-                let e = &entities[*sphere];
-                out[0] = params[e.param(3)] - radius;
-            }
-
-            // ── SphereTangent ────────────────────────────────────────────────
-            SpaceConstraint::SphereTangent { s1, s2, external } => {
-                let e1 = &entities[*s1];
-                let e2 = &entities[*s2];
-                let cx1 = params[e1.param(0)];
-                let cy1 = params[e1.param(1)];
-                let cz1 = params[e1.param(2)];
-                let r1 = params[e1.param(3)];
-                let cx2 = params[e2.param(0)];
-                let cy2 = params[e2.param(1)];
-                let cz2 = params[e2.param(2)];
-                let r2 = params[e2.param(3)];
-                let dx = cx2 - cx1;
-                let dy = cy2 - cy1;
-                let dz = cz2 - cz1;
-                let dist = (dx * dx + dy * dy + dz * dz).sqrt();
-                if *external {
-                    out[0] = dist - (r1 + r2);
-                } else {
-                    out[0] = dist - (r1 - r2).abs();
-                }
-            }
-
-            // ── EqualSphereRadius ────────────────────────────────────────────
-            SpaceConstraint::EqualSphereRadius(s1, s2) => {
-                let e1 = &entities[*s1];
-                let e2 = &entities[*s2];
-                out[0] = params[e1.param(3)] - params[e2.param(3)];
-            }
-
-            // ── AngleLineLine ────────────────────────────────────────────────
-            SpaceConstraint::AngleLineLine { l1, l2, angle_rad } => {
-                let e1 = &entities[*l1];
-                let e2 = &entities[*l2];
-                let dx1 = params[e1.param(3)] - params[e1.param(0)];
-                let dy1 = params[e1.param(4)] - params[e1.param(1)];
-                let dz1 = params[e1.param(5)] - params[e1.param(2)];
-                let dx2 = params[e2.param(3)] - params[e2.param(0)];
-                let dy2 = params[e2.param(4)] - params[e2.param(1)];
-                let dz2 = params[e2.param(5)] - params[e2.param(2)];
-                let len1 = (dx1 * dx1 + dy1 * dy1 + dz1 * dz1)
-                    .sqrt()
-                    .max(SOLVER_NORM_TOL);
-                let len2 = (dx2 * dx2 + dy2 * dy2 + dz2 * dz2)
-                    .sqrt()
-                    .max(SOLVER_NORM_TOL);
-                let dot = (dx1 * dx2 + dy1 * dy2 + dz1 * dz2) / (len1 * len2);
-                // cos(angle) - dot = 0
-                out[0] = angle_rad.cos() - dot.clamp(-1.0, 1.0);
-            }
-
-            // ── AnglePlanePlane ──────────────────────────────────────────────
-            SpaceConstraint::AnglePlanePlane { p1, p2, angle_rad } => {
-                let e1 = &entities[*p1];
-                let e2 = &entities[*p2];
-                let nx1 = params[e1.param(0)];
-                let ny1 = params[e1.param(1)];
-                let nz1 = params[e1.param(2)];
-                let nx2 = params[e2.param(0)];
-                let ny2 = params[e2.param(1)];
-                let nz2 = params[e2.param(2)];
-                let len1 = (nx1 * nx1 + ny1 * ny1 + nz1 * nz1)
-                    .sqrt()
-                    .max(SOLVER_NORM_TOL);
-                let len2 = (nx2 * nx2 + ny2 * ny2 + nz2 * nz2)
-                    .sqrt()
-                    .max(SOLVER_NORM_TOL);
-                let dot = (nx1 * nx2 + ny1 * ny2 + nz1 * nz2) / (len1 * len2);
-                out[0] = angle_rad.cos() - dot.clamp(-1.0, 1.0);
-            }
-
-            // ── AngleLinePlane ───────────────────────────────────────────────
-            SpaceConstraint::AngleLinePlane {
-                line,
-                plane,
-                angle_rad,
+            SpaceConstraint::LineParallelToDir {
+                line: l,
+                dx,
+                dy,
+                dz,
             } => {
-                let el = &entities[*line];
-                let ep = &entities[*plane];
-                let ldx = params[el.param(3)] - params[el.param(0)];
-                let ldy = params[el.param(4)] - params[el.param(1)];
-                let ldz = params[el.param(5)] - params[el.param(2)];
-                let nx = params[ep.param(0)];
-                let ny = params[ep.param(1)];
-                let nz = params[ep.param(2)];
-                let len_l = (ldx * ldx + ldy * ldy + ldz * ldz)
-                    .sqrt()
-                    .max(SOLVER_NORM_TOL);
-                let len_n = (nx * nx + ny * ny + nz * nz).sqrt().max(SOLVER_NORM_TOL);
-                // Angle between line and plane: sin(angle) = |dir·n| / (|dir|*|n|)
-                let sin_val = (ldx * nx + ldy * ny + ldz * nz).abs() / (len_l * len_n);
-                out[0] = angle_rad.sin() - sin_val.clamp(0.0, 1.0);
+                let d = line(l);
+                let target = DVec3::new(*dx, *dy, *dz);
+                let [a, b] = two_of(target, d.cross(unit(target)));
+                let (len, _) = guarded_norm(d);
+                (out[0], out[1]) = (a / len, b / len);
             }
 
-            // ── PointPlaneDistance ───────────────────────────────────────────
+            // ── Planes and spheres ───────────────────────────────────────────
+            SpaceConstraint::PointOnPlane { point, plane } => {
+                out[0] = normal(plane).dot(at(point)) - param(plane, 3);
+            }
+            SpaceConstraint::LineInPlane { line, plane } => {
+                // Both endpoints must satisfy the plane equation.
+                out[0] = normal(plane).dot(triple(line, 0)) - param(plane, 3);
+                out[1] = normal(plane).dot(triple(line, 3)) - param(plane, 3);
+            }
+            SpaceConstraint::PlaneNormal { plane, nx, ny, nz } => {
+                let target = DVec3::new(*nx, *ny, *nz);
+                [out[0], out[1]] = two_of(target, normal(plane).cross(unit(target)));
+            }
             SpaceConstraint::PointPlaneDistance {
                 point,
                 plane,
                 distance,
             } => {
-                let (px, py, pz) = point.param_indices(entities);
-                let ep = &entities[*plane];
-                let nx = params[ep.param(0)];
-                let ny = params[ep.param(1)];
-                let nz = params[ep.param(2)];
-                let d = params[ep.param(3)];
-                let len_n = (nx * nx + ny * ny + nz * nz).sqrt().max(SOLVER_NORM_TOL);
-                let num = (nx * params[px] + ny * params[py] + nz * params[pz] - d).abs();
-                out[0] = num / len_n - distance;
+                out[0] = plane_distance(normal(plane), param(plane, 3), at(point)).abs() - distance;
             }
-
-            // ── Concentric3D ─────────────────────────────────────────────────
-            SpaceConstraint::Concentric3D(e1, e2) => {
-                let a = &entities[*e1];
-                let b = &entities[*e2];
-                out[0] = params[a.param(0)] - params[b.param(0)];
-                out[1] = params[a.param(1)] - params[b.param(1)];
-                out[2] = params[a.param(2)] - params[b.param(2)];
-            }
-
-            // ── CylinderRadius ───────────────────────────────────────────────
-            SpaceConstraint::CylinderRadius { cylinder, radius } => {
-                let e = &entities[*cylinder];
-                out[0] = params[e.param(6)] - radius;
-            }
-
-            // ── PointOnCylinder ──────────────────────────────────────────────
-            SpaceConstraint::PointOnCylinder { point, cylinder } => {
-                let (px, py, pz) = point.param_indices(entities);
-                let ec = &entities[*cylinder];
-                let cx = params[ec.param(0)];
-                let cy = params[ec.param(1)];
-                let cz = params[ec.param(2)];
-                let ax = params[ec.param(3)];
-                let ay = params[ec.param(4)];
-                let az = params[ec.param(5)];
-                let r = params[ec.param(6)];
-                let len_a = (ax * ax + ay * ay + az * az).sqrt().max(SOLVER_NORM_TOL);
-                let nax = ax / len_a;
-                let nay = ay / len_a;
-                let naz = az / len_a;
-                // Vector from axis point to point
-                let vx = params[px] - cx;
-                let vy = params[py] - cy;
-                let vz = params[pz] - cz;
-                // Project onto axis
-                let proj = vx * nax + vy * nay + vz * naz;
-                // Perpendicular component
-                let perp_x = vx - proj * nax;
-                let perp_y = vy - proj * nay;
-                let perp_z = vz - proj * naz;
-                let dist = (perp_x * perp_x + perp_y * perp_y + perp_z * perp_z).sqrt();
-                out[0] = dist - r;
-            }
-
-            // ── CylinderTangent ──────────────────────────────────────────────
-            SpaceConstraint::CylinderTangent { c1, c2, external } => {
-                let e1 = &entities[*c1];
-                let e2 = &entities[*c2];
-                let cx1 = params[e1.param(0)];
-                let cy1 = params[e1.param(1)];
-                let cz1 = params[e1.param(2)];
-                let ax1 = params[e1.param(3)];
-                let ay1 = params[e1.param(4)];
-                let az1 = params[e1.param(5)];
-                let r1 = params[e1.param(6)];
-                let cx2 = params[e2.param(0)];
-                let cy2 = params[e2.param(1)];
-                let cz2 = params[e2.param(2)];
-                let _ax2 = params[e2.param(3)];
-                let _ay2 = params[e2.param(4)];
-                let _az2 = params[e2.param(5)];
-                let r2 = params[e2.param(6)];
-                // Normalize axis 1
-                let len_a1 = (ax1 * ax1 + ay1 * ay1 + az1 * az1)
-                    .sqrt()
-                    .max(SOLVER_NORM_TOL);
-                let nax1 = ax1 / len_a1;
-                let nay1 = ay1 / len_a1;
-                let naz1 = az1 / len_a1;
-                // Vector between axis points
-                let dx = cx2 - cx1;
-                let dy = cy2 - cy1;
-                let dz = cz2 - cz1;
-                // Perpendicular distance from c2 axis point to c1 axis line
-                let proj = dx * nax1 + dy * nay1 + dz * naz1;
-                let perp_x = dx - proj * nax1;
-                let perp_y = dy - proj * nay1;
-                let perp_z = dz - proj * naz1;
-                let perp_dist = (perp_x * perp_x + perp_y * perp_y + perp_z * perp_z).sqrt();
-                if *external {
-                    out[0] = perp_dist - (r1 + r2);
-                } else {
-                    out[0] = perp_dist - (r1 - r2).abs();
-                }
-            }
-
-            // ── PlaneTangentToSphere ─────────────────────────────────────────
             SpaceConstraint::PlaneTangentToSphere { plane, sphere } => {
-                let ep = &entities[*plane];
-                let nx = params[ep.param(0)];
-                let ny = params[ep.param(1)];
-                let nz = params[ep.param(2)];
-                let d = params[ep.param(3)];
-                let es = &entities[*sphere];
-                let cx = params[es.param(0)];
-                let cy = params[es.param(1)];
-                let cz = params[es.param(2)];
-                let r = params[es.param(3)];
-                let len_n = (nx * nx + ny * ny + nz * nz).sqrt().max(SOLVER_NORM_TOL);
-                let dist = (nx * cx + ny * cy + nz * cz - d).abs() / len_n;
-                out[0] = dist - r;
+                let centre = triple(sphere, 0);
+                out[0] =
+                    plane_distance(normal(plane), param(plane, 3), centre).abs() - param(sphere, 3);
+            }
+            SpaceConstraint::PointOnSphere { point, sphere } => {
+                out[0] = (at(point) - triple(sphere, 0)).length() - param(sphere, 3);
             }
 
-            // ── PointOnCircle / PointOnArc ───────────────────────────────────
+            // ── Two directions ───────────────────────────────────────────────
+            SpaceConstraint::LineParallelLine(l1, l2) => {
+                let u = line(l1);
+                [out[0], out[1]] = sines(u, line(l2), u);
+            }
+            SpaceConstraint::PlaneParallel(p1, p2) => {
+                let u = normal(p1);
+                [out[0], out[1]] = sines(u, normal(p2), u);
+            }
+            SpaceConstraint::LinePerpendicularPlane { line: l, plane } => {
+                let n = normal(plane);
+                [out[0], out[1]] = sines(line(l), n, n);
+            }
+            SpaceConstraint::LinePerpendicularLine(l1, l2) => out[0] = cosine(line(l1), line(l2)),
+            SpaceConstraint::PlanePerpendicular(p1, p2) => out[0] = cosine(normal(p1), normal(p2)),
+            SpaceConstraint::LineParallelPlane { line: l, plane } => {
+                out[0] = cosine(line(l), normal(plane));
+            }
+            SpaceConstraint::AngleLineLine { l1, l2, angle_rad } => {
+                out[0] = angle_rad.cos() - cosine(line(l1), line(l2)).clamp(-1.0, 1.0);
+            }
+            SpaceConstraint::AnglePlanePlane { p1, p2, angle_rad } => {
+                out[0] = angle_rad.cos() - cosine(normal(p1), normal(p2)).clamp(-1.0, 1.0);
+            }
+            SpaceConstraint::AngleLinePlane {
+                line: l,
+                plane,
+                angle_rad,
+            } => {
+                // The sine of the angle between line and plane is |dir·n|.
+                let sine = cosine(line(l), normal(plane)).abs();
+                out[0] = angle_rad.sin() - sine.clamp(0.0, 1.0);
+            }
+
+            // ── Radii and centres ────────────────────────────────────────────
+            SpaceConstraint::SphereRadius { sphere: e, radius }
+            | SpaceConstraint::CircleRadius { circle: e, radius } => {
+                out[0] = param(e, 3) - radius;
+            }
+            SpaceConstraint::CylinderRadius { cylinder, radius } => {
+                out[0] = param(cylinder, 6) - radius;
+            }
+            SpaceConstraint::EqualSphereRadius(e1, e2) | SpaceConstraint::EqualRadius(e1, e2) => {
+                out[0] = param(e1, 3) - param(e2, 3);
+            }
+            SpaceConstraint::Concentric3D(e1, e2) => {
+                (triple(e1, 0) - triple(e2, 0)).write_to_slice(out);
+            }
+            SpaceConstraint::SphereTangent {
+                s1: e1,
+                s2: e2,
+                external,
+            }
+            | SpaceConstraint::CircleCircleTangent {
+                c1: e1,
+                c2: e2,
+                external,
+            } => {
+                let distance = (triple(e2, 0) - triple(e1, 0)).length();
+                out[0] = distance - touching(param(e1, 3), param(e2, 3), *external);
+            }
+
+            // ── Cylinders ────────────────────────────────────────────────────
+            SpaceConstraint::PointOnCylinder { point, cylinder } => {
+                let (off, ..) = off_axis(params, &entities[*cylinder], at(point));
+                out[0] = off.length() - param(cylinder, 6);
+            }
+            SpaceConstraint::CylinderTangent { c1, c2, external } => {
+                let (off, ..) = off_axis(params, &entities[*c1], triple(c2, 0));
+                out[0] = off.length() - touching(param(c1, 6), param(c2, 6), *external);
+            }
+
+            // ── Circles and arcs ─────────────────────────────────────────────
             SpaceConstraint::PointOnCircle { point, circle }
             | SpaceConstraint::PointOnArc { point, arc: circle } => {
-                let (px, py, pz) = point.param_indices(entities);
-                let e = &entities[*circle];
-                let frame = e.curve_frame();
-                let cx = params[e.param(0)];
-                let cy = params[e.param(1)];
-                let cz = params[e.param(2)];
-                let r = params[e.param(3)];
-                let ux = params[px] - cx;
-                let uy = params[py] - cy;
-                let uz = params[pz] - cz;
-                let h = ux * frame.normal.x + uy * frame.normal.y + uz * frame.normal.z;
+                let r = param(circle, 3);
+                let u = at(point) - triple(circle, 0);
+                let h = u.dot(entities[*circle].curve_frame().normal);
                 // Squared in-plane radius: |u|^2 - (u.n)^2 - r^2. Smooth,
                 // no square root, and exactly the squared 2D radial residual
                 // when the point and the curve share the workplane.
                 out[0] = h;
-                out[1] = ux * ux + uy * uy + uz * uz - h * h - r * r;
+                out[1] = u.length_squared() - h * h - r * r;
             }
-
-            // ── LineTangentCircle ────────────────────────────────────────────
-            SpaceConstraint::LineTangentCircle { line, circle } => {
-                let el = &entities[*line];
-                let ec = &entities[*circle];
-                let (dx, dy, dz) = line_dir(params, el);
-                let qx = params[ec.param(0)] - params[el.param(0)];
-                let qy = params[ec.param(1)] - params[el.param(1)];
-                let qz = params[ec.param(2)] - params[el.param(2)];
-                let wx = qy * dz - qz * dy;
-                let wy = qz * dx - qx * dz;
-                let wz = qx * dy - qy * dx;
-                let (len, _) = guarded_norm(dx * dx + dy * dy + dz * dz);
-                let (cross_len, _) = guarded_norm(wx * wx + wy * wy + wz * wz);
-                out[0] = cross_len / len - params[ec.param(3)];
+            SpaceConstraint::LineTangentCircle { line: l, circle } => {
+                let d = line(l);
+                let (len, _) = guarded_norm(d);
+                let (area, _) = guarded_norm((triple(circle, 0) - triple(l, 0)).cross(d));
+                out[0] = area / len - param(circle, 3);
             }
-
-            // ── CircleCircleTangent ──────────────────────────────────────────
-            SpaceConstraint::CircleCircleTangent { c1, c2, external } => {
-                let e1 = &entities[*c1];
-                let e2 = &entities[*c2];
-                let dx = params[e2.param(0)] - params[e1.param(0)];
-                let dy = params[e2.param(1)] - params[e1.param(1)];
-                let dz = params[e2.param(2)] - params[e1.param(2)];
-                let dist = (dx * dx + dy * dy + dz * dz).sqrt();
-                let r1 = params[e1.param(3)];
-                let r2 = params[e2.param(3)];
-                if *external {
-                    out[0] = dist - (r1 + r2);
-                } else {
-                    out[0] = dist - (r1 - r2).abs();
-                }
-            }
-
-            // ── EqualRadius ──────────────────────────────────────────────────
-            SpaceConstraint::EqualRadius(c1, c2) => {
-                let e1 = &entities[*c1];
-                let e2 = &entities[*c2];
-                out[0] = params[e1.param(3)] - params[e2.param(3)];
-            }
-
-            // ── CircleRadius ─────────────────────────────────────────────────
-            SpaceConstraint::CircleRadius { circle, radius } => {
-                let e = &entities[*circle];
-                out[0] = params[e.param(3)] - radius;
-            }
-
-            // ── Midpoint ─────────────────────────────────────────────────────
-            SpaceConstraint::Midpoint { point, line } => {
-                let (px, py, pz) = point.param_indices(entities);
-                let el = &entities[*line];
-                out[0] = params[px] - 0.5 * (params[el.param(0)] + params[el.param(3)]);
-                out[1] = params[py] - 0.5 * (params[el.param(1)] + params[el.param(4)]);
-                out[2] = params[pz] - 0.5 * (params[el.param(2)] + params[el.param(5)]);
-            }
-
-            // ── Symmetric ────────────────────────────────────────────────────
-            SpaceConstraint::Symmetric { p1, p2, line } => {
-                let (x1, y1, z1) = p1.param_indices(entities);
-                let (x2, y2, z2) = p2.param_indices(entities);
-                let el = &entities[*line];
-                let lx1 = params[el.param(0)];
-                let ly1 = params[el.param(1)];
-                let lz1 = params[el.param(2)];
-                let d = line_dir(params, el);
-                let (len, _) = guarded_norm(d.0 * d.0 + d.1 * d.1 + d.2 * d.2);
-                // Midpoint lies on the line: two independent cross rows.
-                let x = (
-                    0.5 * (params[x1] + params[x2]) - lx1,
-                    0.5 * (params[y1] + params[y2]) - ly1,
-                    0.5 * (params[z1] + params[z2]) - lz1,
-                );
-                let c = cross3(x, d);
-                let (i0, i1) = cross_pair(dominant_axis(d.0, d.1, d.2));
-                out[0] = comp(c, i0) / len;
-                out[1] = comp(c, i1) / len;
-                // The joining segment is perpendicular to the line.
-                let sx = params[x2] - params[x1];
-                let sy = params[y2] - params[y1];
-                let sz = params[z2] - params[z1];
-                out[2] = (sx * d.0 + sy * d.1 + sz * d.2) / len;
-            }
-
-            // ── PointAtArcEndpoint ───────────────────────────────────────────
             SpaceConstraint::PointAtArcEndpoint {
                 point,
                 arc,
                 at_start,
             } => {
-                let (px, py, pz) = point.param_indices(entities);
-                let e = &entities[*arc];
-                let frame = e.curve_frame();
-                let angle = if *at_start {
-                    frame.start_angle
-                } else {
-                    frame.normalized_end_angle()
-                };
-                let radial = frame.radial(angle);
-                let r = params[e.param(3)];
-                let ex = params[e.param(0)] + r * radial.x;
-                let ey = params[e.param(1)] + r * radial.y;
-                let ez = params[e.param(2)] + r * radial.z;
-                out[0] = params[px] - ex;
-                out[1] = params[py] - ey;
-                out[2] = params[pz] - ez;
+                let radial = arc_end_radial(&entities[*arc], *at_start);
+                (at(point) - (triple(arc, 0) + radial * param(arc, 3))).write_to_slice(out);
             }
 
-            // ── Spline constraints (3D-4) ──────────────────────────────────
+            // ── Splines ──────────────────────────────────────────────────────
             SpaceConstraint::PointOnSpline { point, spline } => {
-                let (px, py, pz) = point.param_indices(entities);
                 let e = &entities[*spline];
-                let n = e.control_point_count;
-                if n < 2 {
-                    out[0] = 0.0;
-                    out[1] = 0.0;
+                if e.control_point_count < 2 {
+                    (out[0], out[1]) = (0.0, 0.0);
                     return true;
                 }
-                let cp: Vec<(f64, f64, f64)> = (0..n)
-                    .map(|i| {
-                        (
-                            params[e.param(i * 3)],
-                            params[e.param(i * 3 + 1)],
-                            params[e.param(i * 3 + 2)],
-                        )
-                    })
-                    .collect();
-                let p = (params[px], params[py], params[pz]);
-                let (t, _dist) = nearest_on_bezier(&cp, p);
-                let (cx, cy, cz) = bezier_eval(&cp, t);
-                let (tx, ty, tz) = bezier_deriv(&cp, t);
-                // Vector from curve point to the constraint point.
-                let vx = p.0 - cx;
-                let vy = p.1 - cy;
-                let vz = p.2 - cz;
-                // Project onto the plane perpendicular to the tangent.
-                let t_len_sq = tx * tx + ty * ty + tz * tz;
-                let t_len = t_len_sq.sqrt().max(SOLVER_NORM_TOL);
-                let ux = tx / t_len;
-                let uy = ty / t_len;
-                let uz = tz / t_len;
-                let dot = vx * ux + vy * uy + vz * uz;
-                let rx = vx - dot * ux;
-                let ry = vy - dot * uy;
-                let rz = vz - dot * uz;
-                // Select 2 independent components using the tangent's
-                // dominant axis (the component along the dominant axis is
-                // implied by the other two).
-                let (i0, i1) = cross_pair(dominant_axis(tx, ty, tz));
-                out[0] = comp((rx, ry, rz), i0);
-                out[1] = comp((rx, ry, rz), i1);
+                let cp = control_points(params, e);
+                let p = at(point);
+                let t = nearest_on_bezier(&cp, p);
+                let tangent = bezier_deriv(&cp, t);
+                let (speed, _) = guarded_norm(tangent);
+                // The offset from the curve, its component along the tangent
+                // taken out; the tangent's dominant axis is implied.
+                let v = p - bezier_eval(&cp, t);
+                let u = tangent / speed;
+                [out[0], out[1]] = two_of(tangent, v - u * v.dot(u));
             }
-
             SpaceConstraint::SplineEndpoint {
                 point,
                 spline,
                 at_start,
             } => {
-                let (px, py, pz) = point.param_indices(entities);
-                let e = &entities[*spline];
-                let idx = if *at_start {
-                    0
-                } else {
-                    e.control_point_count.saturating_sub(1)
-                };
-                out[0] = params[px] - params[e.param(idx * 3)];
-                out[1] = params[py] - params[e.param(idx * 3 + 1)];
-                out[2] = params[pz] - params[e.param(idx * 3 + 2)];
+                let end = vec3(params, spline_end(&entities[*spline], *at_start));
+                (at(point) - end).write_to_slice(out);
             }
-
             SpaceConstraint::SplineControlPointMidpoint {
                 spline,
                 midpoint_index,
                 first_index,
                 second_index,
             } => {
-                let e = &entities[*spline];
-                let mi = *midpoint_index * 3;
-                let fi = *first_index * 3;
-                let si = *second_index * 3;
-                out[0] = params[e.param(mi)] - 0.5 * (params[e.param(fi)] + params[e.param(si)]);
-                out[1] = params[e.param(mi + 1)]
-                    - 0.5 * (params[e.param(fi + 1)] + params[e.param(si + 1)]);
-                out[2] = params[e.param(mi + 2)]
-                    - 0.5 * (params[e.param(fi + 2)] + params[e.param(si + 2)]);
+                let cp = |index: &usize| triple(spline, index * 3);
+                (cp(midpoint_index) - (cp(first_index) + cp(second_index)) * 0.5)
+                    .write_to_slice(out);
             }
-
             SpaceConstraint::SplineControlPointSymmetric {
                 spline,
                 first_index,
                 second_index,
                 line,
             } => {
-                let e = &entities[*spline];
-                let fi = *first_index * 3;
-                let si = *second_index * 3;
-                let el = &entities[*line];
-                let lx1 = params[el.param(0)];
-                let ly1 = params[el.param(1)];
-                let lz1 = params[el.param(2)];
-                let d = line_dir(params, el);
-                let (len, _) = guarded_norm(d.0 * d.0 + d.1 * d.1 + d.2 * d.2);
-                // Midpoint lies on the line: two independent cross rows.
-                let x = (
-                    0.5 * (params[e.param(fi)] + params[e.param(si)]) - lx1,
-                    0.5 * (params[e.param(fi + 1)] + params[e.param(si + 1)]) - ly1,
-                    0.5 * (params[e.param(fi + 2)] + params[e.param(si + 2)]) - lz1,
-                );
-                let c = cross3(x, d);
-                let (i0, i1) = cross_pair(dominant_axis(d.0, d.1, d.2));
-                out[0] = comp(c, i0) / len;
-                out[1] = comp(c, i1) / len;
-                // The joining segment is perpendicular to the line.
-                let sx = params[e.param(si)] - params[e.param(fi)];
-                let sy = params[e.param(si + 1)] - params[e.param(fi + 1)];
-                let sz = params[e.param(si + 2)] - params[e.param(fi + 2)];
-                out[2] = (sx * d.0 + sy * d.1 + sz * d.2) / len;
+                let cp = |index: &usize| triple(spline, index * 3);
+                let (first, second) = (cp(first_index), cp(second_index));
+                symmetric(params, first, second, &entities[*line], out);
             }
         }
         true
@@ -1164,942 +626,281 @@ impl SpaceConstraint {
         entities: &[SpaceEntity],
         out: &mut [Vec<(usize, f64)>],
     ) {
-        // Push (param, derivative) entries; local shorthand for readability.
-        macro_rules! row {
-            ($r:expr, $($p:expr => $d:expr),+ $(,)?) => {{
-                $( $r.push(($p, $d)); )+
-            }};
-        }
+        // Where a point and its three coordinates are; as in `residuals`,
+        // parameter `k` of an entity and the three from `k` on.
+        let place = |p: &SpacePointRef| p.param_indices(entities).0;
+        let at = |p: &SpacePointRef| point(params, entities, p);
+        let line = |id: &SpaceEntityId| line_dir(params, &entities[*id]);
+        let normal = |id: &SpaceEntityId| plane_normal(params, &entities[*id]);
+        let index = |id: &SpaceEntityId, k: usize| entities[*id].param(k);
+        let param = |id: &SpaceEntityId, k: usize| params[index(id, k)];
+        let triple = |id: &SpaceEntityId, k: usize| vec3(params, index(id, k));
+        // The entries of a line by the gradient over its direction.
+        let push_line = |row: &mut Vec<(usize, f64)>, id: &SpaceEntityId, by_dir: DVec3| {
+            push(row, index(id, 0), -by_dir);
+            push(row, index(id, 3), by_dir);
+        };
         match self {
-            // ── Coincident ───────────────────────────────────────────────────
+            // ── Points ───────────────────────────────────────────────────────
             SpaceConstraint::Coincident(p1, p2) => {
-                let (x1, y1, z1) = p1.param_indices(entities);
-                let (x2, y2, z2) = p2.param_indices(entities);
-                row!(out[0], x1 => 1.0, x2 => -1.0);
-                row!(out[1], y1 => 1.0, y2 => -1.0);
-                row!(out[2], z1 => 1.0, z2 => -1.0);
+                per_axis(out, &[(place(p1), 1.0), (place(p2), -1.0)]);
             }
-
-            // ── Fixed ────────────────────────────────────────────────────────
-            SpaceConstraint::Fixed { point, .. } => {
-                let (xi, yi, zi) = point.param_indices(entities);
-                row!(out[0], xi => 1.0);
-                row!(out[1], yi => 1.0);
-                row!(out[2], zi => 1.0);
-            }
-
-            // ── PointDistance ────────────────────────────────────────────────
+            SpaceConstraint::Fixed { point, .. } => per_axis(out, &[(place(point), 1.0)]),
             SpaceConstraint::PointDistance { p1, p2, .. } => {
-                let (x1, y1, z1) = p1.param_indices(entities);
-                let (x2, y2, z2) = p2.param_indices(entities);
-                let dx = params[x1] - params[x2];
-                let dy = params[y1] - params[y2];
-                let dz = params[z1] - params[z2];
-                let (_, dl) = guarded_norm(dx * dx + dy * dy + dz * dz);
-                let (ix, iy, iz) = (2.0 * dx * dl, 2.0 * dy * dl, 2.0 * dz * dl);
-                row!(out[0],
-                    x1 => ix, y1 => iy, z1 => iz,
-                    x2 => -ix, y2 => -iy, z2 => -iz,
-                );
+                let g = length_gradient(at(p1) - at(p2));
+                push(&mut out[0], place(p1), g);
+                push(&mut out[0], place(p2), -g);
             }
-
-            // ── LineLength ───────────────────────────────────────────────────
-            SpaceConstraint::LineLength { line, .. } => {
-                let e = &entities[*line];
-                let (p0, p1, p2) = (e.param(0), e.param(1), e.param(2));
-                let (p3, p4, p5) = (e.param(3), e.param(4), e.param(5));
-                let dx = params[p3] - params[p0];
-                let dy = params[p4] - params[p1];
-                let dz = params[p5] - params[p2];
-                let (_, dl) = guarded_norm(dx * dx + dy * dy + dz * dz);
-                let (ix, iy, iz) = (2.0 * dx * dl, 2.0 * dy * dl, 2.0 * dz * dl);
-                row!(out[0],
-                    p0 => -ix, p1 => -iy, p2 => -iz,
-                    p3 => ix, p4 => iy, p5 => iz,
-                );
-            }
-
-            // ── PointDistanceAlongDir ────────────────────────────────────────
             SpaceConstraint::PointDistanceAlongDir {
                 p1, p2, dx, dy, dz, ..
             } => {
-                let (x1, y1, z1) = p1.param_indices(entities);
-                let (x2, y2, z2) = p2.param_indices(entities);
-                let len_d = (dx * dx + dy * dy + dz * dz).sqrt().max(SOLVER_NORM_TOL);
-                let ux = dx / len_d;
-                let uy = dy / len_d;
-                let uz = dz / len_d;
-                row!(out[0],
-                    x1 => ux, y1 => uy, z1 => uz,
-                    x2 => -ux, y2 => -uy, z2 => -uz,
-                );
+                let along = unit(DVec3::new(*dx, *dy, *dz));
+                push(&mut out[0], place(p1), along);
+                push(&mut out[0], place(p2), -along);
+            }
+            SpaceConstraint::Midpoint { point, line } => per_axis(
+                out,
+                &[
+                    (place(point), 1.0),
+                    (index(line, 0), -0.5),
+                    (index(line, 3), -0.5),
+                ],
+            ),
+            SpaceConstraint::Symmetric { p1, p2, line } => {
+                symmetric_jacobian(params, place(p1), place(p2), &entities[*line], out);
             }
 
-            // ── PointOnLine ──────────────────────────────────────────────────
-            SpaceConstraint::PointOnLine { point, line } => {
-                let (px, py, pz) = point.param_indices(entities);
-                let el = &entities[*line];
-                let (lx1, ly1, lz1) = (el.param(0), el.param(1), el.param(2));
-                let (lx2, ly2, lz2) = (el.param(3), el.param(4), el.param(5));
-                let d = (
-                    params[lx2] - params[lx1],
-                    params[ly2] - params[ly1],
-                    params[lz2] - params[lz1],
-                );
-                let (l, dl) = guarded_norm(d.0 * d.0 + d.1 * d.1 + d.2 * d.2);
-                let x = (
-                    params[px] - params[lx1],
-                    params[py] - params[ly1],
-                    params[pz] - params[lz1],
-                );
-                // r_i = (x x d)_i / |d|. The retained component pair follows
-                // the residual selection: the cross is orthogonal to d, so
-                // the dominant-axis component is implied (see `residuals`).
-                let (i0, i1) = cross_pair(dominant_axis(d.0, d.1, d.2));
-                let c = cross3(x, d);
-                for (row_idx, i) in [(0usize, i0), (1usize, i1)] {
-                    // d(c_i)/d(point) = e_k x d; d(c_i)/d(p2) = x x e_k.
-                    let dc_point = cross_u_deriv(i, d);
-                    let dc_end = cross_v_deriv(i, x);
-                    let r = comp(c, i) / l;
-                    let q = |dc: f64, dk: f64| dc / l - r * (2.0 * dl * dk / l);
-                    row!(out[row_idx],
-                        px => q(dc_point.0, 0.0),
-                        py => q(dc_point.1, 0.0),
-                        pz => q(dc_point.2, 0.0),
-                        lx1 => q(-dc_point.0 - dc_end.0, -d.0),
-                        ly1 => q(-dc_point.1 - dc_end.1, -d.1),
-                        lz1 => q(-dc_point.2 - dc_end.2, -d.2),
-                        lx2 => q(dc_end.0, d.0),
-                        ly2 => q(dc_end.1, d.1),
-                        lz2 => q(dc_end.2, d.2),
-                    );
-                }
+            // ── Lines ────────────────────────────────────────────────────────
+            SpaceConstraint::LineLength { line: l, .. } => {
+                push_line(&mut out[0], l, length_gradient(line(l)));
             }
-
-            // ── PointOnPlane ─────────────────────────────────────────────────
-            SpaceConstraint::PointOnPlane { point, plane } => {
-                let (px, py, pz) = point.param_indices(entities);
-                let ep = &entities[*plane];
-                let (nx, ny, nz) = (
-                    params[ep.param(0)],
-                    params[ep.param(1)],
-                    params[ep.param(2)],
-                );
-                row!(out[0],
-                    px => nx,
-                    py => ny,
-                    pz => nz,
-                    ep.param(0) => params[px],
-                    ep.param(1) => params[py],
-                    ep.param(2) => params[pz],
-                    ep.param(3) => -1.0,
-                );
-            }
-
-            // ── PointOnSphere ────────────────────────────────────────────────
-            SpaceConstraint::PointOnSphere { point, sphere } => {
-                let (px, py, pz) = point.param_indices(entities);
-                let es = &entities[*sphere];
-                let cx = params[es.param(0)];
-                let cy = params[es.param(1)];
-                let cz = params[es.param(2)];
-                let dx = params[px] - cx;
-                let dy = params[py] - cy;
-                let dz = params[pz] - cz;
-                let (_, dl) = guarded_norm(dx * dx + dy * dy + dz * dz);
-                let (ix, iy, iz) = (2.0 * dx * dl, 2.0 * dy * dl, 2.0 * dz * dl);
-                row!(out[0],
-                    px => ix, py => iy, pz => iz,
-                    es.param(0) => -ix, es.param(1) => -iy, es.param(2) => -iz,
-                    es.param(3) => -1.0,
-                );
-            }
-
-            // ── LineParallelToDir ────────────────────────────────────────────
-            SpaceConstraint::LineParallelToDir { line, dx, dy, dz } => {
-                let e = &entities[*line];
-                let (p0, p1, p2) = (e.param(0), e.param(1), e.param(2));
-                let (p3, p4, p5) = (e.param(3), e.param(4), e.param(5));
-                let u = line_dir(params, e);
-                let (l, dl) = guarded_norm(u.0 * u.0 + u.1 * u.1 + u.2 * u.2);
-                let len_d = (dx * dx + dy * dy + dz * dz).sqrt().max(SOLVER_NORM_TOL);
-                let v = (dx / len_d, dy / len_d, dz / len_d);
-                let (i0, i1) = cross_pair(dominant_axis(*dx, *dy, *dz));
-                let c = cross3(u, v);
-                for (row_idx, i) in [(0usize, i0), (1usize, i1)] {
-                    let du = cross_u_deriv(i, v);
-                    let r = comp(c, i) / l;
-                    let q = |dc: f64, uk: f64| dc / l - r * (2.0 * dl * uk / l);
-                    row!(out[row_idx],
-                        p0 => -q(du.0, u.0),
-                        p1 => -q(du.1, u.1),
-                        p2 => -q(du.2, u.2),
-                        p3 => q(du.0, u.0),
-                        p4 => q(du.1, u.1),
-                        p5 => q(du.2, u.2),
-                    );
-                }
-            }
-
-            // ── LineParallelLine ─────────────────────────────────────────────
-            SpaceConstraint::LineParallelLine(l1, l2) => {
-                let e1 = &entities[*l1];
-                let e2 = &entities[*l2];
-                let u = line_dir(params, e1);
-                let v = line_dir(params, e2);
-                let (len1, dl1) = guarded_norm(u.0 * u.0 + u.1 * u.1 + u.2 * u.2);
-                let (len2, dl2) = guarded_norm(v.0 * v.0 + v.1 * v.1 + v.2 * v.2);
-                let d = len1 * len2;
-                let (i0, i1) = cross_pair(dominant_axis(u.0, u.1, u.2));
-                let c = cross3(u, v);
-                for (row_idx, i) in [(0usize, i0), (1usize, i1)] {
-                    let du = cross_u_deriv(i, v);
-                    let dv = cross_v_deriv(i, u);
-                    let r = comp(c, i) / d;
-                    let qu = |dc: f64, uk: f64| dc / d - r * (2.0 * dl1 * uk / len1);
-                    let qv = |dc: f64, vk: f64| dc / d - r * (2.0 * dl2 * vk / len2);
-                    row!(out[row_idx],
-                        e1.param(0) => -qu(du.0, u.0),
-                        e1.param(1) => -qu(du.1, u.1),
-                        e1.param(2) => -qu(du.2, u.2),
-                        e1.param(3) => qu(du.0, u.0),
-                        e1.param(4) => qu(du.1, u.1),
-                        e1.param(5) => qu(du.2, u.2),
-                        e2.param(0) => -qv(dv.0, v.0),
-                        e2.param(1) => -qv(dv.1, v.1),
-                        e2.param(2) => -qv(dv.2, v.2),
-                        e2.param(3) => qv(dv.0, v.0),
-                        e2.param(4) => qv(dv.1, v.1),
-                        e2.param(5) => qv(dv.2, v.2),
-                    );
-                }
-            }
-
-            // ── LinePerpendicularLine ────────────────────────────────────────
-            SpaceConstraint::LinePerpendicularLine(l1, l2) => {
-                let e1 = &entities[*l1];
-                let e2 = &entities[*l2];
-                let (dx1, dy1, dz1) = line_dir(params, e1);
-                let (dx2, dy2, dz2) = line_dir(params, e2);
-                let (l1, dl1) = guarded_norm(dx1 * dx1 + dy1 * dy1 + dz1 * dz1);
-                let (l2, dl2) = guarded_norm(dx2 * dx2 + dy2 * dy2 + dz2 * dz2);
-                let d = l1 * l2;
-                let r = (dx1 * dx2 + dy1 * dy2 + dz1 * dz2) / d;
-                let q = |dk_other: f64, dk: f64, l: f64, dl: f64| {
-                    dk_other / d - r * (2.0 * dl * dk / l)
-                };
-                row!(out[0],
-                    e1.param(0) => -q(dx2, dx1, l1, dl1),
-                    e1.param(1) => -q(dy2, dy1, l1, dl1),
-                    e1.param(2) => -q(dz2, dz1, l1, dl1),
-                    e1.param(3) => q(dx2, dx1, l1, dl1),
-                    e1.param(4) => q(dy2, dy1, l1, dl1),
-                    e1.param(5) => q(dz2, dz1, l1, dl1),
-                    e2.param(0) => -q(dx1, dx2, l2, dl2),
-                    e2.param(1) => -q(dy1, dy2, l2, dl2),
-                    e2.param(2) => -q(dz1, dz2, l2, dl2),
-                    e2.param(3) => q(dx1, dx2, l2, dl2),
-                    e2.param(4) => q(dy1, dy2, l2, dl2),
-                    e2.param(5) => q(dz1, dz2, l2, dl2),
-                );
-            }
-
-            // ── EqualLineLength ──────────────────────────────────────────────
             SpaceConstraint::EqualLineLength(l1, l2) => {
-                let e1 = &entities[*l1];
-                let e2 = &entities[*l2];
                 // r = |d1| − |d2|: each end moves its length along the
                 // line. A line of zero length has no gradient.
-                let unit = |(x, y, z): (f64, f64, f64)| {
-                    let length = x.hypot(y).hypot(z);
+                let along = |d: DVec3| {
+                    let length = hypot(d);
                     if length > 0.0 {
-                        (x / length, y / length, z / length)
+                        d / length
                     } else {
-                        (0.0, 0.0, 0.0)
+                        DVec3::ZERO
                     }
                 };
-                let (ux1, uy1, uz1) = unit(line_dir(params, e1));
-                let (ux2, uy2, uz2) = unit(line_dir(params, e2));
-                row!(out[0],
-                    e1.param(0) => -ux1,
-                    e1.param(1) => -uy1,
-                    e1.param(2) => -uz1,
-                    e1.param(3) => ux1,
-                    e1.param(4) => uy1,
-                    e1.param(5) => uz1,
-                    e2.param(0) => ux2,
-                    e2.param(1) => uy2,
-                    e2.param(2) => uz2,
-                    e2.param(3) => -ux2,
-                    e2.param(4) => -uy2,
-                    e2.param(5) => -uz2,
-                );
+                push_line(&mut out[0], l1, along(line(l1)));
+                push_line(&mut out[0], l2, -along(line(l2)));
             }
-
-            // ── PlaneNormal ──────────────────────────────────────────────────
-            SpaceConstraint::PlaneNormal { plane, nx, ny, nz } => {
-                let e = &entities[*plane];
-                let len = (nx * nx + ny * ny + nz * nz).sqrt().max(SOLVER_NORM_TOL);
-                let v = (nx / len, ny / len, nz / len);
-                let (i0, i1) = cross_pair(dominant_axis(*nx, *ny, *nz));
-                for (row_idx, i) in [(0usize, i0), (1usize, i1)] {
-                    let du = cross_u_deriv(i, v);
-                    row!(out[row_idx],
-                        e.param(0) => du.0,
-                        e.param(1) => du.1,
-                        e.param(2) => du.2,
-                    );
+            SpaceConstraint::PointOnLine { point, line: l } => {
+                let rows = on_line_gradients(at(point) - triple(l, 0), line(l));
+                for (row, (by_point, by_start, by_end)) in out.iter_mut().zip(rows) {
+                    push(row, place(point), by_point);
+                    push(row, index(l, 0), by_start);
+                    push(row, index(l, 3), by_end);
                 }
             }
-
-            // ── PlaneParallel ────────────────────────────────────────────────
-            SpaceConstraint::PlaneParallel(p1, p2) => {
-                let e1 = &entities[*p1];
-                let e2 = &entities[*p2];
-                let u = plane_normal(params, e1);
-                let v = plane_normal(params, e2);
-                let (l1, dl1) = guarded_norm(u.0 * u.0 + u.1 * u.1 + u.2 * u.2);
-                let (l2, dl2) = guarded_norm(v.0 * v.0 + v.1 * v.1 + v.2 * v.2);
-                let d = l1 * l2;
-                let (i0, i1) = cross_pair(dominant_axis(u.0, u.1, u.2));
-                let c = cross3(u, v);
-                for (row_idx, i) in [(0usize, i0), (1usize, i1)] {
-                    let du = cross_u_deriv(i, v);
-                    let dv = cross_v_deriv(i, u);
-                    let r = comp(c, i) / d;
-                    let qu = |dc: f64, uk: f64| dc / d - r * (2.0 * dl1 * uk / l1);
-                    let qv = |dc: f64, vk: f64| dc / d - r * (2.0 * dl2 * vk / l2);
-                    row!(out[row_idx],
-                        e1.param(0) => qu(du.0, u.0),
-                        e1.param(1) => qu(du.1, u.1),
-                        e1.param(2) => qu(du.2, u.2),
-                        e2.param(0) => qv(dv.0, v.0),
-                        e2.param(1) => qv(dv.1, v.1),
-                        e2.param(2) => qv(dv.2, v.2),
-                    );
-                }
-            }
-
-            // ── PlanePerpendicular ───────────────────────────────────────────
-            SpaceConstraint::PlanePerpendicular(p1, p2) => {
-                let e1 = &entities[*p1];
-                let e2 = &entities[*p2];
-                let (nx1, ny1, nz1) = plane_normal(params, e1);
-                let (nx2, ny2, nz2) = plane_normal(params, e2);
-                let (l1, dl1) = guarded_norm(nx1 * nx1 + ny1 * ny1 + nz1 * nz1);
-                let (l2, dl2) = guarded_norm(nx2 * nx2 + ny2 * ny2 + nz2 * nz2);
-                let d = l1 * l2;
-                let r = (nx1 * nx2 + ny1 * ny2 + nz1 * nz2) / d;
-                let q = |dk_other: f64, dk: f64, l: f64, dl: f64| {
-                    dk_other / d - r * (2.0 * dl * dk / l)
-                };
-                row!(out[0],
-                    e1.param(0) => q(nx2, nx1, l1, dl1),
-                    e1.param(1) => q(ny2, ny1, l1, dl1),
-                    e1.param(2) => q(nz2, nz1, l1, dl1),
-                    e2.param(0) => q(nx1, nx2, l2, dl2),
-                    e2.param(1) => q(ny1, ny2, l2, dl2),
-                    e2.param(2) => q(nz1, nz2, l2, dl2),
-                );
-            }
-
-            // ── LineInPlane ──────────────────────────────────────────────────
-            SpaceConstraint::LineInPlane { line, plane } => {
-                let el = &entities[*line];
-                let ep = &entities[*plane];
-                let (nx, ny, nz) = plane_normal(params, ep);
-                let (x1, y1, z1) = (
-                    params[el.param(0)],
-                    params[el.param(1)],
-                    params[el.param(2)],
-                );
-                let (x2, y2, z2) = (
-                    params[el.param(3)],
-                    params[el.param(4)],
-                    params[el.param(5)],
-                );
-                row!(out[0],
-                    el.param(0) => nx,
-                    el.param(1) => ny,
-                    el.param(2) => nz,
-                    ep.param(0) => x1,
-                    ep.param(1) => y1,
-                    ep.param(2) => z1,
-                    ep.param(3) => -1.0,
-                );
-                row!(out[1],
-                    el.param(3) => nx,
-                    el.param(4) => ny,
-                    el.param(5) => nz,
-                    ep.param(0) => x2,
-                    ep.param(1) => y2,
-                    ep.param(2) => z2,
-                    ep.param(3) => -1.0,
-                );
-            }
-
-            // ── LinePerpendicularPlane ───────────────────────────────────────
-            SpaceConstraint::LinePerpendicularPlane { line, plane } => {
-                let el = &entities[*line];
-                let ep = &entities[*plane];
-                let u = line_dir(params, el);
-                let v = plane_normal(params, ep);
-                let (ll, dll) = guarded_norm(u.0 * u.0 + u.1 * u.1 + u.2 * u.2);
-                let (ln, dln) = guarded_norm(v.0 * v.0 + v.1 * v.1 + v.2 * v.2);
-                let d = ll * ln;
-                let (i0, i1) = cross_pair(dominant_axis(v.0, v.1, v.2));
-                let c = cross3(u, v);
-                for (row_idx, i) in [(0usize, i0), (1usize, i1)] {
-                    let du = cross_u_deriv(i, v);
-                    let dv = cross_v_deriv(i, u);
-                    let r = comp(c, i) / d;
-                    let ql = |dc: f64, uk: f64| dc / d - r * (2.0 * dll * uk / ll);
-                    let qn = |dc: f64, nk: f64| dc / d - r * (2.0 * dln * nk / ln);
-                    row!(out[row_idx],
-                        el.param(0) => -ql(du.0, u.0),
-                        el.param(1) => -ql(du.1, u.1),
-                        el.param(2) => -ql(du.2, u.2),
-                        el.param(3) => ql(du.0, u.0),
-                        el.param(4) => ql(du.1, u.1),
-                        el.param(5) => ql(du.2, u.2),
-                        ep.param(0) => qn(dv.0, v.0),
-                        ep.param(1) => qn(dv.1, v.1),
-                        ep.param(2) => qn(dv.2, v.2),
-                    );
-                }
-            }
-
-            // ── LineParallelPlane ────────────────────────────────────────────
-            SpaceConstraint::LineParallelPlane { line, plane } => {
-                let el = &entities[*line];
-                let ep = &entities[*plane];
-                let (ldx, ldy, ldz) = line_dir(params, el);
-                let (nx, ny, nz) = plane_normal(params, ep);
-                let (ll, dll) = guarded_norm(ldx * ldx + ldy * ldy + ldz * ldz);
-                let (ln, dln) = guarded_norm(nx * nx + ny * ny + nz * nz);
-                let d = ll * ln;
-                let r = (ldx * nx + ldy * ny + ldz * nz) / d;
-                let ql = |nk: f64, dk: f64| nk / d - r * (2.0 * dll * dk / ll);
-                let qn = |ldk: f64, nk: f64| ldk / d - r * (2.0 * dln * nk / ln);
-                row!(out[0],
-                    el.param(0) => -ql(nx, ldx),
-                    el.param(1) => -ql(ny, ldy),
-                    el.param(2) => -ql(nz, ldz),
-                    el.param(3) => ql(nx, ldx),
-                    el.param(4) => ql(ny, ldy),
-                    el.param(5) => ql(nz, ldz),
-                    ep.param(0) => qn(ldx, nx),
-                    ep.param(1) => qn(ldy, ny),
-                    ep.param(2) => qn(ldz, nz),
-                );
-            }
-
-            // ── SphereRadius ─────────────────────────────────────────────────
-            SpaceConstraint::SphereRadius { sphere, .. } => {
-                let e = &entities[*sphere];
-                row!(out[0], e.param(3) => 1.0);
-            }
-
-            // ── SphereTangent ────────────────────────────────────────────────
-            SpaceConstraint::SphereTangent { s1, s2, external } => {
-                let e1 = &entities[*s1];
-                let e2 = &entities[*s2];
-                let dx = params[e2.param(0)] - params[e1.param(0)];
-                let dy = params[e2.param(1)] - params[e1.param(1)];
-                let dz = params[e2.param(2)] - params[e1.param(2)];
-                let (_, dd) = guarded_norm(dx * dx + dy * dy + dz * dz);
-                let (ix, iy, iz) = (2.0 * dx * dd, 2.0 * dy * dd, 2.0 * dz * dd);
-                let (r1, r2) = (
-                    if *external {
-                        -1.0
-                    } else {
-                        -(params[e1.param(3)] - params[e2.param(3)]).signum()
-                    },
-                    if *external {
-                        -1.0
-                    } else {
-                        (params[e1.param(3)] - params[e2.param(3)]).signum()
-                    },
-                );
-                row!(out[0],
-                    e1.param(0) => -ix,
-                    e1.param(1) => -iy,
-                    e1.param(2) => -iz,
-                    e1.param(3) => r1,
-                    e2.param(0) => ix,
-                    e2.param(1) => iy,
-                    e2.param(2) => iz,
-                    e2.param(3) => r2,
-                );
-            }
-
-            // ── EqualSphereRadius ────────────────────────────────────────────
-            SpaceConstraint::EqualSphereRadius(s1, s2) => {
-                let e1 = &entities[*s1];
-                let e2 = &entities[*s2];
-                row!(out[0], e1.param(3) => 1.0, e2.param(3) => -1.0);
-            }
-
-            // ── AngleLineLine ────────────────────────────────────────────────
-            SpaceConstraint::AngleLineLine { l1, l2, angle_rad } => {
-                let _ = angle_rad;
-                let e1 = &entities[*l1];
-                let e2 = &entities[*l2];
-                let (dx1, dy1, dz1) = line_dir(params, e1);
-                let (dx2, dy2, dz2) = line_dir(params, e2);
-                let (ll1, dl1) = guarded_norm(dx1 * dx1 + dy1 * dy1 + dz1 * dz1);
-                let (ll2, dl2) = guarded_norm(dx2 * dx2 + dy2 * dy2 + dz2 * dz2);
-                let d = ll1 * ll2;
-                let v = (dx1 * dx2 + dy1 * dy2 + dz1 * dz2) / d;
-                if v.abs() >= 1.0 {
-                    // clamp derivative is zero (the residual is saturated).
-                    row!(out[0],
-                        e1.param(0) => 0.0, e1.param(1) => 0.0, e1.param(2) => 0.0,
-                        e1.param(3) => 0.0, e1.param(4) => 0.0, e1.param(5) => 0.0,
-                        e2.param(0) => 0.0, e2.param(1) => 0.0, e2.param(2) => 0.0,
-                        e2.param(3) => 0.0, e2.param(4) => 0.0, e2.param(5) => 0.0,
-                    );
-                } else {
-                    let q = |dk_other: f64, dk: f64, l: f64, dl: f64| {
-                        dk_other / d - v * (2.0 * dl * dk / l)
-                    };
-                    row!(out[0],
-                        e1.param(0) => q(dx2, dx1, ll1, dl1),
-                        e1.param(1) => q(dy2, dy1, ll1, dl1),
-                        e1.param(2) => q(dz2, dz1, ll1, dl1),
-                        e1.param(3) => -q(dx2, dx1, ll1, dl1),
-                        e1.param(4) => -q(dy2, dy1, ll1, dl1),
-                        e1.param(5) => -q(dz2, dz1, ll1, dl1),
-                        e2.param(0) => q(dx1, dx2, ll2, dl2),
-                        e2.param(1) => q(dy1, dy2, ll2, dl2),
-                        e2.param(2) => q(dz1, dz2, ll2, dl2),
-                        e2.param(3) => -q(dx1, dx2, ll2, dl2),
-                        e2.param(4) => -q(dy1, dy2, ll2, dl2),
-                        e2.param(5) => -q(dz1, dz2, ll2, dl2),
-                    );
-                }
-            }
-
-            // ── AnglePlanePlane ──────────────────────────────────────────────
-            SpaceConstraint::AnglePlanePlane { p1, p2, angle_rad } => {
-                let _ = angle_rad;
-                let e1 = &entities[*p1];
-                let e2 = &entities[*p2];
-                let (nx1, ny1, nz1) = plane_normal(params, e1);
-                let (nx2, ny2, nz2) = plane_normal(params, e2);
-                let (l1, dl1) = guarded_norm(nx1 * nx1 + ny1 * ny1 + nz1 * nz1);
-                let (l2, dl2) = guarded_norm(nx2 * nx2 + ny2 * ny2 + nz2 * nz2);
-                let d = l1 * l2;
-                let v = (nx1 * nx2 + ny1 * ny2 + nz1 * nz2) / d;
-                if v.abs() >= 1.0 {
-                    row!(out[0],
-                        e1.param(0) => 0.0, e1.param(1) => 0.0, e1.param(2) => 0.0,
-                        e2.param(0) => 0.0, e2.param(1) => 0.0, e2.param(2) => 0.0,
-                    );
-                } else {
-                    let q = |dk_other: f64, dk: f64, l: f64, dl: f64| {
-                        dk_other / d - v * (2.0 * dl * dk / l)
-                    };
-                    row!(out[0],
-                        e1.param(0) => -q(nx2, nx1, l1, dl1),
-                        e1.param(1) => -q(ny2, ny1, l1, dl1),
-                        e1.param(2) => -q(nz2, nz1, l1, dl1),
-                        e2.param(0) => -q(nx1, nx2, l2, dl2),
-                        e2.param(1) => -q(ny1, ny2, l2, dl2),
-                        e2.param(2) => -q(nz1, nz2, l2, dl2),
-                    );
-                }
-            }
-
-            // ── AngleLinePlane ───────────────────────────────────────────────
-            SpaceConstraint::AngleLinePlane {
-                line,
-                plane,
-                angle_rad,
+            SpaceConstraint::LineParallelToDir {
+                line: l,
+                dx,
+                dy,
+                dz,
             } => {
-                let _ = angle_rad;
-                let el = &entities[*line];
-                let ep = &entities[*plane];
-                let (ldx, ldy, ldz) = line_dir(params, el);
-                let (nx, ny, nz) = plane_normal(params, ep);
-                let (ll, dll) = guarded_norm(ldx * ldx + ldy * ldy + ldz * ldz);
-                let (ln, dln) = guarded_norm(nx * nx + ny * ny + nz * nz);
-                let d = ll * ln;
-                let v = (ldx * nx + ldy * ny + ldz * nz) / d;
-                if v.abs() >= 1.0 {
-                    row!(out[0],
-                        el.param(0) => 0.0, el.param(1) => 0.0, el.param(2) => 0.0,
-                        el.param(3) => 0.0, el.param(4) => 0.0, el.param(5) => 0.0,
-                        ep.param(0) => 0.0, ep.param(1) => 0.0, ep.param(2) => 0.0,
-                    );
-                } else {
-                    let s = v.signum();
-                    let ql = |nk: f64, dk: f64| -s * (nk / d - v * (2.0 * dll * dk / ll));
-                    let qn = |ldk: f64, nk: f64| -s * (ldk / d - v * (2.0 * dln * nk / ln));
-                    row!(out[0],
-                        el.param(0) => -ql(nx, ldx),
-                        el.param(1) => -ql(ny, ldy),
-                        el.param(2) => -ql(nz, ldz),
-                        el.param(3) => ql(nx, ldx),
-                        el.param(4) => ql(ny, ldy),
-                        el.param(5) => ql(nz, ldz),
-                        ep.param(0) => qn(ldx, nx),
-                        ep.param(1) => qn(ldy, ny),
-                        ep.param(2) => qn(ldz, nz),
-                    );
+                let d = line(l);
+                let target = DVec3::new(*dx, *dy, *dz);
+                let rows = sine_gradients(d, guarded_norm(d), unit(target), (1.0, 0.0), target);
+                for (row, (by_d, _)) in out.iter_mut().zip(rows) {
+                    push_line(row, l, by_d);
                 }
             }
 
-            // ── PointPlaneDistance ───────────────────────────────────────────
+            // ── Planes and spheres ───────────────────────────────────────────
+            SpaceConstraint::PointOnPlane { point, plane } => {
+                push(&mut out[0], place(point), normal(plane));
+                push(&mut out[0], index(plane, 0), at(point));
+                out[0].push((index(plane, 3), -1.0));
+            }
+            SpaceConstraint::LineInPlane { line, plane } => {
+                for (row, end) in out.iter_mut().zip([0, 3]) {
+                    push(row, index(line, end), normal(plane));
+                    push(row, index(plane, 0), triple(line, end));
+                    row.push((index(plane, 3), -1.0));
+                }
+            }
+            SpaceConstraint::PlaneNormal { plane, nx, ny, nz } => {
+                let target = DVec3::new(*nx, *ny, *nz);
+                let v = unit(target);
+                for (row, axis) in out.iter_mut().zip(other_axes(target)) {
+                    push(row, index(plane, 0), cross_u_deriv(axis, v));
+                }
+            }
             SpaceConstraint::PointPlaneDistance { point, plane, .. } => {
-                let (px, py, pz) = point.param_indices(entities);
-                let ep = &entities[*plane];
-                let (nx, ny, nz) = plane_normal(params, ep);
-                let d = params[ep.param(3)];
-                let (ln, dln) = guarded_norm(nx * nx + ny * ny + nz * nz);
-                let n_val = nx * params[px] + ny * params[py] + nz * params[pz] - d;
-                let s = n_val / ln;
-                let sign = if s > 0.0 {
-                    1.0
-                } else if s < 0.0 {
-                    -1.0
-                } else {
-                    0.0
-                };
-                row!(out[0],
-                    px => sign * nx / ln,
-                    py => sign * ny / ln,
-                    pz => sign * nz / ln,
-                    ep.param(0) => sign * (params[px] / ln - s * 2.0 * nx * dln / ln),
-                    ep.param(1) => sign * (params[py] / ln - s * 2.0 * ny * dln / ln),
-                    ep.param(2) => sign * (params[pz] / ln - s * 2.0 * nz * dln / ln),
-                    ep.param(3) => -sign / ln,
-                );
+                let g = plane_distance_gradient(normal(plane), param(plane, 3), at(point));
+                push(&mut out[0], place(point), g.by_point);
+                push(&mut out[0], index(plane, 0), g.by_normal);
+                out[0].push((index(plane, 3), g.by_offset));
             }
-
-            // ── Concentric3D ─────────────────────────────────────────────────
-            SpaceConstraint::Concentric3D(e1, e2) => {
-                let a = &entities[*e1];
-                let b = &entities[*e2];
-                row!(out[0], a.param(0) => 1.0, b.param(0) => -1.0);
-                row!(out[1], a.param(1) => 1.0, b.param(1) => -1.0);
-                row!(out[2], a.param(2) => 1.0, b.param(2) => -1.0);
-            }
-
-            // ── CylinderRadius ───────────────────────────────────────────────
-            SpaceConstraint::CylinderRadius { cylinder, .. } => {
-                let e = &entities[*cylinder];
-                row!(out[0], e.param(6) => 1.0);
-            }
-
-            // ── PointOnCylinder ──────────────────────────────────────────────
-            SpaceConstraint::PointOnCylinder { point, cylinder } => {
-                let (px, py, pz) = point.param_indices(entities);
-                let ec = &entities[*cylinder];
-                let (cx, cy, cz) = (
-                    params[ec.param(0)],
-                    params[ec.param(1)],
-                    params[ec.param(2)],
-                );
-                let (ax, ay, az) = (
-                    params[ec.param(3)],
-                    params[ec.param(4)],
-                    params[ec.param(5)],
-                );
-                let (l, _) = guarded_norm(ax * ax + ay * ay + az * az);
-                let (nax, nay, naz) = (ax / l, ay / l, az / l);
-                let vx = params[px] - cx;
-                let vy = params[py] - cy;
-                let vz = params[pz] - cz;
-                let proj = vx * nax + vy * nay + vz * naz;
-                let perp_x = vx - proj * nax;
-                let perp_y = vy - proj * nay;
-                let perp_z = vz - proj * naz;
-                let (_, dpd) = guarded_norm(perp_x * perp_x + perp_y * perp_y + perp_z * perp_z);
-                let c = 2.0 * dpd;
-                let ka = -proj * c / l;
-                row!(out[0],
-                    px => c * perp_x,
-                    py => c * perp_y,
-                    pz => c * perp_z,
-                    ec.param(0) => -c * perp_x,
-                    ec.param(1) => -c * perp_y,
-                    ec.param(2) => -c * perp_z,
-                    ec.param(3) => ka * perp_x,
-                    ec.param(4) => ka * perp_y,
-                    ec.param(5) => ka * perp_z,
-                    ec.param(6) => -1.0,
-                );
-            }
-
-            // ── CylinderTangent ──────────────────────────────────────────────
-            SpaceConstraint::CylinderTangent { c1, c2, external } => {
-                let e1 = &entities[*c1];
-                let e2 = &entities[*c2];
-                let (cx1, cy1, cz1) = (
-                    params[e1.param(0)],
-                    params[e1.param(1)],
-                    params[e1.param(2)],
-                );
-                let (ax1, ay1, az1) = (
-                    params[e1.param(3)],
-                    params[e1.param(4)],
-                    params[e1.param(5)],
-                );
-                let (l, _) = guarded_norm(ax1 * ax1 + ay1 * ay1 + az1 * az1);
-                let (nax, nay, naz) = (ax1 / l, ay1 / l, az1 / l);
-                let dx = params[e2.param(0)] - cx1;
-                let dy = params[e2.param(1)] - cy1;
-                let dz = params[e2.param(2)] - cz1;
-                let proj = dx * nax + dy * nay + dz * naz;
-                let perp_x = dx - proj * nax;
-                let perp_y = dy - proj * nay;
-                let perp_z = dz - proj * naz;
-                let (_, dpd) = guarded_norm(perp_x * perp_x + perp_y * perp_y + perp_z * perp_z);
-                let c = 2.0 * dpd;
-                let ka = -proj * c / l;
-                // The axis of the second cylinder does not enter the residual.
-                let (r1, r2) = (
-                    if *external {
-                        -1.0
-                    } else {
-                        -(params[e1.param(6)] - params[e2.param(6)]).signum()
-                    },
-                    if *external {
-                        -1.0
-                    } else {
-                        (params[e1.param(6)] - params[e2.param(6)]).signum()
-                    },
-                );
-                row!(out[0],
-                    e1.param(0) => -c * perp_x,
-                    e1.param(1) => -c * perp_y,
-                    e1.param(2) => -c * perp_z,
-                    e1.param(3) => ka * perp_x,
-                    e1.param(4) => ka * perp_y,
-                    e1.param(5) => ka * perp_z,
-                    e1.param(6) => r1,
-                    e2.param(0) => c * perp_x,
-                    e2.param(1) => c * perp_y,
-                    e2.param(2) => c * perp_z,
-                    e2.param(3) => 0.0,
-                    e2.param(4) => 0.0,
-                    e2.param(5) => 0.0,
-                    e2.param(6) => r2,
-                );
-            }
-
-            // ── PlaneTangentToSphere ─────────────────────────────────────────
             SpaceConstraint::PlaneTangentToSphere { plane, sphere } => {
-                let ep = &entities[*plane];
-                let es = &entities[*sphere];
-                let (nx, ny, nz) = plane_normal(params, ep);
-                let d = params[ep.param(3)];
-                let (cx, cy, cz) = (
-                    params[es.param(0)],
-                    params[es.param(1)],
-                    params[es.param(2)],
-                );
-                let (ln, dln) = guarded_norm(nx * nx + ny * ny + nz * nz);
-                let n_val = nx * cx + ny * cy + nz * cz - d;
-                let s = n_val / ln;
-                let sign = if s > 0.0 {
-                    1.0
-                } else if s < 0.0 {
-                    -1.0
-                } else {
-                    0.0
-                };
-                row!(out[0],
-                    es.param(0) => sign * nx / ln,
-                    es.param(1) => sign * ny / ln,
-                    es.param(2) => sign * nz / ln,
-                    es.param(3) => -1.0,
-                    ep.param(0) => sign * (cx / ln - s * 2.0 * nx * dln / ln),
-                    ep.param(1) => sign * (cy / ln - s * 2.0 * ny * dln / ln),
-                    ep.param(2) => sign * (cz / ln - s * 2.0 * nz * dln / ln),
-                    ep.param(3) => -sign / ln,
-                );
+                let g = plane_distance_gradient(normal(plane), param(plane, 3), triple(sphere, 0));
+                push(&mut out[0], index(sphere, 0), g.by_point);
+                out[0].push((index(sphere, 3), -1.0));
+                push(&mut out[0], index(plane, 0), g.by_normal);
+                out[0].push((index(plane, 3), g.by_offset));
+            }
+            SpaceConstraint::PointOnSphere { point, sphere } => {
+                let g = length_gradient(at(point) - triple(sphere, 0));
+                push(&mut out[0], place(point), g);
+                push(&mut out[0], index(sphere, 0), -g);
+                out[0].push((index(sphere, 3), -1.0));
             }
 
-            // ── PointOnCircle / PointOnArc ───────────────────────────────────
+            // ── Two directions ───────────────────────────────────────────────
+            SpaceConstraint::LineParallelLine(l1, l2) => {
+                let (u, v) = (line(l1), line(l2));
+                let rows = sine_gradients(u, guarded_norm(u), v, guarded_norm(v), u);
+                for (row, (by_u, by_v)) in out.iter_mut().zip(rows) {
+                    push_line(row, l1, by_u);
+                    push_line(row, l2, by_v);
+                }
+            }
+            SpaceConstraint::PlaneParallel(p1, p2) => {
+                let (u, v) = (normal(p1), normal(p2));
+                let rows = sine_gradients(u, guarded_norm(u), v, guarded_norm(v), u);
+                for (row, (by_u, by_v)) in out.iter_mut().zip(rows) {
+                    push(row, index(p1, 0), by_u);
+                    push(row, index(p2, 0), by_v);
+                }
+            }
+            SpaceConstraint::LinePerpendicularPlane { line: l, plane } => {
+                let (u, v) = (line(l), normal(plane));
+                let rows = sine_gradients(u, guarded_norm(u), v, guarded_norm(v), v);
+                for (row, (by_u, by_v)) in out.iter_mut().zip(rows) {
+                    push_line(row, l, by_u);
+                    push(row, index(plane, 0), by_v);
+                }
+            }
+            SpaceConstraint::LinePerpendicularLine(l1, l2) => {
+                let (_, by_u, by_v) = cosine_gradient(line(l1), line(l2));
+                push_line(&mut out[0], l1, by_u);
+                push_line(&mut out[0], l2, by_v);
+            }
+            SpaceConstraint::PlanePerpendicular(p1, p2) => {
+                let (_, by_u, by_v) = cosine_gradient(normal(p1), normal(p2));
+                push(&mut out[0], index(p1, 0), by_u);
+                push(&mut out[0], index(p2, 0), by_v);
+            }
+            SpaceConstraint::LineParallelPlane { line: l, plane } => {
+                let (_, by_u, by_v) = cosine_gradient(line(l), normal(plane));
+                push_line(&mut out[0], l, by_u);
+                push(&mut out[0], index(plane, 0), by_v);
+            }
+            SpaceConstraint::AngleLineLine { l1, l2, .. } => {
+                let (by_u, by_v) = angle_gradient(line(l1), line(l2), false);
+                push_line(&mut out[0], l1, by_u);
+                push_line(&mut out[0], l2, by_v);
+            }
+            SpaceConstraint::AnglePlanePlane { p1, p2, .. } => {
+                let (by_u, by_v) = angle_gradient(normal(p1), normal(p2), false);
+                push(&mut out[0], index(p1, 0), by_u);
+                push(&mut out[0], index(p2, 0), by_v);
+            }
+            SpaceConstraint::AngleLinePlane { line: l, plane, .. } => {
+                let (by_u, by_v) = angle_gradient(line(l), normal(plane), true);
+                push_line(&mut out[0], l, by_u);
+                push(&mut out[0], index(plane, 0), by_v);
+            }
+
+            // ── Radii and centres ────────────────────────────────────────────
+            SpaceConstraint::SphereRadius { sphere: e, .. }
+            | SpaceConstraint::CircleRadius { circle: e, .. } => out[0].push((index(e, 3), 1.0)),
+            SpaceConstraint::CylinderRadius { cylinder, .. } => {
+                out[0].push((index(cylinder, 6), 1.0));
+            }
+            SpaceConstraint::EqualSphereRadius(e1, e2) | SpaceConstraint::EqualRadius(e1, e2) => {
+                out[0].extend([(index(e1, 3), 1.0), (index(e2, 3), -1.0)]);
+            }
+            SpaceConstraint::Concentric3D(e1, e2) => {
+                per_axis(out, &[(index(e1, 0), 1.0), (index(e2, 0), -1.0)]);
+            }
+            SpaceConstraint::SphereTangent {
+                s1: e1,
+                s2: e2,
+                external,
+            }
+            | SpaceConstraint::CircleCircleTangent {
+                c1: e1,
+                c2: e2,
+                external,
+            } => {
+                let g = length_gradient(triple(e2, 0) - triple(e1, 0));
+                let (by_r1, by_r2) = touching_gradient(param(e1, 3), param(e2, 3), *external);
+                push(&mut out[0], index(e1, 0), -g);
+                out[0].push((index(e1, 3), -by_r1));
+                push(&mut out[0], index(e2, 0), g);
+                out[0].push((index(e2, 3), -by_r2));
+            }
+
+            // ── Cylinders ────────────────────────────────────────────────────
+            SpaceConstraint::PointOnCylinder { point, cylinder } => {
+                let (by_point, by_axis) =
+                    off_axis_gradient(params, &entities[*cylinder], at(point));
+                push(&mut out[0], place(point), by_point);
+                push(&mut out[0], index(cylinder, 0), -by_point);
+                push(&mut out[0], index(cylinder, 3), by_axis);
+                out[0].push((index(cylinder, 6), -1.0));
+            }
+            SpaceConstraint::CylinderTangent { c1, c2, external } => {
+                let (by_point, by_axis) = off_axis_gradient(params, &entities[*c1], triple(c2, 0));
+                let (by_r1, by_r2) = touching_gradient(param(c1, 6), param(c2, 6), *external);
+                push(&mut out[0], index(c1, 0), -by_point);
+                push(&mut out[0], index(c1, 3), by_axis);
+                out[0].push((index(c1, 6), -by_r1));
+                push(&mut out[0], index(c2, 0), by_point);
+                // The axis of the second cylinder does not enter the residual.
+                push(&mut out[0], index(c2, 3), DVec3::ZERO);
+                out[0].push((index(c2, 6), -by_r2));
+            }
+
+            // ── Circles and arcs ─────────────────────────────────────────────
             SpaceConstraint::PointOnCircle { point, circle }
             | SpaceConstraint::PointOnArc { point, arc: circle } => {
-                let (px, py, pz) = point.param_indices(entities);
-                let e = &entities[*circle];
-                let frame = e.curve_frame();
-                let (cx, cy, cz) = (params[e.param(0)], params[e.param(1)], params[e.param(2)]);
-                let r = params[e.param(3)];
-                let ux = params[px] - cx;
-                let uy = params[py] - cy;
-                let uz = params[pz] - cz;
-                let n = frame.normal;
-                let h = ux * n.x + uy * n.y + uz * n.z;
+                let n = entities[*circle].curve_frame().normal;
+                let u = at(point) - triple(circle, 0);
                 // Row 0: u.n. Row 1: |u|^2 - (u.n)^2 - r^2; its gradient is
                 // 2(u - (u.n)n), the in-plane radial direction scaled by 2r.
-                let gx = 2.0 * (ux - h * n.x);
-                let gy = 2.0 * (uy - h * n.y);
-                let gz = 2.0 * (uz - h * n.z);
-                row!(out[0],
-                    px => n.x, py => n.y, pz => n.z,
-                    e.param(0) => -n.x, e.param(1) => -n.y, e.param(2) => -n.z,
-                    e.param(3) => 0.0,
-                );
-                row!(out[1],
-                    px => gx, py => gy, pz => gz,
-                    e.param(0) => -gx, e.param(1) => -gy, e.param(2) => -gz,
-                    e.param(3) => -2.0 * r,
-                );
+                let radial = (u - n * u.dot(n)) * 2.0;
+                let by_r = [0.0, -2.0 * param(circle, 3)];
+                for ((row, g), by_r) in out.iter_mut().zip([n, radial]).zip(by_r) {
+                    push(row, place(point), g);
+                    push(row, index(circle, 0), -g);
+                    row.push((index(circle, 3), by_r));
+                }
             }
-
-            // ── LineTangentCircle ────────────────────────────────────────────
-            SpaceConstraint::LineTangentCircle { line, circle } => {
-                let el = &entities[*line];
-                let ec = &entities[*circle];
-                let d = line_dir(params, el);
-                let q = (
-                    params[ec.param(0)] - params[el.param(0)],
-                    params[ec.param(1)] - params[el.param(1)],
-                    params[ec.param(2)] - params[el.param(2)],
-                );
-                let w = cross3(q, d);
-                let (len, _) = guarded_norm(d.0 * d.0 + d.1 * d.1 + d.2 * d.2);
-                let (s, ds) = guarded_norm(w.0 * w.0 + w.1 * w.1 + w.2 * w.2);
-                let r = s / len;
-                // grad_q s = (d x w)/s, grad_d s = (w x q)/s; scaled by 2*ds.
-                let gq = cross3(d, w);
-                let gd = cross3(w, q);
-                let (gq, gd) = if ds > 0.0 {
-                    (
-                        (gq.0 * 2.0 * ds, gq.1 * 2.0 * ds, gq.2 * 2.0 * ds),
-                        (gd.0 * 2.0 * ds, gd.1 * 2.0 * ds, gd.2 * 2.0 * ds),
-                    )
-                } else {
-                    ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
-                };
-                row!(out[0],
-                    ec.param(0) => gq.0 / len,
-                    ec.param(1) => gq.1 / len,
-                    ec.param(2) => gq.2 / len,
-                    ec.param(3) => -1.0,
-                    el.param(0) => -(gq.0 + gd.0) / len + r * d.0 / (len * len),
-                    el.param(1) => -(gq.1 + gd.1) / len + r * d.1 / (len * len),
-                    el.param(2) => -(gq.2 + gd.2) / len + r * d.2 / (len * len),
-                    el.param(3) => gd.0 / len - r * d.0 / (len * len),
-                    el.param(4) => gd.1 / len - r * d.1 / (len * len),
-                    el.param(5) => gd.2 / len - r * d.2 / (len * len),
-                );
+            SpaceConstraint::LineTangentCircle { line: l, circle } => {
+                let d = line(l);
+                let q = triple(circle, 0) - triple(l, 0);
+                let w = q.cross(d);
+                let (len, _) = guarded_norm(d);
+                let (area, d_area) = guarded_norm(w);
+                let r = area / len;
+                // The area |w| by q: (d × w)/|w|, by d: (w × q)/|w|.
+                let by_q = d.cross(w) * 2.0 * d_area;
+                let by_d = w.cross(q) * 2.0 * d_area;
+                let by_len = d * r / (len * len);
+                push(&mut out[0], index(circle, 0), by_q / len);
+                out[0].push((index(circle, 3), -1.0));
+                push(&mut out[0], index(l, 0), -(by_q + by_d) / len + by_len);
+                push(&mut out[0], index(l, 3), by_d / len - by_len);
             }
-
-            // ── CircleCircleTangent ──────────────────────────────────────────
-            SpaceConstraint::CircleCircleTangent { c1, c2, external } => {
-                let e1 = &entities[*c1];
-                let e2 = &entities[*c2];
-                let dx = params[e2.param(0)] - params[e1.param(0)];
-                let dy = params[e2.param(1)] - params[e1.param(1)];
-                let dz = params[e2.param(2)] - params[e1.param(2)];
-                let (_, dd) = guarded_norm(dx * dx + dy * dy + dz * dz);
-                let (ix, iy, iz) = (2.0 * dx * dd, 2.0 * dy * dd, 2.0 * dz * dd);
-                let (r1, r2) = (
-                    if *external {
-                        -1.0
-                    } else {
-                        -(params[e1.param(3)] - params[e2.param(3)]).signum()
-                    },
-                    if *external {
-                        -1.0
-                    } else {
-                        (params[e1.param(3)] - params[e2.param(3)]).signum()
-                    },
-                );
-                row!(out[0],
-                    e1.param(0) => -ix,
-                    e1.param(1) => -iy,
-                    e1.param(2) => -iz,
-                    e1.param(3) => r1,
-                    e2.param(0) => ix,
-                    e2.param(1) => iy,
-                    e2.param(2) => iz,
-                    e2.param(3) => r2,
-                );
-            }
-
-            // ── EqualRadius ──────────────────────────────────────────────────
-            SpaceConstraint::EqualRadius(c1, c2) => {
-                let e1 = &entities[*c1];
-                let e2 = &entities[*c2];
-                row!(out[0], e1.param(3) => 1.0, e2.param(3) => -1.0);
-            }
-
-            // ── CircleRadius ─────────────────────────────────────────────────
-            SpaceConstraint::CircleRadius { circle, .. } => {
-                let e = &entities[*circle];
-                row!(out[0], e.param(3) => 1.0);
-            }
-
-            // ── Midpoint ─────────────────────────────────────────────────────
-            SpaceConstraint::Midpoint { point, line } => {
-                let (px, py, pz) = point.param_indices(entities);
-                let el = &entities[*line];
-                row!(out[0],
-                    px => 1.0,
-                    el.param(0) => -0.5, el.param(3) => -0.5,
-                );
-                row!(out[1],
-                    py => 1.0,
-                    el.param(1) => -0.5, el.param(4) => -0.5,
-                );
-                row!(out[2],
-                    pz => 1.0,
-                    el.param(2) => -0.5, el.param(5) => -0.5,
-                );
-            }
-
-            // ── Symmetric ────────────────────────────────────────────────────
-            SpaceConstraint::Symmetric { p1, p2, line } => {
-                symmetric_jacobian(
-                    params,
-                    p1.param_indices(entities),
-                    p2.param_indices(entities),
-                    &entities[*line],
-                    out,
-                );
-            }
-
-            // ── PointAtArcEndpoint ───────────────────────────────────────────
             SpaceConstraint::PointAtArcEndpoint {
                 point,
                 arc,
                 at_start,
             } => {
-                let (px, py, pz) = point.param_indices(entities);
-                let e = &entities[*arc];
-                let frame = e.curve_frame();
-                let angle = if *at_start {
-                    frame.start_angle
-                } else {
-                    frame.normalized_end_angle()
-                };
-                let radial = frame.radial(angle);
-                row!(out[0],
-                    px => 1.0,
-                    e.param(0) => -1.0,
-                    e.param(3) => -radial.x,
-                );
-                row!(out[1],
-                    py => 1.0,
-                    e.param(1) => -1.0,
-                    e.param(3) => -radial.y,
-                );
-                row!(out[2],
-                    pz => 1.0,
-                    e.param(2) => -1.0,
-                    e.param(3) => -radial.z,
-                );
+                per_axis(out, &[(place(point), 1.0), (index(arc, 0), -1.0)]);
+                let radial = arc_end_radial(&entities[*arc], *at_start);
+                for (axis, row) in out.iter_mut().enumerate() {
+                    row.push((index(arc, 3), -radial[axis]));
+                }
             }
 
-            // ── Spline constraints (3D-4) ──────────────────────────────────
+            // ── Splines ──────────────────────────────────────────────────────
             // The residual is the offset v = p - c(t*) from the nearest
             // curve point, with its component along the tangent taken out.
             // Two regimes, each with its exact derivative:
@@ -2113,7 +914,6 @@ impl SpaceConstraint {
             //   that end, and what moves is the tangent the residual is
             //   projected against.
             SpaceConstraint::PointOnSpline { point, spline } => {
-                let (px, py, pz) = point.param_indices(entities);
                 let e = &entities[*spline];
                 let n = e.control_point_count;
                 if n < 2 {
@@ -2121,170 +921,92 @@ impl SpaceConstraint {
                     // reports zeros for it).
                     return;
                 }
-                let cp: Vec<(f64, f64, f64)> = (0..n)
-                    .map(|i| {
-                        (
-                            params[e.param(i * 3)],
-                            params[e.param(i * 3 + 1)],
-                            params[e.param(i * 3 + 2)],
-                        )
-                    })
-                    .collect();
-                let p = (params[px], params[py], params[pz]);
-                let (t, _dist) = nearest_on_bezier(&cp, p);
-                let on_curve = bezier_eval(&cp, t);
+                let cp = control_points(params, e);
+                let p = at(point);
+                let t = nearest_on_bezier(&cp, p);
                 let d1 = bezier_deriv(&cp, t);
                 let d2 = bezier_second_deriv(&cp, t);
-                let v = (p.0 - on_curve.0, p.1 - on_curve.1, p.2 - on_curve.2);
-                let dot =
-                    |a: (f64, f64, f64), b: (f64, f64, f64)| a.0 * b.0 + a.1 * b.1 + a.2 * b.2;
-                let speed_sq = dot(d1, d1);
-                let speed = speed_sq.sqrt().max(SOLVER_NORM_TOL);
-                let u = (d1.0 / speed, d1.1 / speed, d1.2 / speed);
-                let (i0, i1) = cross_pair(dominant_axis(d1.0, d1.1, d1.2));
+                let v = p - bezier_eval(&cp, t);
+                let speed_sq = d1.length_squared();
+                let (speed, _) = guarded_norm(d1);
+                let u = d1 / speed;
 
                 // Beyond an end: t* sits on the bound and the offset still
                 // has a component along the tangent, pointing outward.
-                let along = dot(v, d1);
-                let slack = 1.0e-9 * speed * dot(v, v).sqrt();
+                let along = v.dot(d1);
+                let slack = 1.0e-9 * speed * v.length();
                 let beyond_an_end = (t <= 0.0 && along < -slack) || (t >= 1.0 && along > slack);
                 // |c'|^2 - v . c'': positive at a proper nearest point, zero
                 // at a centre of curvature, where the nearest point is not
                 // unique and t* has no derivative.
-                let denom = speed_sq - dot(v, d2);
+                let denom = speed_sq - v.dot(d2);
                 let follows = !beyond_an_end && denom > 1.0e-12 * speed_sq;
 
-                let k = n - 1;
-                let unit = |a: usize| {
-                    (
-                        (a == 0) as u8 as f64,
-                        (a == 1) as u8 as f64,
-                        (a == 2) as u8 as f64,
-                    )
-                };
-                // d r / d q for one parameter, given d v/d q at fixed t
-                // (`dv`), d(v . c')/dq (`dg`) and d c'/d q (`dd1`).
-                let column = |dv: (f64, f64, f64), dg: f64, dd1: (f64, f64, f64)| {
-                    if follows {
-                        let dt = dg / denom;
-                        (dv.0 - d1.0 * dt, dv.1 - d1.1 * dt, dv.2 - d1.2 * dt)
+                // Adds what the residual moves by with one parameter, given
+                // dv/dq at fixed t (`dv`), d(v . c')/dq (`dg`) and dc'/dq
+                // (`dd1`).
+                let axes = other_axes(d1);
+                let mut add = |param: usize, dv: DVec3, dg: f64, dd1: DVec3| {
+                    let dr = if follows {
+                        dv - d1 * (dg / denom)
                     } else {
                         // r = v - (v . u) u at fixed t, with
                         // du = (dd1 - u (u . dd1)) / |c'|.
-                        let s = dot(u, dd1);
-                        let du = (
-                            (dd1.0 - u.0 * s) / speed,
-                            (dd1.1 - u.1 * s) / speed,
-                            (dd1.2 - u.2 * s) / speed,
-                        );
-                        let vu = dot(v, u);
-                        let d_vu = dot(dv, u) + dot(v, du);
-                        (
-                            dv.0 - d_vu * u.0 - vu * du.0,
-                            dv.1 - d_vu * u.1 - vu * du.1,
-                            dv.2 - d_vu * u.2 - vu * du.2,
-                        )
+                        let du = (dd1 - u * u.dot(dd1)) / speed;
+                        dv - u * (dv.dot(u) + v.dot(du)) - du * v.dot(u)
+                    };
+                    for (row, axis) in out.iter_mut().zip(axes) {
+                        row.push((param, dr[axis]));
                     }
                 };
-                let mut push = |param: usize, dr: (f64, f64, f64)| {
-                    out[0].push((param, comp(dr, i0)));
-                    out[1].push((param, comp(dr, i1)));
-                };
-                for (a, param) in [px, py, pz].into_iter().enumerate() {
+                for (a, axis) in DVec3::AXES.into_iter().enumerate() {
                     // The point: v moves with it, c' does not.
-                    push(param, column(unit(a), comp(d1, a), (0.0, 0.0, 0.0)));
+                    add(place(point) + a, axis, d1[a], DVec3::ZERO);
                 }
                 for i in 0..n {
-                    let basis = bernstein(k, i, t);
-                    let slope = bernstein_deriv(k, i, t);
-                    for a in 0..3 {
-                        // Control point i: the curve point moves by B_i, the
-                        // tangent by B_i'.
-                        let axis = unit(a);
-                        let dv = (-basis * axis.0, -basis * axis.1, -basis * axis.2);
-                        let dd1 = (slope * axis.0, slope * axis.1, slope * axis.2);
-                        let dg = -basis * comp(d1, a) + slope * comp(v, a);
-                        push(e.param(i * 3 + a), column(dv, dg, dd1));
+                    // Control point i: the curve point moves by B_i, the
+                    // tangent by B_i'.
+                    let basis = bernstein(n - 1, i, t);
+                    let slope = bernstein_deriv(n - 1, i, t);
+                    for (a, axis) in DVec3::AXES.into_iter().enumerate() {
+                        let dg = -basis * d1[a] + slope * v[a];
+                        add(e.param(i * 3 + a), axis * -basis, dg, axis * slope);
                     }
                 }
             }
-
             SpaceConstraint::SplineEndpoint {
                 point,
                 spline,
                 at_start,
             } => {
-                let (px, py, pz) = point.param_indices(entities);
-                let e = &entities[*spline];
-                let idx = if *at_start {
-                    0
-                } else {
-                    e.control_point_count.saturating_sub(1)
-                };
-                row!(out[0],
-                    px => 1.0,
-                    e.param(idx * 3) => -1.0,
-                );
-                row!(out[1],
-                    py => 1.0,
-                    e.param(idx * 3 + 1) => -1.0,
-                );
-                row!(out[2],
-                    pz => 1.0,
-                    e.param(idx * 3 + 2) => -1.0,
-                );
+                let end = spline_end(&entities[*spline], *at_start);
+                per_axis(out, &[(place(point), 1.0), (end, -1.0)]);
             }
-
             SpaceConstraint::SplineControlPointMidpoint {
                 spline,
                 midpoint_index,
                 first_index,
                 second_index,
             } => {
-                let e = &entities[*spline];
-                let mi = *midpoint_index * 3;
-                let fi = *first_index * 3;
-                let si = *second_index * 3;
-                row!(out[0],
-                    e.param(mi) => 1.0,
-                    e.param(fi) => -0.5,
-                    e.param(si) => -0.5,
-                );
-                row!(out[1],
-                    e.param(mi + 1) => 1.0,
-                    e.param(fi + 1) => -0.5,
-                    e.param(si + 1) => -0.5,
-                );
-                row!(out[2],
-                    e.param(mi + 2) => 1.0,
-                    e.param(fi + 2) => -0.5,
-                    e.param(si + 2) => -0.5,
+                let cp = |i: &usize| index(spline, i * 3);
+                per_axis(
+                    out,
+                    &[
+                        (cp(midpoint_index), 1.0),
+                        (cp(first_index), -0.5),
+                        (cp(second_index), -0.5),
+                    ],
                 );
             }
-
             SpaceConstraint::SplineControlPointSymmetric {
                 spline,
                 first_index,
                 second_index,
                 line,
             } => {
-                // The equations are `Symmetric`'s, read off two control
-                // points instead of two point references.
-                let e = &entities[*spline];
-                let control_point = |index: usize| {
-                    (
-                        e.param(index * 3),
-                        e.param(index * 3 + 1),
-                        e.param(index * 3 + 2),
-                    )
-                };
-                symmetric_jacobian(
-                    params,
-                    control_point(*first_index),
-                    control_point(*second_index),
-                    &entities[*line],
-                    out,
-                );
+                let cp = |i: &usize| index(spline, i * 3);
+                let (first, second) = (cp(first_index), cp(second_index));
+                symmetric_jacobian(params, first, second, &entities[*line], out);
             }
         }
     }
@@ -2496,29 +1218,18 @@ impl SpaceConstraint {
     /// `[0, π/2]` between a line and a plane. `PointPlaneDistance` is
     /// unsigned; `PointDistanceAlongDir` is signed, from `p2` to `p1`.
     pub fn measure(&self, params: &[f64], entities: &[SpaceEntity]) -> Option<f64> {
-        type V = (f64, f64, f64);
-        let dot = |a: V, b: V| a.0 * b.0 + a.1 * b.1 + a.2 * b.2;
-        let norm = |a: V| dot(a, a).sqrt();
-        // Cosine of the angle between two vectors, with the same guard
-        // against a zero-length vector that the residuals use.
-        let cosine =
-            |a: V, b: V| dot(a, b) / (norm(a).max(SOLVER_NORM_TOL) * norm(b).max(SOLVER_NORM_TOL));
-        let between = |p1: &SpacePointRef, p2: &SpacePointRef| {
-            let a = p1.point_coords(params, entities);
-            let b = p2.point_coords(params, entities);
-            (a.0 - b.0, a.1 - b.1, a.2 - b.2)
-        };
+        let at = |p: &SpacePointRef| point(params, entities, p);
+        let line = |id: &SpaceEntityId| line_dir(params, &entities[*id]);
+        let normal = |id: &SpaceEntityId| plane_normal(params, &entities[*id]);
         match self {
-            SpaceConstraint::PointDistance { p1, p2, .. } => Some(norm(between(p1, p2))),
+            SpaceConstraint::PointDistance { p1, p2, .. } => Some((at(p1) - at(p2)).length()),
             SpaceConstraint::PointDistanceAlongDir {
                 p1, p2, dx, dy, dz, ..
             } => {
-                let dir = (*dx, *dy, *dz);
-                Some(dot(between(p1, p2), dir) / norm(dir).max(SOLVER_NORM_TOL))
+                let dir = DVec3::new(*dx, *dy, *dz);
+                Some((at(p1) - at(p2)).dot(dir) / guarded_norm(dir).0)
             }
-            SpaceConstraint::LineLength { line, .. } => {
-                Some(norm(line_dir(params, &entities[*line])))
-            }
+            SpaceConstraint::LineLength { line: l, .. } => Some(line(l).length()),
             SpaceConstraint::SphereRadius { sphere, .. } => {
                 Some(params[entities[*sphere].param(3)])
             }
@@ -2528,36 +1239,18 @@ impl SpaceConstraint {
             SpaceConstraint::CircleRadius { circle, .. } => {
                 Some(params[entities[*circle].param(3)])
             }
-            SpaceConstraint::AngleLineLine { l1, l2, .. } => Some(
-                cosine(
-                    line_dir(params, &entities[*l1]),
-                    line_dir(params, &entities[*l2]),
-                )
-                .clamp(-1.0, 1.0)
-                .acos(),
-            ),
-            SpaceConstraint::AnglePlanePlane { p1, p2, .. } => Some(
-                cosine(
-                    plane_normal(params, &entities[*p1]),
-                    plane_normal(params, &entities[*p2]),
-                )
-                .clamp(-1.0, 1.0)
-                .acos(),
-            ),
-            SpaceConstraint::AngleLinePlane { line, plane, .. } => Some(
-                cosine(
-                    line_dir(params, &entities[*line]),
-                    plane_normal(params, &entities[*plane]),
-                )
-                .abs()
-                .clamp(0.0, 1.0)
-                .asin(),
-            ),
+            SpaceConstraint::AngleLineLine { l1, l2, .. } => {
+                Some(cosine(line(l1), line(l2)).clamp(-1.0, 1.0).acos())
+            }
+            SpaceConstraint::AnglePlanePlane { p1, p2, .. } => {
+                Some(cosine(normal(p1), normal(p2)).clamp(-1.0, 1.0).acos())
+            }
+            SpaceConstraint::AngleLinePlane { line: l, plane, .. } => {
+                Some(cosine(line(l), normal(plane)).abs().clamp(0.0, 1.0).asin())
+            }
             SpaceConstraint::PointPlaneDistance { point, plane, .. } => {
-                let e = &entities[*plane];
-                let normal = plane_normal(params, e);
-                let offset = dot(normal, point.point_coords(params, entities)) - params[e.param(3)];
-                Some(offset.abs() / norm(normal).max(SOLVER_NORM_TOL))
+                let offset = params[entities[*plane].param(3)];
+                Some(plane_distance(normal(plane), offset, at(point)).abs())
             }
             _ => None,
         }
@@ -2572,78 +1265,79 @@ impl AsRef<SpaceConstraint> for SpaceConstraint {
     }
 }
 
-/// Index of the coordinate with the largest magnitude, ties broken toward
-/// the lowest index (deterministic).
-#[inline]
-fn dominant_axis(x: f64, y: f64, z: f64) -> usize {
-    let (ax, ay, az) = (x.abs(), y.abs(), z.abs());
-    if ax >= ay && ax >= az {
-        0
-    } else if ay >= az {
-        1
+/// The three parameters from `first` on.
+fn vec3(params: &[f64], first: usize) -> DVec3 {
+    DVec3::from_slice(&params[first..])
+}
+
+/// Where a point is.
+fn point(params: &[f64], entities: &[SpaceEntity], p: &SpacePointRef) -> DVec3 {
+    vec3(params, p.param_indices(entities).0)
+}
+
+/// Direction vector of a line entity, `end - start`.
+fn line_dir(params: &[f64], e: &SpaceEntity) -> DVec3 {
+    vec3(params, e.param(3)) - vec3(params, e.param(0))
+}
+
+/// Normal vector of a plane entity.
+fn plane_normal(params: &[f64], e: &SpaceEntity) -> DVec3 {
+    vec3(params, e.param(0))
+}
+
+/// Adds the entries of the three parameters from `first` on.
+fn push(row: &mut Vec<(usize, f64)>, first: usize, by: DVec3) {
+    row.extend([(first, by.x), (first + 1, by.y), (first + 2, by.z)]);
+}
+
+/// Adds to three equations, one per axis, the entries of a combination of
+/// points taken coordinate by coordinate: per point where its coordinates
+/// are and its weight.
+fn per_axis(out: &mut [Vec<(usize, f64)>], points: &[(usize, f64)]) {
+    for (axis, row) in out.iter_mut().enumerate() {
+        row.extend(points.iter().map(|&(first, weight)| (first + axis, weight)));
+    }
+}
+
+/// The two axes left when the one `v` is largest along goes (ties broken
+/// toward the lowest). A vector square to `v`, as a cross product with it
+/// is, is zero when those two components of it are, for every direction of
+/// `v`: the third is a combination of them.
+fn other_axes(v: DVec3) -> [usize; 2] {
+    let a = v.abs();
+    if a.x >= a.y && a.x >= a.z {
+        [1, 2]
+    } else if a.y >= a.z {
+        [0, 2]
     } else {
-        2
+        [0, 1]
     }
 }
 
-/// The two component indices retained for a cross-product congruence test,
-/// omitting the dominant axis `k`: the cross is orthogonal to the reference
-/// direction, so the omitted component is a linear combination of the other
-/// two (and the two retained rows are independent whenever the reference's
-/// `k` coordinate is nonzero).
-#[inline]
-fn cross_pair(k: usize) -> (usize, usize) {
-    match k {
-        0 => (1, 2),
-        1 => (0, 2),
-        _ => (0, 1),
-    }
-}
-
-#[inline]
-fn cross3(u: (f64, f64, f64), v: (f64, f64, f64)) -> (f64, f64, f64) {
-    (
-        u.1 * v.2 - u.2 * v.1,
-        u.2 * v.0 - u.0 * v.2,
-        u.0 * v.1 - u.1 * v.0,
-    )
-}
-
-#[inline]
-fn comp(c: (f64, f64, f64), i: usize) -> f64 {
-    match i {
-        0 => c.0,
-        1 => c.1,
-        _ => c.2,
-    }
+/// The components of `c` along the [`other_axes`] of `v`.
+fn two_of(v: DVec3, c: DVec3) -> [f64; 2] {
+    other_axes(v).map(|axis| c[axis])
 }
 
 /// Derivative of `(u x v)_i` with respect to the components of `u`.
-#[inline]
-fn cross_u_deriv(i: usize, v: (f64, f64, f64)) -> (f64, f64, f64) {
+fn cross_u_deriv(i: usize, v: DVec3) -> DVec3 {
     match i {
-        0 => (0.0, v.2, -v.1),
-        1 => (-v.2, 0.0, v.0),
-        _ => (v.1, -v.0, 0.0),
+        0 => DVec3::new(0.0, v.z, -v.y),
+        1 => DVec3::new(-v.z, 0.0, v.x),
+        _ => DVec3::new(v.y, -v.x, 0.0),
     }
 }
 
 /// Derivative of `(u x v)_i` with respect to the components of `v`.
-#[inline]
-fn cross_v_deriv(i: usize, u: (f64, f64, f64)) -> (f64, f64, f64) {
-    match i {
-        0 => (0.0, -u.2, u.1),
-        1 => (u.2, 0.0, -u.0),
-        _ => (-u.1, u.0, 0.0),
-    }
+fn cross_v_deriv(i: usize, u: DVec3) -> DVec3 {
+    -cross_u_deriv(i, u)
 }
 
-/// Guarded Euclidean norm matching the residual formulas' `.max(SOLVER_NORM_TOL)`:
-/// returns `(guarded norm, d norm / d squared-norm)`. The derivative is zero
-/// while the floor is active (the residual then treats the norm as a constant).
-#[inline]
-fn guarded_norm(sq: f64) -> (f64, f64) {
-    let l = sq.sqrt();
+/// The length of `v`, no less than [`SOLVER_NORM_TOL`], and its derivative
+/// by the squared length, which is zero while that floor is active (the
+/// equations then treat the length as a constant).
+fn guarded_norm(v: DVec3) -> (f64, f64) {
+    let l = v.length();
     if l > SOLVER_NORM_TOL {
         (l, 0.5 / l)
     } else {
@@ -2651,95 +1345,224 @@ fn guarded_norm(sq: f64) -> (f64, f64) {
     }
 }
 
-/// Direction vector of a line entity, `end - start`.
-#[inline]
-fn line_dir(params: &[f64], e: &SpaceEntity) -> (f64, f64, f64) {
-    (
-        params[e.param(3)] - params[e.param(0)],
-        params[e.param(4)] - params[e.param(1)],
-        params[e.param(5)] - params[e.param(2)],
-    )
+/// `v` at length one; a vector of no length stays short.
+fn unit(v: DVec3) -> DVec3 {
+    v / guarded_norm(v).0
 }
 
-/// Normal vector of a plane entity.
-#[inline]
-fn plane_normal(params: &[f64], e: &SpaceEntity) -> (f64, f64, f64) {
-    (params[e.param(0)], params[e.param(1)], params[e.param(2)])
+/// The gradient of the length of `v` over `v`.
+fn length_gradient(v: DVec3) -> DVec3 {
+    v * 2.0 * guarded_norm(v).1
 }
 
-/// Jacobian rows of "two points are mirror images about a line", shared by
-/// `Symmetric` and `SplineControlPointSymmetric`. The points are given by
-/// the parameter indices of their coordinates; `el` is the line.
+/// The length of `v` without squaring it.
+fn hypot(v: DVec3) -> f64 {
+    v.x.hypot(v.y).hypot(v.z)
+}
+
+/// The cosine of the angle between `u` and `v`.
+fn cosine(u: DVec3, v: DVec3) -> f64 {
+    u.dot(v) / (guarded_norm(u).0 * guarded_norm(v).0)
+}
+
+/// [`cosine`] and its gradients over `u` and `v`.
+fn cosine_gradient(u: DVec3, v: DVec3) -> (f64, DVec3, DVec3) {
+    let ((lu, dlu), (lv, dlv)) = (guarded_norm(u), guarded_norm(v));
+    let d = lu * lv;
+    let c = u.dot(v) / d;
+    let by_u = v / d - u * (2.0 * dlu) / lu * c;
+    let by_v = u / d - v * (2.0 * dlv) / lv * c;
+    (c, by_u, by_v)
+}
+
+/// The gradients over `u` and `v` of a constant less their [`cosine`] — less
+/// its magnitude when `unsigned` — cut off at one, where they are zero.
+fn angle_gradient(u: DVec3, v: DVec3, unsigned: bool) -> (DVec3, DVec3) {
+    let (c, by_u, by_v) = cosine_gradient(u, v);
+    let slope = if c.abs() >= 1.0 {
+        0.0
+    } else if unsigned {
+        -c.signum()
+    } else {
+        -1.0
+    };
+    (by_u * slope, by_v * slope)
+}
+
+/// Two independent components of `u × v` over both lengths, which are zero
+/// when `u` and `v` are parallel; `reference` is the one of them the third
+/// component is implied by (see [`other_axes`]).
+fn sines(u: DVec3, v: DVec3, reference: DVec3) -> [f64; 2] {
+    let d = guarded_norm(u).0 * guarded_norm(v).0;
+    two_of(reference, u.cross(v)).map(|c| c / d)
+}
+
+/// The gradients of [`sines`] over `u` and `v`, given the [`guarded_norm`] of
+/// each, or `(1.0, 0.0)` for one that the equation does not divide by.
+fn sine_gradients(
+    u: DVec3,
+    (lu, dlu): (f64, f64),
+    v: DVec3,
+    (lv, dlv): (f64, f64),
+    reference: DVec3,
+) -> [(DVec3, DVec3); 2] {
+    let d = lu * lv;
+    let c = u.cross(v);
+    other_axes(reference).map(|i| {
+        let r = c[i] / d;
+        (
+            cross_u_deriv(i, v) / d - u * (2.0 * dlu) / lu * r,
+            cross_v_deriv(i, u) / d - v * (2.0 * dlv) / lv * r,
+        )
+    })
+}
+
+/// Two independent components of `x × d` over the length of `d`, for a point
+/// at `x` from the start of a line along `d`: their gradients over the
+/// point, the line's start and its end.
+fn on_line_gradients(x: DVec3, d: DVec3) -> [(DVec3, DVec3, DVec3); 2] {
+    let (l, dl) = guarded_norm(d);
+    let c = x.cross(d);
+    other_axes(d).map(|i| {
+        let (by_x, by_d) = (cross_u_deriv(i, d), cross_v_deriv(i, x));
+        let by_length = d * (2.0 * dl) / l * (c[i] / l);
+        (
+            by_x / l,
+            (-by_x - by_d) / l + by_length,
+            by_d / l - by_length,
+        )
+    })
+}
+
+/// "Two points are mirror images about a line": `a` and `b` are the points,
+/// `el` the line.
+fn symmetric(params: &[f64], a: DVec3, b: DVec3, el: &SpaceEntity, out: &mut [f64]) {
+    let d = line_dir(params, el);
+    let (len, _) = guarded_norm(d);
+    // The midpoint lies on the line: two independent cross rows.
+    let x = (a + b) * 0.5 - vec3(params, el.param(0));
+    let [c0, c1] = two_of(d, x.cross(d));
+    (out[0], out[1]) = (c0 / len, c1 / len);
+    // The joining segment is perpendicular to the line.
+    out[2] = (b - a).dot(d) / len;
+}
+
+/// The Jacobian rows of [`symmetric`]; the points are given by where their
+/// coordinates are.
 fn symmetric_jacobian(
     params: &[f64],
-    (x1, y1, z1): (usize, usize, usize),
-    (x2, y2, z2): (usize, usize, usize),
+    first: usize,
+    second: usize,
     el: &SpaceEntity,
     out: &mut [Vec<(usize, f64)>],
 ) {
-    let (lx1, ly1, lz1) = (el.param(0), el.param(1), el.param(2));
-    let (lx2, ly2, lz2) = (el.param(3), el.param(4), el.param(5));
-    let d = (
-        params[lx2] - params[lx1],
-        params[ly2] - params[ly1],
-        params[lz2] - params[lz1],
-    );
-    let (len, dl) = guarded_norm(d.0 * d.0 + d.1 * d.1 + d.2 * d.2);
-    let x = (
-        0.5 * (params[x1] + params[x2]) - params[lx1],
-        0.5 * (params[y1] + params[y2]) - params[ly1],
-        0.5 * (params[z1] + params[z2]) - params[lz1],
-    );
-    let c = cross3(x, d);
-    let (i0, i1) = cross_pair(dominant_axis(d.0, d.1, d.2));
-    for (row_idx, i) in [(0usize, i0), (1usize, i1)] {
-        // Same chain rule as PointOnLine, with mid = (p1+p2)/2.
-        let dc_point = cross_u_deriv(i, d);
-        let dc_end = cross_v_deriv(i, x);
-        let r = comp(c, i) / len;
-        let q = |dc: f64, dk: f64| dc / len - r * (2.0 * dl * dk / len);
-        out[row_idx].extend([
-            (x1, 0.5 * q(dc_point.0, 0.0)),
-            (y1, 0.5 * q(dc_point.1, 0.0)),
-            (z1, 0.5 * q(dc_point.2, 0.0)),
-            (x2, 0.5 * q(dc_point.0, 0.0)),
-            (y2, 0.5 * q(dc_point.1, 0.0)),
-            (z2, 0.5 * q(dc_point.2, 0.0)),
-            (lx1, q(-dc_point.0 - dc_end.0, -d.0)),
-            (ly1, q(-dc_point.1 - dc_end.1, -d.1)),
-            (lz1, q(-dc_point.2 - dc_end.2, -d.2)),
-            (lx2, q(dc_end.0, d.0)),
-            (ly2, q(dc_end.1, d.1)),
-            (lz2, q(dc_end.2, d.2)),
-        ]);
+    let (a, b) = (vec3(params, first), vec3(params, second));
+    let d = line_dir(params, el);
+    let x = (a + b) * 0.5 - vec3(params, el.param(0));
+    for (row, (by_mid, by_start, by_end)) in out.iter_mut().zip(on_line_gradients(x, d)) {
+        push(row, first, by_mid * 0.5);
+        push(row, second, by_mid * 0.5);
+        push(row, el.param(0), by_start);
+        push(row, el.param(3), by_end);
     }
-    // Perpendicular joining segment: (p2-p1).d/|d|.
-    let s = (
-        params[x2] - params[x1],
-        params[y2] - params[y1],
-        params[z2] - params[z1],
-    );
-    let e = (s.0 * d.0 + s.1 * d.1 + s.2 * d.2) / len;
-    // d/d(line_k) of s/|d|: the sign splits between the two endpoints;
-    // |d| also depends on both endpoints.
-    let line_deriv = |k: usize| {
-        let (s_k, d_k) = (comp(s, k), comp(d, k));
-        s_k / len - e * d_k / (len * len)
+    let (len, _) = guarded_norm(d);
+    let s = b - a;
+    let e = s.dot(d) / len;
+    let by_d = s / len - d * e / (len * len);
+    push(&mut out[2], first, -d / len);
+    push(&mut out[2], second, d / len);
+    push(&mut out[2], el.param(0), -by_d);
+    push(&mut out[2], el.param(3), by_d);
+}
+
+/// The distance between the centres of two circles or spheres that touch,
+/// from outside or one inside the other.
+fn touching(r1: f64, r2: f64, external: bool) -> f64 {
+    if external {
+        r1 + r2
+    } else {
+        (r1 - r2).abs()
+    }
+}
+
+/// The derivatives of [`touching`] by the radii.
+fn touching_gradient(r1: f64, r2: f64, external: bool) -> (f64, f64) {
+    if external {
+        (1.0, 1.0)
+    } else {
+        let sign = (r1 - r2).signum();
+        (sign, -sign)
+    }
+}
+
+/// How far `at` is from the plane `normal · x = offset`, on its side.
+fn plane_distance(normal: DVec3, offset: f64, at: DVec3) -> f64 {
+    (normal.dot(at) - offset) / guarded_norm(normal).0
+}
+
+/// The gradient of the magnitude of a [`plane_distance`].
+struct PlaneDistanceGradient {
+    by_point: DVec3,
+    by_normal: DVec3,
+    by_offset: f64,
+}
+
+fn plane_distance_gradient(normal: DVec3, offset: f64, at: DVec3) -> PlaneDistanceGradient {
+    let (len, d_len) = guarded_norm(normal);
+    let s = plane_distance(normal, offset, at);
+    let sign = if s > 0.0 {
+        1.0
+    } else if s < 0.0 {
+        -1.0
+    } else {
+        0.0
     };
-    out[2].extend([
-        (x1, -d.0 / len),
-        (y1, -d.1 / len),
-        (z1, -d.2 / len),
-        (x2, d.0 / len),
-        (y2, d.1 / len),
-        (z2, d.2 / len),
-        (lx1, -line_deriv(0)),
-        (ly1, -line_deriv(1)),
-        (lz1, -line_deriv(2)),
-        (lx2, line_deriv(0)),
-        (ly2, line_deriv(1)),
-        (lz2, line_deriv(2)),
-    ]);
+    PlaneDistanceGradient {
+        by_point: normal * sign / len,
+        by_normal: (at / len - normal * (s * 2.0) * d_len / len) * sign,
+        by_offset: -sign / len,
+    }
+}
+
+/// The part of the way from the axis point of cylinder `e` to `at` that is
+/// square to the axis, the length of the rest, and that of the axis vector.
+fn off_axis(params: &[f64], e: &SpaceEntity, at: DVec3) -> (DVec3, f64, f64) {
+    let axis = vec3(params, e.param(3));
+    let (len, _) = guarded_norm(axis);
+    let along = axis / len;
+    let v = at - vec3(params, e.param(0));
+    let proj = v.dot(along);
+    (v - along * proj, proj, len)
+}
+
+/// The gradients of the distance of `at` from the axis of cylinder `e`: over
+/// `at` (the axis point moves it the other way) and over the axis vector.
+fn off_axis_gradient(params: &[f64], e: &SpaceEntity, at: DVec3) -> (DVec3, DVec3) {
+    let (off, proj, len) = off_axis(params, e, at);
+    let slope = 2.0 * guarded_norm(off).1;
+    (off * slope, off * (-proj * slope / len))
+}
+
+/// The unit vector from the centre of arc `e` to its start or end.
+fn arc_end_radial(e: &SpaceEntity, at_start: bool) -> DVec3 {
+    let frame = e.curve_frame();
+    frame.radial(if at_start {
+        frame.start_angle
+    } else {
+        frame.normalized_end_angle()
+    })
+}
+
+/// Where the first or last control point of spline `e` is stored.
+fn spline_end(e: &SpaceEntity, at_start: bool) -> usize {
+    let last = e.control_point_count.saturating_sub(1);
+    e.param(if at_start { 0 } else { last * 3 })
+}
+
+fn control_points(params: &[f64], e: &SpaceEntity) -> Vec<DVec3> {
+    (0..e.control_point_count)
+        .map(|i| vec3(params, e.param(i * 3)))
+        .collect()
 }
 
 // ── Bezier curve evaluation (3D-4) ─────────────────────────────────────────
@@ -2755,65 +1578,6 @@ fn binom(n: usize, k: usize) -> f64 {
         result = result * (n - i) as f64 / (i + 1) as f64;
     }
     result
-}
-
-/// Evaluate a Bezier curve at parameter `t`.
-///
-/// `cp` are the control points; the curve degree is `cp.len() - 1`.
-fn bezier_eval(cp: &[(f64, f64, f64)], t: f64) -> (f64, f64, f64) {
-    let n = cp.len() - 1;
-    let mut x = 0.0;
-    let mut y = 0.0;
-    let mut z = 0.0;
-    for (i, &(px, py, pz)) in cp.iter().enumerate() {
-        let basis = binom(n, i) * t.powi(i as i32) * (1.0 - t).powi((n - i) as i32);
-        x += basis * px;
-        y += basis * py;
-        z += basis * pz;
-    }
-    (x, y, z)
-}
-
-/// Evaluate the first derivative of a Bezier curve at parameter `t`.
-fn bezier_deriv(cp: &[(f64, f64, f64)], t: f64) -> (f64, f64, f64) {
-    let n = cp.len() - 1;
-    if n == 0 {
-        return (0.0, 0.0, 0.0);
-    }
-    // The derivative of a degree-n Bezier is a degree-(n-1) Bezier with
-    // control points n * (P_{i+1} - P_i).
-    let mut x = 0.0;
-    let mut y = 0.0;
-    let mut z = 0.0;
-    for i in 0..n {
-        let basis = binom(n - 1, i) * t.powi(i as i32) * (1.0 - t).powi((n - 1 - i) as i32);
-        let dx = n as f64 * (cp[i + 1].0 - cp[i].0);
-        let dy = n as f64 * (cp[i + 1].1 - cp[i].1);
-        let dz = n as f64 * (cp[i + 1].2 - cp[i].2);
-        x += basis * dx;
-        y += basis * dy;
-        z += basis * dz;
-    }
-    (x, y, z)
-}
-
-/// Evaluate the second derivative of a Bezier curve at parameter `t`.
-fn bezier_second_deriv(cp: &[(f64, f64, f64)], t: f64) -> (f64, f64, f64) {
-    let n = cp.len() - 1;
-    if n < 2 {
-        return (0.0, 0.0, 0.0);
-    }
-    // A degree-(n-2) Bezier with control points
-    // n (n-1) (P_{i+2} - 2 P_{i+1} + P_i).
-    let scale = (n * (n - 1)) as f64;
-    let mut out = (0.0, 0.0, 0.0);
-    for i in 0..n - 1 {
-        let basis = scale * bernstein(n - 2, i, t);
-        out.0 += basis * (cp[i + 2].0 - 2.0 * cp[i + 1].0 + cp[i].0);
-        out.1 += basis * (cp[i + 2].1 - 2.0 * cp[i + 1].1 + cp[i].1);
-        out.2 += basis * (cp[i + 2].2 - 2.0 * cp[i + 1].2 + cp[i].2);
-    }
-    out
 }
 
 /// The Bernstein polynomial `B_i` of degree `k` at `t`.
@@ -2836,59 +1600,74 @@ fn bernstein_deriv(k: usize, i: usize, t: f64) -> f64 {
     k as f64 * (lower - upper)
 }
 
-/// Find the parameter `t` of the point on the Bezier curve nearest to `p`.
+/// Evaluate a Bezier curve at parameter `t`.
 ///
-/// Uses a coarse sampling followed by Newton refinement on the distance
-/// function. Returns `(t, distance)`.
-fn nearest_on_bezier(cp: &[(f64, f64, f64)], p: (f64, f64, f64)) -> (f64, f64) {
+/// `cp` are the control points; the curve degree is `cp.len() - 1`.
+fn bezier_eval(cp: &[DVec3], t: f64) -> DVec3 {
+    let n = cp.len() - 1;
+    let mut out = DVec3::ZERO;
+    for (i, &p) in cp.iter().enumerate() {
+        out += p * bernstein(n, i, t);
+    }
+    out
+}
+
+/// Evaluate the first derivative of a Bezier curve at parameter `t`: a
+/// Bezier of one degree less, with control points `n (P_{i+1} - P_i)`.
+fn bezier_deriv(cp: &[DVec3], t: f64) -> DVec3 {
+    let n = cp.len() - 1;
+    let mut out = DVec3::ZERO;
+    for i in 0..n {
+        out += (cp[i + 1] - cp[i]) * n as f64 * bernstein(n - 1, i, t);
+    }
+    out
+}
+
+/// Evaluate the second derivative of a Bezier curve at parameter `t`: a
+/// Bezier of two degrees less, with control points
+/// `n (n-1) (P_{i+2} - 2 P_{i+1} + P_i)`.
+fn bezier_second_deriv(cp: &[DVec3], t: f64) -> DVec3 {
+    let n = cp.len() - 1;
+    if n < 2 {
+        return DVec3::ZERO;
+    }
+    let scale = (n * (n - 1)) as f64;
+    let mut out = DVec3::ZERO;
+    for i in 0..n - 1 {
+        out += (cp[i + 2] - cp[i + 1] * 2.0 + cp[i]) * (scale * bernstein(n - 2, i, t));
+    }
+    out
+}
+
+/// Find the parameter `t` of the point on the Bezier curve nearest to `p`,
+/// by a coarse sampling followed by Newton refinement on the distance.
+fn nearest_on_bezier(cp: &[DVec3], p: DVec3) -> f64 {
     const SAMPLES: usize = 20;
-    let mut best_t = 0.0;
-    let mut best_dist = f64::INFINITY;
+    let mut t = 0.0;
+    let mut best = f64::INFINITY;
     for i in 0..=SAMPLES {
-        let t = i as f64 / SAMPLES as f64;
-        let (cx, cy, cz) = bezier_eval(cp, t);
-        let dx = p.0 - cx;
-        let dy = p.1 - cy;
-        let dz = p.2 - cz;
-        let dist = (dx * dx + dy * dy + dz * dz).sqrt();
-        if dist < best_dist {
-            best_dist = dist;
-            best_t = t;
+        let at = i as f64 / SAMPLES as f64;
+        let distance = (p - bezier_eval(cp, at)).length();
+        if distance < best {
+            best = distance;
+            t = at;
         }
     }
     // Newton refinement on f(t) = (p - C(t)) . C'(t) = 0.
-    let mut t = best_t;
     for _ in 0..10 {
-        let (cx, cy, cz) = bezier_eval(cp, t);
-        let (tx, ty, tz) = bezier_deriv(cp, t);
-        let vx = p.0 - cx;
-        let vy = p.1 - cy;
-        let vz = p.2 - cz;
-        let f = vx * tx + vy * ty + vz * tz;
-        // f'(t) = -|C'(t)|^2 + (p - C(t)) . C''(t)
-        // Approximate C''(t) numerically.
+        let v = p - bezier_eval(cp, t);
+        let d1 = bezier_deriv(cp, t);
+        // f'(t) = -|C'(t)|^2 + (p - C(t)) . C''(t), with C'' by differences.
         let h = 1.0e-6;
-        let t0 = (t - h).max(0.0);
-        let t1 = (t + h).min(1.0);
-        let (_, _, _) = (t0, t1, h);
-        let (tx0, ty0, tz0) = bezier_deriv(cp, t0);
-        let (tx1, ty1, tz1) = bezier_deriv(cp, t1);
-        let dtx = (tx1 - tx0) / (t1 - t0);
-        let dty = (ty1 - ty0) / (t1 - t0);
-        let dtz = (tz1 - tz0) / (t1 - t0);
-        let df = -(tx * tx + ty * ty + tz * tz) + vx * dtx + vy * dty + vz * dtz;
+        let (t0, t1) = ((t - h).max(0.0), (t + h).min(1.0));
+        let d2 = (bezier_deriv(cp, t1) - bezier_deriv(cp, t0)) / (t1 - t0);
+        let df = -d1.length_squared() + v.x * d2.x + v.y * d2.y + v.z * d2.z;
         if df.abs() < 1.0e-12 {
             break;
         }
-        let dt = f / df;
-        t = (t - dt).clamp(0.0, 1.0);
+        t = (t - v.dot(d1) / df).clamp(0.0, 1.0);
     }
-    let (cx, cy, cz) = bezier_eval(cp, t);
-    let dx = p.0 - cx;
-    let dy = p.1 - cy;
-    let dz = p.2 - cz;
-    let dist = (dx * dx + dy * dy + dz * dz).sqrt();
-    (t, dist)
+    t
 }
 
 #[cfg(test)]
@@ -3218,20 +1997,8 @@ mod jacobian_tests {
     /// The cubic of the fixture (entity 14) and a point exactly on it.
     fn point_on_the_fixture_spline(t: f64) -> (Vec<f64>, Vec<SpaceEntity>) {
         let (mut params, entities) = fixture();
-        let start = entities[14].param_start;
-        let cp: Vec<(f64, f64, f64)> = (0..4)
-            .map(|i| {
-                (
-                    params[start + 3 * i],
-                    params[start + 3 * i + 1],
-                    params[start + 3 * i + 2],
-                )
-            })
-            .collect();
-        let (x, y, z) = bezier_eval(&cp, t);
-        params[0] = x;
-        params[1] = y;
-        params[2] = z;
+        let p = bezier_eval(&control_points(&params, &entities[14]), t);
+        params[..3].copy_from_slice(&p.to_array());
         (params, entities)
     }
 
@@ -3245,17 +2012,7 @@ mod jacobian_tests {
     /// The nearest-point parameter the constraint works with, read back
     /// from the fixture layout.
     fn nearest_parameter(params: &[f64], entities: &[SpaceEntity]) -> f64 {
-        let start = entities[14].param_start;
-        let cp: Vec<(f64, f64, f64)> = (0..4)
-            .map(|i| {
-                (
-                    params[start + 3 * i],
-                    params[start + 3 * i + 1],
-                    params[start + 3 * i + 2],
-                )
-            })
-            .collect();
-        nearest_on_bezier(&cp, (params[0], params[1], params[2])).0
+        nearest_on_bezier(&control_points(params, &entities[14]), vec3(params, 0))
     }
 
     /// On the curve, and beside it where the nearest point is inside the
