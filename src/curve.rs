@@ -636,11 +636,13 @@ fn sum_speed(e: &Entity, params: &[f64], nodes: &[(f64, f64)]) -> f64 {
 }
 
 /// The piece of a curve from `from` to `to`: the curve, and the two places
-/// with the `t` each is at, the second one after the first where the curve
-/// closes on itself. `None` when they are on no curve, or not on one.
+/// with the `t` each is at. Where the curve closes on itself the second is
+/// after the first, less than once round; or, `nearest`, on whichever side of
+/// it is nearer. `None` when they are on no curve, or not on one.
 fn piece<'a>(
     from: PointRef,
     to: PointRef,
+    nearest: bool,
     params: &[f64],
     entities: &'a [Entity],
 ) -> Option<(&'a Entity, [(Place, f64); 2])> {
@@ -651,16 +653,27 @@ fn piece<'a>(
     let e = &entities[curve];
     let (lo, mut hi) = (start.t(params), end.t(params));
     if CENTRED.contains(&e.kind) {
-        hi = turn_after(lo, hi);
+        hi = if nearest {
+            lo + (hi - lo + PI).rem_euclid(TAU) - PI
+        } else {
+            turn_after(lo, hi)
+        };
     }
     Some((e, [(start, lo), (end, hi)]))
 }
 
 /// How far it is from `from` to `to` along the curve they are on, in the
 /// direction in which its parameter grows: less than once round, where it
-/// goes round. Zero when there is no such curve.
-pub(crate) fn length(from: PointRef, to: PointRef, params: &[f64], entities: &[Entity]) -> f64 {
-    piece(from, to, params, entities).map_or(0.0, |(e, [(_, lo), (_, hi)])| {
+/// goes round, or back to a `to` that is nearer that way (`nearest`). Zero
+/// when there is no such curve.
+pub(crate) fn length(
+    from: PointRef,
+    to: PointRef,
+    nearest: bool,
+    params: &[f64],
+    entities: &[Entity],
+) -> f64 {
+    piece(from, to, nearest, params, entities).map_or(0.0, |(e, [(_, lo), (_, hi)])| {
         sum_speed(e, params, &nodes(e, params, lo, hi))
     })
 }
@@ -669,10 +682,11 @@ pub(crate) fn length(from: PointRef, to: PointRef, params: &[f64], entities: &[E
 pub(crate) fn length_moves(
     from: PointRef,
     to: PointRef,
+    nearest: bool,
     params: &[f64],
     entities: &[Entity],
 ) -> Vec<(usize, f64)> {
-    let Some((e, [start, end])) = piece(from, to, params, entities) else {
+    let Some((e, [start, end])) = piece(from, to, nearest, params, entities) else {
         return Vec::new();
     };
     let mut moves: Vec<(usize, f64)> = Vec::new();

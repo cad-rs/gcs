@@ -158,6 +158,27 @@ fn a_contact_is_put_at_a_distance_along_its_curve() {
 }
 
 #[test]
+fn no_length_puts_two_points_together_the_shorter_way() {
+    // From either side: the rest of the way round is not what is wanted.
+    for off in [0.3, -0.3, 2.0, -2.0] {
+        let mut sk = Sketch::new();
+        let circle = sk.add_circle(0.0, 0.0, 2.0);
+        sk.fix_entity(circle);
+        let a = sk.add_contact(circle, DVec2::X);
+        sk.fix_entity(a);
+        let b = sk.add_contact(circle, DVec2::from_angle(off));
+        sk.add_constraint(CurveLength {
+            from: PointRef::OnCurve(a),
+            to: PointRef::OnCurve(b),
+            length: 0.0,
+        });
+        let r = sk.solve();
+        assert_eq!(r.status, SolveStatus::Converged, "{off}");
+        assert!(sk.entity_params(b)[0].abs() < 1e-12, "{off}");
+    }
+}
+
+#[test]
 fn a_length_can_give_an_ellipse_its_shape() {
     let mut sk = Sketch::new();
     let arc = sk.add_ellipse_arc((0.0, 0.0), (5.0, 0.0), 2.0, 0.0, FRAC_PI_2);

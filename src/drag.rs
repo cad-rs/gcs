@@ -78,6 +78,15 @@
 //!   at the elbow — and when the cursor comes back inside, the margin is
 //!   what lets the linkage bend back the way it came.
 //!
+//! # Limits
+//!
+//! A frame first goes where the cursors are with no regard for limits
+//! (`crate::limits`). If one comes out passed, the frame starts again from
+//! where it was, with that limit held at its end as an equation: the geometry
+//! is brought there and the handles go on along it. What passes another is
+//! held by that too, the worst first. The next frame starts with none, so a
+//! cursor that turns back takes the handles with it at once.
+//!
 //! The handle map of the configuration a frame ends on is the one the next
 //! frame starts from, so it is kept with the session while nothing it was
 //! made from has changed.
@@ -228,7 +237,9 @@ pub struct DragFrame {
     /// handles lose a direction of motion (a linkage pulled straight, a
     /// four-bar at a dead point), and stops a little short of one. Pulled
     /// on from there, it slides along the edge; let go back inside, it
-    /// bends back the way it came.
+    /// bends back the way it came. It is also on this side of every limit
+    /// (`Sketch::set_constraint_limits`, `Constraint::BetweenEnds`): the
+    /// handles stop at one and go on along it.
     pub reached: bool,
 }
 
@@ -319,6 +330,12 @@ impl Session {
             kept: Kept::of(map, &touched, params),
             symbolic,
         }
+    }
+
+    /// How far the handle furthest from its cursor is.
+    pub(crate) fn distance_to(&self, cursors: &[f64], params: &[f64]) -> f64 {
+        let pulled = self.pulled.iter().zip(cursors);
+        distance(&pulled.map(|(&p, at)| at - params[p]).collect::<Vec<_>>())
     }
 
     /// Take the components afresh if the structure has changed under the
@@ -412,6 +429,38 @@ fn distance(errors: &[f64]) -> f64 {
         .chunks(2)
         .map(|e| e[0].hypot(e[1]))
         .fold(0.0_f64, f64::max)
+}
+
+/// How many limits one frame may be stopped by at once: in a corner by two,
+/// and by more where several handles or joints each come to one. A frame
+/// stopped by more than this leaves the geometry where it was.
+pub(crate) const STOPS: usize = 8;
+
+/// A frame of the drag `session` over `eqs`, which hold more than the
+/// session's own do: where it starts they are brought to hold first.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn frame_held<E: Equations + ?Sized>(
+    eqs: &E,
+    params: &mut [f64],
+    fixed: &[bool],
+    plans: &Plans,
+    session: &Session,
+    cursors: &[f64],
+    weight_of: &dyn Fn(usize) -> f64,
+    options: &CoreOptions,
+) -> DragFrame {
+    let pulled = session.pulled.clone();
+    let components = components_of(eqs, params, plans, &pulled);
+    let solved = system::solve_planned(eqs, params, fixed, plans, Some(&components), options);
+    let revision = session.revision;
+    let mut held = Session::new(
+        session.id, pulled, revision, eqs, params, fixed, plans, weight_of,
+    );
+    let mut frame = frame(
+        eqs, params, fixed, plans, &mut held, revision, cursors, weight_of, options,
+    );
+    frame.iterations += solved.iterations;
+    frame
 }
 
 /// One frame of a drag: walk the predictor–corrector pair until the

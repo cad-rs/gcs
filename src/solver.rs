@@ -104,6 +104,13 @@ impl<'a> SketchEquations<'a> {
         (0..self.constraints.len()).filter(|&i| self.is_active_limit(i))
     }
 
+    /// The equation that holds limit `index` to the end it has passed, if it
+    /// has.
+    pub(crate) fn held(&self, index: usize, params: &[f64]) -> Option<Constraint> {
+        let range = self.range(index);
+        limits::passed(&self.constraints[index], range, params, self.entities)
+    }
+
     /// How far limit `index` is passed.
     pub(crate) fn passed_by(&self, index: usize, params: &[f64]) -> f64 {
         let range = self.range(index);

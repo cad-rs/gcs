@@ -557,6 +557,262 @@ fn the_plain_solver_keeps_a_contact_on_its_curve_too() {
     assert!((t - FRAC_PI_2).abs() < 1e-9, "{t}");
 }
 
+/// Drags `handle` along `path` and lets go: every frame converges, `kept`
+/// holds after each, the frames that have the cursor in reach get there, and
+/// letting go moves nothing. How many frames did not reach theirs.
+fn dragged(
+    sk: &mut Sketch,
+    handle: PointRef,
+    path: impl Iterator<Item = DVec2>,
+    in_reach: impl Fn(DVec2) -> bool,
+    kept: impl Fn(&Sketch) -> bool,
+) -> usize {
+    let drag = sk.begin_drag(&[handle]);
+    let mut stopped = 0;
+    for (k, cursor) in path.enumerate() {
+        let frame = sk.drag_to(&drag, &[cursor.into()]);
+        assert_eq!(frame.status, SolveStatus::Converged, "frame {k}");
+        assert!(kept(sk), "frame {k}");
+        let at = sk.point_coords(handle);
+        assert!(
+            (frame.tracking_error - (at - cursor).length()).abs() < 1e-12,
+            "frame {k}"
+        );
+        if in_reach(cursor) {
+            assert!(frame.reached, "frame {k}: {at} for {cursor}");
+        }
+        stopped += usize::from(!frame.reached);
+    }
+    let before = sk.params_snapshot();
+    assert!(sk.end_drag(drag).converged);
+    let after = sk.params_snapshot();
+    let moved = before.iter().zip(&after).map(|(a, b)| (a - b).abs());
+    assert!(moved.fold(0.0, f64::max) < 1e-9);
+    stopped
+}
+
+#[test]
+fn a_dragged_point_stays_in_its_box_and_slides_along_the_walls() {
+    // Walls on the left of which it stays: at a corner, of two at once.
+    let corners = [(0.0, 0.0), (4.0, 0.0), (4.0, 3.0), (0.0, 3.0)].map(DVec2::from);
+    let mut sk = Sketch::new();
+    let p = sk.add_point(2.0, 1.0);
+    for k in 0..4 {
+        let (a, b) = (corners[k], corners[(k + 1) % 4]);
+        let line = sk.add_line(a.x, a.y, b.x, b.y);
+        sk.fix_entity(line);
+        let side = sk.add_constraint(PointLineDistance {
+            point: PointRef::Point(p),
+            line,
+            distance: 1.0,
+        });
+        sk.set_constraint_limits(side, Some((0.0, FREE)));
+    }
+    let inside =
+        |q: DVec2, by: f64| (-by..=4.0 + by).contains(&q.x) && (-by..=3.0 + by).contains(&q.y);
+    let handle = PointRef::Point(p);
+    // Round and round, outside but for where the walls are nearest.
+    let round = (0..120).map(|k| DVec2::new(2.0, 1.5) + DVec2::from_angle(0.1 * k as f64) * 1.9);
+    let stopped = dragged(
+        &mut sk,
+        handle,
+        round,
+        |q| inside(q, 0.0),
+        |sk| inside(sk.point_coords(handle), 1e-9),
+    );
+    assert!(stopped > 20, "{stopped}");
+    // Into a corner, at once and from far away.
+    let far = [(9.0, 8.0), (-5.0, 9.0), (2.0, 1.0)].map(DVec2::from);
+    for (cursor, corner) in far.into_iter().zip([(4.0, 3.0), (0.0, 3.0), (2.0, 1.0)]) {
+        let drag = sk.begin_drag(&[handle]);
+        for _ in 0..12 {
+            sk.drag_to(&drag, &[cursor.into()]);
+        }
+        sk.end_drag(drag);
+        let at = sk.point_coords(handle);
+        assert!(
+            (at - DVec2::from(corner)).length() < 1e-2,
+            "{at} not {corner:?}"
+        );
+    }
+}
+
+#[test]
+fn a_dragged_link_stops_where_its_range_does_and_goes_on_round() {
+    let mut sk = Sketch::new();
+    let a = sk.add_point(0.0, 0.0);
+    sk.fix_entity(a);
+    let p = sk.add_point(2.0, 0.0);
+    let link = sk.add_constraint(Constraint::point_distance(a, p, 2.0));
+    sk.set_constraint_limits(link, Some((1.5, 2.5)));
+    let reach = |k: usize| 2.0 + 1.2 * (0.11 * k as f64).sin();
+    let path = (0..200).map(|k| DVec2::from_angle(0.04 * k as f64) * reach(k));
+    let handle = PointRef::Point(p);
+    let mut last = DVec2::new(2.0, 0.0);
+    let turned = std::cell::Cell::new(0.0);
+    let stopped = dragged(
+        &mut sk,
+        handle,
+        path,
+        |q| (1.5..=2.5).contains(&q.length()),
+        |sk| {
+            let at = sk.point_coords(handle);
+            (1.5 - 1e-9..=2.5 + 1e-9).contains(&at.length())
+        },
+    );
+    assert!(stopped > 50, "{stopped}");
+    // Stopped, it still goes round with the cursor.
+    let drag = sk.begin_drag(&[handle]);
+    for k in 0..60 {
+        let cursor = DVec2::from_angle(7.96 + 0.05 * k as f64) * 3.0;
+        sk.drag_to(&drag, &[cursor.into()]);
+        let at = sk.point_coords(handle);
+        assert!(at.angle_to(cursor).abs() < 0.06, "{k}: {at} for {cursor}");
+        turned.set(turned.get() + last.angle_to(at));
+        last = at;
+    }
+    sk.end_drag(drag);
+    assert!(turned.get() > 2.0, "{}", turned.get());
+}
+
+#[test]
+fn a_dragged_point_stops_at_the_ends_of_its_curve_and_comes_back() {
+    let mut sk = Sketch::new();
+    let line = sk.add_line(-2.0, 0.0, 3.0, 1.0);
+    let arc = sk.add_arc(0.0, 6.0, 2.0, 0.3, 2.5);
+    let ellipse = sk.add_ellipse_arc((10.0, 0.0), (14.0, 0.0), 2.0, -1.0, 2.0);
+    let spline = sk.add_spline(3, &[(0.0, -9.0), (1.0, -6.0), (4.0, -5.5), (6.0, -8.0)]);
+    for (curve, start, end) in [
+        (line, PointRef::LineStart(line), PointRef::LineEnd(line)),
+        (arc, PointRef::ArcStart(arc), PointRef::ArcEnd(arc)),
+        (
+            ellipse,
+            PointRef::ArcStart(ellipse),
+            PointRef::ArcEnd(ellipse),
+        ),
+        (
+            spline,
+            PointRef::SplineStart(spline),
+            PointRef::SplineEnd(spline),
+        ),
+    ] {
+        sk.fix_entity(curve);
+        let (start, end) = (sk.point_coords(start), sk.point_coords(end));
+        let mut sk = sk.clone();
+        let c = sk.add_contact(curve, start);
+        let at = sk.point_coords(PointRef::OnCurve(c));
+        let p = sk.add_point(at.x, at.y);
+        let handle = PointRef::Point(p);
+        sk.add_constraint(Coincident(PointRef::OnCurve(c), handle));
+        sk.add_constraint(BetweenEnds(c));
+        // Past one end along the tangent there, by way of the middle past the
+        // other, and back; waiting a while at either, as a drag that is out of
+        // reach closes in on the nearest point over a few frames.
+        let on_curve = |t: f64| {
+            let mut on = sk.clone();
+            let mut params = on.params_snapshot();
+            params[on.entities[c].param(0)] = t;
+            on.set_params(params);
+            on.point_coords(PointRef::OnCurve(c))
+        };
+        let [lo, hi] = [start, end].map(|at| {
+            let mut on = sk.clone();
+            let c = on.add_contact(curve, at);
+            on.entity_params(c)[0]
+        });
+        let h = 1e-3 * (hi - lo);
+        let before = start + (start - on_curve(lo + h)).normalize();
+        let beyond = end + (end - on_curve(hi - h)).normalize();
+        let middle = on_curve(0.5 * (lo + hi));
+        let path: Vec<DVec2> = (0..=120)
+            .map(|k| {
+                let along = 1.5 * (PI * k as f64 / 60.0).cos().clamp(-0.67, 0.67);
+                let past = if along > 0.0 { before } else { beyond };
+                middle + (past - middle) * along.abs()
+            })
+            .collect();
+        let on = |sk: &Sketch| sk.is_contact_between_ends(c);
+        let what = format!("{:?}", sk.entities[curve].kind);
+        let mut seen = Vec::new();
+        let drag = sk.begin_drag(&[handle]);
+        for cursor in path {
+            let frame = sk.drag_to(&drag, &[cursor.into()]);
+            assert_eq!(frame.status, SolveStatus::Converged, "{what}");
+            assert!(on(&sk), "{what}");
+            seen.push(sk.point_coords(handle));
+        }
+        let before = sk.params_snapshot();
+        assert!(sk.end_drag(drag).converged);
+        let moved = sk
+            .params_snapshot()
+            .iter()
+            .zip(&before)
+            .all(|(a, b)| (a - b).abs() < 1e-9);
+        assert!(moved, "{what}");
+        // To each end and no further, and it was not left standing there.
+        let reached = |q: DVec2| seen.iter().any(|at| (*at - q).length() < 1e-6);
+        assert!(reached(start) && reached(end), "{what}");
+        let last = seen.last().unwrap();
+        assert!((*last - start).length() < 1e-6, "{what}: {last}");
+    }
+}
+
+#[test]
+fn a_dragged_linkage_stops_where_its_angle_does() {
+    // Two links whose elbow bends by half a radian at least.
+    let mut sk = Sketch::new();
+    let a = sk.add_line(0.0, 0.0, 3.0, 0.0);
+    let hand = DVec2::new(3.0, 0.0) + DVec2::from_angle(1.0) * 2.0;
+    let b = sk.add_line(3.0, 0.0, hand.x, hand.y);
+    sk.add_constraint(Constraint::fix_point(PointRef::LineStart(a), 0.0, 0.0));
+    sk.add_constraint(Coincident(PointRef::LineEnd(a), PointRef::LineStart(b)));
+    sk.add_constraint(LineLength {
+        line: a,
+        length: 3.0,
+    });
+    sk.add_constraint(LineLength {
+        line: b,
+        length: 2.0,
+    });
+    let elbow = sk.add_constraint(Angle {
+        l1: a,
+        l2: b,
+        angle_rad: 1.0,
+    });
+    sk.set_constraint_limits(elbow, Some((0.5, 2.6)));
+    let furthest = (13.0 + 12.0 * 0.5f64.cos()).sqrt();
+    let path = (0..120).map(|k| {
+        let k = k as f64;
+        DVec2::from_angle(0.4 + 0.03 * k) * (4.0 + 1.5 * (0.09 * k).sin())
+    });
+    let stopped = dragged(
+        &mut sk,
+        PointRef::LineEnd(b),
+        path,
+        |q| q.length() < furthest - 0.1,
+        |sk| (0.5 - 1e-9..=2.6 + 1e-9).contains(&sk.measure(elbow).unwrap()),
+    );
+    assert!(stopped > 10, "{stopped}");
+}
+
+#[test]
+fn a_drag_leaves_the_limits_it_does_not_touch_alone() {
+    // A line drawn past its range and not solved, away from what is dragged.
+    let mut sk = Sketch::new();
+    let line = sk.add_line(0.0, 0.0, 4.0, 0.0);
+    let length = sk.add_constraint(LineLength { line, length: 4.0 });
+    sk.set_constraint_limits(length, Some((1.0, 3.0)));
+    let p = sk.add_point(0.0, 9.0);
+    let q = sk.add_point(1.0, 9.0);
+    sk.add_constraint(Constraint::point_distance(p, q, 1.0));
+    let drag = sk.begin_drag(&[PointRef::Point(p)]);
+    let frames = [0; 4].map(|_| sk.drag_to(&drag, &[(3.0, 8.0)]));
+    assert!(frames[3].reached, "{frames:?}");
+    assert_eq!(sk.measure(length), Some(4.0));
+    assert!(sk.end_drag(drag).converged);
+    assert_eq!(sk.measure(length), Some(3.0));
+}
+
 #[cfg(feature = "serde")]
 #[test]
 fn limits_are_stored_and_read_back() {

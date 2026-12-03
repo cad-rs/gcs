@@ -411,8 +411,9 @@ through them from a host's side.
   more of them than there are freedoms, 3159 are. When the rest cannot hold
   with the limits kept the solve fails, the geometry is put back and
   `conflicts()` names the limit among the others; one that may give way gets a
-  priority. The range of an angle holds at any turn of it. A drag does not
-  know limits yet; the solve that ends it does (`tests/limits.rs`).
+  priority. The range of an angle holds at any turn of it. A drag stops at a
+  limit and slides along it, into a corner of several, and comes away with a
+  cursor that turns back; letting go moves nothing (`tests/limits.rs`).
 - **B-splines, and joints without a jump in curvature (2D).**
   `Sketch::add_spline(degree, control_points)` adds one from the first control
   point to the last, `add_nurbs(Spline { degree, knots, weights }, …)` one

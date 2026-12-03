@@ -349,7 +349,8 @@ pub enum Constraint {
     /// an ellipse and an arc of either — so a line's is negative when `to`
     /// comes first. Round a circle or an ellipse it is less than once round:
     /// what is measured is the piece that is drawn, and a length of more than
-    /// there is cannot be met.
+    /// there is cannot be met. A length of zero puts the two in one place,
+    /// whichever way round is shorter.
     CurveLength {
         from: PointRef,
         to: PointRef,
@@ -604,7 +605,8 @@ impl Constraint {
             }
             Constraint::BetweenEnds(_) => out[0] = limits::residual(self, None, params, entities),
             Constraint::CurveLength { from, to, length } => {
-                out[0] = curve::length(*from, *to, params, entities) - length;
+                let together = *length == 0.0;
+                out[0] = curve::length(*from, *to, together, params, entities) - length;
             }
         }
     }
@@ -852,8 +854,9 @@ impl Constraint {
             Constraint::BetweenEnds(_) => {
                 out[0].extend(limits::jacobian(self, None, params, entities));
             }
-            Constraint::CurveLength { from, to, .. } => {
-                out[0].extend(curve::length_moves(*from, *to, params, entities));
+            Constraint::CurveLength { from, to, length } => {
+                let together = *length == 0.0;
+                out[0].extend(curve::length_moves(*from, *to, together, params, entities));
             }
         }
     }
@@ -1338,7 +1341,7 @@ impl Constraint {
                 curve::jet_at(*b, params, entities).d1,
             )),
             Constraint::CurveLength { from, to, .. } => {
-                Some(curve::length(*from, *to, params, entities))
+                Some(curve::length(*from, *to, false, params, entities))
             }
             Constraint::Radius { circle, .. } => Some(radius(circle)),
             Constraint::Diameter { circle, .. } => Some(2.0 * radius(circle)),

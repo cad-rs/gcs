@@ -1559,11 +1559,15 @@ impl Sketch {
         let flat: Vec<f64> = cursors.iter().flat_map(|&(x, y)| [x, y]).collect();
         let weights = self.param_weights();
         let plans = self.current_plans();
+        let weight_of = |param: usize| weights[param];
+        let options = CoreOptions::from(options);
         let eqs = SketchEquations::with_states(&self.entities, &self.constraints, &self.states)
             .within(&self.ranges);
         let revision = self.revision;
         let session = self.drag.as_mut().expect("the session was just checked");
-        drag::frame(
+        let limited = eqs.limits().next().is_some();
+        let before = limited.then(|| (self.params.clone(), session.clone()));
+        let frame = drag::frame(
             &eqs,
             &mut self.params,
             &self.fixed,
@@ -1571,9 +1575,77 @@ impl Sketch {
             session,
             revision,
             &flat,
-            &|param| weights[param],
-            &CoreOptions::from(options),
-        )
+            &weight_of,
+            &options,
+        );
+        match before {
+            Some((start, session)) => {
+                self.stop_at_limits(frame, start, session, &flat, &weight_of, &options)
+            }
+            None => frame,
+        }
+    }
+
+    /// The frame `frame` of a drag, which took the geometry here from `start`
+    /// with no regard for limits, with none of them passed. What it passed is
+    /// held where it ends, the worst first, and the frame is done again from
+    /// the start, so that the handles go on along what they were stopped by.
+    /// The next frame starts without, and is let go by a cursor that turns
+    /// back. `session` is the drag's before the frame.
+    fn stop_at_limits(
+        &mut self,
+        mut frame: DragFrame,
+        start: Vec<f64>,
+        session: drag::Session,
+        cursors: &[f64],
+        weight_of: &dyn Fn(usize) -> f64,
+        options: &CoreOptions,
+    ) -> DragFrame {
+        let mut constraints = self.constraints.clone();
+        let mut ranges = self.ranges.clone();
+        let mut iterations = frame.iterations;
+        for _ in 0..drag::STOPS {
+            let eqs = SketchEquations::with_states(&self.entities, &constraints, &self.states)
+                .within(&ranges);
+            let passed = |limit: usize| {
+                let (was, is) = (
+                    eqs.passed_by(limit, &start),
+                    eqs.passed_by(limit, &self.params),
+                );
+                (was != is && is.abs() > options.tolerance).then_some((limit, is.abs()))
+            };
+            let worst = (eqs.limits().filter_map(passed)).max_by(|a, b| a.1.total_cmp(&b.1));
+            let Some((limit, _)) = worst else {
+                return frame;
+            };
+            let held = eqs.held(limit, &self.params).expect("it is passed");
+            constraints[limit] = held;
+            if let Some(range) = ranges.get_mut(limit) {
+                *range = None;
+            }
+            self.params.copy_from_slice(&start);
+            self.drag = Some(session.clone());
+            let eqs = SketchEquations::with_states(&self.entities, &constraints, &self.states)
+                .within(&ranges);
+            let plans = system::Plans::new(&eqs, &self.params);
+            frame = drag::frame_held(
+                &eqs,
+                &mut self.params,
+                &self.fixed,
+                &plans,
+                &session,
+                cursors,
+                weight_of,
+                options,
+            );
+            iterations += frame.iterations;
+            frame.iterations = iterations;
+        }
+        // Held by more than it can be: it stays where it was.
+        self.params = start;
+        frame.tracking_error = session.distance_to(cursors, &self.params);
+        frame.reached = false;
+        frame
     }
 
     /// End the drag and solve the whole sketch once more, from where the
