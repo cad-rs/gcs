@@ -8,7 +8,7 @@
 use glam::DVec2;
 
 use crate::curve;
-use crate::entity::{Entity, EntityId, EntityKind, PointRef};
+use crate::entity::{Entity, EntityId, EntityKind, PointRef, CENTRED, ELLIPTICAL};
 use crate::solver::SOLVER_NORM_TOL;
 use crate::system::Alias;
 
@@ -165,7 +165,8 @@ pub enum Constraint {
     },
 
     // ── Circle / arc relations ────────────────────────────────────────────────
-    /// Two Circle/Arc entities share the same center. (2 equations)
+    /// Two circles, ellipses or arcs of either share the same center.
+    /// (2 equations)
     Concentric(EntityId, EntityId),
 
     /// A point is the midpoint of a Line segment. (2 equations)
@@ -174,13 +175,31 @@ pub enum Constraint {
     /// Circle/Arc diameter equals a fixed value. (1 equation)
     Diameter { circle: EntityId, diameter: f64 },
 
+    // ── Ellipses ──────────────────────────────────────────────────────────────
+    //
+    // What makes an ellipse: the rest — a point on it, a line or a curve
+    // tangent to it — is a contact and the relations below.
+    /// The major radius of an ellipse, from its centre to its major end,
+    /// equals a fixed value. (1 equation)
+    MajorRadius { ellipse: EntityId, radius: f64 },
+
+    /// The minor radius of an ellipse equals a fixed value. (1 equation)
+    /// It may be the larger of the two.
+    MinorRadius { ellipse: EntityId, radius: f64 },
+
+    /// Two ellipses have equal major radii. (1 equation)
+    EqualMajorRadius(EntityId, EntityId),
+
+    /// Two ellipses have equal minor radii. (1 equation)
+    EqualMinorRadius(EntityId, EntityId),
+
     // ── Curves at a point ─────────────────────────────────────────────────────
     /// Two curves run the same way at a point of each: their tangents there
     /// are parallel. (1 equation: the sine of the angle between them)
     ///
     /// `a` and `b` are points *on curves* — an end of a line, an end of an
-    /// arc, a contact ([`PointRef::OnCurve`]) — and the curve is the one
-    /// the point belongs to. The relation is between the directions alone:
+    /// arc, an axis end of an ellipse, a contact ([`PointRef::OnCurve`]) —
+    /// and the curve is the one the point belongs to. The relation is between the directions alone:
     /// that the two points are one, which is what makes the curves tangent,
     /// is a [`Constraint::Coincident`] of its own. So a line leaving an arc
     /// smoothly is
@@ -208,7 +227,8 @@ pub enum Constraint {
     ///
     /// The three relations at a point, like those between lines, are
     /// multiplied by the geometric mean of the two tangents' lengths (a
-    /// line's length, a circle's radius), so that the residual is a length.
+    /// line's length, a circle's radius, something between an ellipse's two),
+    /// so that the residual is a length.
     TangentAt { a: PointRef, b: PointRef },
 
     /// Two curves cross at right angles at a point of each: the cosine of
@@ -220,8 +240,8 @@ pub enum Constraint {
     /// The angle from the tangent at `a` to the tangent at `b` equals
     /// `angle_rad`. (1 equation: `sin(angle_rad − θ)` for the angle `θ` they
     /// make, as [`Constraint::Angle`]) The points are as for
-    /// [`Constraint::TangentAt`], and the tangent of a circle or an arc runs
-    /// counter-clockwise.
+    /// [`Constraint::TangentAt`], and the tangent of a circle, an ellipse or
+    /// an arc runs counter-clockwise.
     AngleAt {
         a: PointRef,
         b: PointRef,
@@ -293,6 +313,7 @@ impl Constraint {
         // Two parameters of an entity from `k` on: an end of a line, a centre.
         let pair = |id: &EntityId, k: usize| pair(params, &entities[*id], k);
         let radius = |id: &EntityId| params[entities[*id].param(2)];
+        let minor = |id: &EntityId| params[entities[*id].param(4)];
         let direction = |line: &EntityId| line_direction(params, &entities[*line]);
         match self {
             // ── Points ───────────────────────────────────────────────────────
@@ -322,8 +343,14 @@ impl Constraint {
             }
 
             // ── Lines ────────────────────────────────────────────────────────
-            Constraint::LineLength { line, length } => {
-                out[0] = (pair(line, 2) - pair(line, 0)).length() - length;
+            // An ellipse is stored from its centre to its major end as a
+            // line is from its start to its end.
+            Constraint::LineLength { line: of, length }
+            | Constraint::MajorRadius {
+                ellipse: of,
+                radius: length,
+            } => {
+                out[0] = (pair(of, 2) - pair(of, 0)).length() - length;
             }
             Constraint::Horizontal(line) => out[0] = pair(line, 0).y - pair(line, 2).y,
             Constraint::Vertical(line) => out[0] = pair(line, 0).x - pair(line, 2).x,
@@ -338,7 +365,9 @@ impl Constraint {
                 let c = s * a.unit.dot(b.unit) - k * a.unit.perp_dot(b.unit);
                 out[0] = angular_length(&a, &b) * c;
             }
-            Constraint::EqualLength(l1, l2) => out[0] = direction(l1).length - direction(l2).length,
+            Constraint::EqualLength(l1, l2) | Constraint::EqualMajorRadius(l1, l2) => {
+                out[0] = direction(l1).length - direction(l2).length;
+            }
             Constraint::PointOnLine { point, line } => {
                 let start = pair(line, 0);
                 out[0] = line_distance(at(point) - start, pair(line, 2) - start).0;
@@ -349,6 +378,8 @@ impl Constraint {
             Constraint::Diameter { circle, diameter } => out[0] = radius(circle) - diameter / 2.0,
             Constraint::EqualRadius(c1, c2) => out[0] = radius(c1) - radius(c2),
             Constraint::Concentric(c1, c2) => (pair(c1, 0) - pair(c2, 0)).write_to_slice(out),
+            Constraint::MinorRadius { ellipse, radius } => out[0] = minor(ellipse) - radius,
+            Constraint::EqualMinorRadius(e1, e2) => out[0] = minor(e1) - minor(e2),
             Constraint::PointOnCircle { point, circle } => {
                 out[0] = (at(point) - pair(circle, 0)).length() - radius(circle);
             }
@@ -463,12 +494,13 @@ impl Constraint {
             // ── Lines ────────────────────────────────────────────────────────
             // Each end moves the length along the line. A line of zero
             // length has no direction and so no gradient.
-            Constraint::LineLength { line, .. } => {
-                let u = direction(line).unit;
-                push(&mut out[0], index(line, 0), -u);
-                push(&mut out[0], index(line, 2), u);
+            Constraint::LineLength { line: of, .. }
+            | Constraint::MajorRadius { ellipse: of, .. } => {
+                let u = direction(of).unit;
+                push(&mut out[0], index(of, 0), -u);
+                push(&mut out[0], index(of, 2), u);
             }
-            Constraint::EqualLength(l1, l2) => {
+            Constraint::EqualLength(l1, l2) | Constraint::EqualMajorRadius(l1, l2) => {
                 let (a, b) = (direction(l1).unit, direction(l2).unit);
                 push(&mut out[0], index(l1, 0), -a);
                 push(&mut out[0], index(l1, 2), a);
@@ -511,6 +543,10 @@ impl Constraint {
             }
             Constraint::EqualRadius(c1, c2) => {
                 out[0].extend([(index(c1, 2), 1.0), (index(c2, 2), -1.0)]);
+            }
+            Constraint::MinorRadius { ellipse, .. } => out[0].push((index(ellipse, 4), 1.0)),
+            Constraint::EqualMinorRadius(e1, e2) => {
+                out[0].extend([(index(e1, 4), 1.0), (index(e2, 4), -1.0)]);
             }
             Constraint::Concentric(c1, c2) => {
                 for (axis, row) in out.iter_mut().enumerate() {
@@ -743,7 +779,8 @@ impl Constraint {
     /// parameter less another and a constant, or one parameter less a
     /// constant: a coincidence, fixed point or axis distance of stored
     /// points (not the derived ends of an arc or a contact), horizontal and
-    /// vertical lines, equal radii, concentric circles, a radius or a diameter.
+    /// vertical lines, equal radii, concentric circles, a radius or a
+    /// diameter, a minor radius.
     pub(crate) fn alias(&self, row: usize, entities: &[Entity]) -> Option<Alias> {
         let x = |p: &PointRef| Some(p.stored(entities)?.0);
         let y = |p: &PointRef| Some(p.stored(entities)?.1);
@@ -767,6 +804,11 @@ impl Constraint {
             Constraint::Horizontal(l) => offset(p(l, 1), p(l, 3), 0.0),
             Constraint::Vertical(l) => offset(p(l, 0), p(l, 2), 0.0),
             Constraint::EqualRadius(c1, c2) => offset(p(c1, 2), p(c2, 2), 0.0),
+            Constraint::EqualMinorRadius(e1, e2) => offset(p(e1, 4), p(e2, 4), 0.0),
+            Constraint::MinorRadius { ellipse, radius } => Some(Alias::Value {
+                param: p(ellipse, 4),
+                value: *radius,
+            }),
             Constraint::Concentric(c1, c2) => offset(p(c1, row), p(c2, row), 0.0),
             Constraint::Radius { circle, radius } => Some(Alias::Value {
                 param: p(circle, 2),
@@ -799,8 +841,14 @@ impl Constraint {
             | Constraint::Perpendicular(l1, l2)
             | Constraint::EqualLength(l1, l2)
             | Constraint::Angle { l1, l2, .. } => vec![(*l1, LINE), (*l2, LINE)],
+            Constraint::Concentric(c1, c2) => vec![(*c1, CENTRED), (*c2, CENTRED)],
+            Constraint::EqualMajorRadius(e1, e2) | Constraint::EqualMinorRadius(e1, e2) => {
+                vec![(*e1, ELLIPTICAL), (*e2, ELLIPTICAL)]
+            }
+            Constraint::MajorRadius { ellipse, .. } | Constraint::MinorRadius { ellipse, .. } => {
+                vec![(*ellipse, ELLIPTICAL)]
+            }
             Constraint::EqualRadius(c1, c2)
-            | Constraint::Concentric(c1, c2)
             | Constraint::CircleCircleTangent { c1, c2, .. }
             | Constraint::ArcArcTangent { a1: c1, a2: c2, .. } => {
                 vec![(*c1, CIRCULAR), (*c2, CIRCULAR)]
@@ -842,7 +890,9 @@ impl Constraint {
             Constraint::Angle { angle_rad, .. } | Constraint::AngleAt { angle_rad, .. } => {
                 Some(*angle_rad)
             }
-            Constraint::Radius { radius, .. } => Some(*radius),
+            Constraint::Radius { radius, .. }
+            | Constraint::MajorRadius { radius, .. }
+            | Constraint::MinorRadius { radius, .. } => Some(*radius),
             Constraint::Diameter { diameter, .. } => Some(*diameter),
             _ => None,
         }
@@ -860,7 +910,9 @@ impl Constraint {
             Constraint::Angle { angle_rad, .. } | Constraint::AngleAt { angle_rad, .. } => {
                 *angle_rad = value
             }
-            Constraint::Radius { radius, .. } => *radius = value,
+            Constraint::Radius { radius, .. }
+            | Constraint::MajorRadius { radius, .. }
+            | Constraint::MinorRadius { radius, .. } => *radius = value,
             Constraint::Diameter { diameter, .. } => *diameter = value,
             _ => return false,
         }
@@ -894,7 +946,9 @@ impl Constraint {
             Constraint::PointDistance { p1, p2, .. } => Some((at(p1) - at(p2)).length()),
             Constraint::DistanceX { p1, p2, .. } => Some(at(p1).x - at(p2).x),
             Constraint::DistanceY { p1, p2, .. } => Some(at(p1).y - at(p2).y),
-            Constraint::LineLength { line, .. } => Some(along(line).length()),
+            Constraint::LineLength { line: of, .. }
+            | Constraint::MajorRadius { ellipse: of, .. } => Some(along(of).length()),
+            Constraint::MinorRadius { ellipse, .. } => Some(params[entities[*ellipse].param(4)]),
             Constraint::Angle { l1, l2, .. } => Some(angle(along(l1), along(l2))),
             Constraint::AngleAt { a, b, .. } => Some(angle(
                 curve::jet_at(*a, params, entities).d1,
@@ -923,12 +977,15 @@ mod tests {
             Entity::new(EntityKind::Point, 0),
             Entity::new(EntityKind::Arc, 2),
             Entity::contact(1, 7),
+            Entity::new(EntityKind::EllipseArc, 8),
         ];
         let stored = PointRef::Point(0);
         for derived in [
             PointRef::ArcStart(1),
             PointRef::ArcEnd(1),
             PointRef::OnCurve(2),
+            PointRef::ArcStart(3),
+            PointRef::MinorEnd(3),
         ] {
             for (a, b) in [(stored, derived), (derived, stored)] {
                 for c in [
@@ -944,8 +1001,10 @@ mod tests {
             let fixed = Constraint::fix_point(derived, 0.0, 0.0);
             assert!(fixed.alias(0, &entities).is_none(), "{fixed:?}");
         }
-        let c = Constraint::Coincident(stored, PointRef::Center(1));
-        assert!(c.alias(0, &entities).is_some());
+        for at in [PointRef::Center(1), PointRef::MajorEnd(3)] {
+            let c = Constraint::Coincident(stored, at);
+            assert!(c.alias(0, &entities).is_some(), "{c:?}");
+        }
     }
 
     /// The generic M1.2-style lockstep gate (solver roadmap M2.1): EVERY
@@ -956,7 +1015,8 @@ mod tests {
     #[test]
     fn analytic_jacobian_matches_finite_difference() {
         // Entity layout: points 0-2, lines 3-4, circles 5-6, arcs 7-8,
-        // contacts 9-11 on line 3, circle 5 and arc 8.
+        // contacts 9-11 on line 3, circle 5 and arc 8, ellipse 12 and
+        // elliptical arc 13 with contacts 14 and 15.
         let entities: Vec<Entity> = vec![
             Entity::new(EntityKind::Point, 0),   // params 0-1
             Entity::new(EntityKind::Point, 2),   // params 2-3
@@ -970,8 +1030,12 @@ mod tests {
             Entity::contact(3, 30),
             Entity::contact(5, 31),
             Entity::contact(8, 32),
+            Entity::new(EntityKind::Ellipse, 33), // params 33-37
+            Entity::new(EntityKind::EllipseArc, 38), // params 38-44
+            Entity::contact(12, 45),
+            Entity::contact(13, 46),
         ];
-        let n_params = 33;
+        let n_params = 47;
 
         // Deterministic sample configurations (non-degenerate: no zero
         // lengths, no point-on-circle, no coincident points — the FD
@@ -1013,6 +1077,20 @@ mod tests {
                     0.3 + 0.5 * t, // contact 9
                     0.8 - 1.1 * t, // contact 10
                     4.1 + 0.2 * t, // contact 11
+                    0.4,
+                    -0.6 + 0.2 * t,
+                    3.1,
+                    0.9,
+                    1.4 + 0.3 * t, // ellipse 12
+                    -1.5,
+                    0.2,
+                    -2.3 + 0.3 * t,
+                    2.2,
+                    2.9,
+                    0.4,
+                    2.1 + 0.3 * t, // elliptical arc 13
+                    1.2 - 0.7 * t, // contact 14
+                    -0.5 + t,      // contact 15
                 ]
             })
             .collect();
@@ -1222,11 +1300,75 @@ mod tests {
                     angle_rad: 0.7,
                 },
             ),
+            (
+                "MajorRadius",
+                Constraint::MajorRadius {
+                    ellipse: 12,
+                    radius: 2.0,
+                },
+            ),
+            (
+                "MinorRadius",
+                Constraint::MinorRadius {
+                    ellipse: 13,
+                    radius: 2.0,
+                },
+            ),
+            ("EqualMajorRadius", Constraint::EqualMajorRadius(12, 13)),
+            ("EqualMinorRadius", Constraint::EqualMinorRadius(13, 12)),
+            ("Concentric-ellipse", Constraint::Concentric(12, 5)),
+            (
+                "Coincident-axis-ends",
+                Constraint::Coincident(PointRef::MinorEnd(12), PointRef::MajorEnd(13)),
+            ),
+            (
+                "PointDistance-ellipse-contact",
+                Constraint::PointDistance {
+                    p1: PointRef::OnCurve(14),
+                    p2: PointRef::ArcStart(13),
+                    distance: 2.0,
+                },
+            ),
+            (
+                "TangentAt-ellipses",
+                Constraint::TangentAt {
+                    a: PointRef::OnCurve(14),
+                    b: PointRef::OnCurve(15),
+                },
+            ),
+            (
+                "NormalAt-axis-ends",
+                Constraint::NormalAt {
+                    a: PointRef::MajorEnd(12),
+                    b: PointRef::MinorEnd(13),
+                },
+            ),
+            (
+                "AngleAt-ellipse-arc-end",
+                Constraint::AngleAt {
+                    a: PointRef::ArcEnd(13),
+                    b: PointRef::LineEnd(4),
+                    angle_rad: 0.4,
+                },
+            ),
         ];
 
         for params in &samples {
             for (name, c) in &variants {
                 let n_eq = c.equation_count();
+                // A dimension can be read, and holds at what it reads.
+                assert_eq!(
+                    c.value().is_some(),
+                    c.measure(params, &entities).is_some(),
+                    "{name}"
+                );
+                if let Some(measured) = c.measure(params, &entities) {
+                    let mut met = c.clone();
+                    assert!(met.set_value(measured) && met.value() == Some(measured));
+                    let mut out = [1.0];
+                    met.residuals(params, &entities, &mut out);
+                    assert!(out[0].abs() < 1e-12, "{name}: {} at {measured}", out[0]);
+                }
                 let mut analytic = vec![Vec::new(); n_eq];
                 c.jacobian(params, &entities, &mut analytic);
 

@@ -242,6 +242,28 @@ sk.add_constraint(TangentAt { a: PointRef::OnCurve(c), b: PointRef::LineStart(li
 - 拖拽时抓与接触点重合的点，不能直接抓接触点（和弧端一样）。
 - 现有的 `Tangent`、`PointOnCircle`、`ArcArcTangent` 等都没有变。
 
+### 3.19 椭圆和椭圆弧
+
+```rust
+let e = sk.add_ellipse((0.0, 0.0), (5.0, 0.0), 3.0);               // 圆心、长轴端点、短半径
+let a = sk.add_ellipse_arc((0.0, 0.0), (5.0, 0.0), 3.0, 0.2, 1.5); // 再加起止参数
+
+sk.add_constraint(MajorRadius { ellipse: e, radius: 5.0 });
+sk.add_constraint(MinorRadius { ellipse: e, radius: 3.0 });
+// 长轴水平
+sk.add_constraint(Constraint::distance_y(PointRef::MajorEnd(e), PointRef::Center(e), 0.0));
+// 点 p 在椭圆上
+let c = sk.add_contact(e, (4.0, 2.0));
+sk.add_constraint(Coincident(PointRef::Point(p), PointRef::OnCurve(c)));
+```
+
+- 起止参数是 `C(t) = 圆心 + a cos t · u + b sin t · v` 里的 `t`，从长轴端点算起、逆时针，和 STEP、OpenCascade 裁剪椭圆用的参数相同。**它不是从圆心看过去的角度**（只在两条轴上相等）。
+- 存的 5 个参数是 `[cx, cy, mx, my, b]`。从别的格式导入：长半轴 `a` 加方向角 `φ` 时，长轴端点是 `(cx + a cos φ, cy + a sin φ)`；FreeCAD 存的是焦点 `f`，方向取圆心指向 `f`（两点重合是正圆，方向任取），长半轴 `a = √(b² + |f − c|²)`。
+- 短半径可以等于、也可以大于长半径，不会报错，也不会自动交换。
+- 椭圆没有自己的"点在椭圆上"、"与线相切"约束，一律走接触点（§3.18）。椭圆弧和线、弧光滑连接用端点加 `TangentAt`，不需要接触点。
+- `PointOnCircle`、`Tangent`、`Radius` 等仍然只收圆和弧，给它们椭圆时 `validate()` 报 `WrongEntityKind`。
+- `freedoms()` 里多了 `Measure::MajorRadius`、`MinorRadius`，椭圆弧另有 `Start`、`End`（圆弧仍是 `Sweep`）。
+
 ## 4. 这一版没有动的
 
 以下已知问题仍在，迁移时不要指望它们已经解决（都在 [CATCHUP_PLAN.md](CATCHUP_PLAN.md) 里排了阶段）：

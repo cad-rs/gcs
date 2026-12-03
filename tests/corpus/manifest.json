@@ -1809,8 +1809,203 @@
       "expect": "redundant",
       "family": "redundant",
       "id": "redundant-tangent-twice-2"
+    },
+    {
+      "expect": "solve",
+      "family": "ellipse",
+      "id": "ellipse-sized-a5-f0.4-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "ellipse",
+      "id": "ellipse-sized-a5-f0.4-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "ellipse",
+      "id": "ellipse-sized-a5-f1-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "ellipse",
+      "id": "ellipse-sized-a5-f1-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "ellipse",
+      "id": "ellipse-sized-a5-f1.6-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "ellipse",
+      "id": "ellipse-sized-a5-f1.6-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "ellipse",
+      "id": "ellipse-sized-a8-f0.4-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "ellipse",
+      "id": "ellipse-sized-a8-f0.4-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "ellipse",
+      "id": "ellipse-sized-a8-f1-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "ellipse",
+      "id": "ellipse-sized-a8-f1-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "ellipse",
+      "id": "ellipse-sized-a8-f1.6-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "ellipse",
+      "id": "ellipse-sized-a8-f1.6-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "ellipse",
+      "id": "ellipse-rest-a10-b1.5"
+    },
+    {
+      "expect": "solve",
+      "family": "ellipse",
+      "id": "ellipse-rest-a10-b4"
+    },
+    {
+      "expect": "solve",
+      "family": "ellipse",
+      "id": "ellipse-rest-a25-b1.5"
+    },
+    {
+      "expect": "solve",
+      "family": "ellipse",
+      "id": "ellipse-rest-a25-b4"
+    },
+    {
+      "expect": "solve",
+      "family": "ellipse",
+      "id": "ellipse-rest-a-25-b1.5"
+    },
+    {
+      "expect": "solve",
+      "family": "ellipse",
+      "id": "ellipse-rest-a-25-b4"
+    },
+    {
+      "expect": "solve",
+      "family": "ellipse",
+      "id": "ellipse-through-five-b1.5"
+    },
+    {
+      "expect": "solve",
+      "family": "ellipse",
+      "id": "ellipse-through-five-b2.5"
+    },
+    {
+      "expect": "solve",
+      "family": "ellipse",
+      "id": "ellipse-through-five-b3.5"
+    },
+    {
+      "expect": "solve",
+      "family": "ellipse",
+      "id": "ellipse-through-five-b4.5"
+    },
+    {
+      "expect": "solve",
+      "family": "ellipse",
+      "id": "ellipse-pair-a20"
+    },
+    {
+      "expect": "solve",
+      "family": "ellipse",
+      "id": "ellipse-pair-a28"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-ellipse-b2-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-ellipse-b2-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-ellipse-b3-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-ellipse-b3-j10"
+    },
+    {
+      "expect": "under",
+      "family": "under",
+      "id": "under-contact-ellipse-a20"
+    },
+    {
+      "expect": "under",
+      "family": "under",
+      "id": "under-contact-ellipse-a200"
+    },
+    {
+      "expect": "under",
+      "family": "under",
+      "id": "under-ellipse-turns-0"
+    },
+    {
+      "expect": "conflict",
+      "family": "conflict",
+      "id": "conflict-major-radius-distance-0"
+    },
+    {
+      "expect": "redundant",
+      "family": "redundant",
+      "id": "redundant-major-radius-distance-0"
+    },
+    {
+      "expect": "under",
+      "family": "under",
+      "id": "under-ellipse-turns-1"
+    },
+    {
+      "expect": "conflict",
+      "family": "conflict",
+      "id": "conflict-major-radius-distance-1"
+    },
+    {
+      "expect": "redundant",
+      "family": "redundant",
+      "id": "redundant-major-radius-distance-1"
+    },
+    {
+      "expect": "under",
+      "family": "under",
+      "id": "under-ellipse-turns-2"
+    },
+    {
+      "expect": "conflict",
+      "family": "conflict",
+      "id": "conflict-major-radius-distance-2"
+    },
+    {
+      "expect": "redundant",
+      "family": "redundant",
+      "id": "redundant-major-radius-distance-2"
     }
   ],
-  "count": 362,
+  "count": 401,
   "generator": "rcad-gcs corpus v1 (fixed-seed, deterministic)"
 }

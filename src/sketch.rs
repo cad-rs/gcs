@@ -8,7 +8,7 @@ use crate::constraint::Constraint;
 use crate::curve;
 use crate::drag::{self, Drag, DragFrame};
 use crate::edit::{ConstraintState, SketchError};
-use crate::entity::{Entity, EntityId, EntityKind, PointRef};
+use crate::entity::{Entity, EntityId, EntityKind, PointRef, CENTRED};
 use crate::numerics::CoreOptions;
 use crate::solver::{SketchEquations, SolveOptions, SolveResult};
 use crate::system::{self, Equations as _, NoGauge};
@@ -201,8 +201,76 @@ impl Sketch {
         self.push_entity(EntityKind::Arc, &[cx, cy, r, start_angle, end_angle])
     }
 
-    /// Add a contact: a point that lives on `curve` (a line, a circle or an
-    /// arc), at the place nearest to `near`. Returns its [`EntityId`];
+    /// Add an ellipse with its centre, the end of its major axis and its
+    /// minor radius.
+    ///
+    /// The major end is a point of the sketch like a line's end
+    /// ([`PointRef::MajorEnd`]): the axis is turned by moving it, and a
+    /// dimension or a coincidence can hold it. A point on the ellipse, and a
+    /// curve tangent to it, are by way of a contact
+    /// ([`Sketch::add_contact`]).
+    ///
+    /// ```
+    /// use rcad_gcs::constraint::Constraint::*;
+    /// use rcad_gcs::{PointRef, Sketch};
+    ///
+    /// // Five by three, its major axis level, resting on the line y = 0.
+    /// let mut sk = Sketch::new();
+    /// let ground = sk.add_line(-9.0, 0.0, 9.0, 0.0);
+    /// sk.fix_entity(ground);
+    /// let e = sk.add_ellipse((0.3, 2.5), (4.0, 3.5), 2.0);
+    /// let touch = sk.add_contact(e, (0.0, 0.0));
+    /// sk.add_constraint(MajorRadius { ellipse: e, radius: 5.0 });
+    /// sk.add_constraint(MinorRadius { ellipse: e, radius: 3.0 });
+    /// sk.add_constraint(DistanceY {
+    ///     p1: PointRef::MajorEnd(e),
+    ///     p2: PointRef::Center(e),
+    ///     distance: 0.0,
+    /// });
+    /// sk.add_constraint(PointOnLine { point: PointRef::OnCurve(touch), line: ground });
+    /// sk.add_constraint(TangentAt {
+    ///     a: PointRef::OnCurve(touch),
+    ///     b: PointRef::LineStart(ground),
+    /// });
+    /// assert!(sk.solve().converged);
+    /// assert!((sk.point_coords(PointRef::Center(e)).y - 3.0).abs() < 1e-9);
+    /// // It can still roll nowhere, but slide along the ground.
+    /// assert_eq!(sk.dof(), 1);
+    /// ```
+    pub fn add_ellipse(
+        &mut self,
+        center: impl Into<DVec2>,
+        major_end: impl Into<DVec2>,
+        minor_radius: f64,
+    ) -> EntityId {
+        let (c, m) = (center.into(), major_end.into());
+        self.push_entity(EntityKind::Ellipse, &[c.x, c.y, m.x, m.y, minor_radius])
+    }
+
+    /// Add the piece of an ellipse (see [`Sketch::add_ellipse`]) from the
+    /// parameter `start` counter-clockwise to `end`.
+    ///
+    /// The parameters are the `t` of [`crate::entity`], measured from the
+    /// major end: what STEP and the modelling kernels call the parameter of
+    /// a trimmed ellipse, not the angle its ends are seen at from the
+    /// centre. They go with the ellipse when it turns.
+    pub fn add_ellipse_arc(
+        &mut self,
+        center: impl Into<DVec2>,
+        major_end: impl Into<DVec2>,
+        minor_radius: f64,
+        start: f64,
+        end: f64,
+    ) -> EntityId {
+        let (c, m) = (center.into(), major_end.into());
+        self.push_entity(
+            EntityKind::EllipseArc,
+            &[c.x, c.y, m.x, m.y, minor_radius, start, end],
+        )
+    }
+
+    /// Add a contact: a point that lives on `curve` (a line, a circle, an
+    /// ellipse or an arc), at the place nearest to `near`. Returns its [`EntityId`];
     /// constraints refer to it as [`PointRef::OnCurve`].
     ///
     /// A contact stores one parameter, where along its curve it is (see
@@ -214,7 +282,7 @@ impl Sketch {
     /// contact is one degree of freedom, sliding along its curve.
     ///
     /// The ends of a line or an arc do not stop it: beyond them it is on
-    /// the line or the circle they are cut from, as a point held by
+    /// the line, circle or ellipse they are cut from, as a point held by
     /// `PointOnLine` or `PointOnCircle` is.
     /// [`Sketch::is_contact_between_ends`] tells where it came to rest.
     ///
@@ -258,7 +326,7 @@ impl Sketch {
     }
 
     /// Whether the contact `id` is between the ends of its curve, the ends
-    /// included (always, on a circle). `false` for an entity that is not a
+    /// included (always, on a circle or an ellipse). `false` for an entity that is not a
     /// contact.
     pub fn is_contact_between_ends(&self, id: EntityId) -> bool {
         let e = &self.entities[id];
@@ -909,7 +977,7 @@ impl Sketch {
     }
 
     /// Per entity, whether it has collapsed — a line of no length, a
-    /// circle or arc of no radius — next to a drawing of size `size`;
+    /// circle or arc of no radius, an ellipse with either radius gone — next to a drawing of size `size`;
     /// `false` for a removed entity.
     fn collapsed(&self, size: f64) -> Vec<bool> {
         let tiny = 1.0e-6 * size;
@@ -922,6 +990,9 @@ impl Sketch {
                 match self.entities[e].kind {
                     EntityKind::Line => (p[2] - p[0]).hypot(p[3] - p[1]) < tiny,
                     EntityKind::Circle | EntityKind::Arc => p[2].abs() < tiny,
+                    EntityKind::Ellipse | EntityKind::EllipseArc => {
+                        (p[2] - p[0]).hypot(p[3] - p[1]).min(p[4].abs()) < tiny
+                    }
                     EntityKind::Point | EntityKind::Contact => false,
                 }
             })
@@ -1183,17 +1254,18 @@ impl Sketch {
     /// exactly, the second does not move at all.
     ///
     /// An arc's endpoint is derived from its centre, radius and angles
-    /// rather than stored, and is not a handle; nor is a contact, which is
-    /// derived from its curve. In a debug build this asserts, and in a
-    /// release build such a handle drags the arc's centre, or the first
-    /// point of the contact's curve (what [`PointRef::param_indices`] gives
-    /// for it). To drag either, drag a point that is coincident with it.
+    /// rather than stored, and is not a handle; nor is the minor end of an
+    /// ellipse, or a contact, which is derived from its curve. In a debug
+    /// build this asserts, and in a release build such a handle drags the
+    /// centre, or the first point of the contact's curve (what
+    /// [`PointRef::param_indices`] gives for it). To drag one of them, drag
+    /// a point that is coincident with it.
     pub fn begin_drag(&mut self, handles: &[PointRef]) -> Drag {
         let mut pulled: Vec<usize> = Vec::with_capacity(handles.len() * 2);
         for handle in handles {
             debug_assert!(
                 handle.stored(&self.entities).is_some(),
-                "an arc endpoint or a contact is derived, not stored: drag a point coincident with it"
+                "{handle:?} is derived, not stored: drag a point coincident with it"
             );
             let (x, y) = handle.param_indices(&self.entities);
             pulled.push(x);
@@ -1330,12 +1402,10 @@ impl Sketch {
         PointRef::LineEnd(id)
     }
 
-    /// Return a [`PointRef`] for the center of a `Circle` or `Arc` entity.
+    /// Return a [`PointRef`] for the center of a circle, an ellipse or an
+    /// arc of either.
     pub fn center(&self, id: EntityId) -> PointRef {
-        debug_assert!(matches!(
-            self.entities[id].kind,
-            EntityKind::Circle | EntityKind::Arc
-        ));
+        debug_assert!(CENTRED.contains(&self.entities[id].kind));
         PointRef::Center(id)
     }
 }
@@ -1434,10 +1504,11 @@ impl Sketch {
     /// Positions are measured from `datum`: by default the first point that
     /// cannot move, else the first point, which is then suggested a
     /// `Fixed` first (as a given datum is when it can move). Then, entity
-    /// by entity: a circle's or arc's radius, a line's length, and the x
-    /// and y distances of its points from the datum (a point, a line's two
-    /// ends, a centre, an arc's ends, a contact). A candidate is taken when each of
-    /// its equations takes a freedom no earlier one took, so the result
+    /// by entity: a circle's or arc's radius, an ellipse's two, a line's
+    /// length, and the x and y distances of its points from the datum (a
+    /// point, a line's two ends, a centre, the major end of an ellipse, an
+    /// arc's ends, a contact). A candidate is taken when each of its
+    /// equations takes a freedom no earlier one took, so the result
     /// holds where the geometry stands and adds nothing redundant. A datum
     /// already held in one coordinate is not fixed: the distances of the
     /// points that cannot move from it measure it.
@@ -1458,6 +1529,13 @@ impl Sketch {
                 EntityKind::Circle => vec![PointRef::Center(e)],
                 EntityKind::Arc => vec![
                     PointRef::Center(e),
+                    PointRef::ArcStart(e),
+                    PointRef::ArcEnd(e),
+                ],
+                EntityKind::Ellipse => vec![PointRef::Center(e), PointRef::MajorEnd(e)],
+                EntityKind::EllipseArc => vec![
+                    PointRef::Center(e),
+                    PointRef::MajorEnd(e),
                     PointRef::ArcStart(e),
                     PointRef::ArcEnd(e),
                 ],
@@ -1527,6 +1605,20 @@ impl Sketch {
                     }),
                     &mut space,
                 ),
+                EntityKind::Ellipse | EntityKind::EllipseArc => {
+                    for radius in [
+                        Constraint::MajorRadius {
+                            ellipse: e,
+                            radius: 0.0,
+                        },
+                        Constraint::MinorRadius {
+                            ellipse: e,
+                            radius: 0.0,
+                        },
+                    ] {
+                        offer(measured(radius), &mut space);
+                    }
+                }
                 EntityKind::Point | EntityKind::Contact => {}
             }
             for p in points_of(e) {

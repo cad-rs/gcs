@@ -128,7 +128,7 @@ impl<K: std::fmt::Debug> std::fmt::Display for SketchError<K> {
             }
             SketchError::ContactWithoutCurve { contact } => write!(
                 f,
-                "contact {contact} is on no curve (a line, a circle or an arc)"
+                "contact {contact} is on no curve (a line, a circle, an ellipse or an arc)"
             ),
             SketchError::ControlPointOutOfRange {
                 constraint,

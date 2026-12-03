@@ -41,8 +41,18 @@ pub enum Measure {
     Length,
     /// A circle's, an arc's, a sphere's or a cylinder's radius.
     Radius,
-    /// A 2D arc's angular span (end angle − start angle).
+    /// The angular span of a 2D arc of a circle (end angle − start angle).
     Sweep,
+    /// An ellipse's major radius.
+    MajorRadius,
+    /// An ellipse's minor radius.
+    MinorRadius,
+    /// Where on its ellipse an elliptical arc starts. (A circle is the same
+    /// all the way round, so there both ends moving along it is a turn and
+    /// what is left is the [`Measure::Sweep`]; an ellipse is not.)
+    Start,
+    /// Where on its ellipse an elliptical arc ends.
+    End,
 }
 
 /// One way a 2D entity can move (see the [module docs](self)).
@@ -555,6 +565,30 @@ pub(crate) fn frame_2d(kind: crate::EntityKind, p: &[f64]) -> Frame {
             ],
             gauge: Vec::new(),
         },
+        Ellipse | EllipseArc => {
+            let major = DVec2::new(p[2] - p[0], p[3] - p[1]);
+            let u = major.normalize_or_zero();
+            let of = |entries: &[f64]| {
+                let mut v = entries.to_vec();
+                v.resize(n, 0.0);
+                v
+            };
+            let mut measures = vec![
+                (Measure::MajorRadius, of(&[-u.x, -u.y, u.x, u.y])),
+                (Measure::MinorRadius, unit(n, 4)),
+            ];
+            if let Some(start) = kind.ends() {
+                measures.push((Measure::Start, unit(n, start)));
+                measures.push((Measure::End, unit(n, start + 1)));
+            }
+            Frame {
+                reference: DVec3::new(p[0], p[1], 0.0),
+                translations: vec![of(&[1.0, 0.0, 1.0]), of(&[0.0, 1.0, 0.0, 1.0])],
+                rotations: vec![(DVec3::Z, of(&[0.0, 0.0, -major.y, major.x]))],
+                measures,
+                gauge: Vec::new(),
+            }
+        }
         // Its one parameter is where it is on its curve; which way that
         // goes is the curve's to say (see `Sketch::freedoms`).
         Contact => Frame {

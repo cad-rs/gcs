@@ -9,13 +9,30 @@
 //! | Line   | `[0]`=x1, `[1]`=y1, `[2]`=x2, `[3]`=y2                    |
 //! | Circle | `[0]`=cx, `[1]`=cy, `[2]`=r                              |
 //! | Arc    | `[0]`=cx, `[1]`=cy, `[2]`=r, `[3]`=start_angle, `[4]`=end_angle |
+//! | Ellipse | `[0]`=cx, `[1]`=cy, `[2]`=mx, `[3]`=my, `[4]`=minor radius |
+//! | EllipseArc | as the ellipse, then `[5]`=start, `[6]`=end          |
 //! | Contact | `[0]`=t, the place on its curve ([`Entity::on`])  |
 //!
-//! Lines, circles and arcs are **curves**: each has a point for every value
-//! of a parameter `t` — the fraction of the way from start to end of a
-//! line, the angle from +X (counter-clockwise, in radians) of a circle or
+//! All but points and contacts are **curves**: each has a point for every
+//! value of a parameter `t` — the fraction of the way from start to end of
+//! a line, the angle from +X (counter-clockwise, in radians) of a circle or
 //! an arc. A [`Contact`](EntityKind::Contact) is a point that lives on one
 //! of them: it stores its `t` and nothing else.
+//!
+//! An **ellipse** stores its centre `c`, the end `m` of its major axis and
+//! its minor radius `b`. With `u` the unit vector from `c` to `m` and `v`
+//! the one a quarter turn counter-clockwise from it, its points are
+//!
+//! ```text
+//! C(t) = c + |m − c| cos t · u + b sin t · v
+//! ```
+//!
+//! so `t = 0` is the major end `m` ([`PointRef::MajorEnd`]) and `t = π/2`
+//! the minor end ([`PointRef::MinorEnd`]). This is the parameter STEP and
+//! most modelling kernels give an ellipse; away from the axes it is not the
+//! angle at which a point is seen from the centre. "Major" is a name, not
+//! a promise: nothing keeps the minor radius the smaller of the two, and an
+//! ellipse passes through being a circle without anything happening to it.
 
 use crate::curve;
 
@@ -30,6 +47,11 @@ pub enum EntityKind {
     Line,
     Circle,
     Arc,
+    /// A whole ellipse: see [`crate::Sketch::add_ellipse`].
+    Ellipse,
+    /// The piece of an ellipse between two values of its parameter: see
+    /// [`crate::Sketch::add_ellipse_arc`].
+    EllipseArc,
     /// A point on a curve, which stores where on it: see
     /// [`crate::Sketch::add_contact`].
     Contact,
@@ -42,8 +64,19 @@ impl EntityKind {
             EntityKind::Point => 2,
             EntityKind::Line => 4,
             EntityKind::Circle => 3,
-            EntityKind::Arc => 5,
+            EntityKind::Arc | EntityKind::Ellipse => 5,
+            EntityKind::EllipseArc => 7,
             EntityKind::Contact => 1,
+        }
+    }
+
+    /// Where an arc stores the parameter it starts at; the one it ends at
+    /// is next to it. `None` for what is no arc.
+    pub(crate) fn ends(self) -> Option<usize> {
+        match self {
+            EntityKind::Arc => Some(3),
+            EntityKind::EllipseArc => Some(5),
+            _ => None,
         }
     }
 }
@@ -91,6 +124,17 @@ impl Entity {
     }
 }
 
+/// The kinds that are an ellipse, or a piece of one.
+pub(crate) const ELLIPTICAL: &[EntityKind] = &[EntityKind::Ellipse, EntityKind::EllipseArc];
+
+/// The kinds that have a centre, stored first.
+pub(crate) const CENTRED: &[EntityKind] = &[
+    EntityKind::Circle,
+    EntityKind::Arc,
+    EntityKind::Ellipse,
+    EntityKind::EllipseArc,
+];
+
 /// A reference to a specific 2D point within an entity.
 ///
 /// Used by constraints that operate on points (e.g. Coincident, Fixed).
@@ -103,12 +147,21 @@ pub enum PointRef {
     LineStart(EntityId),
     /// The end endpoint of a `Line` entity (params `[2,3]`).
     LineEnd(EntityId),
-    /// The center of a `Circle` or `Arc` entity (params `[0,1]`).
+    /// The center of a `Circle`, an `Ellipse` or an arc of either (params
+    /// `[0,1]`).
     Center(EntityId),
-    /// The start endpoint of an `Arc` entity (derived from center + radius + start_angle).
+    /// The start endpoint of an `Arc` or an `EllipseArc` (derived: where its
+    /// curve is at the parameter it starts at).
     ArcStart(EntityId),
-    /// The end endpoint of an `Arc` entity (derived from center + radius + end_angle).
+    /// The end endpoint of an `Arc` or an `EllipseArc` (derived likewise).
     ArcEnd(EntityId),
+    /// The end of the major axis of an ellipse (params `[2,3]`): the point
+    /// at `t = 0`, whether or not an elliptical arc reaches it.
+    MajorEnd(EntityId),
+    /// The end of the minor axis of an ellipse, a quarter turn
+    /// counter-clockwise from the major one (derived: the point at
+    /// `t = π/2`).
+    MinorEnd(EntityId),
     /// The point of a `Contact` entity: where its curve is at its `t`
     /// (derived from the curve's parameters and `t`).
     OnCurve(EntityId),
@@ -124,6 +177,8 @@ impl PointRef {
             | PointRef::Center(id)
             | PointRef::ArcStart(id)
             | PointRef::ArcEnd(id)
+            | PointRef::MajorEnd(id)
+            | PointRef::MinorEnd(id)
             | PointRef::OnCurve(id) => id,
         }
     }
@@ -133,30 +188,37 @@ impl PointRef {
         match self {
             PointRef::Point(_) => &[EntityKind::Point],
             PointRef::LineStart(_) | PointRef::LineEnd(_) => &[EntityKind::Line],
-            PointRef::Center(_) => &[EntityKind::Circle, EntityKind::Arc],
-            PointRef::ArcStart(_) | PointRef::ArcEnd(_) => &[EntityKind::Arc],
+            PointRef::Center(_) => CENTRED,
+            PointRef::ArcStart(_) | PointRef::ArcEnd(_) => {
+                &[EntityKind::Arc, EntityKind::EllipseArc]
+            }
+            PointRef::MajorEnd(_) | PointRef::MinorEnd(_) => ELLIPTICAL,
             PointRef::OnCurve(_) => &[EntityKind::Contact],
         }
     }
 
     /// Where the coordinates of this point are stored, as absolute indices
     /// into the sketch parameter vector; `None` for a point that is derived
-    /// from others: an endpoint of an arc, a contact.
+    /// from others: an endpoint of an arc, the minor end of an ellipse, a
+    /// contact.
     pub(crate) fn stored(&self, entities: &[Entity]) -> Option<(usize, usize)> {
         let (id, first) = match *self {
             PointRef::Point(id) | PointRef::LineStart(id) | PointRef::Center(id) => (id, 0),
-            PointRef::LineEnd(id) => (id, 2),
-            PointRef::ArcStart(_) | PointRef::ArcEnd(_) | PointRef::OnCurve(_) => return None,
+            PointRef::LineEnd(id) | PointRef::MajorEnd(id) => (id, 2),
+            PointRef::ArcStart(_)
+            | PointRef::ArcEnd(_)
+            | PointRef::MinorEnd(_)
+            | PointRef::OnCurve(_) => return None,
         };
         let e = &entities[id];
         Some((e.param(first), e.param(first + 1)))
     }
 
     /// Return the (x_param_idx, y_param_idx) absolute indices into the sketch
-    /// parameter vector. For derived points, which have none — arc endpoints
-    /// and contacts — returns those of the curve's first stored point (the
-    /// center, a line's start) as a fallback; use `point_coords()` for the
-    /// actual coordinates.
+    /// parameter vector. For derived points, which have none — arc endpoints,
+    /// the minor end of an ellipse, contacts — returns those of the curve's
+    /// first stored point (the center, a line's start) as a fallback; use
+    /// `point_coords()` for the actual coordinates.
     pub fn param_indices(&self, entities: &[Entity]) -> (usize, usize) {
         self.stored(entities).unwrap_or_else(|| {
             let id = self.entity();
@@ -172,10 +234,10 @@ impl PointRef {
     }
 
     /// Compute the actual (x, y) coordinates of this point reference.
-    /// For stored points (Point, LineStart, LineEnd, Center), reads directly
-    /// from the parameter vector. For derived points (ArcStart, ArcEnd),
-    /// computes center + radius * (cos(angle), sin(angle)), and for a contact
-    /// the point of its curve at its `t`.
+    /// For stored points (Point, LineStart, LineEnd, Center, MajorEnd), reads
+    /// directly from the parameter vector. For the others it computes where
+    /// their curve is at their parameter: the angle an arc starts or ends at,
+    /// the `t` of a contact.
     pub fn point_coords(&self, params: &[f64], entities: &[Entity]) -> (f64, f64) {
         match self.stored(entities) {
             Some((x, y)) => (params[x], params[y]),

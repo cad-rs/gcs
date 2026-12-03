@@ -1,5 +1,5 @@
-//! Curves: how a 2D constraint sees a line, a circle or an arc at one
-//! point of it.
+//! Curves: how a 2D constraint sees a line, a circle, an ellipse or an arc
+//! at one point of it.
 //!
 //! A curve is an entity with a point `C(t)` for every value of a
 //! parameter `t`. What a constraint needs of it is the same for every
@@ -15,20 +15,28 @@
 //! | Line   | fraction of the way along it    | `start + t (end − start)` |
 //! | Circle | angle from +X, counter-clockwise | `centre + r (cos t, sin t)` |
 //! | Arc    | angle, as for the circle        | the same                |
+//! | Ellipse | as [`crate::entity`] has it    | `centre + M cos t + N sin t`, with `M` and `N` from the centre to the major and the minor end |
+//! | EllipseArc | as for the ellipse          | the same                |
 //!
 //! Neither a line nor an arc stops at its ends here: `t` outside them is a
-//! point of the line or the circle it is a piece of, which is how
-//! `PointOnLine` and `PointOnCircle` read them too. [`contains`] tells
+//! point of the line, the circle or the ellipse it is a piece of, which is
+//! how `PointOnLine` and `PointOnCircle` read them too. [`contains`] tells
 //! whether a parameter is between the ends.
 
-use std::f64::consts::TAU;
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 use glam::DVec2;
 
 use crate::entity::{Entity, EntityKind, PointRef};
 
 /// The kinds of entity that are curves.
-pub(crate) const CURVES: &[EntityKind] = &[EntityKind::Line, EntityKind::Circle, EntityKind::Arc];
+pub(crate) const CURVES: &[EntityKind] = &[
+    EntityKind::Line,
+    EntityKind::Circle,
+    EntityKind::Arc,
+    EntityKind::Ellipse,
+    EntityKind::EllipseArc,
+];
 
 /// A curve at one value of its parameter.
 #[derive(Debug, Clone, Copy, Default)]
@@ -48,6 +56,21 @@ pub(crate) struct Partial {
     pub(crate) param: usize,
     pub(crate) point: DVec2,
     pub(crate) d1: DVec2,
+}
+
+/// The axes of the ellipse `e`: from its centre to its major end, the unit
+/// vector along its minor axis, and how fast the two turn as the major end
+/// moves across them, one over the major radius. An ellipse of no major
+/// radius has no axes: they read as zero, and still.
+fn axes(e: &Entity, params: &[f64]) -> (DVec2, DVec2, f64) {
+    let p = |k: usize| params[e.param(k)];
+    let major = DVec2::new(p(2) - p(0), p(3) - p(1));
+    let length = major.length();
+    if length > 0.0 {
+        (major, major.perp() / length, 1.0 / length)
+    } else {
+        (DVec2::ZERO, DVec2::ZERO, 0.0)
+    }
 }
 
 /// The curve `e` at `t`. An entity that is no curve reads as a still point
@@ -73,6 +96,17 @@ pub(crate) fn jet(e: &Entity, params: &[f64], t: f64) -> Jet {
                 d2: -out,
             }
         }
+        EntityKind::Ellipse | EntityKind::EllipseArc => {
+            let (major, across, _) = axes(e, params);
+            let minor = across * p(4);
+            let (sin, cos) = t.sin_cos();
+            let out = major * cos + minor * sin;
+            Jet {
+                point: DVec2::new(p(0), p(1)) + out,
+                d1: minor * cos - major * sin,
+                d2: -out,
+            }
+        }
         EntityKind::Point | EntityKind::Contact => Jet::default(),
     }
 }
@@ -80,7 +114,7 @@ pub(crate) fn jet(e: &Entity, params: &[f64], t: f64) -> Jet {
 /// The [`Partial`]s of the curve `e` at `t`, one per stored parameter that
 /// `C` depends on at fixed `t` (an arc's angles are not among them: they
 /// say where it ends, not where it runs).
-pub(crate) fn partials(e: &Entity, t: f64) -> Vec<Partial> {
+pub(crate) fn partials(e: &Entity, params: &[f64], t: f64) -> Vec<Partial> {
     let of = |k: usize, point: DVec2, d1: DVec2| Partial {
         param: e.param(k),
         point,
@@ -101,6 +135,28 @@ pub(crate) fn partials(e: &Entity, t: f64) -> Vec<Partial> {
                 of(2, u, u.perp()),
             ]
         }
+        EntityKind::Ellipse | EntityKind::EllipseArc => {
+            let (_, across, inverse) = axes(e, params);
+            let along = -across.perp();
+            let b = params[e.param(4)];
+            let (sin, cos) = t.sin_cos();
+            // The major end moving by `by` carries the major axis with it and
+            // turns the minor one, towards the major when it goes across.
+            let major = |by: DVec2| {
+                let turn = along * (-across.dot(by) * inverse * b);
+                (by * cos + turn * sin, turn * cos - by * sin)
+            };
+            let (x, y) = (major(DVec2::X), major(DVec2::Y));
+            vec![
+                // The centre moving takes everything along, and the major
+                // end is left behind.
+                of(0, DVec2::X - x.0, -x.1),
+                of(1, DVec2::Y - y.0, -y.1),
+                of(2, x.0, x.1),
+                of(3, y.0, y.1),
+                of(4, across * sin, across * cos),
+            ]
+        }
         EntityKind::Point | EntityKind::Contact => Vec::new(),
     }
 }
@@ -110,7 +166,7 @@ pub(crate) fn partials(e: &Entity, t: f64) -> Vec<Partial> {
 /// there is one.
 pub(crate) fn nearest(e: &Entity, params: &[f64], at: DVec2) -> f64 {
     let p = |k: usize| params[e.param(k)];
-    match e.kind {
+    let t = match e.kind {
         EntityKind::Line => {
             let start = DVec2::new(p(0), p(1));
             let along = DVec2::new(p(2), p(3)) - start;
@@ -124,16 +180,47 @@ pub(crate) fn nearest(e: &Entity, params: &[f64], at: DVec2) -> f64 {
         }
         EntityKind::Circle | EntityKind::Arc => {
             let out = (at - DVec2::new(p(0), p(1))) * p(2).signum();
-            let t = out.y.atan2(out.x);
-            if e.kind == EntityKind::Arc && contains(e, params, t) {
-                // The turn that comes after the arc's start, give or take
-                // the tolerance `contains` has there.
-                return p(3) + (t - p(3) + ENDS).rem_euclid(TAU) - ENDS;
-            }
-            t
+            out.y.atan2(out.x)
         }
+        EntityKind::Ellipse | EntityKind::EllipseArc => search(e, params, at, -PI, PI),
         EntityKind::Point | EntityKind::Contact => 0.0,
+    };
+    match e.kind.ends() {
+        // The turn that comes after the arc's start, give or take the
+        // tolerance `contains` has there.
+        Some(start) if contains(e, params, t) => {
+            p(start) + (t - p(start) + ENDS).rem_euclid(TAU) - ENDS
+        }
+        _ => t,
     }
+}
+
+/// How many places along a curve [`search`] looks at before it closes in.
+const PLACES: u32 = 32;
+
+/// The parameter of the point of the curve `e` nearest to `at`, for a curve
+/// that has no formula for it: the nearest of [`PLACES`] spread evenly over
+/// `lo..=hi`, and from there by halves to the bottom between its two
+/// neighbours.
+fn search(e: &Entity, params: &[f64], at: DVec2, lo: f64, hi: f64) -> f64 {
+    let apart = (hi - lo) / f64::from(PLACES);
+    let away = |t: &f64| (jet(e, params, *t).point - at).length_squared();
+    let mut t = (0..=PLACES)
+        .map(|k| lo + apart * f64::from(k))
+        .min_by(|a, b| away(a).total_cmp(&away(b)))
+        .unwrap_or(lo);
+    let (mut left, mut right) = (t - apart, t + apart);
+    while left < t && t < right {
+        let Jet { point, d1, .. } = jet(e, params, t);
+        // Which way the distance grows.
+        if (point - at).dot(d1) > 0.0 {
+            right = t;
+        } else {
+            left = t;
+        }
+        t = 0.5 * (left + right);
+    }
+    t
 }
 
 /// How far outside an end still counts as at it: a fraction of a line, an
@@ -145,20 +232,22 @@ const ENDS: f64 = 1.0e-9;
 /// A line is its own tangent.
 pub(crate) fn stride(e: &Entity) -> f64 {
     match e.kind {
-        EntityKind::Circle | EntityKind::Arc => 1.0,
+        EntityKind::Circle | EntityKind::Arc | EntityKind::Ellipse | EntityKind::EllipseArc => 1.0,
         EntityKind::Line | EntityKind::Point | EntityKind::Contact => f64::INFINITY,
     }
 }
 
 /// Whether the point of the curve `e` at `t` is between its ends, the ends
-/// included. A circle has none; an arc runs counter-clockwise from its
-/// start to its end, whichever of the two angles is the larger number.
+/// included. A circle and an ellipse have none; an arc runs
+/// counter-clockwise from its start to its end, whichever of the two is the
+/// larger number.
 pub(crate) fn contains(e: &Entity, params: &[f64], t: f64) -> bool {
     match e.kind {
         EntityKind::Line => (-ENDS..=1.0 + ENDS).contains(&t),
-        EntityKind::Circle => t.is_finite(),
-        EntityKind::Arc => {
-            let (start, end) = (params[e.param(3)], params[e.param(4)]);
+        EntityKind::Circle | EntityKind::Ellipse => t.is_finite(),
+        EntityKind::Arc | EntityKind::EllipseArc => {
+            let ends = e.param(e.kind.ends().unwrap_or(0));
+            let (start, end) = (params[ends], params[ends + 1]);
             let sweep = if (end - start).abs() >= TAU {
                 TAU
             } else {
@@ -171,20 +260,24 @@ pub(crate) fn contains(e: &Entity, params: &[f64], t: f64) -> bool {
 }
 
 /// The curve `point` is a point of by its own nature, the `t` it is at and
-/// the parameter that `t` is stored in, if it is: the ends of a line (which
-/// nothing moves along it) and of an arc, and a contact. `None` for a point
-/// entity and for a centre, which are on no curve, and for a contact that
-/// has lost its curve.
+/// the parameter that `t` is stored in, if it is: the ends of a line and the
+/// axis ends of an ellipse (which nothing moves along them), the ends of an
+/// arc, and a contact. `None` for a point entity and for a centre, which are
+/// on no curve, for a contact that has lost its curve, and for the end of an
+/// entity that is no arc.
 fn place<'a>(
     point: PointRef,
     params: &[f64],
     entities: &'a [Entity],
 ) -> Option<(&'a Entity, f64, Option<usize>)> {
+    let end = |arc: usize| Some(entities[arc].param(entities[arc].kind.ends()?));
     let (curve, at) = match point {
         PointRef::LineStart(line) => return Some((&entities[line], 0.0, None)),
         PointRef::LineEnd(line) => return Some((&entities[line], 1.0, None)),
-        PointRef::ArcStart(arc) => (arc, entities[arc].param(3)),
-        PointRef::ArcEnd(arc) => (arc, entities[arc].param(4)),
+        PointRef::MajorEnd(ellipse) => return Some((&entities[ellipse], 0.0, None)),
+        PointRef::MinorEnd(ellipse) => return Some((&entities[ellipse], FRAC_PI_2, None)),
+        PointRef::ArcStart(arc) => (arc, end(arc)?),
+        PointRef::ArcEnd(arc) => (arc, end(arc)? + 1),
         PointRef::OnCurve(contact) => (entities[contact].on?, entities[contact].param(0)),
         PointRef::Point(_) | PointRef::Center(_) => return None,
     };
@@ -204,7 +297,7 @@ pub(crate) fn partials_at(point: PointRef, params: &[f64], entities: &[Entity]) 
     let Some((curve, t, stored)) = place(point, params, entities) else {
         return Vec::new();
     };
-    let mut partials = partials(curve, t);
+    let mut partials = partials(curve, params, t);
     if let Some(param) = stored {
         let Jet { d1, d2, .. } = jet(curve, params, t);
         partials.push(Partial {
@@ -247,16 +340,25 @@ pub(crate) fn angular(a: DVec2, b: DVec2, s: f64, k: f64) -> (f64, DVec2, DVec2)
 mod tests {
     use super::*;
 
-    /// A line, a circle and an arc, with parameters that make none of
-    /// them special.
+    /// A curve of each kind, with parameters that make none of them
+    /// special: the ellipse is longer along its major axis, the arc of one
+    /// across it.
     fn fixtures() -> (Vec<Entity>, Vec<f64>) {
         (
             vec![
                 Entity::new(EntityKind::Line, 0),
                 Entity::new(EntityKind::Circle, 4),
                 Entity::new(EntityKind::Arc, 7),
+                Entity::new(EntityKind::Ellipse, 12),
+                Entity::new(EntityKind::EllipseArc, 17),
             ],
-            vec![1.0, -2.0, 4.5, 0.5, 0.3, 0.7, 2.2, -1.0, 0.4, 1.7, 0.5, 2.9],
+            vec![
+                1.0, -2.0, 4.5, 0.5, // line
+                0.3, 0.7, 2.2, // circle
+                -1.0, 0.4, 1.7, 0.5, 2.9, // arc
+                0.5, -0.3, 3.0, 1.1, 1.2, // ellipse
+                -0.4, 0.9, -1.2, 2.0, 2.8, -0.7, 1.6, // arc of one
+            ],
         )
     }
 
@@ -272,7 +374,7 @@ mod tests {
                 let d2 = (up.d1 - down.d1) / (2.0 * h);
                 assert!((d1 - at.d1).length() < 1e-8, "{:?} at {t}", e.kind);
                 assert!((d2 - at.d2).length() < 1e-8, "{:?} at {t}", e.kind);
-                let listed = partials(e, t);
+                let listed = partials(e, &params, t);
                 for i in 0..params.len() {
                     let moved = |by: f64| {
                         let mut p = params.clone();
@@ -308,8 +410,17 @@ mod tests {
 
     #[test]
     fn an_arc_contains_its_ends_and_what_is_between_them() {
-        use std::f64::consts::PI;
-        let arc = |a: f64, b: f64| (Entity::new(EntityKind::Arc, 0), vec![0.0, 0.0, 1.0, a, b]);
+        let of_a_circle =
+            |a: f64, b: f64| (Entity::new(EntityKind::Arc, 0), vec![0.0, 0.0, 1.0, a, b]);
+        let of_an_ellipse = |a: f64, b: f64| {
+            let shape = vec![0.0, 0.0, 1.5, 0.5, 0.7, a, b];
+            (Entity::new(EntityKind::EllipseArc, 0), shape)
+        };
+        arcs_contain(&of_a_circle);
+        arcs_contain(&of_an_ellipse);
+    }
+
+    fn arcs_contain(arc: &dyn Fn(f64, f64) -> (Entity, Vec<f64>)) {
         // Across the angle where atan2 jumps, and a turn further round.
         for turn in [-TAU, 0.0, 2.0 * TAU] {
             let (e, p) = arc(0.75 * PI + turn, 1.25 * PI + turn);

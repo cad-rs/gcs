@@ -41,12 +41,15 @@ through them from a host's side.
 ### Changed
 
 - **The 2D enums have new variants and `Entity` a new field.**
-  `EntityKind::Contact`, `PointRef::OnCurve`, `Constraint::{TangentAt,
-  NormalAt, AngleAt}`, `SketchError::ContactWithoutCurve` and `Entity::on`
-  (the curve of a contact): an exhaustive match has arms to add, a struct
-  literal of `Entity` a field (`Entity::new` is unchanged). A sketch stored
-  without `on` reads back. Every solve of a sketch without contacts is
-  bitwise what it was.
+  `EntityKind::{Contact, Ellipse, EllipseArc}`, `PointRef::{OnCurve,
+  MajorEnd, MinorEnd}`, `Constraint::{TangentAt, NormalAt, AngleAt,
+  MajorRadius, MinorRadius, EqualMajorRadius, EqualMinorRadius}`,
+  `Measure::{MajorRadius, MinorRadius, Start, End}`,
+  `SketchError::ContactWithoutCurve` and `Entity::on` (the curve of a
+  contact): an exhaustive match has arms to add, a struct literal of `Entity`
+  a field (`Entity::new` is unchanged). A sketch stored without `on` reads
+  back. Every solve of a sketch without contacts and ellipses is bitwise what
+  it was.
 - **A dimension a solve cannot reach in one go is walked there**
   (`Sketch::solve`, `SpaceSketch::solve` and their `_with` forms). A solve
   that stalls, runs out of iterations or lands on another branch, and has
@@ -391,6 +394,21 @@ through them from a host's side.
   Added).
 ### Added
 
+- **Ellipses and elliptical arcs (2D).** `Sketch::add_ellipse(centre,
+  major_end, minor_radius)` and `add_ellipse_arc(…, start, end)`, the last
+  two in the parameter STEP and the modelling kernels trim ellipses by. An
+  ellipse stores its centre, the end of its major axis and its minor radius,
+  so the axis is turned by holding or dragging a point
+  (`PointRef::MajorEnd`; `MinorEnd` is derived). Dimensions `MajorRadius` and
+  `MinorRadius`, relations `EqualMajorRadius` and `EqualMinorRadius`;
+  `Concentric`, `PointRef::Center` and `ArcStart` / `ArcEnd` take ellipses
+  too. Everything else goes by a contact or an end, with the relations at a
+  point every curve has: a point on an ellipse, a line tangent to it, an
+  elliptical arc running smoothly into a line. Nothing keeps the minor radius
+  the smaller one, and a dimension may take an ellipse through being a
+  circle. Status, freedoms, conflicts, what-if, automatic dimensions,
+  sensitivities and drags know ellipses (`tests/ellipses.rs`, 39 corpus
+  cases). Foci are not points of the sketch yet.
 - **Contacts, and curves tangent, normal or at an angle at a point (2D).**
   `Sketch::add_contact(curve, near)` adds a point that lives on a line, a
   circle or an arc (`EntityKind::Contact`, one parameter: where on the

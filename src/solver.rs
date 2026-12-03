@@ -374,13 +374,13 @@ impl Equations for SketchEquations<'_> {
             for e in self.entities {
                 let curve = e.on.map_or(e, |on| &self.entities[on]);
                 let stride = curve::stride(curve);
-                let places: &[usize] = match e.kind {
-                    EntityKind::Contact => &[0],
-                    EntityKind::Arc => &[3, 4],
-                    _ => &[],
+                let places = match (e.kind, e.kind.ends()) {
+                    (EntityKind::Contact, _) => 0..1,
+                    (_, Some(start)) => start..start + 2,
+                    _ => 0..0,
                 };
                 if stride.is_finite() {
-                    limits.extend(places.iter().map(|&k| (e.param(k), stride)));
+                    limits.extend(places.map(|k| (e.param(k), stride)));
                 }
             }
             limits.sort_unstable_by_key(|&(param, _)| param);
@@ -399,7 +399,7 @@ impl Equations for SketchEquations<'_> {
     /// Every 2D equation is a length (the angular relations are scaled by
     /// the lengths of their lines). The size of a component is the larger
     /// side of the box around the entities its active constraints act on,
-    /// circles and arcs taken whole.
+    /// circles and arcs taken whole, an ellipse as the circle around it.
     fn length_scale(&self, group: &[usize], params: &[f64], enough: f64) -> Option<f64> {
         let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
         let mut add = |x: f64, y: f64, r: f64| {
@@ -424,6 +424,10 @@ impl Equations for SketchEquations<'_> {
                         add(p(2), p(3), 0.0)
                     }
                     EntityKind::Circle | EntityKind::Arc => add(p(0), p(1), p(2).abs()),
+                    EntityKind::Ellipse | EntityKind::EllipseArc => {
+                        let major = (p(2) - p(0)).hypot(p(3) - p(1));
+                        add(p(0), p(1), major.max(p(4).abs()))
+                    }
                     EntityKind::Contact => {
                         let (x, y) = PointRef::OnCurve(id).point_coords(params, self.entities);
                         add(x, y, 0.0)

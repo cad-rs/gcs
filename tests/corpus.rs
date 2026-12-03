@@ -1027,12 +1027,261 @@ fn push_contact_families(cases: &mut Vec<Case>) {
     }
 }
 
+// ── ellipses ────────────────────────────────────────────────────────────────
+
+/// An ellipse of centre `c`, radii `a` and `b` and its major axis at `angle`.
+fn add_ellipse(sk: &mut Sketch, c: (f64, f64), a: f64, b: f64, angle: f64) -> usize {
+    let (sin, cos) = angle.sin_cos();
+    sk.add_ellipse(c, (c.0 + a * cos, c.1 + a * sin), b)
+}
+
+/// How far the major end of ellipse `e` is above its centre: the dimension
+/// the corpus turns ellipses by.
+fn tilt(e: usize, height: f64) -> Constraint {
+    DistanceY {
+        p1: PointRef::MajorEnd(e),
+        p2: PointRef::Center(e),
+        distance: height,
+    }
+}
+
+fn push_ellipse_families(cases: &mut Vec<Case>) {
+    use glam::DVec2;
+    let mut push = |id: String, family, expect, build: Box<dyn Fn() -> Sketch>| {
+        cases.push(Case {
+            id,
+            family,
+            expect,
+            build,
+        })
+    };
+
+    // sized: the centre held, both radii and the tilt given. The minor
+    // radius is the smaller, the same and the larger.
+    for a in [5.0, 8.0] {
+        for flat in [0.4, 1.0, 1.6] {
+            for j in [0.0, 0.1] {
+                let build = move || {
+                    let mut sk = Sketch::new();
+                    let drawn = (a * (1.0 + j), a * flat * (1.0 - j), 0.4 - j);
+                    let e = add_ellipse(&mut sk, (1.0 + j, -2.0), drawn.0, drawn.1, drawn.2);
+                    sk.add_constraint(Constraint::fix_point(PointRef::Center(e), 1.0, -2.0));
+                    sk.add_constraint(MajorRadius {
+                        ellipse: e,
+                        radius: a,
+                    });
+                    sk.add_constraint(MinorRadius {
+                        ellipse: e,
+                        radius: a * flat,
+                    });
+                    sk.add_constraint(tilt(e, a * 0.4f64.sin()));
+                    sk
+                };
+                let id = format!("ellipse-sized-a{a}-f{flat}-j{}", j * 100.0);
+                push(id, "ellipse", Expect::Solve, Box::new(build));
+            }
+        }
+    }
+
+    // rest: given radii and tilt, resting on a held level line at a given
+    // distance along it.
+    for degrees in [10.0, 25.0, -25.0] {
+        for b in [1.5, 4.0] {
+            let build = move || {
+                let mut sk = Sketch::new();
+                let ground = sk.add_line(-8.0, -1.0, 8.0, -1.0);
+                sk.fix_entity(ground);
+                let angle = f64::to_radians(degrees);
+                let height = (5.0 * angle.sin()).hypot(b * angle.cos());
+                let centre = (2.1, height - 0.9);
+                let e = add_ellipse(&mut sk, centre, 5.2, b + 0.1, angle + 0.05);
+                let c = sk.add_contact(e, (2.0, -1.5));
+                sk.add_constraint(MajorRadius {
+                    ellipse: e,
+                    radius: 5.0,
+                });
+                sk.add_constraint(MinorRadius {
+                    ellipse: e,
+                    radius: b,
+                });
+                sk.add_constraint(tilt(e, 5.0 * angle.sin()));
+                sk.add_constraint(PointOnLine {
+                    point: PointRef::OnCurve(c),
+                    line: ground,
+                });
+                sk.add_constraint(TangentAt {
+                    a: PointRef::OnCurve(c),
+                    b: PointRef::LineStart(ground),
+                });
+                sk.add_constraint(Constraint::distance_x(
+                    PointRef::Center(e),
+                    PointRef::LineStart(ground),
+                    10.0,
+                ));
+                sk
+            };
+            let id = format!("ellipse-rest-a{degrees}-b{b}");
+            push(id, "ellipse", Expect::Solve, Box::new(build));
+        }
+    }
+
+    // through: the one ellipse through five given points.
+    for (k, b) in [1.5, 2.5, 3.5, 4.5].into_iter().enumerate() {
+        let build = move || {
+            let mut sk = Sketch::new();
+            let angle = 0.3 + 0.5 * k as f64;
+            let e = add_ellipse(&mut sk, (1.1, 1.9), 5.2, b * 0.97, angle + 0.04);
+            let u = DVec2::from_angle(angle);
+            for i in 0..5 {
+                let t = 0.4 + 0.2 * k as f64 + i as f64 * std::f64::consts::TAU / 5.0;
+                let out = u * (5.0 * t.cos()) + u.perp() * (b * t.sin());
+                let at = DVec2::new(1.0, 2.0) + out;
+                let c = sk.add_contact(e, at);
+                sk.add_constraint(Constraint::fix_point(PointRef::OnCurve(c), at.x, at.y));
+            }
+            sk
+        };
+        let id = format!("ellipse-through-five-b{b}");
+        push(id, "ellipse", Expect::Solve, Box::new(build));
+    }
+
+    // pair: one with the radii and the centre of another. (Twice the tilt
+    // is still one it can have.)
+    for degrees in [20.0, 28.0] {
+        let build = move || {
+            let mut sk = Sketch::new();
+            let one = add_ellipse(&mut sk, (0.5, 1.0), 4.0, 2.5, 0.2);
+            sk.fix_entity(one);
+            let angle = f64::to_radians(degrees);
+            let other = add_ellipse(&mut sk, (0.6, 0.9), 4.3, 2.2, angle + 0.1);
+            sk.add_constraint(EqualMajorRadius(one, other));
+            sk.add_constraint(EqualMinorRadius(one, other));
+            sk.add_constraint(Concentric(one, other));
+            sk.add_constraint(tilt(other, 4.0 * angle.sin()));
+            sk
+        };
+        let id = format!("ellipse-pair-a{degrees}");
+        push(id, "ellipse", Expect::Solve, Box::new(build));
+    }
+
+    // joint: the rounded end of a slot, an elliptical arc with a line
+    // leaving it smoothly at either end.
+    for b in [2.0, 3.0] {
+        for j in [0.0, 0.1] {
+            let build = move || {
+                let mut sk = Sketch::new();
+                let arc = sk.add_ellipse_arc(
+                    (1.0 + j, 1.0 - j),
+                    (5.0 + j, 1.0 + j),
+                    b - j,
+                    -std::f64::consts::FRAC_PI_2 + j,
+                    std::f64::consts::FRAC_PI_2 - j,
+                );
+                let top = sk.add_line(1.0 + j, 1.0 + b + j, -5.0, 1.0 + b);
+                let bottom = sk.add_line(1.0 - j, 1.0 - b, -5.0 + j, 1.0 - b - j);
+                sk.add_constraint(Constraint::fix_point(PointRef::Center(arc), 1.0, 1.0));
+                sk.add_constraint(MajorRadius {
+                    ellipse: arc,
+                    radius: 4.0,
+                });
+                sk.add_constraint(MinorRadius {
+                    ellipse: arc,
+                    radius: b,
+                });
+                for (line, end) in [
+                    (top, PointRef::ArcEnd(arc)),
+                    (bottom, PointRef::ArcStart(arc)),
+                ] {
+                    let (a, b) = (end, PointRef::LineStart(line));
+                    sk.add_constraint(Coincident(a, b));
+                    sk.add_constraint(TangentAt { a, b });
+                    sk.add_constraint(Horizontal(line));
+                    sk.add_constraint(LineLength { line, length: 6.0 });
+                }
+                sk.add_constraint(tilt(arc, 0.0));
+                sk
+            };
+            let id = format!("joint-ellipse-b{b}-j{}", j * 100.0);
+            push(id, "joint", Expect::Solve, Box::new(build));
+        }
+    }
+
+    // under: a point that slides along a held ellipse, and an ellipse that
+    // has everything but its tilt.
+    for degrees in [20.0, 200.0] {
+        let build = move || {
+            let mut sk = Sketch::new();
+            let e = add_ellipse(&mut sk, (1.0, 2.0), 5.0, 3.0, 0.3);
+            sk.fix_entity(e);
+            let (sin, cos) = f64::to_radians(degrees).sin_cos();
+            let u = DVec2::from_angle(0.3);
+            let at = DVec2::new(1.0, 2.0) + u * (5.0 * cos) + u.perp() * (3.0 * sin);
+            let c = sk.add_contact(e, at);
+            let p = sk.add_point(at.x, at.y);
+            sk.add_constraint(Coincident(PointRef::OnCurve(c), PointRef::Point(p)));
+            sk
+        };
+        let id = format!("under-contact-ellipse-a{degrees}");
+        push(id, "under", Expect::Under, Box::new(build));
+    }
+    for k in 0..3usize {
+        let sized = move || {
+            let mut sk = Sketch::new();
+            let (a, b) = (3.0 + k as f64, 2.0 + 1.5 * k as f64);
+            let e = add_ellipse(&mut sk, (1.0, 2.0), a, b, 0.5);
+            sk.add_constraint(MajorRadius {
+                ellipse: e,
+                radius: a,
+            });
+            (sk, e, a, b)
+        };
+        let build = move || {
+            let (mut sk, e, _, b) = sized();
+            sk.add_constraint(MinorRadius {
+                ellipse: e,
+                radius: b,
+            });
+            sk.add_constraint(Constraint::fix_point(PointRef::Center(e), 1.0, 2.0));
+            sk
+        };
+        push(
+            format!("under-ellipse-turns-{k}"),
+            "under",
+            Expect::Under,
+            Box::new(build),
+        );
+        // conflict / redundant: the major radius, and the distance between
+        // the two points it is the distance of.
+        for (kind, off, expect) in [
+            ("conflict", 1.0, Expect::Conflict),
+            ("redundant", 0.0, Expect::Redundant),
+        ] {
+            let build = move || {
+                let (mut sk, e, a, _) = sized();
+                sk.add_constraint(Constraint::point_distance(
+                    PointRef::Center(e),
+                    PointRef::MajorEnd(e),
+                    a + off,
+                ));
+                sk
+            };
+            push(
+                format!("{kind}-major-radius-distance-{k}"),
+                kind,
+                expect,
+                Box::new(build),
+            );
+        }
+    }
+}
+
 // ── the full corpus ─────────────────────────────────────────────────────────
 
 fn generate_all() -> Vec<Case> {
     let mut cases = generate();
     push_fault_families(&mut cases);
     push_contact_families(&mut cases);
+    push_ellipse_families(&mut cases);
     cases
 }
 
@@ -1100,14 +1349,17 @@ fn point_ref_json(p: &PointRef) -> serde_json::Value {
         Center(id) => serde_json::json!([id, 3]),
         ArcStart(id) => serde_json::json!([id, 4]),
         ArcEnd(id) => serde_json::json!([id, 5]),
-        OnCurve(_) => unreachable!("a constraint on a contact is not exported"),
+        MajorEnd(_) | MinorEnd(_) | OnCurve(_) => {
+            unreachable!("a constraint on an ellipse or a contact is not exported")
+        }
     }
 }
 
 /// One constraint in the neutral export schema. Only the kinds the corpus
 /// actually generates are mapped; anything else exports as `Unsupported`
 /// (the comparison driver skips and counts those cases), and so does any
-/// constraint on a contact, which the neutral schema has no entity for.
+/// constraint on a contact or an axis end of an ellipse, which the neutral
+/// schema has no point for.
 fn constraint_json(c: &Constraint) -> serde_json::Value {
     use serde_json::json;
     use Constraint::*;
@@ -1116,8 +1368,10 @@ fn constraint_json(c: &Constraint) -> serde_json::Value {
         let variant = variant.split(['(', ' ', '{']).next().unwrap_or("Unknown");
         json!({"kind": "Unsupported", "variant": variant})
     };
-    let on_contact = |(_, kinds): &(usize, &[EntityKind])| kinds.contains(&EntityKind::Contact);
-    if c.references().iter().any(on_contact) {
+    let no_point = |(_, kinds): &(usize, &[EntityKind])| {
+        kinds.contains(&EntityKind::Contact) || kinds[..1] == [EntityKind::Ellipse]
+    };
+    if c.references().iter().any(no_point) {
         return unsupported();
     }
     match c {
@@ -1537,6 +1791,9 @@ fn expected_entity_status(case: &Case, sk: &Sketch) -> Vec<Option<EntityStatus>>
         // The curve is held; the contact and the point slide along it.
         return vec![Some(WellDefined), Some(UnderDefined), Some(UnderDefined)];
     }
+    if id.starts_with("under-ellipse-turns-") {
+        return all(UnderDefined);
+    }
     match case.expect {
         // Every entity of these takes part in the conflict (or the
         // redundancy), as the builders put them together.
@@ -1658,6 +1915,22 @@ fn expected_motions(case: &Case, sk: &Sketch) -> Vec<Vec<Moves>> {
         let (y, x) = degrees.parse::<f64>().unwrap().to_radians().sin_cos();
         v[1] = vec![Along(-y, x)];
         v[2] = vec![Along(-y, x)];
+    } else if let Some(degrees) = id.strip_prefix("under-contact-ellipse-a") {
+        let (sin, cos) = degrees.parse::<f64>().unwrap().to_radians().sin_cos();
+        let u = glam::DVec2::from_angle(0.3);
+        let along = u.perp() * (3.0 * cos) - u * (5.0 * sin);
+        v[1] = vec![Along(along.x, along.y)];
+        v[2] = vec![Along(along.x, along.y)];
+    } else if id.starts_with("under-ellipse-turns-") {
+        v[0] = vec![About(Some((1.0, 2.0)))];
+    } else if id.contains("-major-radius-distance-") {
+        // Nothing but the major radius is constrained.
+        v[0] = vec![
+            Along(1.0, 0.0),
+            Along(0.0, 1.0),
+            About(Some((1.0, 2.0))),
+            Resizes(Measure::MinorRadius),
+        ];
     } else if id == "under-contact-line" {
         v[1] = vec![Along(2.0, 1.0)];
         v[2] = vec![Along(2.0, 1.0)];
@@ -1766,7 +2039,10 @@ fn only_the_exact_tangencies_are_singular() {
 /// The minimal conflicting set each conflicting case should report (P4.4),
 /// newest first, from how it is built.
 fn expected_conflict(id: &str) -> Vec<usize> {
-    if id.starts_with("conflict-radius-vs-diameter-") || id.starts_with("conflict-double-fixed-") {
+    if id.starts_with("conflict-radius-vs-diameter-")
+        || id.starts_with("conflict-double-fixed-")
+        || id.starts_with("conflict-major-radius-distance-")
+    {
         // The two that disagree.
         vec![1, 0]
     } else if id.starts_with("conflict-distance-beyond-span-") {
@@ -1819,13 +2095,14 @@ fn conflicts_match_the_labels() {
             assert_eq!(sk.conflicts(), Vec::new(), "{}", case.id);
         }
     }
-    assert_eq!(checked, 23);
+    assert_eq!(checked, 26);
 }
 
 /// Candidate constraints on the first few points, lines and circles of a
 /// sketch, of every kind, each dimension at what it measures and off it.
 fn what_if_candidates(sk: &Sketch) -> Vec<Constraint> {
     let (mut points, mut lines, mut circles) = (Vec::new(), Vec::new(), Vec::new());
+    let mut ellipses = Vec::new();
     // Points with a direction, where there is more than lines to have one.
     let mut directed = Vec::new();
     for e in 0..sk.entities.len() {
@@ -1843,6 +2120,16 @@ fn what_if_candidates(sk: &Sketch) -> Vec<Constraint> {
             EntityKind::Arc => {
                 points.push(PointRef::Center(e));
                 directed.extend([PointRef::ArcStart(e), PointRef::ArcEnd(e)]);
+            }
+            EntityKind::Ellipse => {
+                points.extend([PointRef::Center(e), PointRef::MajorEnd(e)]);
+                directed.push(PointRef::MinorEnd(e));
+                ellipses.push(e);
+            }
+            EntityKind::EllipseArc => {
+                points.push(PointRef::Center(e));
+                directed.extend([PointRef::ArcStart(e), PointRef::ArcEnd(e)]);
+                ellipses.push(e);
             }
             EntityKind::Contact => {
                 points.insert(0, PointRef::OnCurve(e));
@@ -1950,6 +2237,27 @@ fn what_if_candidates(sk: &Sketch) -> Vec<Constraint> {
         }
         for &d in &circles[i + 1..] {
             out.push(EqualRadius(c, d));
+        }
+    }
+    for (i, &e) in ellipses.iter().enumerate() {
+        for off in [0.0, 0.5] {
+            for c in [
+                MajorRadius {
+                    ellipse: e,
+                    radius: 1.0,
+                },
+                MinorRadius {
+                    ellipse: e,
+                    radius: 1.0,
+                },
+            ] {
+                out.push(with(c, off));
+            }
+        }
+        for &f in &ellipses[i + 1..] {
+            out.push(EqualMajorRadius(e, f));
+            out.push(EqualMinorRadius(e, f));
+            out.push(Concentric(e, f));
         }
     }
     for (i, &a) in directed.iter().enumerate() {
@@ -2123,6 +2431,9 @@ fn expected_dimensions(id: &str, sk: &Sketch) -> Option<Vec<Constraint>> {
         };
         return Some(vec![dx(PointRef::OnCurve(1), datum)]);
     }
+    if id.starts_with("under-ellipse-turns-") {
+        return Some(vec![dx(PointRef::MajorEnd(0), PointRef::Center(0))]);
+    }
     None
 }
 
@@ -2232,8 +2543,14 @@ fn sensitivities_match_finite_differences() {
             };
             for (d, s) in driven.iter().zip(&answers) {
                 let Some(s) = s else { continue };
-                let fd = (up.measure_constraint(d).unwrap() - down.measure_constraint(d).unwrap())
-                    / (2.0 * h);
+                let mut change =
+                    up.measure_constraint(d).unwrap() - down.measure_constraint(d).unwrap();
+                if matches!(d, Angle { .. } | AngleAt { .. }) {
+                    // Read in (−π, π]: two ends that run opposite ways are
+                    // at either end of that.
+                    change -= std::f64::consts::TAU * (change / std::f64::consts::TAU).round();
+                }
+                let fd = change / (2.0 * h);
                 let want = s.iter().find(|(c, _)| *c == j).map_or(0.0, |&(_, x)| x);
                 let err = (fd - want).abs() / want.abs().max(1.0);
                 worst = worst.max(err);
