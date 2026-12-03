@@ -76,7 +76,7 @@ impl Conflict {
 /// `components`, where `fails(on)` says whether a solve with only the
 /// constraints `on` active (ascending) fails from the current geometry,
 /// and `groups` are the conflicting dependency groups of the diagnosis
-/// there (a hint).
+/// there, each ascending (a hint).
 pub(crate) fn find_conflicts(
     components: &[Vec<usize>],
     groups: &[Vec<usize>],
@@ -93,14 +93,9 @@ pub(crate) fn find_conflicts(
         for _ in 0..component.len() {
             let start = groups
                 .iter()
-                .map(|g| {
-                    let mut g = g.clone();
-                    g.sort_unstable();
-                    g
-                })
                 .find(|g| g.iter().all(|c| active.binary_search(c).is_ok()) && fails(g))
-                .unwrap_or_else(|| active.clone());
-            let set = deletion_filter(start, fails);
+                .unwrap_or(&active);
+            let set = deletion_filter(start.clone(), fails);
             let suggested = *set.last().expect("a failing set is not empty");
             out.push(Conflict {
                 constraints: set.into_iter().rev().collect(),
@@ -182,7 +177,7 @@ mod tests {
             calls.set(calls.get() + 1);
             fails(on)
         };
-        let found = find_conflicts(&[(0..10).collect()], &[vec![7, 5, 6]], &counting);
+        let found = find_conflicts(&[(0..10).collect()], &[vec![5, 6, 7]], &counting);
         assert_eq!(
             found,
             vec![Conflict {

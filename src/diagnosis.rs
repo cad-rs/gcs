@@ -19,9 +19,9 @@
 //! `dof` is the true degrees of freedom: free parameters minus the
 //! Jacobian rank (redundant rows consume none).
 //!
-//! Since M2 the Jacobian is the ANALYTIC one (exact up to floating-point
-//! roundoff ~1e-14), so the thresholds are tight: true dependencies drop
-//! to roundoff, independent directions sit orders of magnitude above.
+//! The Jacobian is the analytic one (exact up to floating-point roundoff
+//! ~1e-14), so the thresholds are tight: true dependencies drop to roundoff,
+//! independent directions sit orders of magnitude above.
 
 use crate::constraint::Constraint;
 use crate::entity::Entity;
@@ -75,12 +75,11 @@ pub struct Diagnosis {
 /// Diagnose a constraint system at the current parameters.
 ///
 /// Constraint indices are the positions in `constraints` (equations stack
-/// in order, 1 or 2 rows per constraint). Since solver roadmap M3 the
-/// analysis runs PER COMPONENT of the constraint graph — dependencies can
-/// only occur inside a component (cross-component rows share no
-/// parameters, hence are trivially independent), so the per-component QRs
-/// are mathematically equivalent to one global QR while scaling with the
-/// component sizes. The reported indices are global.
+/// in order, 1 or 2 rows per constraint). The analysis runs per component of
+/// the constraint graph: rows of different components share no parameter, so
+/// dependencies only occur inside one, and the QRs of the components are
+/// equivalent to one of the whole while scaling with their sizes. The reported
+/// indices are global.
 pub fn diagnose(
     params: &[f64],
     fixed: &[bool],

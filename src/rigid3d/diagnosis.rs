@@ -327,6 +327,7 @@ impl AssemblyWhatIf<'_> {
     }
 }
 
+/// Which coordinates of each body can still move at the given pose.
 ///
 /// Entry `[body][k]` is `true` when the constraints, linearized at the
 /// pose, leave some motion that changes coordinate `k` of that body:

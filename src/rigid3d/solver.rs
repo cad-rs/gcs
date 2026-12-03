@@ -185,8 +185,8 @@ impl ConstraintSolver {
     /// pinned to it is forty small solves, not one large one.
     ///
     /// Each sub-cluster is one Newton solve of the shared pipeline over its
-    /// own bodies (six columns each): the normal-equation step, the line
-    /// search and the convergence polish are the ones the 2D and
+    /// own bodies (six columns each): the step, the trust region and the
+    /// convergence polish are the ones the 2D and
     /// 3D-geometric families use. A sub-cluster converges when the L2 norm
     /// of its own residuals is below the tolerance; `success` says that
     /// every one did, and `error` is the L2 norm of the whole system's

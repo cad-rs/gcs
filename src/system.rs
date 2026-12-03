@@ -212,8 +212,8 @@ const HELD: usize = usize::MAX;
 /// values, in a fixed order; an entry that arrives in another order is
 /// still placed, by a search of its row.)
 struct Assembly {
-    /// The free ones among them, ascending: column `k` of the Jacobian is
-    /// `free[k]`.
+    /// The free columns the rows list, ascending: column `k` of the Jacobian
+    /// is `free[k]`.
     free: Vec<usize>,
     /// Per column of the family, its Jacobian column, or [`HELD`].
     col_of: Vec<usize>,
