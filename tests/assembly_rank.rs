@@ -318,3 +318,44 @@ fn a_mate_of_a_body_to_itself_takes_no_freedom() {
         assert_eq!(d.conflicting, Vec::<usize>::new(), "{name}");
     }
 }
+
+/// Two pins of a body at one place say the same thing twice; at two places
+/// they cannot both hold.
+#[test]
+fn two_pins_of_a_body_are_redundant_where_they_agree_and_conflict_where_not() {
+    let at = DVec3::new(1.0, 2.0, 3.0);
+    let pinned = |second: DVec3| {
+        let mut system = ConstraintSystem::with_components(1);
+        system.add_constraint(Constraint::fixed(0, 0, at));
+        system.add_constraint(Constraint::fixed(1, 0, second));
+        diagnose_assembly(&system, &[at], &[DQuat::IDENTITY])
+    };
+    let d = pinned(at);
+    assert_eq!((d.rank, d.dof), (3, 3), "however many times it is pinned");
+    assert_eq!(d.redundant.len(), 1, "{d:?}");
+    assert_eq!(d.dependency_groups, vec![vec![0, 1]]);
+    assert_eq!(d.conflicting, Vec::<usize>::new());
+    let d = pinned(at + DVec3::X);
+    assert_eq!(d.conflicting.len(), 1, "{d:?}");
+}
+
+/// A closed loop of mates is an ordinary assembly: the mate that closes it
+/// adds nothing, and that is all there is to say of it.
+#[test]
+fn a_closed_loop_of_mates_is_a_redundancy_at_most() {
+    let mut system = ConstraintSystem::with_components(3);
+    system.add_constraint(Constraint::fixed_with_orientation(
+        0,
+        0,
+        DVec3::ZERO,
+        DQuat::IDENTITY,
+    ));
+    system.add_constraint(Constraint::lock(1, 0, 1, DVec3::X, DQuat::IDENTITY));
+    system.add_constraint(Constraint::lock(2, 1, 2, DVec3::X, DQuat::IDENTITY));
+    system.add_constraint(Constraint::distance(3, 2, DVec3::ZERO, 0, DVec3::ZERO, 2.0));
+    let d = solve_and_diagnose(&system);
+    assert_eq!((d.rank, d.dof), (18, 0));
+    assert_eq!(d.conflicting, Vec::<usize>::new());
+    assert_eq!(d.redundant.len(), 1, "{d:?}");
+    assert!(d.dependency_groups.iter().any(|g| g.contains(&3)), "{d:?}");
+}

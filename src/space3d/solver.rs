@@ -22,7 +22,7 @@ use crate::space3d::diagnosis::SpaceGauge;
 use crate::space3d::entity::{SpaceEntity, SpaceEntityId, SpaceEntityKind};
 use crate::system::{self, Equations, SparseRow};
 
-pub use crate::numerics::{FD_H, LAMBDA, MAX_ITER, PIVOT_TOL, RESIDUAL_TOL, SOLVER_NORM_TOL};
+pub use crate::numerics::{FD_H, MAX_ITER, PIVOT_TOL, RESIDUAL_TOL, SOLVER_NORM_TOL};
 
 /// The 3D constraint list as the pipeline's [`Equations`].
 pub(crate) struct SpaceEquations<'a> {

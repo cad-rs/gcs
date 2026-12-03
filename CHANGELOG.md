@@ -13,6 +13,31 @@ entries under "Changed" alter behaviour or signatures, hence the minor
 version; [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese) goes
 through them from a host's side.
 
+### Removed
+
+- **Public items that nothing in the crate uses**, or that another one has
+  replaced:
+  - `rigid3d::DOFAnalyzer` and `rigid3d::SolverDiagnostics`, with
+    `DOFResult`, `DegreeOfFreedom` and the `Diagnostic*` types. They worked
+    from the constraint list alone (a fixed number of freedoms per
+    constraint, patterns of constraints) and disagreed with the diagnosis
+    wherever constraints overlapped. `diagnose_assembly` gives the freedoms,
+    the redundancies and the conflicts by mate id, `assembly_mobility` the
+    coordinates of each body that can still move.
+  - `numerics::LAMBDA` and its re-exports in `solver` and `space3d::solver`:
+    no step of the crate takes it.
+  - `SpaceSketch::curve_geometry`, `curve_frame` and `fixed_mask`;
+    `SpaceFrame3::span_contains`, `span_offset`, `nearest_span_angle` and
+    `nearest_arc_point`; `ConstraintSystem::constraints_for_component` and
+    `total_dof_removed`. The data they read is public: an entity's `param`,
+    `curve_frame()` and the `params` of the sketch, and
+    `ConstraintSystem::constraints`.
+  - The `AsRef` implementations of `Constraint` and `SpaceConstraint` for
+    themselves.
+- **`Constraint::residuals` and `SpaceConstraint::residuals` return nothing.**
+  They returned `true`, always: `validate()` is what finds a constraint on an
+  entity of the wrong kind.
+
 ### Changed
 
 - **The 2D enums have new variants and `Entity` a new field.**
@@ -161,8 +186,8 @@ through them from a host's side.
   unchanged.
 - **An ill-conditioned step is taken by QR, not by the normal equations.**
   The Gauss–Newton step solves `(JᵀJ + λI)·h = −Jᵀf`, which squares the
-  condition number, and the fixed `λ = 1e-10` (`numerics::LAMBDA`,
-  `PoseSolveOptions::lm_lambda`) sets the step in any direction whose
+  condition number, and the fixed `λ = 1e-10`
+  (`PoseSolveOptions::lm_lambda`) sets the step in any direction whose
   squared singular value is near it. On a needle-thin triangle (`C` 2 from
   `A` and `1 + δ` from `B`, `A` and `B` 1 apart) that direction is the one
   off the line, and at a tight tolerance `δ = 1e-12` ran out of iterations
@@ -234,24 +259,6 @@ through them from a host's side.
   families. It has a new field, `on_failure`, and `PoseSolveResult` a new
   field, `status` (code that builds either by naming every field needs
   them).
-- **`rigid3d::DOFAnalyzer` and `rigid3d::SolverDiagnostics` are deprecated,
-  and now give the answers of the rank diagnosis.** Both used to work from
-  the constraint list alone: the first subtracted a fixed number of
-  freedoms per constraint, the second matched patterns. They disagreed
-  with `diagnose_assembly` whenever constraints overlapped. Each now solves
-  the assembly from its seed pose and reads the result there, so their
-  results change:
-  - `DOFResult::total_dof` is the rank-based count; `free_dofs` lists the
-    coordinates of each body that can actually move and `component_dof` is
-    how many; `is_over_constrained` means that a constraint is redundant or
-    conflicting, not that a sum exceeded six per body.
-  - `SolverDiagnostics` reports a conflict or a redundancy with the ids the
-    diagnosis names, one issue per dependency group, and remaining freedoms
-    with the components that can move. It no longer reports
-    `OverConstrained` or `CyclicDependency` (a closed loop of mates is not
-    a defect), and `DiagnosticStats::dof_removed` is a rank.
-  - Both cost a solve and a factorisation now, where they used to cost a
-    pass over the list.
 - **A `Parallel` mate is two equations and a `Concentric` mate four**, the
   number of freedoms each removes. They were three and six: the cross
   product of two directions has three components but only two of them
@@ -267,9 +274,8 @@ through them from a host's side.
   expression of a `()` block or closure needs a semicolon.
 - `rigid3d::ConstraintSystem` has private fields besides `constraints` and
   `num_components`, so it can no longer be built with a struct literal:
-  use `ConstraintSystem::with_components`. Its counting helpers
-  (`constraints_for_component`, `total_dof_removed`, `max_dof`) leave out
-  suppressed and removed constraints and removed components.
+  use `ConstraintSystem::with_components`. `max_dof` leaves out
+  removed components.
 - `components`, `diagnose`, `mobility` and the DOF accounts of `Sketch` and
   `SpaceSketch` ignore suppressed and removed constraints.
 - `SolveResult` has a new public field `status`, and `DofReport` /
@@ -755,9 +761,6 @@ through them from a host's side.
     `has_finite_values`, `has_usable_directions`.
 - `rigid3d::assembly_mobility`: which of each body's six coordinates can
   still move at a pose.
-- `rigid3d::DiagnosticSeverity`, `DiagnosticRecommendation` and
-  `DiagnosticStats` are exported. They were the types of public fields but
-  could not be named from outside the crate.
 - `serde` support for the rigid-pose model: `rigid3d::Constraint`,
   `ConstraintKind`, `ConstraintType` and `ConstraintSystem`. They are also
   `PartialEq` now, and `Constraint` is `Copy`.
@@ -849,7 +852,6 @@ through them from a host's side.
   needle triangle at a tolerance of 1e-16 is met exactly rather than to
   the precision of its numbers. The corpora's metrics are unchanged but
   the worst small-drift round trip, which goes from 6.79e-5 to 2.70e-5.
-  `numerics::LAMBDA` keeps its value for the diagnosis that uses it.
 
 - **An angle changed by more than a quarter turn keeps its line running
   the way it ran, and one changed across a half turn gets there.** The

@@ -241,14 +241,6 @@ pub const RESIDUAL_TOL: f64 = 1e-10;
 pub const MAX_ITER: usize = 100;
 /// Step size for numerical Jacobian (central differences).
 pub const FD_H: f64 = 1e-7;
-/// A Tikhonov regularisation coefficient for normal equations, as 0.1.0
-/// used it throughout. Nothing in the crate does any more: the Newton step
-/// of the 2D and 3D-geometric solves takes none (see `STEP_LAMBDA`), the
-/// diagnosis reads its row relations off a pivoted factor, and the
-/// rigid-pose family sets its own ([`crate::rigid3d::PoseSolveOptions`]).
-/// Kept for hosts that refer to it.
-pub const LAMBDA: f64 = 1e-10;
-
 /// The Tikhonov term of the Newton step of the 2D and 3D-geometric
 /// families: none.
 ///

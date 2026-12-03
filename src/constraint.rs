@@ -288,8 +288,7 @@ impl Constraint {
     /// Evaluate the constraint residuals f(x) into `out`.
     ///
     /// `out` must have length == `equation_count()`.
-    /// Returns `false` if the constraint references an entity of the wrong kind.
-    pub fn residuals(&self, params: &[f64], entities: &[Entity], out: &mut [f64]) -> bool {
+    pub fn residuals(&self, params: &[f64], entities: &[Entity], out: &mut [f64]) {
         let at = |p: &PointRef| DVec2::from(p.point_coords(params, entities));
         // Two parameters of an entity from `k` on: an end of a line, a centre.
         let pair = |id: &EntityId, k: usize| pair(params, &entities[*id], k);
@@ -383,7 +382,6 @@ impl Constraint {
                 out[0] = curve::angular(a, b, s, k).0;
             }
         }
-        true
     }
 
     // ── Analytic Jacobian ────────────────────────────────────────────────────
@@ -906,15 +904,6 @@ impl Constraint {
             Constraint::Diameter { circle, .. } => Some(2.0 * params[entities[*circle].param(2)]),
             _ => None,
         }
-    }
-}
-
-/// Reflexive AsRef so the solver's residual/Jacobian helpers accept both
-/// `&[Constraint]` (full sketches) and `&[&Constraint]` (component
-/// subsets) through one generic bound.
-impl AsRef<Constraint> for Constraint {
-    fn as_ref(&self) -> &Constraint {
-        self
     }
 }
 

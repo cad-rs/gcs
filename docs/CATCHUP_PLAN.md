@@ -1349,12 +1349,11 @@ U 形样条没有水平切线，所以"在起点相切"两行只有椭圆和波�
 
 **成本**：2D 热重解快 15–25%，冷解 7–12%；装配求解快 4–17%；诊断快 4–26%；有冗余的 `status()` 快约 40%，只有"一百条线钉在同一点"慢 11%（原来切成一百个小问题，现在是一个大的）。数据在 `benches/BASELINE.md`。
 
-**没动、要用户定的**（公开接口，库内没有人用）：
+**库内没人用的公开接口**（用户 2026-12-03 定：删）：删掉 `numerics::LAMBDA` 和两处转出；`Constraint` / `SpaceConstraint` 的 `AsRef`；两者 `residuals()` 恒为 `true` 的返回值；`SpaceSketch::{curve_geometry, curve_frame, fixed_mask}`；`SpaceFrame3::{span_contains, span_offset, nearest_span_angle, nearest_arc_point}`；`ConstraintSystem::{constraints_for_component, total_dof_removed}`；刚体的 `SolverDiagnostics`、`DOFAnalyzer` 及其类型（它们的测试里别处没有的两条——重复的钉、闭环——改到 `tests/assembly_rank.rs`）。迁移对照在迁移说明第 1 节。
 
-- `numerics::LAMBDA`（`solver`、`space3d::solver` 还各转出一次）；
-- `numerics::newton_solve` / `newton_solve_with`：只有单元测试在用，有限差分那条路只为它们存在；迁移说明让宿主用过它们；
-- `Constraint` / `SpaceConstraint` 的 `AsRef` 实现（注释里说的泛型约束已经没有了），两者的 `residuals()` 返回 `bool`，文档说类型不对时返回 `false`，实际恒为 `true`；
-- `Sketch::line_start`；`SpaceSketch::{curve_geometry, curve_frame, fixed_mask}`；`SpaceFrame3::{span_contains, nearest_arc_point, nearest_span_angle}`；`ConstraintSystem::{constraints_for_component, total_dof_removed}`；
-- 刚体的 `SolverDiagnostics`、`DOFAnalyzer`（已标弃用）。
+清单里有两样查过之后留下：
+
+- `numerics::newton_solve` / `newton_solve_with`：同一台机器上的 `mbd`（依赖 `v0.1.0` 标签）用它解位置初值，删了它就升不到 0.2；
+- `Sketch::line_start`：README 教的 `line_end` 的另一半。
 
 **看过、有意留着的**：`curve::angular` 与三个线线关系公式相同，但一个用 `hypot` 乘倒数、一个用 `length()` 相除，合并会改末位；稠密和稀疏两套零空间、几处回代，存储和阈值不同；三个容器的槽位记账是序列化格式的一部分。

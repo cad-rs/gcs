@@ -863,24 +863,6 @@ impl ConstraintSystem {
         }
     }
 
-    /// The enforced constraints involving a specific component.
-    pub fn constraints_for_component(&self, component: ComponentId) -> Vec<&Constraint> {
-        self.active_constraints()
-            .map(|(_, c)| c)
-            .filter(|c| c.component1() == component || c.component2() == Some(component))
-            .collect()
-    }
-
-    /// The freedoms the enforced constraints would remove if none of them
-    /// overlapped: a count, not a rank. The diagnosis
-    /// ([`diagnose_assembly`][crate::rigid3d::diagnose_assembly]) gives the
-    /// number actually removed.
-    pub fn total_dof_removed(&self) -> usize {
-        self.active_constraints()
-            .map(|(_, c)| c.dof_removed())
-            .sum()
-    }
-
     /// Get the maximum possible DOF (6 per component that has not been
     /// removed).
     pub fn max_dof(&self) -> usize {
@@ -950,7 +932,6 @@ mod tests {
 
         assert_eq!(system.constraints.len(), 2);
         assert_eq!(system.max_dof(), 12);
-        assert_eq!(system.constraints_for_component(2).len(), 1);
     }
 
     /// Every kind names its bodies, and renumbering reaches all of them.

@@ -148,11 +148,6 @@ change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
 
 ## 2. Diagnostics and degrees of freedom
 
-- **Remove the deprecated assembly analyzers.** Every family reports one
-  rank-based DOF account. `rigid3d::DOFAnalyzer` and
-  `rigid3d::SolverDiagnostics` used to count and pattern-match; they now
-  wrap `diagnose_assembly` and `assembly_mobility`, are deprecated, and can
-  go in the release after 0.2.
 - **Diagnosis per entity.** `diagnose()` is public and reports
   redundant / conflicting / partially-redundant constraints,
   `dependency_groups` and per-parameter mobility (2D: `Sketch::mobility`;

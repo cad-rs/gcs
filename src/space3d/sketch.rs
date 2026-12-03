@@ -252,29 +252,6 @@ impl SpaceSketch {
         id
     }
 
-    /// Center and radius of a circle/arc entity.
-    pub fn curve_geometry(&self, id: SpaceEntityId) -> Option<(f64, f64, f64, f64)> {
-        let e = self.entities.get(id)?;
-        if !e.kind.is_curve() {
-            return None;
-        }
-        Some((
-            self.params[e.param(0)],
-            self.params[e.param(1)],
-            self.params[e.param(2)],
-            self.params[e.param(3)],
-        ))
-    }
-
-    /// Fixed frame of a circle/arc entity.
-    pub fn curve_frame(&self, id: SpaceEntityId) -> Option<SpaceFrame3> {
-        let e = self.entities.get(id)?;
-        if !e.kind.is_curve() {
-            return None;
-        }
-        Some(e.curve_frame())
-    }
-
     /// Add a Bezier spline entity from control points.
     ///
     /// Each control point contributes 3 parameters (x, y, z). Minimum 4
@@ -608,11 +585,6 @@ impl SpaceSketch {
             "param vector length mismatch"
         );
         self.params = params;
-    }
-
-    /// The solver's fixed mask (one flag per parameter).
-    pub fn fixed_mask(&self) -> &[bool] {
-        &self.fixed
     }
 
     /// Apply a deterministic seeded random drift of amplitude `amp` to the

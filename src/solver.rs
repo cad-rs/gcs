@@ -19,7 +19,7 @@ use crate::numerics::CoreOptions;
 use crate::system::{self, Equations, SparseRow};
 
 pub use crate::numerics::{
-    SolveOptions, SolveResult, SolveStatus, FD_H, LAMBDA, MAX_ITER, PIVOT_TOL, RESIDUAL_TOL,
+    SolveOptions, SolveResult, SolveStatus, FD_H, MAX_ITER, PIVOT_TOL, RESIDUAL_TOL,
     SOLVER_NORM_TOL,
 };
 
@@ -231,9 +231,7 @@ impl Equations for SketchEquations<'_> {
         }
         match self.at_contact(index, params) {
             Some((residual, _)) => out[0] = residual,
-            None => {
-                self.constraints[index].residuals(params, self.entities, out);
-            }
+            None => self.constraints[index].residuals(params, self.entities, out),
         }
     }
 

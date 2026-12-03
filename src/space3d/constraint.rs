@@ -366,8 +366,7 @@ impl SpaceConstraint {
     /// Evaluate the constraint residuals f(x) into `out`.
     ///
     /// `out` must have length == `equation_count()`.
-    /// Returns `false` if the constraint references an entity of the wrong kind.
-    pub fn residuals(&self, params: &[f64], entities: &[SpaceEntity], out: &mut [f64]) -> bool {
+    pub fn residuals(&self, params: &[f64], entities: &[SpaceEntity], out: &mut [f64]) {
         let at = |p: &SpacePointRef| point(params, entities, p);
         let line = |id: &SpaceEntityId| line_dir(params, &entities[*id]);
         let normal = |id: &SpaceEntityId| plane_normal(params, &entities[*id]);
@@ -562,7 +561,7 @@ impl SpaceConstraint {
                 let e = &entities[*spline];
                 if e.control_point_count < 2 {
                     (out[0], out[1]) = (0.0, 0.0);
-                    return true;
+                    return;
                 }
                 let cp = control_points(params, e);
                 let p = at(point);
@@ -604,7 +603,6 @@ impl SpaceConstraint {
                 symmetric(params, first, second, &entities[*line], out);
             }
         }
-        true
     }
 
     // ── Analytic Jacobian ────────────────────────────────────────────────────
@@ -1254,14 +1252,6 @@ impl SpaceConstraint {
             }
             _ => None,
         }
-    }
-}
-
-/// Reflexive `AsRef` so the solver's residual/Jacobian helpers accept both
-/// owned and borrowed constraint slices.
-impl AsRef<SpaceConstraint> for SpaceConstraint {
-    fn as_ref(&self) -> &SpaceConstraint {
-        self
     }
 }
 
@@ -2082,7 +2072,7 @@ mod jacobian_tests {
     fn check_one(c: &SpaceConstraint, params: &[f64], entities: &[SpaceEntity]) {
         let n_eq = c.equation_count();
         let mut f = vec![0.0_f64; n_eq];
-        assert!(c.residuals(params, entities, &mut f));
+        c.residuals(params, entities, &mut f);
         let mut rows: Vec<Vec<(usize, f64)>> = vec![Vec::new(); n_eq];
         c.jacobian(params, entities, &mut rows);
 
@@ -2091,11 +2081,11 @@ mod jacobian_tests {
             let mut p_plus = params.to_vec();
             p_plus[col] += h;
             let mut f_plus = vec![0.0_f64; n_eq];
-            assert!(c.residuals(&p_plus, entities, &mut f_plus));
+            c.residuals(&p_plus, entities, &mut f_plus);
             let mut p_minus = params.to_vec();
             p_minus[col] -= h;
             let mut f_minus = vec![0.0_f64; n_eq];
-            assert!(c.residuals(&p_minus, entities, &mut f_minus));
+            c.residuals(&p_minus, entities, &mut f_minus);
 
             for r in 0..n_eq {
                 let fd = (f_plus[r] - f_minus[r]) / (2.0 * h);

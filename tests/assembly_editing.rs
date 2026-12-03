@@ -410,28 +410,6 @@ fn validate_reports_what_is_wrong_with_the_model() {
     );
 }
 
-/// The deprecated analyzers see the edited assembly too.
-#[test]
-#[allow(deprecated)]
-fn the_old_analyzers_follow_the_edits() {
-    use rcad_gcs::rigid3d::{DOFAnalyzer, SolverDiagnostics};
-
-    let (mut s, angle_dim, _) = assembly(0.5, 2.0);
-    s.remove_component(SLIDER);
-    s.set_constraint_enabled(angle_dim, false);
-
-    let mut diag = SolverDiagnostics::new();
-    diag.analyze(&s);
-    assert_eq!(diag.stats.total_components, 2);
-    assert_eq!(diag.stats.total_constraints, 3);
-    assert_eq!(diag.stats.total_dof, 12);
-    assert_eq!(diag.stats.dof_remaining, 1, "the door swings");
-
-    let dof = DOFAnalyzer::new().analyze(&s);
-    assert_eq!(dof.total_dof, 1);
-    assert_eq!(dof.component_dof, vec![0, 1, 0]);
-}
-
 #[cfg(feature = "serde")]
 #[test]
 fn the_edit_state_round_trips_through_json() {

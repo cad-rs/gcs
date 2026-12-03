@@ -21,8 +21,6 @@
 
 mod constraint;
 pub mod diagnosis;
-mod diagnostics;
-mod dof;
 mod equations;
 mod solver;
 
@@ -35,14 +33,6 @@ pub use diagnosis::{
     status as assembly_status, what_if as assembly_what_if, AssemblyDiagnosis, AssemblyWhatIf,
     CONSIST_TOL, PARTIAL_TOL, RANK_REL_TOL,
 };
-#[allow(deprecated)]
-pub use diagnostics::SolverDiagnostics;
-pub use diagnostics::{
-    DiagnosticIssue, DiagnosticRecommendation, DiagnosticSeverity, DiagnosticStats, DiagnosticType,
-};
-#[allow(deprecated)]
-pub use dof::DOFAnalyzer;
-pub use dof::{DOFResult, DegreeOfFreedom};
 #[allow(deprecated)]
 pub use solver::SolveOptions;
 pub use solver::{ConstraintSolver, PoseSolveOptions, PoseSolveResult};

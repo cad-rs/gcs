@@ -170,52 +170,6 @@ impl SpaceFrame3 {
     pub fn normalized_end_angle(&self) -> f64 {
         self.start_angle + self.arc_span()
     }
-
-    /// Re-expresses `angle` as `start_angle + t` with `t` in `[0, 2π)`,
-    /// i.e. the counter-clockwise offset from the arc start.
-    pub fn span_offset(&self, angle: f64) -> f64 {
-        let tau = std::f64::consts::TAU;
-        let mut t = (angle - self.start_angle) % tau;
-        if t < 0.0 {
-            t += tau;
-        }
-        t
-    }
-
-    /// Whether `angle` falls inside the arc span.
-    pub fn span_contains(&self, angle: f64) -> bool {
-        self.span_offset(angle) <= self.arc_span()
-    }
-
-    /// The angle of the arc point nearest to `angle`: the angle itself when
-    /// it is inside the span, otherwise the nearer span endpoint. Ties go to
-    /// the start endpoint (deterministic).
-    pub fn nearest_span_angle(&self, angle: f64) -> f64 {
-        let span = self.arc_span();
-        let t = self.span_offset(angle);
-        if t <= span {
-            return self.start_angle + t;
-        }
-        let tau = std::f64::consts::TAU;
-        let to_end = t - span;
-        let to_start = tau - t;
-        if to_end < to_start {
-            self.start_angle + span
-        } else {
-            self.start_angle
-        }
-    }
-
-    /// The arc point nearest to a world point, given the arc's center and
-    /// radius: in-plane when the projection falls inside the span, otherwise
-    /// the nearer endpoint.
-    pub fn nearest_arc_point(&self, center: DVec3, radius: f64, point: DVec3) -> DVec3 {
-        let d = point - center;
-        let u = d.dot(self.x_dir);
-        let v = d.dot(self.y_dir());
-        let angle = self.nearest_span_angle(v.atan2(u));
-        center + self.radial(angle) * radius
-    }
 }
 
 /// Metadata for a single 3D entity stored in a [`crate::space3d::SpaceSketch`].
