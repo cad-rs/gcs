@@ -998,6 +998,13 @@ through them from a host's side.
 
 ### Internal
 
+- A review of the whole crate took 3 200 of 28 400 lines out of `src/`
+  without changing a result: the solves, diagnoses and public queries of the
+  test suite are the same to the last bit. The 2D and 3D equations are
+  written on vectors; a component is factored once (`system::Component`) for
+  the diagnosis, `status` and `what_if`; a mate is evaluated on its own; the
+  three families share the code around the pipeline as well. It is described
+  in `docs/CATCHUP_PLAN.md`, §14.5.
 - The 2D and 3D-geometric families run through one implementation of the
   decomposition, the per-component solve and the diagnosis
   (`src/system.rs`); each family is now an adapter that supplies residuals
@@ -1030,6 +1037,12 @@ through them from a host's side.
 
 ### Performance
 
+- **2D solves, the diagnosis and `status()` are faster.** Against the state
+  before the review of 2026-12-03: warm 2D re-solves 15–25%, cold ones 7–12%,
+  assembly solves 4–17%, diagnoses 4–26%, and `status()` of a sketch with
+  redundancies about 40% (25 joined rectangles 226 → 131 ms; a hundred lines
+  on one point 193 → 214 ms, the one case that is slower). The numbers are in
+  `benches/BASELINE.md`.
 - **`status()` no longer factors a component once per constraint in
   question.** Whether a constraint of a dependency could go is read off the
   relations between the rows of its component, one factorisation for all of

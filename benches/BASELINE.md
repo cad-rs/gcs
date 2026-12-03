@@ -719,6 +719,49 @@ held equal (a quick measurement, best of five):
 | 8 | 40.2 ms | 0 of 24 | 7.30 ms | 24 of 24 |
 | 25 | 4672 ms | 3 of 75 | 195 ms | 75 of 75 |
 
+## After the review of 2026-12-03
+
+Criterion, median of three alternating rounds (1 s warm-up, 4 s measurement),
+against `bf2e617`. The 2D solves and drags are from a second run, after the
+last change of the round (the size of a component is looked for only until it
+is known to be one); before that change the warm re-solves were 3–5% slower
+than `bf2e617`, everything else as below.
+
+| Benchmark | before | after | |
+|---|---:|---:|---:|
+| `sketch/resolve_chain/54` | 16.1 µs | 13.7 µs | −15% |
+| `sketch/resolve_chain/198` | 53.0 µs | 39.9 µs | −25% |
+| `sketch/resolve_chain/792` | 203 µs | 156 µs | −23% |
+| `sketch/solve_chain/54` | 50.7 µs | 44.6 µs | −12% |
+| `sketch/solve_chain/198` | 207 µs | 184 µs | −11% |
+| `sketch/solve_chain/792` | 833 µs | 777 µs | −7% |
+| `sketch/solve_field/3600` | 4.77 ms | 4.43 ms | −7% |
+| `sketch/drag_frame/free/642` | 0.588 ms | 0.480 ms | −18% |
+| `sketch/drag_frame/braced/642` | 6.10 ms | 6.05 ms | −1% |
+| `sketch/diagnose_chain/54` | 0.259 ms | 0.233 ms | −10% |
+| `sketch/diagnose_chain/792` | 925 ms | 887 ms | −4% |
+| `space/solve_truss/60` | 0.210 ms | 0.188 ms | −11% |
+| `space/solve_truss/780` | 383 ms | 381 ms | 0% |
+| `space/diagnose_truss/60` | 0.329 ms | 0.265 ms | −19% |
+| `space/diagnose_truss/780` | 1704 ms | 1605 ms | −6% |
+| `assembly/solve_chain/5` | 85.3 µs | 71.1 µs | −17% |
+| `assembly/solve_star/40` | 0.640 ms | 0.542 ms | −15% |
+| `assembly/diagnose_star/5` | 0.239 ms | 0.177 ms | −26% |
+| `assembly/diagnose_star/40` | 39.6 ms | 36.6 ms | −8% |
+
+`status()` where there are redundancies, median of seven, one process per
+tree:
+
+| System | before | after |
+|---|---:|---:|
+| 2 / 8 / 25 rectangles joined in a row, a pair of sides held equal in each | 0.47 / 9.1 / 226 ms | 0.16 / 4.6 / 131 ms |
+| 8 / 40 such rectangles apart | 0.70 / 3.9 ms | 0.44 / 2.3 ms |
+| 8 / 40 / 100 lines on one fixed point, a distance too many on each | 0.40 / 11.6 / 193 ms | 0.26 / 12.7 / 214 ms |
+| 5 / 20 / 40 bodies pinned to the ground by three points each | 0.55 / 9.9 / 71 ms | 0.21 / 6.2 / 41 ms |
+
+The lines on one point are the case the removed cutting into pieces was best
+at: a hundred small problems are now one large one.
+
 ## Not covered yet
 
 - No automatic regression gate: nothing fails when these numbers get worse.
