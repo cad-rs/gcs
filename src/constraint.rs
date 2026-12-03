@@ -5,6 +5,7 @@
 //! current parameter vector, and [`Constraint::equation_count`] returns how
 //! many equations the constraint contributes.
 
+use crate::curve;
 use crate::entity::{Entity, EntityId, EntityKind, PointRef};
 use crate::solver::SOLVER_NORM_TOL;
 use crate::system::Alias;
@@ -170,6 +171,60 @@ pub enum Constraint {
 
     /// Circle/Arc diameter equals a fixed value. (1 equation)
     Diameter { circle: EntityId, diameter: f64 },
+
+    // ── Curves at a point ─────────────────────────────────────────────────────
+    /// Two curves run the same way at a point of each: their tangents there
+    /// are parallel. (1 equation: the sine of the angle between them)
+    ///
+    /// `a` and `b` are points *on curves* — an end of a line, an end of an
+    /// arc, a contact ([`PointRef::OnCurve`]) — and the curve is the one
+    /// the point belongs to. The relation is between the directions alone:
+    /// that the two points are one, which is what makes the curves tangent,
+    /// is a [`Constraint::Coincident`] of its own. So a line leaving an arc
+    /// smoothly is
+    ///
+    /// ```text
+    /// Coincident(LineStart(line), ArcEnd(arc))
+    /// TangentAt { a: LineStart(line), b: ArcEnd(arc) }
+    /// ```
+    ///
+    /// and the same line tangent to the arc somewhere along it has a
+    /// contact `c` on the arc, with `PointOnLine { point: OnCurve(c), line }`
+    /// and `TangentAt { a: OnCurve(c), b: LineStart(line) }` (a line runs
+    /// the same way all along, so either end will do).
+    ///
+    /// Stated at a shared point the tangency is a simple root, which a
+    /// solve finds exactly and in a few steps; the distance between a
+    /// centre and a line, or between two centres, is a double root when the
+    /// contact point is also held by something else.
+    ///
+    /// Either sense of the second curve satisfies it; a solve keeps the
+    /// sense the curves are drawn with, and says
+    /// [`crate::SolveStatus::BranchFlip`] when it cannot. Between two
+    /// circles the sense is what tells outside from inside: counter-clockwise
+    /// both, they run opposite ways where they touch from outside.
+    ///
+    /// The three relations at a point, like those between lines, are
+    /// multiplied by the geometric mean of the two tangents' lengths (a
+    /// line's length, a circle's radius), so that the residual is a length.
+    TangentAt { a: PointRef, b: PointRef },
+
+    /// Two curves cross at right angles at a point of each: the cosine of
+    /// the angle between their tangents is zero. (1 equation) The points
+    /// are as for [`Constraint::TangentAt`]; `b` a line's end makes the line
+    /// normal to the curve of `a`.
+    NormalAt { a: PointRef, b: PointRef },
+
+    /// The angle from the tangent at `a` to the tangent at `b` equals
+    /// `angle_rad`. (1 equation: `sin(angle_rad − θ)` for the angle `θ` they
+    /// make, as [`Constraint::Angle`]) The points are as for
+    /// [`Constraint::TangentAt`], and the tangent of a circle or an arc runs
+    /// counter-clockwise.
+    AngleAt {
+        a: PointRef,
+        b: PointRef,
+        angle_rad: f64,
+    },
 }
 
 impl Constraint {
@@ -489,6 +544,16 @@ impl Constraint {
                 let e = &entities[*circle];
                 out[0] = params[e.param(2)] - diameter / 2.0;
             }
+
+            // ── Curves at a point ─────────────────────────────────────────────
+            Constraint::TangentAt { a, b }
+            | Constraint::NormalAt { a, b }
+            | Constraint::AngleAt { a, b, .. } => {
+                let (s, k) = self.angular_form();
+                let (a, _) = curve::tangent(*a, params, entities);
+                let (b, _) = curve::tangent(*b, params, entities);
+                out[0] = curve::angular(a, b, s, k).0;
+            }
         }
         true
     }
@@ -806,6 +871,29 @@ impl Constraint {
                 row!(out[0], el.param(0) => -0.5, el.param(2) => -0.5);
                 row!(out[1], el.param(1) => -0.5, el.param(3) => -0.5);
             }
+
+            // ── Curves at a point ─────────────────────────────────────────────
+            Constraint::TangentAt { a, b }
+            | Constraint::NormalAt { a, b }
+            | Constraint::AngleAt { a, b, .. } => {
+                let (s, k) = self.angular_form();
+                let (a, of_a) = curve::tangent(*a, params, entities);
+                let (b, of_b) = curve::tangent(*b, params, entities);
+                let (_, by_a, by_b) = curve::angular(a, b, s, k);
+                accumulate_point_jacobian(&mut out[0], by_a.x, by_a.y, &of_a);
+                accumulate_point_jacobian(&mut out[0], by_b.x, by_b.y, &of_b);
+            }
+        }
+    }
+
+    /// Which angular relation a `TangentAt`, `NormalAt` or `AngleAt` is:
+    /// the coefficients of `curve::angular`.
+    fn angular_form(&self) -> (f64, f64) {
+        match self {
+            Constraint::NormalAt { .. } => (1.0, 0.0),
+            Constraint::AngleAt { angle_rad, .. } => angle_rad.sin_cos(),
+            // The sine of the angle between the tangents.
+            _ => (0.0, -1.0),
         }
     }
 }
@@ -877,6 +965,7 @@ fn point_param_deps(
                 (e.param(4), -r * sin_a, r * cos_a),
             ]
         }
+        PointRef::OnCurve(_) => curve::position(*pref, params, entities).1,
     }
 }
 
@@ -978,16 +1067,29 @@ fn accumulate_point_jacobian(
 const LINE: &[EntityKind] = &[EntityKind::Line];
 const CIRCULAR: &[EntityKind] = &[EntityKind::Circle, EntityKind::Arc];
 
+/// The kinds a point reference may point into where the direction of its
+/// curve is wanted. A point entity and a centre are on no curve, whatever
+/// entity they name: what would do in their place is a contact.
+fn direction_kinds(p: &PointRef) -> &'static [EntityKind] {
+    match p {
+        PointRef::Point(_) | PointRef::Center(_) => &[EntityKind::Contact],
+        _ => p.expected_kinds(),
+    }
+}
+
 impl Constraint {
     /// Equation `row` as an [`Alias`], when its residual is exactly one
     /// parameter less another and a constant, or one parameter less a
     /// constant: a coincidence, fixed point or axis distance of stored
-    /// points (not the derived ends of an arc), horizontal and vertical
-    /// lines, equal radii, concentric circles, a radius or a diameter.
+    /// points (not the derived ends of an arc or a contact), horizontal and
+    /// vertical lines, equal radii, concentric circles, a radius or a diameter.
     pub(crate) fn alias(&self, row: usize, entities: &[Entity]) -> Option<Alias> {
         let stored = |p: &PointRef| match p {
-            PointRef::ArcStart(_) | PointRef::ArcEnd(_) => None,
-            _ => {
+            PointRef::ArcStart(_) | PointRef::ArcEnd(_) | PointRef::OnCurve(_) => None,
+            PointRef::Point(_)
+            | PointRef::LineStart(_)
+            | PointRef::LineEnd(_)
+            | PointRef::Center(_) => {
                 let (x, y) = p.param_indices(entities);
                 Some(if row == 0 { x } else { y })
             }
@@ -1032,7 +1134,8 @@ impl Constraint {
 
     /// Every entity this constraint refers to, each with the entity kinds
     /// that reference is valid for. An entity referred to twice is listed
-    /// twice.
+    /// twice. A contact is listed itself, not the curve it is on
+    /// ([`Entity::on`]).
     pub fn references(&self) -> Vec<(EntityId, &'static [EntityKind])> {
         let point = |p: &PointRef| (p.entity(), p.expected_kinds());
         match self {
@@ -1068,6 +1171,12 @@ impl Constraint {
             Constraint::SymmetricPoint { p1, p2, about } => {
                 vec![point(p1), point(p2), point(about)]
             }
+            Constraint::TangentAt { a, b }
+            | Constraint::NormalAt { a, b }
+            | Constraint::AngleAt { a, b, .. } => vec![
+                (a.entity(), direction_kinds(a)),
+                (b.entity(), direction_kinds(b)),
+            ],
         }
     }
 
@@ -1081,7 +1190,9 @@ impl Constraint {
             | Constraint::DistanceX { distance, .. }
             | Constraint::DistanceY { distance, .. } => Some(*distance),
             Constraint::LineLength { length, .. } => Some(*length),
-            Constraint::Angle { angle_rad, .. } => Some(*angle_rad),
+            Constraint::Angle { angle_rad, .. } | Constraint::AngleAt { angle_rad, .. } => {
+                Some(*angle_rad)
+            }
             Constraint::Radius { radius, .. } => Some(*radius),
             Constraint::Diameter { diameter, .. } => Some(*diameter),
             _ => None,
@@ -1097,7 +1208,9 @@ impl Constraint {
             | Constraint::DistanceX { distance, .. }
             | Constraint::DistanceY { distance, .. } => *distance = value,
             Constraint::LineLength { length, .. } => *length = value,
-            Constraint::Angle { angle_rad, .. } => *angle_rad = value,
+            Constraint::Angle { angle_rad, .. } | Constraint::AngleAt { angle_rad, .. } => {
+                *angle_rad = value
+            }
             Constraint::Radius { radius, .. } => *radius = value,
             Constraint::Diameter { diameter, .. } => *diameter = value,
             _ => return false,
@@ -1119,7 +1232,8 @@ impl Constraint {
     /// to hold as things stand. This is how a dimension is read without
     /// driving anything. `None` for constraints without a scalar value.
     ///
-    /// An angle is reported from `l1` to `l2` in `(-π, π]`.
+    /// An angle is reported from `l1` to `l2` (from the tangent at `a` to the
+    /// tangent at `b`) in `(-π, π]`.
     pub fn measure(&self, params: &[f64], entities: &[Entity]) -> Option<f64> {
         let direction = |line: EntityId| {
             let e = &entities[line];
@@ -1149,6 +1263,11 @@ impl Constraint {
                 let (dx2, dy2) = direction(*l2);
                 Some((dx1 * dy2 - dy1 * dx2).atan2(dx1 * dx2 + dy1 * dy2))
             }
+            Constraint::AngleAt { a, b, .. } => {
+                let (a, _) = curve::tangent(*a, params, entities);
+                let (b, _) = curve::tangent(*b, params, entities);
+                Some(a.perp_dot(b).atan2(a.dot(b)))
+            }
             Constraint::Radius { circle, .. } => Some(params[entities[*circle].param(2)]),
             Constraint::Diameter { circle, .. } => Some(2.0 * params[entities[*circle].param(2)]),
             _ => None,
@@ -1171,6 +1290,41 @@ mod tests {
     use crate::entity::EntityKind;
     use crate::numerics::numerical_jacobian_into;
 
+    /// A derived point has no coordinates of its own to eliminate: taking
+    /// those it falls back to (a centre, a line's start) for it would put
+    /// the other point there. A solve recovers from that by a second one
+    /// over every parameter, so only its cost would show it.
+    #[test]
+    fn a_derived_point_is_no_alias() {
+        let entities = [
+            Entity::new(EntityKind::Point, 0),
+            Entity::new(EntityKind::Arc, 2),
+            Entity::contact(1, 7),
+        ];
+        let stored = PointRef::Point(0);
+        for derived in [
+            PointRef::ArcStart(1),
+            PointRef::ArcEnd(1),
+            PointRef::OnCurve(2),
+        ] {
+            for (a, b) in [(stored, derived), (derived, stored)] {
+                for c in [
+                    Constraint::Coincident(a, b),
+                    Constraint::distance_x(a, b, 1.0),
+                    Constraint::distance_y(a, b, 1.0),
+                ] {
+                    for row in 0..c.equation_count() {
+                        assert!(c.alias(row, &entities).is_none(), "{c:?} row {row}");
+                    }
+                }
+            }
+            let fixed = Constraint::fix_point(derived, 0.0, 0.0);
+            assert!(fixed.alias(0, &entities).is_none(), "{fixed:?}");
+        }
+        let c = Constraint::Coincident(stored, PointRef::Center(1));
+        assert!(c.alias(0, &entities).is_some());
+    }
+
     /// The generic M1.2-style lockstep gate (solver roadmap M2.1): EVERY
     /// constraint variant's analytic Jacobian must match central finite
     /// differences of its residuals, across deterministic sample
@@ -1178,7 +1332,8 @@ mod tests {
     /// derivative that drifts from its residual — fails here.
     #[test]
     fn analytic_jacobian_matches_finite_difference() {
-        // Entity layout: points 0-2, lines 3-4, circles 5-6, arcs 7-8.
+        // Entity layout: points 0-2, lines 3-4, circles 5-6, arcs 7-8,
+        // contacts 9-11 on line 3, circle 5 and arc 8.
         let entities: Vec<Entity> = vec![
             Entity::new(EntityKind::Point, 0),   // params 0-1
             Entity::new(EntityKind::Point, 2),   // params 2-3
@@ -1189,8 +1344,11 @@ mod tests {
             Entity::new(EntityKind::Circle, 17), // params 17-19
             Entity::new(EntityKind::Arc, 20),    // params 20-24
             Entity::new(EntityKind::Arc, 25),    // params 25-29
+            Entity::contact(3, 30),
+            Entity::contact(5, 31),
+            Entity::contact(8, 32),
         ];
-        let n_params = 30;
+        let n_params = 33;
 
         // Deterministic sample configurations (non-degenerate: no zero
         // lengths, no point-on-circle, no coincident points — the FD
@@ -1228,7 +1386,10 @@ mod tests {
                     0.5,
                     3.0,
                     3.5,
-                    5.9, // arc 8
+                    5.9,           // arc 8
+                    0.3 + 0.5 * t, // contact 9
+                    0.8 - 1.1 * t, // contact 10
+                    4.1 + 0.2 * t, // contact 11
                 ]
             })
             .collect();
@@ -1366,6 +1527,76 @@ mod tests {
                 Constraint::Diameter {
                     circle: 6,
                     diameter: 5.0,
+                },
+            ),
+            (
+                "Coincident-contacts",
+                Constraint::Coincident(PointRef::OnCurve(9), PointRef::OnCurve(10)),
+            ),
+            (
+                "PointDistance-contact",
+                Constraint::PointDistance {
+                    p1: PointRef::OnCurve(11),
+                    p2: PointRef::Center(8),
+                    distance: 2.0,
+                },
+            ),
+            (
+                "PointOnLine-contact",
+                Constraint::PointOnLine {
+                    point: PointRef::OnCurve(10),
+                    line: 4,
+                },
+            ),
+            (
+                "PointOnLine-contact-of-that-line",
+                Constraint::PointOnLine {
+                    point: PointRef::OnCurve(9),
+                    line: 3,
+                },
+            ),
+            (
+                "Symmetric-contacts",
+                Constraint::Symmetric {
+                    p1: PointRef::OnCurve(10),
+                    p2: PointRef::OnCurve(11),
+                    line: 3,
+                },
+            ),
+            (
+                "TangentAt-contact-line",
+                Constraint::TangentAt {
+                    a: PointRef::OnCurve(10),
+                    b: PointRef::LineEnd(4),
+                },
+            ),
+            (
+                "TangentAt-arc-ends",
+                Constraint::TangentAt {
+                    a: PointRef::ArcEnd(7),
+                    b: PointRef::ArcStart(8),
+                },
+            ),
+            (
+                "TangentAt-one-arc",
+                Constraint::TangentAt {
+                    a: PointRef::OnCurve(11),
+                    b: PointRef::ArcStart(8),
+                },
+            ),
+            (
+                "NormalAt-contacts",
+                Constraint::NormalAt {
+                    a: PointRef::OnCurve(9),
+                    b: PointRef::OnCurve(11),
+                },
+            ),
+            (
+                "AngleAt",
+                Constraint::AngleAt {
+                    a: PointRef::LineStart(3),
+                    b: PointRef::OnCurve(10),
+                    angle_rad: 0.7,
                 },
             ),
         ];

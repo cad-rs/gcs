@@ -109,6 +109,15 @@ pub(crate) trait Equations: SharedAcrossThreads {
         params[column].abs()
     }
 
+    /// The parameters a single step of a solve may take only so far, as
+    /// `(parameter, distance)` in ascending order: those whose equations
+    /// turn round within a distance that does not depend on the size of the
+    /// drawing, such as the angle of a point on a circle (see
+    /// [`numerics::within_limits`]). None by default.
+    fn step_limits(&self) -> &[(usize, f64)] {
+        &[]
+    }
+
     /// The size of the geometry the constraints `group` act on, if every
     /// equation of the family is a length: a component smaller than one
     /// unit is then held to the tolerance in proportion to that size,
@@ -1239,6 +1248,21 @@ fn solve_blocks<E: Equations + ?Sized>(
     }
 }
 
+/// [`Equations::step_limits`] in the coordinates of `space`.
+fn limits_in<E: Equations + ?Sized>(eqs: &E, space: &dyn StepSpace) -> Vec<(usize, f64)> {
+    let limits = eqs.step_limits();
+    if limits.is_empty() {
+        return Vec::new();
+    }
+    let storage = space.storage().iter().enumerate();
+    storage
+        .filter_map(|(at, p)| {
+            let found = limits.binary_search_by_key(p, |&(limited, _)| limited);
+            Some((space.coordinate(at)?, limits[found.ok()?].1))
+        })
+        .collect()
+}
+
 /// The largest square block solved by [`solve_small_block`].
 const SMALL_BLOCK: usize = 3;
 
@@ -1265,6 +1289,7 @@ fn solve_small_block<E: Equations + ?Sized>(
         return None;
     }
     let tolerance = options.tolerance * unit;
+    let limits = limits_in(eqs, space);
     let storage = space.storage();
     let start: Vec<f64> = storage.iter().map(|&p| params[p]).collect();
     let mut all = vec![0.0_f64; block.keep.len()];
@@ -1322,7 +1347,7 @@ fn solve_small_block<E: Equations + ?Sized>(
         };
         let saved: Vec<f64> = storage.iter().map(|&p| params[p]).collect();
         let mut taken = None;
-        let mut scale = 1.0;
+        let mut scale = numerics::within_limits(&step[..n], &limits);
         for _ in 0..if converged { 1 } else { 20 } {
             let trial: Vec<f64> = step[..n].iter().map(|h| h * scale).collect();
             space.apply(params, &saved, &trial);
@@ -1620,6 +1645,7 @@ fn newton_over<E: Equations + ?Sized>(
     let mut build = |p: &[f64], j: &mut SparseJacobian| {
         assembly.assemble(eqs, group, p, j, scratch);
     };
+    let limits = limits_in(eqs, space);
     match keep {
         None => {
             let n_eq = equation_total(eqs, group);
@@ -1637,6 +1663,7 @@ fn newton_over<E: Equations + ?Sized>(
                     columns,
                     rows: &mut rows,
                     unit,
+                    limits: &limits,
                 }),
                 options,
             )
@@ -1676,6 +1703,7 @@ fn newton_over<E: Equations + ?Sized>(
                     columns,
                     rows: &mut rows,
                     unit,
+                    limits: &limits,
                 }),
                 options,
             )

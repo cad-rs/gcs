@@ -5,6 +5,7 @@ use std::sync::Arc;
 use glam::DVec2;
 
 use crate::constraint::Constraint;
+use crate::curve;
 use crate::drag::{self, Drag, DragFrame};
 use crate::edit::{ConstraintState, SketchError};
 use crate::entity::{Entity, EntityId, EntityKind, PointRef};
@@ -37,8 +38,8 @@ pub struct DofReport {
 
 /// A 2D parametric sketch.
 ///
-/// Holds geometric entities (points, lines, circles, arcs) and constraints
-/// between them.  Call [`solve`][Sketch::solve] to run the GCS solver.
+/// Holds geometric entities (points, lines, circles, arcs, and contacts on
+/// those curves) and constraints between them.  Call [`solve`][Sketch::solve] to run the GCS solver.
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Sketch {
@@ -156,6 +157,7 @@ impl Sketch {
         for e in &self.entities {
             mix(e.kind as u64);
             mix(e.param_start as u64);
+            mix(e.on.map_or(u64::MAX, |curve| curve as u64));
         }
         (self.revision, digest)
     }
@@ -188,6 +190,72 @@ impl Sketch {
         end_angle: f64,
     ) -> EntityId {
         self.push_entity(EntityKind::Arc, &[cx, cy, r, start_angle, end_angle])
+    }
+
+    /// Add a contact: a point that lives on `curve` (a line, a circle or an
+    /// arc), at the place nearest to `near`. Returns its [`EntityId`];
+    /// constraints refer to it as [`PointRef::OnCurve`].
+    ///
+    /// A contact stores one parameter, where along its curve it is (see
+    /// [`crate::entity`]), and is on the curve by construction: a point
+    /// coincident with it is on the curve, and several constraints that
+    /// refer to the same contact share the place. That is how two curves
+    /// are made tangent at a point that is also where something else
+    /// happens ([`Constraint::TangentAt`]). Until something holds it, a
+    /// contact is one degree of freedom, sliding along its curve.
+    ///
+    /// The ends of a line or an arc do not stop it: beyond them it is on
+    /// the line or the circle they are cut from, as a point held by
+    /// `PointOnLine` or `PointOnCircle` is.
+    /// [`Sketch::is_contact_between_ends`] tells where it came to rest.
+    ///
+    /// ```
+    /// use rcad_gcs::constraint::Constraint::*;
+    /// use rcad_gcs::{PointRef, Sketch};
+    ///
+    /// // A line of length 8 from the origin, tangent to a circle.
+    /// let mut sk = Sketch::new();
+    /// let circle = sk.add_circle(5.0, 0.0, 2.0);
+    /// sk.fix_entity(circle);
+    /// let line = sk.add_line(0.0, 0.0, 8.0, 4.0);
+    /// let touch = sk.add_contact(circle, (4.5, 2.0));
+    /// sk.add_constraint(Fixed { point: PointRef::LineStart(line), x: 0.0, y: 0.0 });
+    /// sk.add_constraint(LineLength { line, length: 8.0 });
+    /// sk.add_constraint(PointOnLine { point: PointRef::OnCurve(touch), line });
+    /// sk.add_constraint(TangentAt {
+    ///     a: PointRef::OnCurve(touch),
+    ///     b: PointRef::LineStart(line),
+    /// });
+    /// assert!(sk.solve().converged);
+    /// assert_eq!(sk.dof(), 0);
+    /// // The sine of its angle to the axis is the radius over the distance.
+    /// assert!((sk.point_coords(PointRef::LineEnd(line)).y - 8.0 * 2.0 / 5.0).abs() < 1e-9);
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// If `curve` is not an entity of this sketch, or not a curve.
+    pub fn add_contact(&mut self, curve: EntityId, near: impl Into<DVec2>) -> EntityId {
+        let e = &self.entities[curve];
+        assert!(
+            curve::CURVES.contains(&e.kind),
+            "entity {curve} is a {:?}, not a curve",
+            e.kind
+        );
+        let t = curve::nearest(e, &self.params, near.into());
+        let id = self.push_entity(EntityKind::Contact, &[t]);
+        self.entities[id].on = Some(curve);
+        id
+    }
+
+    /// Whether the contact `id` is between the ends of its curve, the ends
+    /// included (always, on a circle). `false` for an entity that is not a
+    /// contact.
+    pub fn is_contact_between_ends(&self, id: EntityId) -> bool {
+        let e = &self.entities[id];
+        e.on.is_some_and(|on| {
+            curve::contains(&self.entities[on], &self.params, self.params[e.param(0)])
+        })
     }
 
     fn push_entity(&mut self, kind: EntityKind, init: &[f64]) -> EntityId {
@@ -246,12 +314,29 @@ impl Sketch {
 
     /// Apply a deterministic seeded random drift of amplitude `amp` to the
     /// FREE parameters only — masked (fixed) parameters are untouched, so
-    /// the drift probe never silently re-positions fixed geometry.
+    /// the drift probe never silently re-positions fixed geometry. A
+    /// contact's parameter is a fraction or an angle whatever the size of
+    /// its curve, so the contact is slid along the curve by that much
+    /// instead.
     pub fn drift_free_params(&mut self, amp: f64, seed: u64) {
         let mut next = crate::numerics::uniform(seed);
+        // Per contact parameter, what it changes by as the contact slides
+        // one unit.
+        let slides: std::collections::HashMap<usize, f64> = self
+            .entities
+            .iter()
+            .filter_map(|e| {
+                let t = e.param(0);
+                let speed = curve::jet(&self.entities[e.on?], &self.params, self.params[t])
+                    .d1
+                    .length();
+                (speed > 0.0).then_some((t, 1.0 / speed))
+            })
+            .collect();
         for (i, v) in self.params.iter_mut().enumerate() {
             if !self.fixed[i] {
-                *v += (next() * 2.0 - 1.0) * amp;
+                let by = (next() * 2.0 - 1.0) * amp;
+                *v += slides.get(&i).map_or(by, |slide| by * slide);
             }
         }
     }
@@ -395,9 +480,15 @@ impl Sketch {
         if self.removed[id] {
             return Vec::new();
         }
-        self.removed[id] = true;
-        for i in self.entity_param_range(id) {
-            self.fixed[i] = true;
+        // A contact goes with the curve it is on.
+        let gone: Vec<EntityId> = (0..self.entities.len())
+            .filter(|&e| e == id || (self.entities[e].on == Some(id) && !self.removed[e]))
+            .collect();
+        for &e in &gone {
+            self.removed[e] = true;
+            for i in self.entity_param_range(e) {
+                self.fixed[i] = true;
+            }
         }
         self.revision += 1;
 
@@ -407,7 +498,7 @@ impl Sketch {
                 self.constraints[index]
                     .references()
                     .iter()
-                    .any(|&(entity, _)| entity == id)
+                    .any(|(entity, _)| gone.contains(entity))
             })
             .collect();
         for &index in &dependents {
@@ -434,13 +525,25 @@ impl Sketch {
 
     /// Check the model for defects that would make a solve meaningless or
     /// panic: constraints referring to entities that do not exist, were
-    /// removed, or are of the wrong kind, and values or parameters that are
-    /// not finite. Removed constraints are not checked.
+    /// removed, or are of the wrong kind, contacts on no curve, and values
+    /// or parameters that are not finite. Removed constraints are not
+    /// checked.
     pub fn validate(&self) -> Result<(), Vec<SketchError>> {
         let mut errors = Vec::new();
         for (index, value) in self.params.iter().enumerate() {
             if !value.is_finite() && !self.is_param_of_removed_entity(index) {
                 errors.push(SketchError::NonFiniteParameter { index });
+            }
+        }
+        for (contact, e) in self.entities.iter().enumerate() {
+            let on_a_curve = e.on.is_some_and(|on| {
+                self.entities
+                    .get(on)
+                    .is_some_and(|curve| curve::CURVES.contains(&curve.kind))
+                    && !self.is_entity_removed(on)
+            });
+            if e.kind == EntityKind::Contact && !on_a_curve && !self.is_entity_removed(contact) {
+                errors.push(SketchError::ContactWithoutCurve { contact });
             }
         }
         for (constraint, c) in self.constraints.iter().enumerate() {
@@ -763,7 +866,9 @@ impl Sketch {
             self.constraints[c]
                 .references()
                 .into_iter()
-                .map(|(e, _)| e)
+                // A constraint on a contact is one on its curve as well.
+                .flat_map(|(e, _)| [Some(e), self.entities[e].on])
+                .flatten()
                 .collect()
         };
         crate::status::status_of(
@@ -838,7 +943,12 @@ impl Sketch {
     fn drawing_size(&self) -> f64 {
         let sizes: Vec<f64> = (0..self.constraints.len())
             .filter(|&c| self.constraint_state(c) == ConstraintState::Active)
-            .filter(|&c| !matches!(self.constraints[c], Constraint::Angle { .. }))
+            .filter(|&c| {
+                !matches!(
+                    self.constraints[c],
+                    Constraint::Angle { .. } | Constraint::AngleAt { .. }
+                )
+            })
             .filter_map(|c| self.constraints[c].value())
             .map(f64::abs)
             .filter(|v| v.is_finite() && *v > 0.0)
@@ -874,7 +984,7 @@ impl Sketch {
                 match self.entities[e].kind {
                     EntityKind::Line => (p[2] - p[0]).hypot(p[3] - p[1]) < tiny,
                     EntityKind::Circle | EntityKind::Arc => p[2].abs() < tiny,
-                    EntityKind::Point => false,
+                    EntityKind::Point | EntityKind::Contact => false,
                 }
             })
             .collect()
@@ -933,7 +1043,10 @@ impl Sketch {
     /// length, radius or sweep that can change — and those left with every
     /// other entity held; `None` for a removed entity. Its `motions` are
     /// empty exactly when [`Sketch::status`] does not call the entity
-    /// under-defined. Like the status, read it after a solve.
+    /// under-defined. A contact moves by sliding along its curve, a
+    /// translation along the tangent where it stands; what moves the curve
+    /// under it is listed with the curve. Like the status, read it after a
+    /// solve.
     pub fn freedoms(&self) -> Vec<Option<crate::freedom::EntityFreedom<crate::freedom::Motion2>>> {
         let spaces = crate::status::motion_spaces(
             &self.equations(),
@@ -948,7 +1061,23 @@ impl Sketch {
             (!self.is_entity_removed(e))
                 .then(|| crate::freedom::frame_2d(self.entities[e].kind, self.entity_params(e)))
         };
-        crate::freedom::freedoms_of(&spaces, &frame, crate::freedom::to_2d)
+        let mut freedoms = crate::freedom::freedoms_of(&spaces, &frame, crate::freedom::to_2d);
+        for (e, freedom) in freedoms.iter_mut().enumerate() {
+            let Some(freedom) = freedom else { continue };
+            if self.entities[e].kind != EntityKind::Contact {
+                continue;
+            }
+            let (along, _) = curve::tangent(PointRef::OnCurve(e), &self.params, &self.entities);
+            let slide = crate::freedom::Motion2::Translate {
+                direction: along.normalize_or_zero(),
+            };
+            for motions in [&mut freedom.motions, &mut freedom.own] {
+                if !motions.is_empty() {
+                    *motions = vec![slide.clone()];
+                }
+            }
+        }
+        freedoms
     }
 
     /// Connected components of the constraint graph: groups of constraint
@@ -1122,15 +1251,20 @@ impl Sketch {
     /// exactly, the second does not move at all.
     ///
     /// An arc's endpoint is derived from its centre, radius and angles
-    /// rather than stored, and is not a handle: in a debug build this
-    /// asserts, and in a release build such a handle drags the arc's
-    /// centre (what [`PointRef::param_indices`] gives for it).
+    /// rather than stored, and is not a handle; nor is a contact, which is
+    /// derived from its curve. In a debug build this asserts, and in a
+    /// release build such a handle drags the arc's centre, or the first
+    /// point of the contact's curve (what [`PointRef::param_indices`] gives
+    /// for it). To drag either, drag a point that is coincident with it.
     pub fn begin_drag(&mut self, handles: &[PointRef]) -> Drag {
         let mut pulled: Vec<usize> = Vec::with_capacity(handles.len() * 2);
         for handle in handles {
             debug_assert!(
-                !matches!(handle, PointRef::ArcStart(_) | PointRef::ArcEnd(_)),
-                "an arc endpoint is derived, not stored: drag the arc's centre"
+                !matches!(
+                    handle,
+                    PointRef::ArcStart(_) | PointRef::ArcEnd(_) | PointRef::OnCurve(_)
+                ),
+                "an arc endpoint or a contact is derived, not stored: drag a point coincident with it"
             );
             let (x, y) = handle.param_indices(&self.entities);
             pulled.push(x);
@@ -1396,7 +1530,7 @@ impl Sketch {
     /// `Fixed` first (as a given datum is when it can move). Then, entity
     /// by entity: a circle's or arc's radius, a line's length, and the x
     /// and y distances of its points from the datum (a point, a line's two
-    /// ends, a centre, an arc's ends). A candidate is taken when each of
+    /// ends, a centre, an arc's ends, a contact). A candidate is taken when each of
     /// its equations takes a freedom no earlier one took, so the result
     /// holds where the geometry stands and adds nothing redundant. A datum
     /// already held in one coordinate is not fixed: the distances of the
@@ -1421,14 +1555,16 @@ impl Sketch {
                     PointRef::ArcStart(e),
                     PointRef::ArcEnd(e),
                 ],
+                EntityKind::Contact => vec![PointRef::OnCurve(e)],
             }
         };
-        // The stored coordinates of a point (an arc's ends are derived).
+        // The stored coordinates of a point (an arc's ends and a contact are
+        // derived).
         let stored = |p: PointRef| -> Option<[usize; 2]> {
             let (e, k) = match p {
                 PointRef::Point(e) | PointRef::LineStart(e) | PointRef::Center(e) => (e, 0),
                 PointRef::LineEnd(e) => (e, 2),
-                PointRef::ArcStart(_) | PointRef::ArcEnd(_) => return None,
+                PointRef::ArcStart(_) | PointRef::ArcEnd(_) | PointRef::OnCurve(_) => return None,
             };
             let start = self.entities[e].param_start;
             Some([start + k, start + k + 1])
@@ -1491,7 +1627,7 @@ impl Sketch {
                     }),
                     &mut space,
                 ),
-                EntityKind::Point => {}
+                EntityKind::Point | EntityKind::Contact => {}
             }
             for p in points_of(e) {
                 if p == datum {

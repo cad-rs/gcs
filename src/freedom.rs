@@ -574,6 +574,15 @@ pub(crate) fn frame_2d(kind: crate::EntityKind, p: &[f64]) -> Frame {
             ],
             gauge: Vec::new(),
         },
+        // Its one parameter is where it is on its curve; which way that
+        // goes is the curve's to say (see `Sketch::freedoms`).
+        Contact => Frame {
+            reference: DVec3::ZERO,
+            translations: Vec::new(),
+            rotations: Vec::new(),
+            measures: Vec::new(),
+            gauge: Vec::new(),
+        },
     }
 }
 

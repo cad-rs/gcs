@@ -117,10 +117,18 @@ change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
   usual 2–5) and off by up to 2e-5 at the default tolerance: a contact
   point pinned some other way (by distances, as the corpus's tangent
   family has it, or through a chain of coincidences), and two circles or
-  arcs tangent at a point they share (`CircleCircleTangent`,
-  `ArcArcTangent` with a common end) — the same second-order distance
-  equation, which a regular form at the shared point would fix the same
-  way.
+  arcs held tangent by the distance of their centres (`CircleCircleTangent`,
+  `ArcArcTangent`) that also share a point. `TangentAt` at the shared point
+  is the regular form of those; the older constraints are not turned into
+  it on their own, as `Tangent` is.
+- **An angle that runs away.** Where a point of an arc or a circle has only
+  a height (or an x) given and stands at the top, a Newton step back down is
+  tens of thousands of radians: an arc of radius 2 whose end is taken up to
+  a height of 2 and back to 1 ends with an end angle of −138 422 (measured
+  2026-12-03; the geometry is right, to the digits an angle that size has
+  left). A contact's angle is held to a radian a step
+  (`Equations::step_limits`) and comes back the way it went; the stored
+  angles of an arc are not, because that changes solves that work today.
 - **Hard starts.** The step control is a dogleg trust region, but the
   radius is measured in the raw parameter vector, where a length and an
   angle weigh the same, and there is no homotopy/continuation path for
@@ -202,8 +210,11 @@ change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
 
 ## 3. Constraint vocabulary
 
-- **2D:** spline / conic incidence and tangency, arc-length dimensions,
-  curvature continuity (G2), equal-tangency, point-on-spline.
+- **2D:** ellipses, splines and the rest of the curves (a new kind is an
+  arm in `src/curve.rs`, and every relation at a point then takes it),
+  the length of a curve between two of its points, curvature continuity
+  (G2). A contact is not held between the ends of its curve, and is no
+  handle for a drag.
 - **3D geometric (`space3d`):** torus and B-spline surface incidence, more
   plane/angle families, distance-to-surface.
 - **Rigid pose (`rigid3d`):** the host (rcad) currently models

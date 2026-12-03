@@ -24,7 +24,7 @@ use rcad_gcs::constraint::Constraint;
 use rcad_gcs::constraint::Constraint::*;
 use rcad_gcs::entity::PointRef;
 use rcad_gcs::sketch::Sketch;
-use rcad_gcs::{EntityStatus, Measure, Motion2};
+use rcad_gcs::{EntityKind, EntityStatus, Measure, Motion2};
 use serde_json::json;
 
 const CONTRACT_TOL: f64 = 1e-9;
@@ -771,11 +771,268 @@ fn push_fault_families(cases: &mut Vec<Case>) {
     }
 }
 
+// ── curves at a point: ends joined smoothly, contacts ───────────────────────
+
+/// The end of a line of length `len` that leaves `at` at `angle`, drawn off
+/// by `j`.
+fn drawn_end(at: glam::DVec2, angle: f64, len: f64, j: f64) -> glam::DVec2 {
+    at + glam::DVec2::from_angle(angle) * len + glam::DVec2::new(j, -0.5 * j)
+}
+
+fn push_contact_families(cases: &mut Vec<Case>) {
+    use glam::DVec2;
+    use std::f64::consts::{FRAC_PI_2, PI};
+    let mut push = |id: String, family, expect, build: Box<dyn Fn() -> Sketch>| {
+        cases.push(Case {
+            id,
+            family,
+            expect,
+            build,
+        })
+    };
+
+    // joint: the rounded corner of a profile. Nothing but the ends of the
+    // line and the arc is needed to make it smooth.
+    for w in [5.0, 8.0] {
+        for r in [1.0, 2.0, 3.0] {
+            for j in [0.0, 0.1] {
+                let build = move || {
+                    let mut sk = Sketch::new();
+                    let bottom = sk.add_line(0.0, 0.0, w + j, j);
+                    let arc = sk.add_arc(w - j, r + j, r, -FRAC_PI_2 + 0.5 * j, -0.3 * j);
+                    let side = sk.add_line(w + r + j, r - j, w + r, r + 4.0);
+                    sk.add_constraint(Fixed {
+                        point: PointRef::LineStart(bottom),
+                        x: 0.0,
+                        y: 0.0,
+                    });
+                    sk.add_constraint(Horizontal(bottom));
+                    sk.add_constraint(Vertical(side));
+                    sk.add_constraint(LineLength {
+                        line: bottom,
+                        length: w,
+                    });
+                    sk.add_constraint(LineLength {
+                        line: side,
+                        length: 4.0,
+                    });
+                    sk.add_constraint(Radius {
+                        circle: arc,
+                        radius: r,
+                    });
+                    for (a, b) in [
+                        (PointRef::LineEnd(bottom), PointRef::ArcStart(arc)),
+                        (PointRef::ArcEnd(arc), PointRef::LineStart(side)),
+                    ] {
+                        sk.add_constraint(Coincident(a, b));
+                        sk.add_constraint(TangentAt { a, b });
+                    }
+                    sk
+                };
+                let id = format!("joint-fillet-w{w}-r{r}-j{}", j * 100.0);
+                push(id, "joint", Expect::Solve, Box::new(build));
+            }
+        }
+    }
+
+    // joint: two arcs end to end, the centres on either side of the joint
+    // (an S) or on the same side (a C).
+    for outside in [true, false] {
+        for r in [1.5, 3.0] {
+            let build = move || {
+                let mut sk = Sketch::new();
+                let first = sk.add_arc(0.0, 0.0, 2.0, 0.0, 1.0);
+                sk.fix_entity(first);
+                let (apart, start) = if outside {
+                    (2.0 + r, 1.0 + PI)
+                } else {
+                    (2.0 - r, 1.0)
+                };
+                let centre = DVec2::from_angle(1.0) * apart;
+                let second = sk.add_arc(
+                    centre.x + 0.03,
+                    centre.y - 0.02,
+                    r + 0.05,
+                    start + 0.02,
+                    start + 1.3,
+                );
+                sk.fix_param(sk.entities[second].param(4));
+                let (a, b) = (PointRef::ArcEnd(first), PointRef::ArcStart(second));
+                sk.add_constraint(Coincident(a, b));
+                sk.add_constraint(TangentAt { a, b });
+                sk.add_constraint(Radius {
+                    circle: second,
+                    radius: r,
+                });
+                sk
+            };
+            let id = format!("joint-arcs-{}-r{r}", if outside { "s" } else { "c" });
+            push(id, "joint", Expect::Solve, Box::new(build));
+        }
+    }
+
+    // contact: a line of given length from a fixed point, touching a held
+    // circle wherever it does.
+    for far in [5.0, 9.0] {
+        for r in [1.0, 2.0] {
+            for side in [1.0, -1.0] {
+                let build = move || {
+                    let mut sk = Sketch::new();
+                    let circle = sk.add_circle(far, 0.0, r);
+                    sk.fix_entity(circle);
+                    let angle = side * (r / far).asin();
+                    let end = drawn_end(DVec2::ZERO, angle, far + 3.0, 0.1);
+                    let line = sk.add_line(0.0, 0.0, end.x, end.y);
+                    let touch = DVec2::from_angle(angle) * far * angle.cos();
+                    let c = sk.add_contact(circle, touch + DVec2::new(0.1, 0.0));
+                    sk.add_constraint(Fixed {
+                        point: PointRef::LineStart(line),
+                        x: 0.0,
+                        y: 0.0,
+                    });
+                    sk.add_constraint(LineLength {
+                        line,
+                        length: far + 3.0,
+                    });
+                    sk.add_constraint(PointOnLine {
+                        point: PointRef::OnCurve(c),
+                        line,
+                    });
+                    sk.add_constraint(TangentAt {
+                        a: PointRef::OnCurve(c),
+                        b: PointRef::LineStart(line),
+                    });
+                    sk
+                };
+                let id = format!(
+                    "contact-tangent-f{far}-r{r}-{}",
+                    if side > 0.0 { "above" } else { "below" }
+                );
+                push(id, "contact", Expect::Solve, Box::new(build));
+            }
+        }
+    }
+
+    // contact: a line of given length out of a held circle at a given
+    // height, at an angle to the tangent there (none: normal to it).
+    for r in [2.0, 5.0] {
+        for degrees in [None, Some(30.0), Some(-70.0), Some(-120.0)] {
+            let build = move || {
+                let mut sk = Sketch::new();
+                let circle = sk.add_circle(1.0, -1.0, r);
+                sk.fix_entity(circle);
+                let round = 0.5_f64.asin();
+                let at = DVec2::new(1.0, -1.0) + DVec2::from_angle(round) * r;
+                let c = sk.add_contact(circle, at + DVec2::new(0.0, 0.1));
+                let turn = degrees.map_or(-FRAC_PI_2, f64::to_radians);
+                let end = drawn_end(at, round + FRAC_PI_2 + turn, 4.0, 0.1);
+                let line = sk.add_line(at.x - 0.05, at.y, end.x, end.y);
+                let (a, b) = (PointRef::OnCurve(c), PointRef::LineStart(line));
+                sk.add_constraint(Coincident(a, b));
+                sk.add_constraint(DistanceY {
+                    p1: a,
+                    p2: PointRef::Center(circle),
+                    distance: 0.5 * r,
+                });
+                sk.add_constraint(match degrees {
+                    None => NormalAt { a, b },
+                    Some(_) => AngleAt {
+                        a,
+                        b,
+                        angle_rad: turn,
+                    },
+                });
+                sk.add_constraint(LineLength { line, length: 4.0 });
+                sk
+            };
+            let id = match degrees {
+                None => format!("contact-normal-r{r}"),
+                Some(d) => format!("contact-angle-r{r}-a{d}"),
+            };
+            push(id, "contact", Expect::Solve, Box::new(build));
+        }
+    }
+
+    // under: a point on a held curve by way of a contact, free to slide
+    // along it. Drawn where the contact is, so that is where it stays.
+    for degrees in [20.0, 65.0, 200.0] {
+        let build = move || {
+            let mut sk = Sketch::new();
+            let circle = sk.add_circle(1.0, 2.0, 3.0);
+            sk.fix_entity(circle);
+            let at = DVec2::new(1.0, 2.0) + DVec2::from_angle(f64::to_radians(degrees)) * 3.0;
+            let c = sk.add_contact(circle, at);
+            let p = sk.add_point(at.x, at.y);
+            sk.add_constraint(Coincident(PointRef::OnCurve(c), PointRef::Point(p)));
+            sk
+        };
+        let id = format!("under-contact-circle-a{degrees}");
+        push(id, "under", Expect::Under, Box::new(build));
+    }
+    {
+        let build = || {
+            let mut sk = Sketch::new();
+            let line = sk.add_line(0.0, 0.0, 4.0, 2.0);
+            sk.fix_entity(line);
+            let c = sk.add_contact(line, (2.0, 1.0));
+            let p = sk.add_point(2.0, 1.0);
+            sk.add_constraint(Coincident(PointRef::OnCurve(c), PointRef::Point(p)));
+            sk
+        };
+        push(
+            "under-contact-line".into(),
+            "under",
+            Expect::Under,
+            Box::new(build),
+        );
+    }
+
+    // A line out of a held contact on a held circle, with the height of its
+    // end held: the angle at the contact is what is left to give.
+    let spoke = |k: usize| {
+        let mut sk = Sketch::new();
+        let circle = sk.add_circle(0.0, 0.0, 2.0);
+        let round = 0.4 + 0.3 * k as f64;
+        let at = DVec2::from_angle(round) * 2.0;
+        let c = sk.add_contact(circle, at);
+        sk.fix_entity(circle);
+        sk.fix_entity(c);
+        // Clockwise along the tangent: the circle is on its right.
+        let end = drawn_end(at, round - FRAC_PI_2, 3.0, 0.0);
+        let line = sk.add_line(at.x, at.y, end.x, end.y);
+        sk.fix_param(sk.entities[line].param(3));
+        let (a, b) = (PointRef::OnCurve(c), PointRef::LineStart(line));
+        sk.add_constraint(Coincident(a, b));
+        sk.add_constraint(TangentAt { a, b });
+        (sk, circle, line, a, b)
+    };
+    for k in 0..3usize {
+        // conflict: tangent and normal at the same point.
+        let build = move || {
+            let (mut sk, _, _, a, b) = spoke(k);
+            sk.add_constraint(NormalAt { a, b });
+            sk
+        };
+        let id = format!("conflict-tangent-normal-{k}");
+        push(id, "conflict", Expect::Conflict, Box::new(build));
+        // redundant: tangent at the contact, and tangent by the distance
+        // of a line that the contact holds to the circle.
+        let build = move || {
+            let (mut sk, circle, line, _, _) = spoke(k);
+            sk.add_constraint(Tangent { circle, line });
+            sk
+        };
+        let id = format!("redundant-tangent-twice-{k}");
+        push(id, "redundant", Expect::Redundant, Box::new(build));
+    }
+}
+
 // ── the full corpus ─────────────────────────────────────────────────────────
 
 fn generate_all() -> Vec<Case> {
     let mut cases = generate();
     push_fault_families(&mut cases);
+    push_contact_families(&mut cases);
     cases
 }
 
@@ -843,15 +1100,26 @@ fn point_ref_json(p: &PointRef) -> serde_json::Value {
         Center(id) => serde_json::json!([id, 3]),
         ArcStart(id) => serde_json::json!([id, 4]),
         ArcEnd(id) => serde_json::json!([id, 5]),
+        OnCurve(_) => unreachable!("a constraint on a contact is not exported"),
     }
 }
 
 /// One constraint in the neutral export schema. Only the kinds the corpus
 /// actually generates are mapped; anything else exports as `Unsupported`
-/// (the comparison driver skips and counts those cases).
+/// (the comparison driver skips and counts those cases), and so does any
+/// constraint on a contact, which the neutral schema has no entity for.
 fn constraint_json(c: &Constraint) -> serde_json::Value {
     use serde_json::json;
     use Constraint::*;
+    let unsupported = || {
+        let variant = format!("{c:?}");
+        let variant = variant.split(['(', ' ', '{']).next().unwrap_or("Unknown");
+        json!({"kind": "Unsupported", "variant": variant})
+    };
+    let on_contact = |(_, kinds): &(usize, &[EntityKind])| kinds.contains(&EntityKind::Contact);
+    if c.references().iter().any(on_contact) {
+        return unsupported();
+    }
     match c {
         Fixed { point, x, y } => {
             json!({"kind": "Fixed", "point": point_ref_json(point), "x": x, "y": y})
@@ -896,11 +1164,7 @@ fn constraint_json(c: &Constraint) -> serde_json::Value {
         PointDistance { p1, p2, distance } => {
             json!({"kind": "PointDistance", "p1": point_ref_json(p1), "p2": point_ref_json(p2), "value": distance})
         }
-        other => {
-            let variant = format!("{other:?}");
-            let variant = variant.split(['(', ' ', '{']).next().unwrap_or("Unknown");
-            json!({"kind": "Unsupported", "variant": variant})
-        }
+        _ => unsupported(),
     }
 }
 
@@ -1269,6 +1533,10 @@ fn expected_entity_status(case: &Case, sk: &Sketch) -> Vec<Option<EntityStatus>>
         v[0] = Some(WellDefined);
         return v;
     }
+    if id.starts_with("under-contact-") {
+        // The curve is held; the contact and the point slide along it.
+        return vec![Some(WellDefined), Some(UnderDefined), Some(UnderDefined)];
+    }
     match case.expect {
         // Every entity of these takes part in the conflict (or the
         // redundancy), as the builders put them together.
@@ -1322,9 +1590,10 @@ enum Moves {
     Resizes(Measure),
 }
 
-/// What each entity of a case should report as its motions — with the
-/// rest moving along and with the rest held, the same in every case of
-/// this corpus — after the solve, conflicting cases as authored.
+/// What each entity of a case should report as its motions with the rest
+/// moving along — and with the rest held, which is the same but for what
+/// [`held_by_each_other`] says — after the solve, conflicting cases as
+/// authored.
 fn expected_motions(case: &Case, sk: &Sketch) -> Vec<Vec<Moves>> {
     use Moves::*;
     let none = || {
@@ -1383,8 +1652,23 @@ fn expected_motions(case: &Case, sk: &Sketch) -> Vec<Vec<Moves>> {
     } else if id.starts_with("conflict-margins-") {
         // Both margins hold the hole's x; its y and radius are free.
         v[2] = vec![Along(0.0, 1.0), Resizes(Measure::Radius)];
+    } else if let Some(degrees) = id.strip_prefix("under-contact-circle-a") {
+        // The contact and the point on it, along the tangent where they
+        // were drawn.
+        let (y, x) = degrees.parse::<f64>().unwrap().to_radians().sin_cos();
+        v[1] = vec![Along(-y, x)];
+        v[2] = vec![Along(-y, x)];
+    } else if id == "under-contact-line" {
+        v[1] = vec![Along(2.0, 1.0)];
+        v[2] = vec![Along(2.0, 1.0)];
     }
     v
+}
+
+/// Whether the entities of a case that can move only do so together: a
+/// contact and the point coincident with it, each of which the other holds.
+fn held_by_each_other(id: &str) -> bool {
+    id.starts_with("under-contact-")
 }
 
 fn motion_matches(got: &Motion2, want: &Moves) -> bool {
@@ -1427,7 +1711,12 @@ fn entity_freedoms_match_the_labels() {
                 Some(EntityStatus::WellDefined) => got.motions.is_empty(),
                 _ => true,
             };
-            if fits(&got.motions) && fits(&got.own) && consistent {
+            let own = if held_by_each_other(&case.id) {
+                got.own.is_empty()
+            } else {
+                fits(&got.own)
+            };
+            if fits(&got.motions) && own && consistent {
                 right += 1;
             } else {
                 println!(
@@ -1494,6 +1783,10 @@ fn expected_conflict(id: &str) -> Vec<usize> {
         // start (0) only a line shrunk to nothing would meet both, and a
         // solve that collapses geometry does not count.
         vec![2, 1]
+    } else if id.starts_with("conflict-tangent-normal-") {
+        // The same at a contact: without the line's start being there (0),
+        // again only a line of no length would do.
+        vec![2, 1]
     } else {
         panic!("{id}: no conflict label")
     }
@@ -1526,14 +1819,15 @@ fn conflicts_match_the_labels() {
             assert_eq!(sk.conflicts(), Vec::new(), "{}", case.id);
         }
     }
-    assert_eq!(checked, 20);
+    assert_eq!(checked, 23);
 }
 
 /// Candidate constraints on the first few points, lines and circles of a
 /// sketch, of every kind, each dimension at what it measures and off it.
 fn what_if_candidates(sk: &Sketch) -> Vec<Constraint> {
-    use rcad_gcs::EntityKind;
     let (mut points, mut lines, mut circles) = (Vec::new(), Vec::new(), Vec::new());
+    // Points with a direction, where there is more than lines to have one.
+    let mut directed = Vec::new();
     for e in 0..sk.entities.len() {
         match sk.entities[e].kind {
             EntityKind::Point => points.push(PointRef::Point(e)),
@@ -1546,8 +1840,19 @@ fn what_if_candidates(sk: &Sketch) -> Vec<Constraint> {
                 points.push(PointRef::Center(e));
                 circles.push(e);
             }
-            EntityKind::Arc => points.push(PointRef::Center(e)),
+            EntityKind::Arc => {
+                points.push(PointRef::Center(e));
+                directed.extend([PointRef::ArcStart(e), PointRef::ArcEnd(e)]);
+            }
+            EntityKind::Contact => {
+                points.insert(0, PointRef::OnCurve(e));
+                directed.push(PointRef::OnCurve(e));
+            }
         }
+    }
+    if !directed.is_empty() {
+        directed.extend(lines.iter().map(|&l| PointRef::LineStart(l)));
+        directed.truncate(4);
     }
     points.truncate(4);
     lines.truncate(3);
@@ -1645,6 +1950,22 @@ fn what_if_candidates(sk: &Sketch) -> Vec<Constraint> {
         }
         for &d in &circles[i + 1..] {
             out.push(EqualRadius(c, d));
+        }
+    }
+    for (i, &a) in directed.iter().enumerate() {
+        for &b in &directed[i + 1..] {
+            out.push(TangentAt { a, b });
+            out.push(NormalAt { a, b });
+            for off in [0.0, 0.2] {
+                out.push(with(
+                    AngleAt {
+                        a,
+                        b,
+                        angle_rad: 0.0,
+                    },
+                    off,
+                ));
+            }
         }
     }
     out
@@ -1793,6 +2114,15 @@ fn expected_dimensions(id: &str, sk: &Sketch) -> Option<Vec<Constraint>> {
                 .collect(),
         );
     }
+    if id.starts_with("under-contact-") {
+        // One dimension, on the contact, which comes first: from the held
+        // circle's centre or the held line's start.
+        let datum = match sk.entities[0].kind {
+            EntityKind::Line => PointRef::LineStart(0),
+            _ => PointRef::Center(0),
+        };
+        return Some(vec![dx(PointRef::OnCurve(1), datum)]);
+    }
     None
 }
 
@@ -1939,13 +2269,15 @@ fn sensitivities_match_finite_differences() {
 /// as a distance has nowhere to scale to).
 #[test]
 fn a_dimension_taken_back_takes_the_sketch_back() {
+    // A parameter that is zero to rounding has no sign to keep (the end
+    // angle of an arc that stops at the x axis).
     let sign_of = |sk: &Sketch| -> Vec<i8> {
         sk.params_snapshot()
             .iter()
             .map(|v| {
-                if *v > 0.0 {
+                if *v > CONTRACT_TOL {
                     1
-                } else if *v < 0.0 {
+                } else if *v < -CONTRACT_TOL {
                     -1
                 } else {
                     0

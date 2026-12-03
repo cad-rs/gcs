@@ -3,8 +3,8 @@
 //! A standalone geometric constraint solver (GCS) with three solver families
 //! over one shared Newton-Raphson least-squares core:
 //!
-//! - **2D sketch** ([`Sketch`]): points, lines, circles, arcs — the sketcher
-//!   workhorse (coincidence, tangency, dimensions, anchoring, ...).
+//! - **2D sketch** ([`Sketch`]): points, lines, circles, arcs and contacts on
+//!   them — the sketcher workhorse (coincidence, tangency, dimensions, anchoring, ...).
 //! - **3D geometric** ([`space3d::SpaceSketch`]): points, lines, planes,
 //!   spheres, cylinders, circles, arcs and Bezier splines in space.
 //! - **3D rigid pose** ([`rigid3d`]): per-body 6-DoF position + orientation
@@ -53,6 +53,7 @@ mod branch;
 mod cholesky;
 pub mod conflict;
 pub mod constraint;
+mod curve;
 pub mod diagnosis;
 pub mod drag;
 pub mod edit;

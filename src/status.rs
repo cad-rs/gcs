@@ -285,6 +285,9 @@ impl<E: Equations + ?Sized> Equations for Only<'_, E> {
     fn column_magnitude(&self, column: usize, params: &[f64]) -> f64 {
         self.eqs.column_magnitude(column, params)
     }
+    fn step_limits(&self) -> &[(usize, f64)] {
+        self.eqs.step_limits()
+    }
     fn length_scale(&self, group: &[usize], params: &[f64]) -> Option<f64> {
         self.eqs.length_scale(group, params)
     }

@@ -1599,8 +1599,218 @@
       "expect": "redundant",
       "family": "redundant",
       "id": "redundant-distance-implied-2"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-fillet-w5-r1-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-fillet-w5-r1-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-fillet-w5-r2-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-fillet-w5-r2-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-fillet-w5-r3-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-fillet-w5-r3-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-fillet-w8-r1-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-fillet-w8-r1-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-fillet-w8-r2-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-fillet-w8-r2-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-fillet-w8-r3-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-fillet-w8-r3-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-arcs-s-r1.5"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-arcs-s-r3"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-arcs-c-r1.5"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-arcs-c-r3"
+    },
+    {
+      "expect": "solve",
+      "family": "contact",
+      "id": "contact-tangent-f5-r1-above"
+    },
+    {
+      "expect": "solve",
+      "family": "contact",
+      "id": "contact-tangent-f5-r1-below"
+    },
+    {
+      "expect": "solve",
+      "family": "contact",
+      "id": "contact-tangent-f5-r2-above"
+    },
+    {
+      "expect": "solve",
+      "family": "contact",
+      "id": "contact-tangent-f5-r2-below"
+    },
+    {
+      "expect": "solve",
+      "family": "contact",
+      "id": "contact-tangent-f9-r1-above"
+    },
+    {
+      "expect": "solve",
+      "family": "contact",
+      "id": "contact-tangent-f9-r1-below"
+    },
+    {
+      "expect": "solve",
+      "family": "contact",
+      "id": "contact-tangent-f9-r2-above"
+    },
+    {
+      "expect": "solve",
+      "family": "contact",
+      "id": "contact-tangent-f9-r2-below"
+    },
+    {
+      "expect": "solve",
+      "family": "contact",
+      "id": "contact-normal-r2"
+    },
+    {
+      "expect": "solve",
+      "family": "contact",
+      "id": "contact-angle-r2-a30"
+    },
+    {
+      "expect": "solve",
+      "family": "contact",
+      "id": "contact-angle-r2-a-70"
+    },
+    {
+      "expect": "solve",
+      "family": "contact",
+      "id": "contact-angle-r2-a-120"
+    },
+    {
+      "expect": "solve",
+      "family": "contact",
+      "id": "contact-normal-r5"
+    },
+    {
+      "expect": "solve",
+      "family": "contact",
+      "id": "contact-angle-r5-a30"
+    },
+    {
+      "expect": "solve",
+      "family": "contact",
+      "id": "contact-angle-r5-a-70"
+    },
+    {
+      "expect": "solve",
+      "family": "contact",
+      "id": "contact-angle-r5-a-120"
+    },
+    {
+      "expect": "under",
+      "family": "under",
+      "id": "under-contact-circle-a20"
+    },
+    {
+      "expect": "under",
+      "family": "under",
+      "id": "under-contact-circle-a65"
+    },
+    {
+      "expect": "under",
+      "family": "under",
+      "id": "under-contact-circle-a200"
+    },
+    {
+      "expect": "under",
+      "family": "under",
+      "id": "under-contact-line"
+    },
+    {
+      "expect": "conflict",
+      "family": "conflict",
+      "id": "conflict-tangent-normal-0"
+    },
+    {
+      "expect": "redundant",
+      "family": "redundant",
+      "id": "redundant-tangent-twice-0"
+    },
+    {
+      "expect": "conflict",
+      "family": "conflict",
+      "id": "conflict-tangent-normal-1"
+    },
+    {
+      "expect": "redundant",
+      "family": "redundant",
+      "id": "redundant-tangent-twice-1"
+    },
+    {
+      "expect": "conflict",
+      "family": "conflict",
+      "id": "conflict-tangent-normal-2"
+    },
+    {
+      "expect": "redundant",
+      "family": "redundant",
+      "id": "redundant-tangent-twice-2"
     }
   ],
-  "count": 320,
+  "count": 362,
   "generator": "rcad-gcs corpus v1 (fixed-seed, deterministic)"
 }

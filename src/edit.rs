@@ -69,6 +69,13 @@ pub enum SketchError<K: 'static = EntityKind> {
         /// Index into the parameter vector.
         index: usize,
     },
+    /// A contact that is on no curve: the entity it names does not exist,
+    /// has been removed, or is not one that has points along it. Only the
+    /// 2D family has contacts.
+    ContactWithoutCurve {
+        /// The contact entity.
+        contact: usize,
+    },
     /// A constraint addresses a control point its spline does not have.
     /// Only the 3D family has splines.
     ControlPointOutOfRange {
@@ -109,6 +116,10 @@ impl<K: std::fmt::Debug> std::fmt::Display for SketchError<K> {
             SketchError::NonFiniteParameter { index } => {
                 write!(f, "parameter {index} is not finite")
             }
+            SketchError::ContactWithoutCurve { contact } => write!(
+                f,
+                "contact {contact} is on no curve (a line, a circle or an arc)"
+            ),
             SketchError::ControlPointOutOfRange {
                 constraint,
                 entity,

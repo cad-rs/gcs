@@ -319,6 +319,10 @@ impl StepSpace for ClassSpace {
         &self.storage
     }
 
+    fn coordinate(&self, at: usize) -> Option<usize> {
+        Some(self.column[at])
+    }
+
     fn apply(&self, params: &mut [f64], saved: &[f64], step: &[f64]) {
         for ((&p, &k), s) in self.storage.iter().zip(&self.column).zip(saved) {
             params[p] = s + step[k];

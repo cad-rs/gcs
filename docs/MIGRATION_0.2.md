@@ -15,6 +15,7 @@
 | 闭包或 `()` 块以 `sk.add_constraint(…)` 结尾时报类型不匹配 | 三个容器的 `add_constraint` 现在返回约束下标 `usize` | 在调用后加分号 |
 | 用了 `numerics::newton_solve_with_jacobian` | 它的一个参数类型本来就是库内私有的，现在函数也改成私有 | 用 `newton_solve` / `newton_solve_with` |
 | 对 `SolveStatus` 做穷尽 `match` 的地方报缺少分支 | 新增了状态 `ConvergedToPrecision`（见 2.1） | 把它和 `Converged` 归为一类处理；判断成败请用 `converged` / `success` 字段 |
+| 对 `EntityKind`、`PointRef`、2D `Constraint`、`SketchError` 做穷尽 `match` 的地方报缺少分支；`Entity { kind, param_start }` 字面量报缺字段 | 加了接触点和曲线在一点处的关系（见 3.18） | 补上 `Contact`、`OnCurve`、`TangentAt` / `NormalAt` / `AngleAt`、`ContactWithoutCurve` 几个分支；`Entity` 用 `Entity::new` 建 |
 | 用了常量 `numerics::LINE_SEARCH_RELAX`、`LINE_SEARCH_STEPS` | 减半线搜索换成了信赖域，这两个常量随之删除 | 没有对应物；它们只是内部步长控制的参数 |
 | 宿主自己的类型对 `glam` 向量派生 serde 时报 `Serialize` 未实现 | 0.1.0 无条件打开了 `glam/serde`，宿主可能在不知情的情况下依赖了它 | 打开本库的 `serde` 特性，或在宿主自己的 `Cargo.toml` 里给 `glam` 开 `serde` |
 | `-D warnings` 的构建在 `DOFAnalyzer` / `SolverDiagnostics` / `rigid3d::SolveOptions` 处报弃用 | 三者标了 `#[deprecated]` | 短期加 `#[allow(deprecated)]`，再按第 3 节换掉 |
@@ -211,6 +212,30 @@ let result = sk.end_drag(drag);                     // 松手后再精解一次
 - 光标回到里面 → 从原来那一侧弯回去。刚从边界上下来的第一帧可能差一点没到（实测 2.7e-8，容差 1.1e-8），下一帧到。
 
 宿主这边不用改代码。以前这些情况下会：在死点前面卡住不动（四连杆差 2e-2 到 6e-2，连续六帧），或者越过去把肘翻到另一边（四连杆单帧拉远 5 个方向翻了 4 个；两节臂沿外圈绕一圈翻 5 次），或者拉直之后光标回来也不弯回去（离一个够得着的光标 1.24）。能到达的拖拽结果与以前逐项一致；帧时间在可达范围内不变或更快（一帧结束时的"手柄映射"留给下一帧用；三轮中位数：矩形角 0.017 → 0.014 ms、相切圆链 0.037 → 0.034 ms）。一次拖拽的**第一帧**没有留下来的映射，要多算一次：200 实体一个分量的 p99 从 19.6 ms 到 35.0 ms（中位数 17.2 → 19.7 ms，在几轮之间的波动范围内）。贴着边界的帧贵一些（四连杆拉出去 0.021 → 0.067 ms）。
+
+### 3.18 圆滑连接和曲线上的点
+
+以前 2D 里"圆弧和圆弧在公共端点相切"只能写成端点重合加 `ArcArcTangent`（圆心距），要 8–12 次迭代，圆心差 4e-6 左右；写成在点上相切是 3 次、准到舍入。现在直接写**在这一点相切**：
+
+```rust
+// 线接弧：重合 + 在这一点相切
+sk.add_constraint(Coincident(PointRef::LineEnd(line), PointRef::ArcStart(arc)));
+sk.add_constraint(TangentAt { a: PointRef::LineEnd(line), b: PointRef::ArcStart(arc) });
+
+// 曲线中间的某一点：先在曲线上放一个接触点
+let c = sk.add_contact(circle, (4.5, 2.0));       // 离 (4.5, 2) 最近的点
+sk.add_constraint(PointOnLine { point: PointRef::OnCurve(c), line });
+sk.add_constraint(TangentAt { a: PointRef::OnCurve(c), b: PointRef::LineStart(line) });
+```
+
+- `a`、`b` 是**曲线上的点**：线端、弧端、接触点。`Point` 和 `Center` 不在任何曲线上，`validate()` 会指出来。
+- 这三个关系只管方向。两个点是同一点，要另加 `Coincident`（或 `PointOnLine`）。
+- `NormalAt` 是垂直；`AngleAt { angle_rad }` 是从 `a` 处切线到 `b` 处切线的角，圆和弧的切线按逆时针算。`AngleAt` 有值，可以用 `set_constraint_value` 改。
+- 画的时候两条曲线同向还是反向，求解后保持；保持不住时报 `BranchFlip`。两个圆从外面相切时切线反向，从里面相切时同向。
+- 接触点本身是 1 个自由度。加了不用，草图就多 1 个自由度；曲线删除时它跟着删除。
+- 接触点可以滑出线段、圆弧的端点（和 `PointOnLine`、`PointOnCircle` 一致）。要知道有没有滑出去，用 `is_contact_between_ends`。
+- 拖拽时抓与接触点重合的点，不能直接抓接触点（和弧端一样）。
+- 现有的 `Tangent`、`PointOnCircle`、`ArcArcTangent` 等都没有变。
 
 ## 4. 这一版没有动的
 

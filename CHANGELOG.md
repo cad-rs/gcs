@@ -15,6 +15,13 @@ through them from a host's side.
 
 ### Changed
 
+- **The 2D enums have new variants and `Entity` a new field.**
+  `EntityKind::Contact`, `PointRef::OnCurve`, `Constraint::{TangentAt,
+  NormalAt, AngleAt}`, `SketchError::ContactWithoutCurve` and `Entity::on`
+  (the curve of a contact): an exhaustive match has arms to add, a struct
+  literal of `Entity` a field (`Entity::new` is unchanged). A sketch stored
+  without `on` reads back. Every solve of a sketch without contacts is
+  bitwise what it was.
 - **A dimension a solve cannot reach in one go is walked there**
   (`Sketch::solve`, `SpaceSketch::solve` and their `_with` forms). A solve
   that stalls, runs out of iterations or lands on another branch, and has
@@ -378,6 +385,24 @@ through them from a host's side.
   Added).
 ### Added
 
+- **Contacts, and curves tangent, normal or at an angle at a point (2D).**
+  `Sketch::add_contact(curve, near)` adds a point that lives on a line, a
+  circle or an arc (`EntityKind::Contact`, one parameter: where on the
+  curve), and `PointRef::OnCurve` refers to it wherever a point is wanted.
+  `Constraint::TangentAt`, `NormalAt` and `AngleAt` relate the directions two
+  curves have at a point of each: a contact, or an end of a line or an arc.
+  A line leaving an arc smoothly, or two arcs joined end to end, takes a
+  coincidence and a `TangentAt` and no contact; constraints that share a
+  contact share the place where it happens. Stated at a shared point a
+  tangency is a simple root: two arcs joined end to end come out tangent to
+  rounding in 3 iterations, where a common end and `ArcArcTangent`, a double
+  root, take 8 to 12 and leave the centre 4e-6 off (`tests/contacts.rs`).
+  The sense the curves are drawn with is kept (`BranchFlip` otherwise). A
+  contact may pass the ends of its curve, onto the line or circle it is cut
+  from; `Sketch::is_contact_between_ends` tells. Removing a curve removes
+  its contacts. Status, freedoms, conflicts, what-if, automatic dimensions
+  and sensitivities know contacts; a drag takes hold of a point coincident
+  with one, not of the contact (as with an arc's ends).
 - **A drag stops at the edge of what it can reach, and slides along it**
   (`Sketch::drag_to`). Where a dragged point loses a direction of motion —
   a two-link arm pulled straight, a four-bar linkage at a dead point — the

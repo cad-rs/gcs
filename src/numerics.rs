@@ -547,6 +547,12 @@ pub(crate) trait StepSpace {
     /// The stored parameters a step may change, each listed once.
     fn storage(&self) -> &[usize];
 
+    /// The coordinate that the stored parameter `storage()[at]` moves with,
+    /// one for one; `None` on a manifold, where no single one does.
+    fn coordinate(&self, _at: usize) -> Option<usize> {
+        None
+    }
+
     /// Write `saved ⊕ step` into the stored parameters: `saved` holds the
     /// values of [`StepSpace::storage`] the step starts from, `step` has
     /// [`StepSpace::dim`] entries.
@@ -584,6 +590,10 @@ impl StepSpace for AdditiveSpace {
 
     fn storage(&self) -> &[usize] {
         &self.free
+    }
+
+    fn coordinate(&self, at: usize) -> Option<usize> {
+        Some(at)
     }
 
     fn apply(&self, params: &mut [f64], saved: &[f64], step: &[f64]) {
@@ -648,6 +658,26 @@ pub(crate) struct Magnitudes<'a> {
     /// lengths passes the size of a component smaller than one unit, so
     /// that the tolerance is relative to it; one passes 1 otherwise.
     pub(crate) unit: f64,
+    /// The free coordinates a single step may take only so far, as
+    /// `(coordinate, distance)` (see [`within_limits`]).
+    pub(crate) limits: &'a [(usize, f64)],
+}
+
+/// The fraction of `step` that takes no coordinate of `limits` further than
+/// its distance: one when the whole step does not.
+///
+/// The limited coordinates are angles a point turns by. The linear model
+/// has nothing to say about a turn of more than about a radian, and where
+/// the point hardly moves along the only direction that is asked of it —
+/// at the top of its circle, with its height given — the model asks for
+/// tens of thousands of turns, which lands anywhere on the circle and
+/// leaves an angle that has lost half its digits. The step is shortened as
+/// a whole, which keeps its direction, one that lowers the model.
+pub(crate) fn within_limits(step: &[f64], limits: &[(usize, f64)]) -> f64 {
+    limits
+        .iter()
+        .map(|&(k, most)| most / step[k].abs())
+        .fold(1.0, f64::min)
 }
 
 /// The weight of an equation whose terms have magnitude `size`: `unit`,
@@ -851,6 +881,7 @@ where
     // first Jacobian gives the precision of each equation, every weight is
     // the unit of the equations (see `Magnitudes::unit`).
     let unit = unit_of(&magnitudes);
+    let limits: &[(usize, f64)] = magnitudes.as_ref().map_or(&[], |m| m.limits);
     let mut weights = vec![unit; n_eq];
     let mut weighted = unit != 1.0;
 
@@ -987,9 +1018,18 @@ where
             // The residuals of the trial step that was accepted, if one was.
             let mut accepted: Option<Vec<f64>> = None;
             for _ in 0..TRUST_ATTEMPTS {
-                let Some(step) = model.step(radius) else {
+                let Some(mut step) = model.step(radius) else {
                     break;
                 };
+                if !limits.is_empty() {
+                    let fraction = match &scales {
+                        None => within_limits(&step, limits),
+                        Some(scales) => within_limits(&unscaled(&step, scales), limits),
+                    };
+                    if fraction < 1.0 {
+                        step.iter_mut().for_each(|h| *h *= fraction);
+                    }
+                }
                 let length = norm(&step);
                 match &scales {
                     None => space.apply(params, &saved, &step),

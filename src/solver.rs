@@ -10,6 +10,7 @@ use std::collections::HashSet;
 use std::sync::OnceLock;
 
 use crate::constraint::Constraint;
+use crate::curve;
 use crate::edit::ConstraintState;
 use glam::DVec2;
 
@@ -33,6 +34,9 @@ pub(crate) struct SketchEquations<'a> {
     /// when another constraint puts it there (see [`contacts`]); found the
     /// first time a tangency asks.
     contacts: OnceLock<Vec<Option<PointRef>>>,
+    /// The contacts a step is not to take too far ([`curve::stride`]);
+    /// found the first time a solve asks.
+    strides: OnceLock<Vec<(usize, f64)>>,
 }
 
 impl<'a> SketchEquations<'a> {
@@ -43,6 +47,7 @@ impl<'a> SketchEquations<'a> {
             constraints,
             states: None,
             contacts: OnceLock::new(),
+            strides: OnceLock::new(),
         }
     }
 
@@ -59,6 +64,7 @@ impl<'a> SketchEquations<'a> {
             constraints,
             states: Some(states),
             contacts: OnceLock::new(),
+            strides: OnceLock::new(),
         }
     }
 
@@ -72,7 +78,7 @@ impl<'a> SketchEquations<'a> {
     /// active constraint puts that end on the circle.
     pub(crate) fn contact(&self, index: usize) -> Option<PointRef> {
         self.contacts
-            .get_or_init(|| contacts(self.constraints, &|i| self.is_active(i)))
+            .get_or_init(|| contacts(self.entities, self.constraints, &|i| self.is_active(i)))
             .get(index)
             .copied()
             .flatten()
@@ -81,8 +87,8 @@ impl<'a> SketchEquations<'a> {
 
 /// Per constraint, for a `Tangent` whose line has an end that another
 /// active constraint puts on the same circle — `PointOnCircle`, or a
-/// coincidence with an endpoint of the circle when it is an arc — that
-/// end; `None` for every other constraint.
+/// coincidence with a contact on the circle or with an endpoint of it when
+/// it is an arc — that end; `None` for every other constraint.
 ///
 /// That is the profile a sketcher draws a line tangent to an arc with: the
 /// line starts where the arc ends, and the two are tangent there. At the
@@ -95,14 +101,19 @@ impl<'a> SketchEquations<'a> {
 /// contact point known, the same tangency is a simple root of another
 /// equation: the line runs along the circle's tangent at that point (see
 /// [`tangent_at`]).
-fn contacts(constraints: &[Constraint], active: &dyn Fn(usize) -> bool) -> Vec<Option<PointRef>> {
+fn contacts(
+    entities: &[Entity],
+    constraints: &[Constraint],
+    active: &dyn Fn(usize) -> bool,
+) -> Vec<Option<PointRef>> {
     let line_end = |p: PointRef| match p {
         PointRef::LineStart(line) => Some((line, false)),
         PointRef::LineEnd(line) => Some((line, true)),
         _ => None,
     };
-    let arc_end = |p: PointRef| match p {
+    let of_circle = |p: PointRef| match p {
         PointRef::ArcStart(arc) | PointRef::ArcEnd(arc) => Some(arc),
+        PointRef::OnCurve(contact) => entities[contact].on,
         _ => None,
     };
     // (circle, line, whether it is the line's end) for every line end put
@@ -120,8 +131,8 @@ fn contacts(constraints: &[Constraint], active: &dyn Fn(usize) -> bool) -> Vec<O
             }
             Constraint::Coincident(a, b) => {
                 for (p, q) in [(a, b), (b, a)] {
-                    if let (Some((line, end)), Some(arc)) = (line_end(p), arc_end(q)) {
-                        on_circle.insert((arc, line, end));
+                    if let (Some((line, end)), Some(circle)) = (line_end(p), of_circle(q)) {
+                        on_circle.insert((circle, line, end));
                     }
                 }
             }
@@ -241,6 +252,11 @@ impl Equations for SketchEquations<'_> {
             );
             d.normalize_or_zero()
         };
+        let tangent = |point: PointRef| {
+            curve::tangent(point, params, self.entities)
+                .0
+                .normalize_or_zero()
+        };
         let start_of = |line: EntityId| {
             let e = &self.entities[line];
             DVec2::new(params[e.param(0)], params[e.param(1)])
@@ -304,6 +320,19 @@ impl Equations for SketchEquations<'_> {
             // which of the two quarter turns.
             Constraint::Parallel(a, b) => out.push(direction(a).dot(direction(b))),
             Constraint::Perpendicular(a, b) => out.push(direction(a).perp_dot(direction(b))),
+            // The same three between the tangents of two curves at a point.
+            Constraint::TangentAt { a, b } => {
+                let (a, b) = (tangent(a), tangent(b));
+                out.push(a.dot(b));
+            }
+            Constraint::NormalAt { a, b } => {
+                let (a, b) = (tangent(a), tangent(b));
+                out.push(a.perp_dot(b));
+            }
+            Constraint::AngleAt { a, b, angle_rad } => {
+                let (a, b) = (tangent(a), tangent(b));
+                out.push(angle_rad.cos() * a.dot(b) + angle_rad.sin() * a.perp_dot(b));
+            }
             // Which way round the line runs: a horizontal line is
             // horizontal pointing either way, and a rectangle held by
             // horizontal and vertical sides has a mirrored twin on the
@@ -353,6 +382,19 @@ impl Equations for SketchEquations<'_> {
         self.constraints[index].jacobian(params, self.entities, out);
     }
 
+    fn step_limits(&self) -> &[(usize, f64)] {
+        self.strides.get_or_init(|| {
+            let mut limits: Vec<(usize, f64)> = self
+                .entities
+                .iter()
+                .filter_map(|e| Some((e.param(0), curve::stride(&self.entities[e.on?]))))
+                .filter(|(_, stride)| stride.is_finite())
+                .collect();
+            limits.sort_unstable_by_key(|&(param, _)| param);
+            limits
+        })
+    }
+
     fn alias(&self, index: usize, row: usize) -> Option<system::Alias> {
         if self.is_active(index) {
             self.constraints[index].alias(row, self.entities)
@@ -364,7 +406,7 @@ impl Equations for SketchEquations<'_> {
     /// Every 2D equation is a length (the angular relations are scaled by
     /// the lengths of their lines). The size of a component is the larger
     /// side of the box around the entities its active constraints refer
-    /// to, circles and arcs taken whole.
+    /// to, circles and arcs taken whole and contacts with their curves.
     fn length_scale(&self, group: &[usize], params: &[f64]) -> Option<f64> {
         let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
         let mut add = |x: f64, y: f64, r: f64| {
@@ -378,7 +420,11 @@ impl Equations for SketchEquations<'_> {
                 continue;
             }
             for (id, _) in self.constraints[index].references() {
-                let e = &self.entities[id];
+                if let EntityKind::Contact = self.entities[id].kind {
+                    let (x, y) = PointRef::OnCurve(id).point_coords(params, self.entities);
+                    add(x, y, 0.0);
+                }
+                let e = &self.entities[self.entities[id].on.unwrap_or(id)];
                 let p = |k: usize| params[e.param(k)];
                 match e.kind {
                     EntityKind::Point => add(p(0), p(1), 0.0),
@@ -387,6 +433,7 @@ impl Equations for SketchEquations<'_> {
                         add(p(2), p(3), 0.0);
                     }
                     EntityKind::Circle | EntityKind::Arc => add(p(0), p(1), p(2).abs()),
+                    EntityKind::Contact => {}
                 }
             }
         }
