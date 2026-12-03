@@ -63,7 +63,7 @@ pub struct Addition {
 
 /// The cached row spaces of a system, component by component.
 pub(crate) struct RowSpaces<E, G> {
-    eqs: E,
+    pub(crate) eqs: E,
     params: Vec<f64>,
     fixed: Vec<bool>,
     gauge: G,
@@ -153,41 +153,15 @@ impl<E: Equations, G: Gauge> RowSpaces<E, G> {
 
     /// What adding constraint `candidate` of `with` — this system's
     /// equations with the candidate appended, over the same columns, with
-    /// the held columns `fixed_with` — would do.
+    /// the held columns `fixed_with` — would do. `rewrites` says that its
+    /// arrival changes the equations of constraints already there, which
+    /// the kept row spaces then do not describe: the exact test answers.
     pub(crate) fn would_add<W: Equations + ?Sized>(
         &self,
         with: &W,
         fixed_with: &[bool],
         candidate: usize,
-    ) -> Addition {
-        let k = with.equation_count(candidate);
-        if k == 0 {
-            return Addition {
-                verdict: Verdict::Independent,
-                removes: 0,
-            };
-        }
-        let listed = system::touched_params(with, &[candidate], &self.params);
-        let mut merged: Vec<usize> = listed
-            .iter()
-            .map(|&p| self.component_of[p])
-            .filter(|&c| c != usize::MAX)
-            .collect();
-        merged.sort_unstable();
-        merged.dedup();
-        self.fast(with, fixed_with, candidate, &merged, &listed)
-            .unwrap_or_else(|| self.exact(with, fixed_with, candidate, &merged))
-    }
-
-    /// [`RowSpaces::would_add`] by the exact test alone, for a candidate
-    /// whose arrival changes the equations of constraints already there
-    /// (a 2D tangency whose contact point the candidate puts on its
-    /// circle), which the kept row spaces do not describe.
-    pub(crate) fn would_add_exactly<W: Equations + ?Sized>(
-        &self,
-        with: &W,
-        fixed_with: &[bool],
-        candidate: usize,
+        rewrites: bool,
     ) -> Addition {
         if with.equation_count(candidate) == 0 {
             return Addition {
@@ -203,7 +177,12 @@ impl<E: Equations, G: Gauge> RowSpaces<E, G> {
             .collect();
         merged.sort_unstable();
         merged.dedup();
-        self.exact(with, fixed_with, candidate, &merged)
+        let fast = if rewrites {
+            None
+        } else {
+            self.fast(with, fixed_with, candidate, &merged, &listed)
+        };
+        fast.unwrap_or_else(|| self.exact(with, fixed_with, candidate, &merged))
     }
 
     /// The incremental test; `None` when it does not apply.

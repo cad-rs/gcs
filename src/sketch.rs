@@ -836,6 +836,7 @@ impl Sketch {
     /// [`Singular`](crate::ConstraintStatus::Singular), dependent only
     /// where the geometry stands.
     pub fn status(&self) -> crate::status::Status {
+        let eqs = self.equations();
         let witness = |candidates: &[usize], rank: usize| {
             let w = self.witness()?;
             // At a generic configuration no set of constraints has a lower
@@ -853,7 +854,7 @@ impl Sketch {
             ))
         };
         let movable = crate::status::movable_entities(
-            &self.equations(),
+            &eqs,
             &self.params,
             &self.fixed,
             &NoGauge,
@@ -862,17 +863,9 @@ impl Sketch {
         );
         let movable_entity = |e: usize| movable[e];
         let removed = |e: usize| self.is_entity_removed(e);
-        let of_constraint = |c: usize| {
-            self.constraints[c]
-                .references()
-                .into_iter()
-                // A constraint on a contact is one on its curve as well.
-                .flat_map(|(e, _)| [Some(e), self.entities[e].on])
-                .flatten()
-                .collect()
-        };
+        let of_constraint = |c: usize| eqs.acts_on(c).collect();
         crate::status::status_of(
-            &self.equations(),
+            &eqs,
             &self.params,
             &self.fixed,
             &NoGauge,
@@ -1067,9 +1060,9 @@ impl Sketch {
             if self.entities[e].kind != EntityKind::Contact {
                 continue;
             }
-            let (along, _) = curve::tangent(PointRef::OnCurve(e), &self.params, &self.entities);
+            let at = curve::jet_at(PointRef::OnCurve(e), &self.params, &self.entities);
             let slide = crate::freedom::Motion2::Translate {
-                direction: along.normalize_or_zero(),
+                direction: at.d1.normalize_or_zero(),
             };
             for motions in [&mut freedom.motions, &mut freedom.own] {
                 if !motions.is_empty() {
@@ -1260,10 +1253,7 @@ impl Sketch {
         let mut pulled: Vec<usize> = Vec::with_capacity(handles.len() * 2);
         for handle in handles {
             debug_assert!(
-                !matches!(
-                    handle,
-                    PointRef::ArcStart(_) | PointRef::ArcEnd(_) | PointRef::OnCurve(_)
-                ),
+                handle.stored(&self.entities).is_some(),
                 "an arc endpoint or a contact is derived, not stored: drag a point coincident with it"
             );
             let (x, y) = handle.param_indices(&self.entities);
@@ -1448,18 +1438,11 @@ impl WhatIf<'_> {
         let mut constraints = sk.constraints.clone();
         constraints.push(constraint.clone());
         let with = SketchEquations::with_states(&sk.entities, &constraints, &sk.states);
-        // A candidate that puts the contact point of a tangency on its
-        // circle changes that tangency's equation (see
-        // `solver::contacts`): the rows kept for the sketch as it stands
-        // no longer describe it, and only the exact test can answer.
-        let base = sk.equations();
-        if (0..sk.constraints.len()).any(|i| base.contact(i) != with.contact(i)) {
-            return self
-                .spaces
-                .would_add_exactly(&with, &sk.fixed, sk.constraints.len());
-        }
-        self.spaces
-            .would_add(&with, &sk.fixed, sk.constraints.len())
+        // A candidate that puts an end of a tangency's line on its circle
+        // changes that tangency's equation (see `SketchEquations::contact`).
+        let candidate = sk.constraints.len();
+        let rewrites = (0..candidate).any(|i| self.spaces.eqs.contact(i) != with.contact(i));
+        self.spaces.would_add(&with, &sk.fixed, candidate, rewrites)
     }
 }
 
@@ -1558,24 +1541,18 @@ impl Sketch {
                 EntityKind::Contact => vec![PointRef::OnCurve(e)],
             }
         };
-        // The stored coordinates of a point (an arc's ends and a contact are
-        // derived).
-        let stored = |p: PointRef| -> Option<[usize; 2]> {
-            let (e, k) = match p {
-                PointRef::Point(e) | PointRef::LineStart(e) | PointRef::Center(e) => (e, 0),
-                PointRef::LineEnd(e) => (e, 2),
-                PointRef::ArcStart(_) | PointRef::ArcEnd(_) | PointRef::OnCurve(_) => return None,
-            };
-            let start = self.entities[e].param_start;
-            Some([start + k, start + k + 1])
-        };
         let held = |p: PointRef, space: &crate::autodim::NullBasis| {
-            stored(p).is_some_and(|[x, y]| !space.moves(x) && !space.moves(y))
+            p.stored(&self.entities)
+                .is_some_and(|(x, y)| !space.moves(x) && !space.moves(y))
         };
         let all: Vec<PointRef> = live.iter().flat_map(|&e| points_of(e)).collect();
         let Some(datum) = datum
             .or_else(|| all.iter().copied().find(|&p| held(p, &space)))
-            .or_else(|| all.iter().copied().find(|&p| stored(p).is_some()))
+            .or_else(|| {
+                all.iter()
+                    .copied()
+                    .find(|&p| p.stored(&self.entities).is_some())
+            })
         else {
             return out;
         };

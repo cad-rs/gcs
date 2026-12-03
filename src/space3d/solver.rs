@@ -28,18 +28,14 @@ pub(crate) struct SpaceEquations<'a> {
     pub(crate) entities: &'a [SpaceEntity],
     constraints: &'a [SpaceConstraint],
     /// The state of each constraint slot; a slot beyond the end of this
-    /// list, or no list at all, counts as active.
-    states: Option<&'a [ConstraintState]>,
+    /// list counts as active.
+    states: &'a [ConstraintState],
 }
 
 impl<'a> SpaceEquations<'a> {
     /// Every constraint in the list is enforced.
     pub(crate) fn new(entities: &'a [SpaceEntity], constraints: &'a [SpaceConstraint]) -> Self {
-        Self {
-            entities,
-            constraints,
-            states: None,
-        }
+        Self::with_states(entities, constraints, &[])
     }
 
     /// Only the constraints whose slot is [`ConstraintState::Active`] are
@@ -53,13 +49,13 @@ impl<'a> SpaceEquations<'a> {
         Self {
             entities,
             constraints,
-            states: Some(states),
+            states,
         }
     }
 
     fn is_active(&self, index: usize) -> bool {
         self.states
-            .and_then(|states| states.get(index))
+            .get(index)
             .is_none_or(|state| *state == ConstraintState::Active)
     }
 }

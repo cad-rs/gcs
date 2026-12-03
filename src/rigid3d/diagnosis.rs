@@ -322,8 +322,12 @@ impl AssemblyWhatIf<'_> {
     pub fn would_add(&self, constraint: &crate::rigid3d::Constraint) -> crate::whatif::Addition {
         let mut with = self.system.clone();
         let slot = with.add_constraint(*constraint);
-        self.spaces
-            .would_add(&RigidEquations::new(&with), &with.held_columns(), slot)
+        self.spaces.would_add(
+            &RigidEquations::new(&with),
+            &with.held_columns(),
+            slot,
+            false,
+        )
     }
 }
 

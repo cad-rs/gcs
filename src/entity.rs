@@ -17,6 +17,8 @@
 //! an arc. A [`Contact`](EntityKind::Contact) is a point that lives on one
 //! of them: it stores its `t` and nothing else.
 
+use crate::curve;
+
 /// Index into the entity list of a [`crate::Sketch`].
 pub type EntityId = usize;
 
@@ -132,44 +134,36 @@ impl PointRef {
         }
     }
 
+    /// Where the coordinates of this point are stored, as absolute indices
+    /// into the sketch parameter vector; `None` for a point that is derived
+    /// from others: an endpoint of an arc, a contact.
+    pub(crate) fn stored(&self, entities: &[Entity]) -> Option<(usize, usize)> {
+        let (id, first) = match *self {
+            PointRef::Point(id) | PointRef::LineStart(id) | PointRef::Center(id) => (id, 0),
+            PointRef::LineEnd(id) => (id, 2),
+            PointRef::ArcStart(_) | PointRef::ArcEnd(_) | PointRef::OnCurve(_) => return None,
+        };
+        let e = &entities[id];
+        Some((e.param(first), e.param(first + 1)))
+    }
+
     /// Return the (x_param_idx, y_param_idx) absolute indices into the sketch
     /// parameter vector. For derived points, which have none — arc endpoints
     /// and contacts — returns those of the curve's first stored point (the
     /// center, a line's start) as a fallback; use `point_coords()` for the
     /// actual coordinates.
     pub fn param_indices(&self, entities: &[Entity]) -> (usize, usize) {
-        match *self {
-            PointRef::Point(id) => {
-                let e = &entities[id];
-                (e.param(0), e.param(1))
-            }
-            PointRef::LineStart(id) => {
-                let e = &entities[id];
-                (e.param(0), e.param(1))
-            }
-            PointRef::LineEnd(id) => {
-                let e = &entities[id];
-                (e.param(2), e.param(3))
-            }
-            PointRef::Center(id) => {
-                let e = &entities[id];
-                (e.param(0), e.param(1))
-            }
-            PointRef::ArcStart(id) | PointRef::ArcEnd(id) => {
-                let e = &entities[id];
-                (e.param(0), e.param(1))
-            }
-            PointRef::OnCurve(id) => match entities[id].on {
-                Some(curve) => {
-                    let e = &entities[curve];
-                    (e.param(0), e.param(1))
+        self.stored(entities).unwrap_or_else(|| {
+            let id = self.entity();
+            match (entities[id].kind, entities[id].on) {
+                // On no curve: all it has is its `t`.
+                (EntityKind::Contact, None) => (entities[id].param(0), entities[id].param(0)),
+                (_, on) => {
+                    let curve = &entities[on.unwrap_or(id)];
+                    (curve.param(0), curve.param(1))
                 }
-                None => {
-                    let t = entities[id].param(0);
-                    (t, t)
-                }
-            },
-        }
+            }
+        })
     }
 
     /// Compute the actual (x, y) coordinates of this point reference.
@@ -178,40 +172,9 @@ impl PointRef {
     /// computes center + radius * (cos(angle), sin(angle)), and for a contact
     /// the point of its curve at its `t`.
     pub fn point_coords(&self, params: &[f64], entities: &[Entity]) -> (f64, f64) {
-        match *self {
-            PointRef::Point(id) => {
-                let e = &entities[id];
-                (params[e.param(0)], params[e.param(1)])
-            }
-            PointRef::LineStart(id) => {
-                let e = &entities[id];
-                (params[e.param(0)], params[e.param(1)])
-            }
-            PointRef::LineEnd(id) => {
-                let e = &entities[id];
-                (params[e.param(2)], params[e.param(3)])
-            }
-            PointRef::Center(id) => {
-                let e = &entities[id];
-                (params[e.param(0)], params[e.param(1)])
-            }
-            PointRef::ArcStart(id) => {
-                let e = &entities[id];
-                let cx = params[e.param(0)];
-                let cy = params[e.param(1)];
-                let r = params[e.param(2)];
-                let angle = params[e.param(3)];
-                (cx + r * angle.cos(), cy + r * angle.sin())
-            }
-            PointRef::ArcEnd(id) => {
-                let e = &entities[id];
-                let cx = params[e.param(0)];
-                let cy = params[e.param(1)];
-                let r = params[e.param(2)];
-                let angle = params[e.param(4)];
-                (cx + r * angle.cos(), cy + r * angle.sin())
-            }
-            PointRef::OnCurve(_) => crate::curve::position(*self, params, entities).0.into(),
+        match self.stored(entities) {
+            Some((x, y)) => (params[x], params[y]),
+            None => curve::jet_at(*self, params, entities).point.into(),
         }
     }
 }

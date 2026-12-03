@@ -447,8 +447,13 @@ impl Constraint {
                 out[0] = num / len - r;
             }
 
-            // ── CircleCircleTangent ───────────────────────────────────────────
-            Constraint::CircleCircleTangent { c1, c2, external } => {
+            // ── CircleCircleTangent / ArcArcTangent ───────────────────────────
+            Constraint::CircleCircleTangent { c1, c2, external }
+            | Constraint::ArcArcTangent {
+                a1: c1,
+                a2: c2,
+                external,
+            } => {
                 let e1 = &entities[*c1];
                 let e2 = &entities[*c2];
                 let cx1 = params[e1.param(0)];
@@ -465,26 +470,6 @@ impl Constraint {
                     out[0] = dist - (r1 + r2);
                 } else {
                     // Internal tangency: dist = |r1 - r2|
-                    out[0] = dist - (r1 - r2).abs();
-                }
-            }
-
-            // ── ArcArcTangent ─────────────────────────────────────────────────
-            Constraint::ArcArcTangent { a1, a2, external } => {
-                let e1 = &entities[*a1];
-                let e2 = &entities[*a2];
-                let cx1 = params[e1.param(0)];
-                let cy1 = params[e1.param(1)];
-                let r1 = params[e1.param(2)];
-                let cx2 = params[e2.param(0)];
-                let cy2 = params[e2.param(1)];
-                let r2 = params[e2.param(2)];
-                let dx = cx2 - cx1;
-                let dy = cy2 - cy1;
-                let dist = (dx * dx + dy * dy).sqrt();
-                if *external {
-                    out[0] = dist - (r1 + r2);
-                } else {
                     out[0] = dist - (r1 - r2).abs();
                 }
             }
@@ -550,8 +535,8 @@ impl Constraint {
             | Constraint::NormalAt { a, b }
             | Constraint::AngleAt { a, b, .. } => {
                 let (s, k) = self.angular_form();
-                let (a, _) = curve::tangent(*a, params, entities);
-                let (b, _) = curve::tangent(*b, params, entities);
+                let a = curve::jet_at(*a, params, entities).d1;
+                let b = curve::jet_at(*b, params, entities).d1;
                 out[0] = curve::angular(a, b, s, k).0;
             }
         }
@@ -601,9 +586,8 @@ impl Constraint {
                 let dx = x1 - x2;
                 let dy = y1 - y2;
                 // Guarded: at a coincident pair the residual's |·| kink makes
-                // the derivative undefined; a zero gradient (absorbed by the
-                // Tikhonov minimum-norm step) beats NaN poisoning the whole
-                // normal-equation system.
+                // the derivative undefined; a zero gradient beats NaN
+                // poisoning the whole system.
                 let l = (dx * dx + dy * dy).sqrt().max(SOLVER_NORM_TOL);
                 let deps1 = point_param_deps(p1, params, entities);
                 let deps2 = point_param_deps(p2, params, entities);
@@ -632,7 +616,7 @@ impl Constraint {
                 let e = &entities[*line];
                 let (p0, p1, p2, p3) = (e.param(0), e.param(1), e.param(2), e.param(3));
                 // Each end moves the length along the line. A line of zero
-                // length has no direction and so no gradient (it was 0/0).
+                // length has no direction and so no gradient.
                 let u = line_direction(params, e);
                 row!(out[0], p0 => -u.x, p1 => -u.y, p2 => u.x, p3 => u.y);
             }
@@ -697,11 +681,7 @@ impl Constraint {
                 let e2 = &entities[*c2];
                 row!(out[0], e1.param(2) => 1.0, e2.param(2) => -1.0);
             }
-            Constraint::Radius { circle, .. } => {
-                let e = &entities[*circle];
-                row!(out[0], e.param(2) => 1.0);
-            }
-            Constraint::Diameter { circle, .. } => {
+            Constraint::Radius { circle, .. } | Constraint::Diameter { circle, .. } => {
                 let e = &entities[*circle];
                 row!(out[0], e.param(2) => 1.0);
             }
@@ -769,35 +749,30 @@ impl Constraint {
             }
 
             // ── CircleCircleTangent / ArcArcTangent ───────────────────────────
-            Constraint::CircleCircleTangent { .. } | Constraint::ArcArcTangent { .. } => {
-                let (e1, e2, external) = match self {
-                    Constraint::CircleCircleTangent { c1, c2, external } => {
-                        (&entities[*c1], &entities[*c2], *external)
-                    }
-                    Constraint::ArcArcTangent { a1, a2, external } => {
-                        (&entities[*a1], &entities[*a2], *external)
-                    }
-                    _ => unreachable!(),
-                };
+            Constraint::CircleCircleTangent { c1, c2, external }
+            | Constraint::ArcArcTangent {
+                a1: c1,
+                a2: c2,
+                external,
+            } => {
+                let (e1, e2) = (&entities[*c1], &entities[*c2]);
                 let (cx1, cy1, r1i) = (e1.param(0), e1.param(1), e1.param(2));
                 let (cx2, cy2, r2i) = (e2.param(0), e2.param(1), e2.param(2));
                 let dx = params[cx2] - params[cx1];
                 let dy = params[cy2] - params[cy1];
                 let d = (dx * dx + dy * dy).sqrt().max(SOLVER_NORM_TOL);
-                let mut row = Vec::with_capacity(6);
-                row.push((cx1, -dx / d));
-                row.push((cy1, -dy / d));
-                row.push((cx2, dx / d));
-                row.push((cy2, dy / d));
-                if external {
-                    row.push((r1i, -1.0));
-                    row.push((r2i, -1.0));
+                // ∂/∂r₁ and ∂/∂r₂ of −(r₁ + r₂), of −|r₁ − r₂|.
+                let (by_r1, by_r2) = if *external {
+                    (-1.0, -1.0)
                 } else {
                     let s = (params[r1i] - params[r2i]).signum();
-                    row.push((r1i, -s));
-                    row.push((r2i, s));
-                }
-                out[0] = row;
+                    (-s, s)
+                };
+                row!(out[0],
+                    cx1 => -dx / d, cy1 => -dy / d,
+                    cx2 => dx / d, cy2 => dy / d,
+                    r1i => by_r1, r2i => by_r2,
+                );
             }
 
             // ── Symmetric ─────────────────────────────────────────────────────
@@ -877,11 +852,13 @@ impl Constraint {
             | Constraint::NormalAt { a, b }
             | Constraint::AngleAt { a, b, .. } => {
                 let (s, k) = self.angular_form();
-                let (a, of_a) = curve::tangent(*a, params, entities);
-                let (b, of_b) = curve::tangent(*b, params, entities);
+                let deps_a = tangent_param_deps(a, params, entities);
+                let deps_b = tangent_param_deps(b, params, entities);
+                let a = curve::jet_at(*a, params, entities).d1;
+                let b = curve::jet_at(*b, params, entities).d1;
                 let (_, by_a, by_b) = curve::angular(a, b, s, k);
-                accumulate_point_jacobian(&mut out[0], by_a.x, by_a.y, &of_a);
-                accumulate_point_jacobian(&mut out[0], by_b.x, by_b.y, &of_b);
+                accumulate_point_jacobian(&mut out[0], by_a.x, by_a.y, &deps_a);
+                accumulate_point_jacobian(&mut out[0], by_b.x, by_b.y, &deps_b);
             }
         }
     }
@@ -906,67 +883,35 @@ impl From<EntityId> for PointRef {
     }
 }
 
-/// Compute parameter dependencies of a point reference for Jacobian computation.
-/// Returns a list of (param_idx, dpx/dparam, dpy/dparam) tuples.
-///
-/// For stored points (Point, LineStart, LineEnd, Center), the dependencies are
-/// trivial: [(x_idx, 1, 0), (y_idx, 0, 1)].
-///
-/// For derived points (ArcStart, ArcEnd), the dependencies include the chain
-/// rule through center, radius, and angle:
-///   x = cx + r*cos(angle), y = cy + r*sin(angle)
-///   dx/dcx = 1, dx/dcy = 0, dx/dr = cos(angle), dx/dangle = -r*sin(angle)
-///   dy/dcx = 0, dy/dcy = 1, dy/dr = sin(angle), dy/dangle = r*cos(angle)
+/// The parameters a point depends on, each with how the point moves with
+/// it: `(param_idx, dpx/dparam, dpy/dparam)`. For a stored point they are
+/// its own two coordinates; a derived one (an arc's endpoint, a contact)
+/// moves with its curve and along it.
 fn point_param_deps(
     pref: &PointRef,
     params: &[f64],
     entities: &[Entity],
 ) -> Vec<(usize, f64, f64)> {
-    match *pref {
-        PointRef::Point(id) => {
-            let e = &entities[id];
-            vec![(e.param(0), 1.0, 0.0), (e.param(1), 0.0, 1.0)]
-        }
-        PointRef::LineStart(id) => {
-            let e = &entities[id];
-            vec![(e.param(0), 1.0, 0.0), (e.param(1), 0.0, 1.0)]
-        }
-        PointRef::LineEnd(id) => {
-            let e = &entities[id];
-            vec![(e.param(2), 1.0, 0.0), (e.param(3), 0.0, 1.0)]
-        }
-        PointRef::Center(id) => {
-            let e = &entities[id];
-            vec![(e.param(0), 1.0, 0.0), (e.param(1), 0.0, 1.0)]
-        }
-        PointRef::ArcStart(id) => {
-            let e = &entities[id];
-            let r = params[e.param(2)];
-            let angle = params[e.param(3)];
-            let cos_a = angle.cos();
-            let sin_a = angle.sin();
-            vec![
-                (e.param(0), 1.0, 0.0),
-                (e.param(1), 0.0, 1.0),
-                (e.param(2), cos_a, sin_a),
-                (e.param(3), -r * sin_a, r * cos_a),
-            ]
-        }
-        PointRef::ArcEnd(id) => {
-            let e = &entities[id];
-            let r = params[e.param(2)];
-            let angle = params[e.param(4)];
-            let cos_a = angle.cos();
-            let sin_a = angle.sin();
-            vec![
-                (e.param(0), 1.0, 0.0),
-                (e.param(1), 0.0, 1.0),
-                (e.param(2), cos_a, sin_a),
-                (e.param(4), -r * sin_a, r * cos_a),
-            ]
-        }
-        PointRef::OnCurve(_) => curve::position(*pref, params, entities).1,
+    match pref.stored(entities) {
+        Some((x, y)) => vec![(x, 1.0, 0.0), (y, 0.0, 1.0)],
+        None => curve::partials_at(*pref, params, entities)
+            .into_iter()
+            .map(|d| (d.param, d.point.x, d.point.y))
+            .collect(),
     }
+}
+
+/// The parameters the tangent of a point's curve depends on there, as
+/// [`point_param_deps`].
+fn tangent_param_deps(
+    pref: &PointRef,
+    params: &[f64],
+    entities: &[Entity],
+) -> Vec<(usize, f64, f64)> {
+    curve::partials_at(*pref, params, entities)
+        .into_iter()
+        .map(|d| (d.param, d.d1.x, d.d1.y))
+        .collect()
 }
 
 /// The direction of a Line entity: its unit vector, its length and the
@@ -1084,16 +1029,9 @@ impl Constraint {
     /// points (not the derived ends of an arc or a contact), horizontal and
     /// vertical lines, equal radii, concentric circles, a radius or a diameter.
     pub(crate) fn alias(&self, row: usize, entities: &[Entity]) -> Option<Alias> {
-        let stored = |p: &PointRef| match p {
-            PointRef::ArcStart(_) | PointRef::ArcEnd(_) | PointRef::OnCurve(_) => None,
-            PointRef::Point(_)
-            | PointRef::LineStart(_)
-            | PointRef::LineEnd(_)
-            | PointRef::Center(_) => {
-                let (x, y) = p.param_indices(entities);
-                Some(if row == 0 { x } else { y })
-            }
-        };
+        let x = |p: &PointRef| Some(p.stored(entities)?.0);
+        let y = |p: &PointRef| Some(p.stored(entities)?.1);
+        let coordinate = |p: &PointRef| if row == 0 { x(p) } else { y(p) };
         let offset = |param: usize, base: usize, offset: f64| {
             Some(Alias::Offset {
                 param,
@@ -1103,19 +1041,13 @@ impl Constraint {
         };
         let p = |id: &EntityId, k: usize| entities[*id].param(k);
         match self {
-            Constraint::Coincident(p1, p2) => offset(stored(p1)?, stored(p2)?, 0.0),
+            Constraint::Coincident(p1, p2) => offset(coordinate(p1)?, coordinate(p2)?, 0.0),
             Constraint::Fixed { point, x, y } => Some(Alias::Value {
-                param: stored(point)?,
+                param: coordinate(point)?,
                 value: if row == 0 { *x } else { *y },
             }),
-            // One equation each: on the x, resp. the y coordinates.
-            Constraint::DistanceX { p1, p2, distance } => {
-                offset(stored(p1)?, stored(p2)?, *distance)
-            }
-            Constraint::DistanceY { p1, p2, distance } => {
-                let y = |q: &PointRef| stored(q).map(|_| q.param_indices(entities).1);
-                offset(y(p1)?, y(p2)?, *distance)
-            }
+            Constraint::DistanceX { p1, p2, distance } => offset(x(p1)?, x(p2)?, *distance),
+            Constraint::DistanceY { p1, p2, distance } => offset(y(p1)?, y(p2)?, *distance),
             Constraint::Horizontal(l) => offset(p(l, 1), p(l, 3), 0.0),
             Constraint::Vertical(l) => offset(p(l, 0), p(l, 2), 0.0),
             Constraint::EqualRadius(c1, c2) => offset(p(c1, 2), p(c2, 2), 0.0),
@@ -1139,23 +1071,24 @@ impl Constraint {
     pub fn references(&self) -> Vec<(EntityId, &'static [EntityKind])> {
         let point = |p: &PointRef| (p.entity(), p.expected_kinds());
         match self {
-            Constraint::Coincident(p1, p2) => vec![point(p1), point(p2)],
             Constraint::Fixed { point: p, .. } => vec![point(p)],
-            Constraint::PointDistance { p1, p2, .. }
+            Constraint::Coincident(p1, p2)
+            | Constraint::PointDistance { p1, p2, .. }
             | Constraint::DistanceX { p1, p2, .. }
             | Constraint::DistanceY { p1, p2, .. } => vec![point(p1), point(p2)],
-            Constraint::LineLength { line, .. } => vec![(*line, LINE)],
-            Constraint::Horizontal(line) | Constraint::Vertical(line) => vec![(*line, LINE)],
+            Constraint::LineLength { line, .. }
+            | Constraint::Horizontal(line)
+            | Constraint::Vertical(line) => vec![(*line, LINE)],
             Constraint::Parallel(l1, l2)
             | Constraint::Perpendicular(l1, l2)
             | Constraint::EqualLength(l1, l2)
             | Constraint::Angle { l1, l2, .. } => vec![(*l1, LINE), (*l2, LINE)],
             Constraint::EqualRadius(c1, c2)
             | Constraint::Concentric(c1, c2)
-            | Constraint::CircleCircleTangent { c1, c2, .. } => {
+            | Constraint::CircleCircleTangent { c1, c2, .. }
+            | Constraint::ArcArcTangent { a1: c1, a2: c2, .. } => {
                 vec![(*c1, CIRCULAR), (*c2, CIRCULAR)]
             }
-            Constraint::ArcArcTangent { a1, a2, .. } => vec![(*a1, CIRCULAR), (*a2, CIRCULAR)],
             Constraint::PointOnCircle { point: p, circle } => {
                 vec![point(p), (*circle, CIRCULAR)]
             }
@@ -1264,8 +1197,8 @@ impl Constraint {
                 Some((dx1 * dy2 - dy1 * dx2).atan2(dx1 * dx2 + dy1 * dy2))
             }
             Constraint::AngleAt { a, b, .. } => {
-                let (a, _) = curve::tangent(*a, params, entities);
-                let (b, _) = curve::tangent(*b, params, entities);
+                let a = curve::jet_at(*a, params, entities).d1;
+                let b = curve::jet_at(*b, params, entities).d1;
                 Some(a.perp_dot(b).atan2(a.dot(b)))
             }
             Constraint::Radius { circle, .. } => Some(params[entities[*circle].param(2)]),

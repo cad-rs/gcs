@@ -25,13 +25,13 @@ use std::f64::consts::TAU;
 
 use glam::DVec2;
 
-use crate::entity::{Entity, EntityId, EntityKind, PointRef};
+use crate::entity::{Entity, EntityKind, PointRef};
 
 /// The kinds of entity that are curves.
 pub(crate) const CURVES: &[EntityKind] = &[EntityKind::Line, EntityKind::Circle, EntityKind::Arc];
 
 /// A curve at one value of its parameter.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Jet {
     /// `C(t)`.
     pub(crate) point: DVec2,
@@ -41,8 +41,7 @@ pub(crate) struct Jet {
     pub(crate) d2: DVec2,
 }
 
-/// How `C(t)` and `C'(t)` move with one stored parameter of the curve, `t`
-/// held.
+/// How `C(t)` and `C'(t)` move with one stored parameter.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Partial {
     /// Index into the sketch's parameter vector.
@@ -74,11 +73,7 @@ pub(crate) fn jet(e: &Entity, params: &[f64], t: f64) -> Jet {
                 d2: -out,
             }
         }
-        EntityKind::Point | EntityKind::Contact => Jet {
-            point: DVec2::ZERO,
-            d1: DVec2::ZERO,
-            d2: DVec2::ZERO,
-        },
+        EntityKind::Point | EntityKind::Contact => Jet::default(),
     }
 }
 
@@ -175,83 +170,50 @@ pub(crate) fn contains(e: &Entity, params: &[f64], t: f64) -> bool {
     }
 }
 
-/// Where a point reference is on the curve it belongs to.
-#[derive(Debug, Clone, Copy)]
-pub(crate) enum At {
-    /// At a parameter value that nothing changes: a line's ends.
-    Value(f64),
-    /// At the value of a stored parameter: an arc's angle, a contact.
-    Param(usize),
-}
-
-/// The curve `point` is a point of by its own nature, and where on it: the
-/// ends of a line and of an arc, and a contact. `None` for a point entity
-/// and for a centre, which are on no curve, and for a contact that has
-/// lost its curve.
-pub(crate) fn place(point: PointRef, entities: &[Entity]) -> Option<(EntityId, At)> {
-    match point {
-        PointRef::LineStart(line) => Some((line, At::Value(0.0))),
-        PointRef::LineEnd(line) => Some((line, At::Value(1.0))),
-        PointRef::ArcStart(arc) => Some((arc, At::Param(entities[arc].param(3)))),
-        PointRef::ArcEnd(arc) => Some((arc, At::Param(entities[arc].param(4)))),
-        PointRef::OnCurve(contact) => {
-            let e = &entities[contact];
-            Some((e.on?, At::Param(e.param(0))))
-        }
-        PointRef::Point(_) | PointRef::Center(_) => None,
-    }
-}
-
-/// `t` at `at`, and the parameter it is stored in, if any.
-fn value_of(at: At, params: &[f64]) -> (f64, Option<usize>) {
-    match at {
-        At::Value(t) => (t, None),
-        At::Param(i) => (params[i], Some(i)),
-    }
-}
-
-/// The position of `point` by way of its curve: the coordinates and, per
-/// parameter they depend on, `(parameter, ∂x, ∂y)`.
-pub(crate) fn position(
+/// The curve `point` is a point of by its own nature, the `t` it is at and
+/// the parameter that `t` is stored in, if it is: the ends of a line (which
+/// nothing moves along it) and of an arc, and a contact. `None` for a point
+/// entity and for a centre, which are on no curve, and for a contact that
+/// has lost its curve.
+fn place<'a>(
     point: PointRef,
     params: &[f64],
-    entities: &[Entity],
-) -> (DVec2, Vec<(usize, f64, f64)>) {
-    let Some((curve, at)) = place(point, entities) else {
-        return (DVec2::ZERO, Vec::new());
+    entities: &'a [Entity],
+) -> Option<(&'a Entity, f64, Option<usize>)> {
+    let (curve, at) = match point {
+        PointRef::LineStart(line) => return Some((&entities[line], 0.0, None)),
+        PointRef::LineEnd(line) => return Some((&entities[line], 1.0, None)),
+        PointRef::ArcStart(arc) => (arc, entities[arc].param(3)),
+        PointRef::ArcEnd(arc) => (arc, entities[arc].param(4)),
+        PointRef::OnCurve(contact) => (entities[contact].on?, entities[contact].param(0)),
+        PointRef::Point(_) | PointRef::Center(_) => return None,
     };
-    let (t, stored) = value_of(at, params);
-    let e = &entities[curve];
-    let here = jet(e, params, t);
-    let mut deps: Vec<(usize, f64, f64)> = partials(e, t)
-        .into_iter()
-        .map(|d| (d.param, d.point.x, d.point.y))
-        .collect();
-    deps.extend(stored.map(|i| (i, here.d1.x, here.d1.y)));
-    (here.point, deps)
+    Some((&entities[curve], params[at], Some(at)))
 }
 
-/// The tangent `C'` of `point`'s curve at `point` — not a unit vector: as
-/// long as the curve is fast, a line's length, a circle's radius — and
-/// its derivatives as in [`position`]. Zero, with none, for a point that
-/// is on no curve.
-pub(crate) fn tangent(
-    point: PointRef,
-    params: &[f64],
-    entities: &[Entity],
-) -> (DVec2, Vec<(usize, f64, f64)>) {
-    let Some((curve, at)) = place(point, entities) else {
-        return (DVec2::ZERO, Vec::new());
+/// The curve of `point` at that point. Its tangent `C'` is not a unit
+/// vector: it is as long as the curve is fast, a line's length, a circle's
+/// radius. All zero for a point that is on no curve.
+pub(crate) fn jet_at(point: PointRef, params: &[f64], entities: &[Entity]) -> Jet {
+    place(point, params, entities).map_or(Jet::default(), |(curve, t, _)| jet(curve, params, t))
+}
+
+/// How [`jet_at`] moves with every stored parameter it depends on: those of
+/// the curve, then the one that says where on it the point is.
+pub(crate) fn partials_at(point: PointRef, params: &[f64], entities: &[Entity]) -> Vec<Partial> {
+    let Some((curve, t, stored)) = place(point, params, entities) else {
+        return Vec::new();
     };
-    let (t, stored) = value_of(at, params);
-    let e = &entities[curve];
-    let here = jet(e, params, t);
-    let mut deps: Vec<(usize, f64, f64)> = partials(e, t)
-        .into_iter()
-        .map(|d| (d.param, d.d1.x, d.d1.y))
-        .collect();
-    deps.extend(stored.map(|i| (i, here.d2.x, here.d2.y)));
-    (here.d1, deps)
+    let mut partials = partials(curve, t);
+    if let Some(param) = stored {
+        let Jet { d1, d2, .. } = jet(curve, params, t);
+        partials.push(Partial {
+            param,
+            point: d1,
+            d1: d2,
+        });
+    }
+    partials
 }
 
 /// An angular relation between two tangents, `√(|a|·|b|)·c`, with
