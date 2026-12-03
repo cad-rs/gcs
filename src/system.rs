@@ -125,7 +125,10 @@ pub(crate) trait Equations: SharedAcrossThreads {
     /// rather than to an absolute number that would let its equations stop
     /// far short of holding relative to it. `None` (the default) keeps the
     /// tolerance absolute.
-    fn length_scale(&self, _group: &[usize], _params: &[f64]) -> Option<f64> {
+    ///
+    /// `enough` is as large a size as the caller tells apart: one that is at
+    /// least that may be given before it has been worked out in full.
+    fn length_scale(&self, _group: &[usize], _params: &[f64], _enough: f64) -> Option<f64> {
         None
     }
 
@@ -1249,8 +1252,8 @@ fn solve_small_block<E: Equations + ?Sized>(
         let mut taken = None;
         let mut scale = numerics::within_limits(&step[..n], &limits);
         for _ in 0..if converged { 1 } else { 20 } {
-            let trial: Vec<f64> = step[..n].iter().map(|h| h * scale).collect();
-            space.apply(params, &saved, &trial);
+            let trial = step.map(|h| h * scale);
+            space.apply(params, &saved, &trial[..n]);
             let mut f_new = [0.0_f64; SMALL_BLOCK];
             let r_new = eval(params, &mut f_new);
             if r_new < residual {
@@ -1356,7 +1359,7 @@ fn solve_one<E: Equations + ?Sized>(
     options: &CoreOptions,
 ) -> Solved {
     let mut scratch: Vec<SparseRow> = Vec::new();
-    let unit = equation_unit(eqs.length_scale(group, params));
+    let unit = equation_unit(eqs, group, params);
     // The component's plan, or one made for this solve alone.
     let own = OnceLock::new();
     let slot = plans.and_then(|plans| plans.slot(group)).unwrap_or(&own);
@@ -1513,14 +1516,18 @@ fn newton_over<E: Equations + ?Sized>(
     )
 }
 
-/// The unit a component's equations are measured in, from its
-/// [`Equations::length_scale`]: that size when it is below one, and one
+/// The unit the equations of the component `group` are measured in: its
+/// [`Equations::length_scale`] when that is below one, and one
 /// otherwise — a model larger than a unit keeps the absolute tolerance,
 /// which the precision of its numbers already bounds (see
 /// [`numerics::PRECISION_ULPS`]). A size of zero (every point in one
 /// place) or none at all gives one too.
-pub(crate) fn equation_unit(length_scale: Option<f64>) -> f64 {
-    match length_scale {
+pub(crate) fn equation_unit<E: Equations + ?Sized>(
+    eqs: &E,
+    group: &[usize],
+    params: &[f64],
+) -> f64 {
+    match eqs.length_scale(group, params, 1.0) {
         Some(size) if size > 0.0 && size < 1.0 => size,
         _ => 1.0,
     }
@@ -1785,7 +1792,7 @@ impl Component {
             owner,
             rows,
             f,
-            unit: equation_unit(eqs.length_scale(group, params)),
+            unit: equation_unit(eqs, group, params),
             factor,
             pivots,
             rank,

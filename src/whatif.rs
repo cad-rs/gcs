@@ -287,7 +287,7 @@ impl<E: Equations, G: Gauge> RowSpaces<E, G> {
             .flat_map(|&c| self.components[c].iter().copied())
             .collect();
         group.push(candidate);
-        let unit = system::equation_unit(with.length_scale(&group, &self.params));
+        let unit = system::equation_unit(with, &group, &self.params);
         let scale = f
             .iter()
             .map(|v| v.abs())

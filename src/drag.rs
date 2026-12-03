@@ -457,7 +457,8 @@ pub(crate) fn frame<E: Equations + ?Sized>(
         let mut symbolic = symbolic.borrow_mut();
         system::handle_map(eqs, &group, at, fixed, pulled, weight_of, &mut symbolic)
     };
-    let scale = eqs.length_scale(&group, params).unwrap_or(1.0).max(1.0);
+    let size = eqs.length_scale(&group, params, f64::INFINITY);
+    let scale = size.unwrap_or(1.0).max(1.0);
     let (cap, track_tol) = (ADVANCE * scale, TRACK_TOL * scale);
 
     let mut status = SolveStatus::Converged;

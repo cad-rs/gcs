@@ -489,7 +489,7 @@ fn unmet_constraints<E: Equations + ?Sized>(eqs: &E, params: &[f64]) -> Vec<bool
         if n_eq == 0 {
             continue;
         }
-        let unit = system::equation_unit(eqs.length_scale(&group, params));
+        let unit = system::equation_unit(eqs, &group, params);
         let f = system::eval_residuals(eqs, &group, params);
         let mut size = vec![0.0_f64; n_eq];
         system::row_magnitudes(eqs, &group, params, &mut size);

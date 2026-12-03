@@ -394,14 +394,16 @@ impl Equations for SketchEquations<'_> {
     /// the lengths of their lines). The size of a component is the larger
     /// side of the box around the entities its active constraints act on,
     /// circles and arcs taken whole.
-    fn length_scale(&self, group: &[usize], params: &[f64]) -> Option<f64> {
+    fn length_scale(&self, group: &[usize], params: &[f64], enough: f64) -> Option<f64> {
         let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
         let mut add = |x: f64, y: f64, r: f64| {
             lo[0] = lo[0].min(x - r);
             lo[1] = lo[1].min(y - r);
             hi[0] = hi[0].max(x + r);
             hi[1] = hi[1].max(y + r);
+            (hi[0] - lo[0]).max(hi[1] - lo[1])
         };
+        let mut size = f64::NEG_INFINITY;
         for &index in group {
             if !self.is_active(index) {
                 continue;
@@ -409,21 +411,23 @@ impl Equations for SketchEquations<'_> {
             for id in self.acts_on(index) {
                 let e = &self.entities[id];
                 let p = |k: usize| params[e.param(k)];
-                match e.kind {
+                size = match e.kind {
                     EntityKind::Point => add(p(0), p(1), 0.0),
                     EntityKind::Line => {
                         add(p(0), p(1), 0.0);
-                        add(p(2), p(3), 0.0);
+                        add(p(2), p(3), 0.0)
                     }
                     EntityKind::Circle | EntityKind::Arc => add(p(0), p(1), p(2).abs()),
                     EntityKind::Contact => {
                         let (x, y) = PointRef::OnCurve(id).point_coords(params, self.entities);
-                        add(x, y, 0.0);
+                        add(x, y, 0.0)
                     }
-                }
+                };
+            }
+            if size >= enough {
+                break;
             }
         }
-        let size = (hi[0] - lo[0]).max(hi[1] - lo[1]);
         size.is_finite().then_some(size)
     }
 }
