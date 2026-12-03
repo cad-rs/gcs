@@ -749,6 +749,11 @@ through them from a host's side.
 
 ### Fixed
 
+- **`Sketch::point_coords` reads an arc's ends where they are.** For
+  `PointRef::ArcStart` and `PointRef::ArcEnd`, which are derived from the
+  arc's centre, radius and angles, it gave the centre. (`PointRef`'s own
+  `point_coords` was right, and so were the constraints, which use that
+  one.) A host that worked the ends out itself can stop.
 - **A line tangent to a circle where it starts or ends on the circle is
   solved exactly, and diagnosed as what it is.** That is how a sketcher
   draws a line leaving an arc: the line starts where the arc ends (or on

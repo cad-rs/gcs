@@ -204,8 +204,8 @@ impl Sketch {
 
     /// Read the current (x, y) of a point-like entity or point reference.
     pub fn point_coords(&self, p: PointRef) -> DVec2 {
-        let (xi, yi) = p.param_indices(&self.entities);
-        DVec2::new(self.params[xi], self.params[yi])
+        let (x, y) = p.point_coords(&self.params, &self.entities);
+        DVec2::new(x, y)
     }
 
     /// Read all parameters of an entity as a slice.

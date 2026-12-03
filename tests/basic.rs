@@ -984,3 +984,20 @@ fn symmetric_point_pair() {
     assert_near(c.x, -1.0, "symmetric x = 2·1 − 3");
     assert_near(c.y, -3.0, "symmetric y = 2·2 − 7");
 }
+
+/// An arc's ends are derived from its centre, radius and angles; reading
+/// them gives the ends, not the centre they are stored with.
+#[test]
+fn the_ends_of_an_arc_are_read_where_they_are() {
+    let mut sk = Sketch::new();
+    let arc = sk.add_arc(1.0, 2.0, 2.0, 0.0, std::f64::consts::FRAC_PI_2);
+    let start = sk.point_coords(PointRef::ArcStart(arc));
+    let end = sk.point_coords(PointRef::ArcEnd(arc));
+    assert_near(start.x, 3.0, "start x");
+    assert_near(start.y, 2.0, "start y");
+    assert_near(end.x, 1.0, "end x");
+    assert_near(end.y, 4.0, "end y");
+    let centre = sk.point_coords(PointRef::Center(arc));
+    assert_near(centre.x, 1.0, "centre x");
+    assert_near(centre.y, 2.0, "centre y");
+}
