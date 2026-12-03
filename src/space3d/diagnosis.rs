@@ -39,10 +39,12 @@
 //! pins is subtracted from the DOF count. The rank and the redundant /
 //! conflicting classification are unaffected (they live in row space).
 
+use glam::DVec3;
+
 use crate::diagnosis::Diagnosis;
 use crate::numerics::gt;
 use crate::space3d::constraint::SpaceConstraint;
-use crate::space3d::entity::{SpaceEntity, SpaceEntityKind};
+use crate::space3d::entity::{least_aligned_axis, SpaceEntity, SpaceEntityKind};
 use crate::space3d::solver::{SpaceEquations, SOLVER_NORM_TOL};
 use crate::system::{self, Gauge, SparseRow};
 
@@ -63,24 +65,8 @@ pub fn diagnose(
     entities: &[SpaceEntity],
     constraints: &[SpaceConstraint],
 ) -> SpaceDiagnosis {
-    diagnose_equations(&SpaceEquations::new(entities, constraints), params, fixed)
-}
-
-/// [`diagnose`] over an equation view, which is how a sketch leaves its
-/// suppressed and removed constraints out.
-pub(crate) fn diagnose_equations(
-    eqs: &SpaceEquations<'_>,
-    params: &[f64],
-    fixed: &[bool],
-) -> SpaceDiagnosis {
-    system::diagnose(
-        eqs,
-        params,
-        fixed,
-        &SpaceGauge {
-            entities: eqs.entities,
-        },
-    )
+    let eqs = SpaceEquations::new(entities, constraints);
+    system::diagnose(&eqs, params, fixed, &eqs.gauge())
 }
 
 /// The representation gauge of the 3D entities (see the module docs).
@@ -96,8 +82,7 @@ impl Gauge for SpaceGauge<'_> {
             .filter(|e| e.kind == SpaceEntityKind::Plane)
             .filter(|e| {
                 let idx = [e.param(0), e.param(1), e.param(2), e.param(3)];
-                idx.iter().all(|&i| !fixed[i])
-                    && plane_tangents(params[idx[0]], params[idx[1]], params[idx[2]]).is_some()
+                idx.iter().all(|&i| !fixed[i]) && plane_tangents(normal_of(e, params)).is_some()
             })
             .count()
     }
@@ -187,26 +172,16 @@ fn effective_columns(
             // Partially fixed plane: keep the raw free coordinates.
             continue;
         }
-        let Some((t1, t2)) = plane_tangents(params[idx[0]], params[idx[1]], params[idx[2]]) else {
+        let Some((t1, t2)) = plane_tangents(normal_of(e, params)) else {
             continue;
         };
-        let offset = (0.0, 0.0, 0.0, 1.0);
-        let t1 = (t1.0, t1.1, t1.2, 0.0);
-        let t2 = (t2.0, t2.1, t2.2, 0.0);
-        for basis in [t1, t2, offset] {
-            let mut col: Vec<(usize, f64)> = Vec::new();
-            for &(lc, off) in &local {
-                let coeff = match off {
-                    0 => basis.0,
-                    1 => basis.1,
-                    2 => basis.2,
-                    _ => basis.3,
-                };
-                if coeff != 0.0 {
-                    col.push((lc, coeff));
-                }
-            }
-            columns.push(col);
+        for basis in [
+            [t1.x, t1.y, t1.z, 0.0],
+            [t2.x, t2.y, t2.z, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ] {
+            let column = local.iter().map(|&(lc, off)| (lc, basis[off]));
+            columns.push(column.filter(|&(_, coeff)| coeff != 0.0).collect());
         }
         for &(lc, _) in &local {
             consumed[lc] = true;
@@ -221,97 +196,25 @@ fn effective_columns(
 }
 
 /// A 3D vector as a plain tuple.
-type Vec3 = (f64, f64, f64);
+fn normal_of(plane: &SpaceEntity, params: &[f64]) -> DVec3 {
+    DVec3::from_slice(&params[plane.params()])
+}
 
-/// Two unit vectors spanning the tangent plane of `n = (nx, ny, nz)`.
-/// Deterministic: the helper axis is the coordinate axis least aligned with
-/// the normal, so the basis does not jitter between equivalent normals.
-fn plane_tangents(nx: f64, ny: f64, nz: f64) -> Option<(Vec3, Vec3)> {
-    let len = (nx * nx + ny * ny + nz * nz).sqrt();
+/// Two unit vectors spanning the plane square to `normal`; `None` when that
+/// has no direction. Deterministic, and the same for nearby normals.
+fn plane_tangents(normal: DVec3) -> Option<(DVec3, DVec3)> {
+    let len = normal.length();
     if !gt(len, SOLVER_NORM_TOL) {
         return None;
     }
-    let u = (nx / len, ny / len, nz / len);
-    let ax = u.0.abs();
-    let ay = u.1.abs();
-    let az = u.2.abs();
-    let helper = if ax <= ay && ax <= az {
-        (1.0, 0.0, 0.0)
-    } else if ay <= az {
-        (0.0, 1.0, 0.0)
-    } else {
-        (0.0, 0.0, 1.0)
-    };
-    let c1 = cross(u, helper);
-    let l1 = (c1.0 * c1.0 + c1.1 * c1.1 + c1.2 * c1.2).sqrt();
+    let u = normal / len;
+    let c1 = u.cross(least_aligned_axis(u));
+    let l1 = c1.length();
     if !gt(l1, 0.0) {
         return None;
     }
-    let t1 = (c1.0 / l1, c1.1 / l1, c1.2 / l1);
-    let t2 = cross(u, t1);
-    Some((t1, t2))
-}
-
-#[inline]
-fn cross(a: (f64, f64, f64), b: (f64, f64, f64)) -> (f64, f64, f64) {
-    (
-        a.1 * b.2 - a.2 * b.1,
-        a.2 * b.0 - a.0 * b.2,
-        a.0 * b.1 - a.1 * b.0,
-    )
-}
-
-/// [`crate::status::status_of`] with the gauge of planes and cylinders.
-pub(crate) fn status_of(
-    eqs: &SpaceEquations<'_>,
-    params: &[f64],
-    fixed: &[bool],
-    diagnosis: SpaceDiagnosis,
-    entities: crate::status::Entities<'_>,
-) -> crate::status::Status {
-    let gauge = SpaceGauge {
-        entities: eqs.entities,
-    };
-    crate::status::status_of(eqs, params, fixed, &gauge, diagnosis, entities)
-}
-
-/// Per entity, whether a physical motion of it is left (see
-/// [`crate::status::movable_entities`]; the gauge of planes and cylinders
-/// is not counted as motion).
-pub(crate) fn movable_entities(
-    eqs: &SpaceEquations<'_>,
-    params: &[f64],
-    fixed: &[bool],
-) -> Vec<bool> {
-    let entities = eqs.entities;
-    crate::status::movable_entities(
-        eqs,
-        params,
-        fixed,
-        &SpaceGauge { entities },
-        entities.len(),
-        &|e| entities[e].param(0)..entities[e].param(0) + entities[e].param_count(),
-    )
-}
-
-/// Per entity, its motions with the rest moving along and with the rest
-/// held (see [`crate::status::motion_spaces`]), under the gauge of planes
-/// and cylinders.
-pub(crate) fn motion_spaces(
-    eqs: &SpaceEquations<'_>,
-    params: &[f64],
-    fixed: &[bool],
-) -> Vec<crate::status::MotionSpace> {
-    let entities = eqs.entities;
-    crate::status::motion_spaces(
-        eqs,
-        params,
-        fixed,
-        &SpaceGauge { entities },
-        entities.len(),
-        &|e| entities[e].param(0)..entities[e].param(0) + entities[e].param_count(),
-        true,
-    )
+    let t1 = c1 / l1;
+    Some((t1, u.cross(t1)))
 }
 
 #[cfg(test)]

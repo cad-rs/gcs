@@ -22,6 +22,8 @@
 
 use glam::DVec3;
 
+use crate::numerics;
+
 /// Index into the entity list of a [`crate::space3d::SpaceSketch`].
 pub type SpaceEntityId = usize;
 
@@ -120,17 +122,9 @@ impl SpaceFrame3 {
         } else {
             DVec3::ZERO
         };
-        let x_dir = projected.try_normalize().unwrap_or_else(|| {
-            let (ax, ay, az) = (normal.x.abs(), normal.y.abs(), normal.z.abs());
-            let helper = if ax <= ay && ax <= az {
-                DVec3::X
-            } else if ay <= az {
-                DVec3::Y
-            } else {
-                DVec3::Z
-            };
-            normal.cross(helper).normalize()
-        });
+        let x_dir = projected
+            .try_normalize()
+            .unwrap_or_else(|| normal.cross(least_aligned_axis(normal)).normalize());
         Self {
             normal,
             x_dir,
@@ -271,7 +265,12 @@ impl SpaceEntity {
         }
     }
 
-    /// Per-entity parameter count (for [`SpaceEntityKind::SpaceSpline`])
+    /// The indices of its parameters in the sketch's `params` vector.
+    pub(crate) fn params(&self) -> std::ops::Range<usize> {
+        self.param_start..self.param_start + self.param_count()
+    }
+
+    /// Per-entity parameter count (for [`SpaceEntityKind::SpaceSpline`],
     /// which depends on the control point count).
     #[inline]
     pub fn param_count(&self) -> usize {
@@ -295,26 +294,23 @@ impl SpaceEntity {
     }
 }
 
-/// The size of the drawing `params` describe: the span of its finite
-/// values, or one when they span nothing.
-pub(crate) fn extent(params: &[f64]) -> f64 {
-    let (lo, hi) = params
-        .iter()
-        .filter(|v| v.is_finite())
-        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), &v| {
-            (lo.min(v), hi.max(v))
-        });
-    if hi > lo {
-        hi - lo
+/// The coordinate axis least aligned with `v`: what to cross `v` with for a
+/// direction square to it that does not jitter between nearby `v`.
+pub(crate) fn least_aligned_axis(v: DVec3) -> DVec3 {
+    let a = v.abs();
+    if a.x <= a.y && a.x <= a.z {
+        DVec3::X
+    } else if a.y <= a.z {
+        DVec3::Y
     } else {
-        1.0
+        DVec3::Z
     }
 }
 
 /// How small a length counts as collapsed, next to the drawing `params`
-/// describe: a millionth of its [`extent`], and never zero.
+/// describe: a millionth of its [`extent`](numerics::extent), and never zero.
 pub(crate) fn collapse_tolerance(params: &[f64]) -> f64 {
-    1.0e-6 * extent(params)
+    1.0e-6 * numerics::extent(params)
 }
 
 /// Whether an entity has collapsed: a line of no length, a plane normal or
@@ -398,32 +394,12 @@ impl SpacePointRef {
     /// Return the (x_param_idx, y_param_idx, z_param_idx) absolute indices
     /// into the sketch parameter vector.
     pub fn param_indices(&self, entities: &[SpaceEntity]) -> (usize, usize, usize) {
-        match *self {
-            SpacePointRef::Point(id) => {
-                let e = &entities[id];
-                (e.param(0), e.param(1), e.param(2))
-            }
-            SpacePointRef::LineStart(id) => {
-                let e = &entities[id];
-                (e.param(0), e.param(1), e.param(2))
-            }
-            SpacePointRef::LineEnd(id) => {
-                let e = &entities[id];
-                (e.param(3), e.param(4), e.param(5))
-            }
-            SpacePointRef::SphereCenter(id) => {
-                let e = &entities[id];
-                (e.param(0), e.param(1), e.param(2))
-            }
-            SpacePointRef::CircleCenter(id) => {
-                let e = &entities[id];
-                (e.param(0), e.param(1), e.param(2))
-            }
-            SpacePointRef::ArcCenter(id) => {
-                let e = &entities[id];
-                (e.param(0), e.param(1), e.param(2))
-            }
-        }
+        let first = match self {
+            SpacePointRef::LineEnd(_) => 3,
+            _ => 0,
+        };
+        let e = &entities[self.entity()];
+        (e.param(first), e.param(first + 1), e.param(first + 2))
     }
 }
 

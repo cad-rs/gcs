@@ -181,6 +181,11 @@ pub(crate) fn eval_residuals<E: Equations + ?Sized>(
     f
 }
 
+/// RMS residual of the whole system as the equations state it.
+pub(crate) fn residual_rms<E: Equations + ?Sized>(eqs: &E, params: &[f64]) -> f64 {
+    numerics::rms(&eval_residuals(eqs, &all_indices(eqs), params))
+}
+
 /// [`eval_residuals`] into the caller's buffer, which has one entry per
 /// equation of `indices`.
 pub(crate) fn eval_residuals_into<E: Equations + ?Sized>(
@@ -697,19 +702,14 @@ where
 
 /// [`solve_components`] over the components of `plans`, keeping the plan of
 /// each component it solves there for the next solve (see [`Plan`]).
-pub(crate) fn solve_planned<E, F>(
+pub(crate) fn solve_planned<E: Equations + ?Sized>(
     eqs: &E,
     params: &mut [f64],
     fixed: &[bool],
     plans: &Plans,
     only: Option<&[usize]>,
     options: &CoreOptions,
-    after_solve: F,
-) -> SolveResult
-where
-    E: Equations + ?Sized,
-    F: FnOnce(&mut [f64], &[usize]),
-{
+) -> SolveResult {
     solve_parts(
         eqs,
         params,
@@ -718,7 +718,7 @@ where
         Some(plans),
         only,
         options,
-        after_solve,
+        |_, _| {},
     )
 }
 
@@ -770,10 +770,9 @@ where
     solved_touched.sort_unstable();
     after_solve(params, &solved_touched);
 
-    let f = eval_residuals(eqs, &all_indices(eqs), params);
     SolveResult {
         converged,
-        residual: numerics::rms(&f),
+        residual: residual_rms(eqs, params),
         iterations,
         status,
         satisfied_level: 0,

@@ -141,6 +141,15 @@ impl Sketch {
         }
     }
 
+    /// The plans of the sketch as it stands, made afresh when the structure
+    /// has changed.
+    fn current_plans(&mut self) -> Arc<system::Plans> {
+        let key = self.plan_key();
+        let eqs = SketchEquations::with_states(&self.entities, &self.constraints, &self.states);
+        self.plans
+            .get(key, || system::Plans::new(&eqs, &self.params))
+    }
+
     /// The key of [`PlanCache`]: the topology revision, and a digest of
     /// what the structure is read from besides (the entity list, the sizes
     /// of the parameter, constraint and state lists).
@@ -278,14 +287,12 @@ impl Sketch {
 
     /// Read all parameters of an entity as a slice.
     pub fn entity_params(&self, id: EntityId) -> &[f64] {
-        let e = &self.entities[id];
-        &self.params[e.param_start..e.param_start + e.kind.param_count()]
+        &self.params[self.entities[id].params()]
     }
 
     /// Parameter index range owned by an entity.
     pub fn entity_param_range(&self, id: EntityId) -> std::ops::Range<usize> {
-        let e = &self.entities[id];
-        e.param_start..e.param_start + e.kind.param_count()
+        self.entities[id].params()
     }
 
     /// Per-parameter mobility at the current configuration (see
@@ -349,10 +356,7 @@ impl Sketch {
 
     /// Fix all parameters of an entity (equivalent to a rigid body constraint).
     pub fn fix_entity(&mut self, id: EntityId) {
-        let e = &self.entities[id];
-        for i in e.param_start..e.param_start + e.kind.param_count() {
-            self.fixed[i] = true;
-        }
+        self.fixed[self.entities[id].params()].fill(true);
         self.revision += 1;
     }
 
@@ -438,16 +442,7 @@ impl Sketch {
     /// new one: a jump too big to solve in one go is walked there instead
     /// (see [`Sketch::solve_with`]).
     pub fn set_constraint_value(&mut self, index: usize, value: f64) -> bool {
-        let Some(was) = self.constraints[index].value() else {
-            return false;
-        };
-        if !self.constraints[index].set_value(value) {
-            return false;
-        }
-        if was != value && !self.pending.iter().any(|&(slot, _)| slot == index) {
-            self.pending.push((index, was));
-        }
-        true
+        crate::jump::set_value(self, index, value)
     }
 
     /// What dimensional constraint `index` measures in the current
@@ -486,9 +481,7 @@ impl Sketch {
             .collect();
         for &e in &gone {
             self.removed[e] = true;
-            for i in self.entity_param_range(e) {
-                self.fixed[i] = true;
-            }
+            self.fixed[self.entities[e].params()].fill(true);
         }
         self.revision += 1;
 
@@ -579,10 +572,8 @@ impl Sketch {
     }
 
     fn is_param_of_removed_entity(&self, index: usize) -> bool {
-        self.entities.iter().enumerate().any(|(id, e)| {
-            self.is_entity_removed(id)
-                && (e.param_start..e.param_start + e.kind.param_count()).contains(&index)
-        })
+        let mut entities = self.entities.iter().enumerate();
+        entities.any(|(id, e)| self.is_entity_removed(id) && e.params().contains(&index))
     }
 
     /// The enforced constraints of this sketch, as the pipeline sees them.
@@ -684,22 +675,7 @@ impl Sketch {
     /// the furthest configuration the walk reached and `converged` is
     /// `false` — what the host sees is how far their value got.
     pub fn solve_with(&mut self, options: &SolveOptions) -> SolveResult {
-        let before = self.params.clone();
-        let met = self.pending.clone();
-        let direct = self.solve_levels(options, &met);
-        if crate::jump::arrived(&direct) {
-            self.pending.clear();
-            return direct;
-        }
-        let jump = self.pending_jump();
-        if jump.is_empty() {
-            return direct;
-        }
-        let result = crate::jump::walk(self, &jump, &before, direct, options);
-        if crate::jump::arrived(&result) {
-            self.pending.clear();
-        }
-        result
+        crate::jump::solve(self, options)
     }
 
     /// One solve of the whole sketch from the geometry as it stands —
@@ -737,20 +713,6 @@ impl Sketch {
             &mut result.status,
         );
         result
-    }
-
-    /// The jump a solve has to walk: per dimension slot the host has
-    /// changed, the value the last solve that arrived met and the value
-    /// the host asked for (see [`crate::jump`]). A slot put back where it
-    /// was is no jump at all.
-    fn pending_jump(&self) -> Vec<(usize, f64, f64)> {
-        self.pending
-            .iter()
-            .filter_map(|&(slot, was)| {
-                let asked = self.constraints[slot].value()?;
-                (asked != was).then_some((slot, was, asked))
-            })
-            .collect()
     }
 
     /// Which branch the geometry is on (see [`crate::branch`]): the side
@@ -809,7 +771,6 @@ impl Sketch {
             &plans,
             None,
             &CoreOptions::from(options),
-            |_, _| {},
         )
     }
 
@@ -861,7 +822,6 @@ impl Sketch {
             self.entities.len(),
             &|e| self.entity_param_range(e),
         );
-        let movable_entity = |e: usize| movable[e];
         let removed = |e: usize| self.is_entity_removed(e);
         let of_constraint = |c: usize| eqs.acts_on(c).collect();
         crate::status::status_of(
@@ -871,10 +831,9 @@ impl Sketch {
             &NoGauge,
             self.diagnose(),
             crate::status::Entities {
-                count: self.entities.len(),
                 witness: Some(&witness),
                 removed: &removed,
-                movable: &movable_entity,
+                movable: &movable,
                 of_constraint: &of_constraint,
             },
         )
@@ -949,18 +908,7 @@ impl Sketch {
         if !sizes.is_empty() {
             return sizes.iter().sum::<f64>() / sizes.len() as f64;
         }
-        let (lo, hi) = self
-            .params
-            .iter()
-            .filter(|v| v.is_finite())
-            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), &v| {
-                (lo.min(v), hi.max(v))
-            });
-        if hi > lo {
-            hi - lo
-        } else {
-            1.0
-        }
+        crate::numerics::extent(&self.params)
     }
 
     /// Per entity, whether it has collapsed — a line of no length, a
@@ -1123,10 +1071,8 @@ impl Sketch {
         met: &[(usize, f64)],
     ) -> SolveResult {
         let signature = self.branch_signature(met);
-        let key = self.plan_key();
+        let plans = self.current_plans();
         let eqs = SketchEquations::with_states(&self.entities, &self.constraints, &self.states);
-        let params = &self.params;
-        let plans = self.plans.get(key, || system::Plans::new(&eqs, params));
         let mut result = system::solve_planned(
             &eqs,
             &mut self.params,
@@ -1134,7 +1080,6 @@ impl Sketch {
             &plans,
             only,
             &CoreOptions::from(options),
-            |_, _| {},
         );
         crate::branch::flag_turn_over(&eqs, &self.params, &signature, &mut result.status);
         result
@@ -1219,10 +1164,7 @@ impl Sketch {
         for (id, entity) in self.entities.iter().enumerate() {
             let weight = self.entity_weight(id);
             if weight != 1.0 {
-                let count = entity.kind.param_count();
-                for w in &mut weights[entity.param_start..entity.param_start + count] {
-                    *w = weight;
-                }
+                weights[entity.params()].fill(weight);
             }
         }
         weights
@@ -1263,10 +1205,8 @@ impl Sketch {
         let id = self.drags + 1;
         self.drags = id;
         let weights = self.param_weights();
-        let key = self.plan_key();
-        let eqs = SketchEquations::with_states(&self.entities, &self.constraints, &self.states);
-        let params = &self.params;
-        let plans = self.plans.get(key, || system::Plans::new(&eqs, params));
+        let plans = self.current_plans();
+        let eqs = self.equations();
         self.drag = Some(drag::Session::new(
             id,
             pulled,
@@ -1324,15 +1264,9 @@ impl Sketch {
                     (at.x - x).hypot(at.y - y)
                 })
                 .fold(0.0_f64, f64::max);
-            let eqs = SketchEquations::with_states(&self.entities, &self.constraints, &self.states);
-            let residual = crate::numerics::rms(&system::eval_residuals(
-                &eqs,
-                &system::all_indices(&eqs),
-                &self.params,
-            ));
             return DragFrame {
                 status: crate::numerics::SolveStatus::Stalled,
-                residual,
+                residual: system::residual_rms(&self.equations(), &self.params),
                 iterations: 0,
                 tracking_error,
                 reached: false,
@@ -1340,10 +1274,8 @@ impl Sketch {
         }
         let flat: Vec<f64> = cursors.iter().flat_map(|&(x, y)| [x, y]).collect();
         let weights = self.param_weights();
-        let key = self.plan_key();
+        let plans = self.current_plans();
         let eqs = SketchEquations::with_states(&self.entities, &self.constraints, &self.states);
-        let params = &self.params;
-        let plans = self.plans.get(key, || system::Plans::new(&eqs, params));
         let revision = self.revision;
         let session = self.drag.as_mut().expect("the session was just checked");
         drag::frame(
@@ -1354,12 +1286,6 @@ impl Sketch {
             session,
             revision,
             &flat,
-            &|errors| {
-                errors
-                    .chunks(2)
-                    .map(|e| e[0].hypot(e[1]))
-                    .fold(0.0_f64, f64::max)
-            },
             &|param| weights[param],
             &CoreOptions::from(options),
         )
@@ -1657,8 +1583,16 @@ impl crate::jump::Jumping for Sketch {
         &mut self.params
     }
 
-    fn jump_set_value(&mut self, slot: usize, value: f64) {
-        self.constraints[slot].set_value(value);
+    fn jump_pending(&mut self) -> &mut Vec<(usize, f64)> {
+        &mut self.pending
+    }
+
+    fn jump_value(&self, slot: usize) -> Option<f64> {
+        self.constraints[slot].value()
+    }
+
+    fn jump_set_value(&mut self, slot: usize, value: f64) -> bool {
+        self.constraints[slot].set_value(value)
     }
 
     fn jump_solve(&mut self, options: &SolveOptions, met: &[(usize, f64)]) -> SolveResult {
@@ -1666,12 +1600,7 @@ impl crate::jump::Jumping for Sketch {
     }
 
     fn jump_residual(&self) -> f64 {
-        let eqs = self.equations();
-        crate::numerics::rms(&system::eval_residuals(
-            &eqs,
-            &system::all_indices(&eqs),
-            &self.params,
-        ))
+        system::residual_rms(&self.equations(), &self.params)
     }
 }
 

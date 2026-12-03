@@ -22,6 +22,7 @@ use glam::{DQuat, DVec3, EulerRot};
 use super::constraint::{Constraint, ConstraintKind, ConstraintSystem};
 use super::equations::{pack, unpack, RigidEquations};
 use crate::numerics::{CoreOptions, FailurePolicy, ResidualNorm, SolveStatus};
+use crate::space3d::entity::least_aligned_axis;
 use crate::system;
 
 /// Finite-difference step of the test that checks the analytic Jacobian.
@@ -755,15 +756,7 @@ fn world_unit_dir(rot: DQuat, local: DVec3) -> DVec3 {
 /// smoothly as the body moves.
 fn world_tangent_basis(rot: DQuat, local: DVec3) -> [DVec3; 2] {
     let unit = local.try_normalize().unwrap_or(DVec3::Z);
-    let (ax, ay, az) = (unit.x.abs(), unit.y.abs(), unit.z.abs());
-    let helper = if ax <= ay && ax <= az {
-        DVec3::X
-    } else if ay <= az {
-        DVec3::Y
-    } else {
-        DVec3::Z
-    };
-    let e1 = unit.cross(helper).normalize();
+    let e1 = unit.cross(least_aligned_axis(unit)).normalize();
     let e2 = unit.cross(e1);
     [rot.mul_vec3(e1), rot.mul_vec3(e2)]
 }

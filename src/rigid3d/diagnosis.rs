@@ -121,7 +121,6 @@ pub fn status(
         &|b| b * COLUMNS_PER_BODY..(b + 1) * COLUMNS_PER_BODY,
     );
     let removed = |b: usize| system.is_component_removed(b);
-    let movable_body = |b: usize| movable[b];
     let of_constraint = |c: usize| {
         let (first, second) = system.constraints[c].kind.bodies();
         std::iter::once(first).chain(second).collect()
@@ -133,10 +132,9 @@ pub fn status(
         &NoGauge,
         diagnosis,
         crate::status::Entities {
-            count: system.num_components,
             witness: None,
             removed: &removed,
-            movable: &movable_body,
+            movable: &movable,
             of_constraint: &of_constraint,
         },
     )
@@ -222,7 +220,7 @@ fn nudged(
 ) -> (Vec<Point3>, Vec<DQuat>) {
     use crate::conflict::{NUDGE, NUDGE_SEED};
     let coordinates: Vec<f64> = positions.iter().flat_map(|p| p.to_array()).collect();
-    let size = crate::space3d::entity::extent(&coordinates);
+    let size = crate::numerics::extent(&coordinates);
     let mut next = crate::numerics::uniform(NUDGE_SEED);
     let mut offset = || DVec3::new(next() * 2.0 - 1.0, next() * 2.0 - 1.0, next() * 2.0 - 1.0);
     let mut positions = positions.to_vec();

@@ -30,7 +30,7 @@ use crate::numerics::{SolveOptions, SolveResult, SolveStatus};
 /// the step is too long: every jump in the 2D corpus that can be walked
 /// at all is walked in halves (measured, see `docs/CATCHUP_PLAN.md`
 /// §13.7).
-pub(crate) const MIN_STEP: f64 = 1.0 / 32.0;
+const MIN_STEP: f64 = 1.0 / 32.0;
 
 /// What a family offers so that its jumps can be walked. The one
 /// implementor per family is its sketch type.
@@ -38,10 +38,17 @@ pub(crate) trait Jumping {
     /// The parameters a solve moves.
     fn jump_params(&mut self) -> &mut Vec<f64>;
 
-    /// Put `value` in dimension slot `slot`. This is the walk setting its
-    /// own waypoints, not a host changing a dimension: it does not count
-    /// as a jump of its own.
-    fn jump_set_value(&mut self, slot: usize, value: f64);
+    /// Per dimension slot a host has changed since the last solve that
+    /// arrived, the value that solve met.
+    fn jump_pending(&mut self) -> &mut Vec<(usize, f64)>;
+
+    /// The value of dimension slot `slot`; `None` for a constraint that has
+    /// none.
+    fn jump_value(&self, slot: usize) -> Option<f64>;
+
+    /// Put `value` in dimension slot `slot`; `false` for a constraint that
+    /// has none. It does not count as a jump ([`set_value`] does).
+    fn jump_set_value(&mut self, slot: usize, value: f64) -> bool;
 
     /// One solve of the whole sketch from the geometry as it stands, with
     /// no walking of its own. `met` is, per dimension slot of the jump,
@@ -59,6 +66,44 @@ pub(crate) trait Jumping {
 /// met, in the configuration they were met in before.
 pub(crate) fn arrived(result: &SolveResult) -> bool {
     result.converged && result.status != SolveStatus::BranchFlip
+}
+
+/// Change the value of dimension `slot` as a host does, remembering the one
+/// the last solve met until a solve meets the new one. `false` for a
+/// constraint without a value.
+pub(crate) fn set_value<T: Jumping + ?Sized>(sketch: &mut T, slot: usize, value: f64) -> bool {
+    let Some(was) = sketch.jump_value(slot) else {
+        return false;
+    };
+    let pending = sketch.jump_pending();
+    if was != value && !pending.iter().any(|&(changed, _)| changed == slot) {
+        pending.push((slot, was));
+    }
+    sketch.jump_set_value(slot, value)
+}
+
+/// One solve of the whole sketch, and when that does not arrive a [`walk`]
+/// to the dimensions a host has changed since the last one that did.
+pub(crate) fn solve<T: Jumping + ?Sized>(sketch: &mut T, options: &SolveOptions) -> SolveResult {
+    let before = sketch.jump_params().clone();
+    let met = sketch.jump_pending().clone();
+    let mut result = sketch.jump_solve(options, &met);
+    if !arrived(&result) {
+        // A slot put back where it was is no jump at all.
+        let jump: Vec<(usize, f64, f64)> = met
+            .iter()
+            .filter_map(|&(slot, was)| Some((slot, was, sketch.jump_value(slot)?)))
+            .filter(|&(_, was, asked)| asked != was)
+            .collect();
+        if jump.is_empty() {
+            return result;
+        }
+        result = walk(sketch, &jump, &before, result, options);
+    }
+    if arrived(&result) {
+        sketch.jump_pending().clear();
+    }
+    result
 }
 
 /// Walk `jump` — one `(slot, the value the last solve met, the value the
@@ -85,7 +130,7 @@ pub(crate) fn arrived(result: &SolveResult) -> bool {
 /// radii can only pass each other through the configuration where the
 /// centres coincide, where Newton has nowhere to step, so the swap can
 /// be solved for but not walked to.)
-pub(crate) fn walk<T: Jumping + ?Sized>(
+fn walk<T: Jumping + ?Sized>(
     sketch: &mut T,
     jump: &[(usize, f64, f64)],
     before: &[f64],

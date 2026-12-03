@@ -88,8 +88,16 @@ impl crate::jump::Jumping for SpaceSketch {
         &mut self.params
     }
 
-    fn jump_set_value(&mut self, slot: usize, value: f64) {
-        self.constraints[slot].set_value(value);
+    fn jump_pending(&mut self) -> &mut Vec<(usize, f64)> {
+        &mut self.pending
+    }
+
+    fn jump_value(&self, slot: usize) -> Option<f64> {
+        self.constraints[slot].value()
+    }
+
+    fn jump_set_value(&mut self, slot: usize, value: f64) -> bool {
+        self.constraints[slot].set_value(value)
     }
 
     /// No 3D branch witness reads its constraint's value (the angles of
@@ -99,12 +107,7 @@ impl crate::jump::Jumping for SpaceSketch {
     }
 
     fn jump_residual(&self) -> f64 {
-        let eqs = SpaceEquations::with_states(&self.entities, &self.constraints, &self.states);
-        crate::numerics::rms(&system::eval_residuals(
-            &eqs,
-            &system::all_indices(&eqs),
-            &self.params,
-        ))
+        system::residual_rms(&self.equations(), &self.params)
     }
 }
 
@@ -125,18 +128,7 @@ impl SpaceSketch {
 
     /// Add a 3D point entity at the given coordinates.
     pub fn add_point(&mut self, x: f64, y: f64, z: f64) -> SpaceEntityId {
-        let id = self.entities.len();
-        let param_start = self.params.len();
-        self.revision += 1;
-        self.params.push(x);
-        self.params.push(y);
-        self.params.push(z);
-        self.fixed.push(false);
-        self.fixed.push(false);
-        self.fixed.push(false);
-        self.entities
-            .push(SpaceEntity::new(SpaceEntityKind::SpacePoint, param_start));
-        id
+        self.push_entity(SpaceEntityKind::SpacePoint, &[x, y, z])
     }
 
     /// Add a 3D line entity from (x1,y1,z1) to (x2,y2,z2).
@@ -149,16 +141,7 @@ impl SpaceSketch {
         y2: f64,
         z2: f64,
     ) -> SpaceEntityId {
-        let id = self.entities.len();
-        let param_start = self.params.len();
-        self.revision += 1;
-        for &v in &[x1, y1, z1, x2, y2, z2] {
-            self.params.push(v);
-            self.fixed.push(false);
-        }
-        self.entities
-            .push(SpaceEntity::new(SpaceEntityKind::SpaceLine, param_start));
-        id
+        self.push_entity(SpaceEntityKind::SpaceLine, &[x1, y1, z1, x2, y2, z2])
     }
 
     /// Add a plane entity with normal (nx,ny,nz) and distance d from origin.
@@ -169,36 +152,21 @@ impl SpaceSketch {
     /// parameter vector. Uniform scaling leaves every constraint residual
     /// unchanged, so this does not alter the geometry.
     pub fn add_plane(&mut self, nx: f64, ny: f64, nz: f64, d: f64) -> SpaceEntityId {
-        let id = self.entities.len();
-        let param_start = self.params.len();
-        self.revision += 1;
         let len = (nx * nx + ny * ny + nz * nz).sqrt();
         let inv = if len > crate::numerics::SOLVER_NORM_TOL {
             1.0 / len
         } else {
             1.0
         };
-        for &v in &[nx * inv, ny * inv, nz * inv, d * inv] {
-            self.params.push(v);
-            self.fixed.push(false);
-        }
-        self.entities
-            .push(SpaceEntity::new(SpaceEntityKind::Plane, param_start));
-        id
+        self.push_entity(
+            SpaceEntityKind::Plane,
+            &[nx * inv, ny * inv, nz * inv, d * inv],
+        )
     }
 
     /// Add a sphere entity at (cx,cy,cz) with radius r.
     pub fn add_sphere(&mut self, cx: f64, cy: f64, cz: f64, r: f64) -> SpaceEntityId {
-        let id = self.entities.len();
-        let param_start = self.params.len();
-        self.revision += 1;
-        for &v in &[cx, cy, cz, r] {
-            self.params.push(v);
-            self.fixed.push(false);
-        }
-        self.entities
-            .push(SpaceEntity::new(SpaceEntityKind::Sphere, param_start));
-        id
+        self.push_entity(SpaceEntityKind::Sphere, &[cx, cy, cz, r])
     }
 
     /// Add a cylinder entity with axis point (cx,cy,cz), axis direction (ax,ay,az), and radius r.
@@ -213,16 +181,7 @@ impl SpaceSketch {
         az: f64,
         r: f64,
     ) -> SpaceEntityId {
-        let id = self.entities.len();
-        let param_start = self.params.len();
-        self.revision += 1;
-        for &v in &[cx, cy, cz, ax, ay, az, r] {
-            self.params.push(v);
-            self.fixed.push(false);
-        }
-        self.entities
-            .push(SpaceEntity::new(SpaceEntityKind::Cylinder, param_start));
-        id
+        self.push_entity(SpaceEntityKind::Cylinder, &[cx, cy, cz, ax, ay, az, r])
     }
 
     /// Add a circle entity (center, radius) over an explicit in-plane frame.
@@ -278,9 +237,6 @@ impl SpaceSketch {
             frame.start_angle,
             frame.end_angle,
         );
-        let id = self.entities.len();
-        let param_start = self.params.len();
-        self.revision += 1;
         let center = if cx.is_finite() && cy.is_finite() && cz.is_finite() {
             [cx, cy, cz]
         } else {
@@ -291,12 +247,8 @@ impl SpaceSketch {
         } else {
             crate::numerics::SOLVER_NORM_TOL
         };
-        for &v in &[center[0], center[1], center[2], radius] {
-            self.params.push(v);
-            self.fixed.push(false);
-        }
-        self.entities
-            .push(SpaceEntity::with_frame(kind, param_start, frame));
+        let id = self.push_entity(kind, &[center[0], center[1], center[2], radius]);
+        self.entities[id].frame = Some(frame);
         id
     }
 
@@ -328,23 +280,12 @@ impl SpaceSketch {
     /// Each control point contributes 3 parameters (x, y, z). Minimum 4
     /// control points (cubic Bezier). Returns the entity id.
     pub fn add_spline(&mut self, control_points: &[(f64, f64, f64)]) -> SpaceEntityId {
-        let id = self.entities.len();
-        let param_start = self.params.len();
-        self.revision += 1;
-        let n = control_points.len();
-        for &(x, y, z) in control_points {
-            self.params.push(x);
-            self.params.push(y);
-            self.params.push(z);
-            self.fixed.push(false);
-            self.fixed.push(false);
-            self.fixed.push(false);
-        }
-        self.entities.push(SpaceEntity::with_control_points(
-            SpaceEntityKind::SpaceSpline,
-            param_start,
-            n,
-        ));
+        let init: Vec<f64> = control_points
+            .iter()
+            .flat_map(|&(x, y, z)| [x, y, z])
+            .collect();
+        let id = self.push_entity(SpaceEntityKind::SpaceSpline, &init);
+        self.entities[id].control_point_count = control_points.len();
         id
     }
 
@@ -366,6 +307,16 @@ impl SpaceSketch {
                 })
                 .collect(),
         )
+    }
+
+    fn push_entity(&mut self, kind: SpaceEntityKind, init: &[f64]) -> SpaceEntityId {
+        let id = self.entities.len();
+        let param_start = self.params.len();
+        self.params.extend_from_slice(init);
+        self.fixed.resize(self.fixed.len() + init.len(), false);
+        self.entities.push(SpaceEntity::new(kind, param_start));
+        self.revision += 1;
+        id
     }
 
     // ── Constraint management ─────────────────────────────────────────────────
@@ -440,16 +391,7 @@ impl SpaceSketch {
     /// the public [`SpaceSketch::constraints`] list is not remembered, and
     /// such a jump is not walked.
     pub fn set_constraint_value(&mut self, index: usize, value: f64) -> bool {
-        let Some(was) = self.constraints[index].value() else {
-            return false;
-        };
-        if !self.constraints[index].set_value(value) {
-            return false;
-        }
-        if was != value && !self.pending.iter().any(|&(slot, _)| slot == index) {
-            self.pending.push((index, was));
-        }
-        true
+        crate::jump::set_value(self, index, value)
     }
 
     /// What dimensional constraint `index` measures in the current
@@ -487,10 +429,7 @@ impl SpaceSketch {
             return Vec::new();
         }
         self.removed[id] = true;
-        let entity = &self.entities[id];
-        for i in entity.param_start..entity.param_start + entity.param_count() {
-            self.fixed[i] = true;
-        }
+        self.fixed[self.entities[id].params()].fill(true);
         self.revision += 1;
 
         let dependents: Vec<usize> = (0..self.constraints.len())
@@ -587,10 +526,8 @@ impl SpaceSketch {
     }
 
     fn is_param_of_removed_entity(&self, index: usize) -> bool {
-        self.entities.iter().enumerate().any(|(id, e)| {
-            self.is_entity_removed(id)
-                && (e.param_start..e.param_start + e.param_count()).contains(&index)
-        })
+        let mut entities = self.entities.iter().enumerate();
+        entities.any(|(id, e)| self.is_entity_removed(id) && e.params().contains(&index))
     }
 
     /// The enforced constraints of this sketch, as the pipeline sees them.
@@ -616,11 +553,7 @@ impl SpaceSketch {
     /// Fix all parameters of an entity.
     pub fn fix_entity(&mut self, entity_id: SpaceEntityId) {
         if let Some(entity) = self.entities.get(entity_id) {
-            // The per-entity count: a spline's parameter count depends on
-            // its control point count (the kind-level count reports 0).
-            let count = entity.param_count();
-            for i in 0..count {
-                let idx = entity.param_start + i;
+            for idx in entity.params() {
                 if idx < self.fixed.len() {
                     self.fixed[idx] = true;
                 }
@@ -716,7 +649,8 @@ impl SpaceSketch {
     /// dependency groups). Suppressed and removed constraints take no
     /// part. See [`crate::space3d::diagnosis`].
     pub fn diagnose(&self) -> crate::space3d::diagnosis::SpaceDiagnosis {
-        crate::space3d::diagnosis::diagnose_equations(&self.equations(), &self.params, &self.fixed)
+        let eqs = self.equations();
+        system::diagnose(&eqs, &self.params, &self.fixed, &eqs.gauge())
     }
 
     /// What `constraint` (a dimension, not necessarily in the sketch)
@@ -755,13 +689,12 @@ impl SpaceSketch {
             let v = c.value()?;
             Some(crate::sensitivity::value_slope(v, &|x| residual(c, x)))
         };
+        let eqs = self.equations();
         crate::sensitivity::sensitivities(
-            &self.equations(),
+            &eqs,
             &self.params,
             &self.fixed,
-            &crate::space3d::diagnosis::SpaceGauge {
-                entities: &self.entities,
-            },
+            &eqs.gauge(),
             &rows[0],
             slope,
             &slope_of,
@@ -778,10 +711,8 @@ impl SpaceSketch {
     /// points: freedoms of those are left.
     pub fn auto_dimensions(&self, datum: Option<SpacePointRef>) -> Vec<SpaceConstraint> {
         let eqs = self.equations();
-        let gauge = crate::space3d::diagnosis::SpaceGauge {
-            entities: &self.entities,
-        };
-        let mut space = crate::autodim::NullBasis::of(&eqs, &self.params, &self.fixed, &gauge);
+        let mut space =
+            crate::autodim::NullBasis::of(&eqs, &self.params, &self.fixed, &eqs.gauge());
         let mut out = Vec::new();
         if space.dimension() == 0 {
             return out;
@@ -922,15 +853,15 @@ impl SpaceSketch {
     /// A what-if probe of the sketch at its current parameters (see
     /// [`crate::whatif`] and [`crate::Sketch::what_if`]).
     pub fn what_if(&self) -> SpaceWhatIf<'_> {
+        let eqs = self.equations();
+        let gauge = eqs.gauge();
         SpaceWhatIf {
             sketch: self,
             spaces: crate::whatif::RowSpaces::new(
-                self.equations(),
+                eqs,
                 self.params.clone(),
                 self.fixed.clone(),
-                crate::space3d::diagnosis::SpaceGauge {
-                    entities: &self.entities,
-                },
+                gauge,
             ),
         }
     }
@@ -947,7 +878,7 @@ impl SpaceSketch {
         let active: Vec<usize> = (0..self.constraints.len())
             .filter(|&c| self.constraint_state(c) == ConstraintState::Active)
             .collect();
-        let size = crate::space3d::entity::extent(&self.params);
+        let size = crate::numerics::extent(&self.params);
         let fails = |on: &[usize]| {
             let mut t = self.clone();
             for &c in &active {
@@ -974,15 +905,19 @@ impl SpaceSketch {
     /// the way they are stored, not motions.
     pub fn freedoms(&self) -> Vec<Option<crate::freedom::EntityFreedom<crate::freedom::Motion3>>> {
         let eqs = self.equations();
-        let spaces = crate::space3d::diagnosis::motion_spaces(&eqs, &self.params, &self.fixed);
+        let spaces = crate::status::motion_spaces(
+            &eqs,
+            &self.params,
+            &self.fixed,
+            &eqs.gauge(),
+            self.entities.len(),
+            &|e| self.entities[e].params(),
+            true,
+        );
         let frame = |e: usize| {
             (!self.is_entity_removed(e)).then(|| {
                 let entity = &self.entities[e];
-                let start = entity.param(0);
-                crate::freedom::frame_3d(
-                    entity.kind,
-                    &self.params[start..start + entity.param_count()],
-                )
+                crate::freedom::frame_3d(entity.kind, &self.params[entity.params()])
             })
         };
         crate::freedom::freedoms_of(&spaces, &frame, crate::freedom::to_3d)
@@ -995,9 +930,15 @@ impl SpaceSketch {
     /// are stored, not freedoms.
     pub fn status(&self) -> crate::status::Status {
         let eqs = self.equations();
-        let movable = crate::space3d::diagnosis::movable_entities(&eqs, &self.params, &self.fixed);
+        let movable = crate::status::movable_entities(
+            &eqs,
+            &self.params,
+            &self.fixed,
+            &eqs.gauge(),
+            self.entities.len(),
+            &|e| self.entities[e].params(),
+        );
         let removed = |e: usize| self.is_entity_removed(e);
-        let movable_entity = |e: usize| movable[e];
         let of_constraint = |c: usize| {
             self.constraints[c]
                 .references()
@@ -1005,16 +946,16 @@ impl SpaceSketch {
                 .map(|(e, _)| e)
                 .collect()
         };
-        crate::space3d::diagnosis::status_of(
+        crate::status::status_of(
             &eqs,
             &self.params,
             &self.fixed,
+            &eqs.gauge(),
             self.diagnose(),
             crate::status::Entities {
-                count: self.entities.len(),
                 witness: None,
                 removed: &removed,
-                movable: &movable_entity,
+                movable: &movable,
                 of_constraint: &of_constraint,
             },
         )
@@ -1055,21 +996,7 @@ impl SpaceSketch {
     /// the furthest configuration the walk reached and `converged` is
     /// `false` — what the host sees is how far their value got.
     pub fn solve_with(&mut self, options: &SolveOptions) -> SolveResult {
-        let before = self.params.clone();
-        let direct = self.solve_all(options);
-        if crate::jump::arrived(&direct) {
-            self.pending.clear();
-            return direct;
-        }
-        let jump = self.pending_jump();
-        if jump.is_empty() {
-            return direct;
-        }
-        let result = crate::jump::walk(self, &jump, &before, direct, options);
-        if crate::jump::arrived(&result) {
-            self.pending.clear();
-        }
-        result
+        crate::jump::solve(self, options)
     }
 
     /// One solve of the whole sketch from the geometry as it stands, with
@@ -1079,20 +1006,6 @@ impl SpaceSketch {
         // (unit normal, offset) representation.
         self.normalize_planes();
         self.solve_selected_inner(None, options)
-    }
-
-    /// The jump a solve has to walk: per dimension slot the host has
-    /// changed, the value the last solve that arrived met and the value
-    /// the host asked for (see [`crate::jump`]). A slot put back where it
-    /// was is no jump at all.
-    fn pending_jump(&self) -> Vec<(usize, f64, f64)> {
-        self.pending
-            .iter()
-            .filter_map(|&(slot, was)| {
-                let asked = self.constraints[slot].value()?;
-                (asked != was).then_some((slot, was, asked))
-            })
-            .collect()
     }
 
     /// Localized solve: run Newton only on the selected components

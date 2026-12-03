@@ -424,14 +424,21 @@ fn components_of<E: Equations + ?Sized>(
         .collect()
 }
 
+/// How far the handle furthest from its cursor is, from the error of each
+/// handle's x and y in turn.
+fn distance(errors: &[f64]) -> f64 {
+    errors
+        .chunks(2)
+        .map(|e| e[0].hypot(e[1]))
+        .fold(0.0_f64, f64::max)
+}
+
 /// One frame of a drag: walk the predictor–corrector pair until the
 /// `cursors` (one per pulled parameter, in the order of
 /// [`Session::pulled`]) are reached or the walk stops gaining.
 ///
-/// `distance` turns the per-parameter errors into the one tracking error
-/// the frame reports — for a family whose points have two coordinates, the
-/// largest of the planar distances. `weight_of` says how reluctant each
-/// parameter is to move (see [`system::handle_map`]).
+/// `weight_of` says how reluctant each parameter is to move (see
+/// [`system::handle_map`]).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn frame<E: Equations + ?Sized>(
     eqs: &E,
@@ -441,7 +448,6 @@ pub(crate) fn frame<E: Equations + ?Sized>(
     session: &mut Session,
     revision: u64,
     cursors: &[f64],
-    distance: &dyn Fn(&[f64]) -> f64,
     weight_of: &dyn Fn(usize) -> f64,
     options: &CoreOptions,
 ) -> DragFrame {
@@ -530,7 +536,6 @@ pub(crate) fn frame<E: Equations + ?Sized>(
                 plans,
                 Some(&session.components),
                 options,
-                |_, _| {},
             );
             iterations += solved.iterations;
             status = status.max(solved.status);

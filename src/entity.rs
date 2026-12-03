@@ -79,6 +79,11 @@ impl Entity {
         }
     }
 
+    /// The indices of its parameters in the sketch's `params` vector.
+    pub(crate) fn params(&self) -> std::ops::Range<usize> {
+        self.param_start..self.param_start + self.kind.param_count()
+    }
+
     /// Absolute parameter index for a relative offset within this entity.
     #[inline]
     pub fn param(&self, offset: usize) -> usize {

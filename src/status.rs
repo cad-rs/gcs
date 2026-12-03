@@ -107,8 +107,6 @@ impl Status {
 
 /// What a family tells [`status_of`] about its entities.
 pub(crate) struct Entities<'a> {
-    /// Number of entities.
-    pub(crate) count: usize,
     /// Of the constraints given (removable where the geometry stands, of a
     /// system of rank `.1` there), those that could still go at a witness
     /// configuration (see [`ConstraintStatus::Singular`]); `None` when the
@@ -117,8 +115,8 @@ pub(crate) struct Entities<'a> {
     pub(crate) witness: Option<&'a dyn Fn(&[usize], usize) -> Option<Vec<usize>>>,
     /// Whether entity `e` was removed.
     pub(crate) removed: &'a dyn Fn(usize) -> bool,
-    /// Whether some free parameter of entity `e` can move.
-    pub(crate) movable: &'a dyn Fn(usize) -> bool,
+    /// Per entity, whether some free parameter of it can move.
+    pub(crate) movable: &'a [bool],
     /// The entities constraint `c` refers to.
     pub(crate) of_constraint: &'a dyn Fn(usize) -> Vec<usize>,
 }
@@ -133,7 +131,7 @@ pub(crate) fn status_of<E: Equations + ?Sized, G: system::Gauge>(
     entities: Entities<'_>,
 ) -> Status {
     let n = eqs.constraint_count();
-    let unmet = unmet_constraints(eqs, params, RESIDUAL_TOL);
+    let unmet = unmet_constraints(eqs, params);
     let mut constraints = vec![ConstraintStatus::Met; n];
     for (c, state) in constraints.iter_mut().enumerate() {
         if eqs.equation_count(c) == 0 {
@@ -208,11 +206,14 @@ pub(crate) fn status_of<E: Equations + ?Sized, G: system::Gauge>(
         raise(&mut constraints, &[c], to);
     }
 
-    let mut states: Vec<Option<EntityStatus>> = (0..entities.count)
-        .map(|e| {
+    let mut states: Vec<Option<EntityStatus>> = entities
+        .movable
+        .iter()
+        .enumerate()
+        .map(|(e, &movable)| {
             if (entities.removed)(e) {
                 None
-            } else if (entities.movable)(e) {
+            } else if movable {
                 Some(EntityStatus::UnderDefined)
             } else {
                 Some(EntityStatus::WellDefined)
@@ -708,15 +709,11 @@ pub(crate) fn movable_entities<E: Equations + ?Sized, G: system::Gauge>(
 }
 
 /// Per constraint, whether it is not met where the geometry stands: some
-/// equation of it is off by more than `tolerance` in its own units (the
+/// equation of it is off by more than [`RESIDUAL_TOL`] in its own units (the
 /// size of a small component, the precision of its numbers — as a solve
 /// judges it), in a component that, judged as a solve judges it, is not at
 /// a solution. A component at a solution has none, whatever its rounding.
-pub(crate) fn unmet_constraints<E: Equations + ?Sized>(
-    eqs: &E,
-    params: &[f64],
-    tolerance: f64,
-) -> Vec<bool> {
+fn unmet_constraints<E: Equations + ?Sized>(eqs: &E, params: &[f64]) -> Vec<bool> {
     let mut unmet = vec![false; eqs.constraint_count()];
     for group in system::components(eqs, params) {
         let n_eq = system::equation_total(eqs, &group);
@@ -730,10 +727,9 @@ pub(crate) fn unmet_constraints<E: Equations + ?Sized>(
         let weighed: Vec<f64> = f
             .iter()
             .zip(&size)
-            .map(|(r, s)| r / numerics::weight_of(*s, tolerance, unit))
+            .map(|(r, s)| r / numerics::weight_of(*s, RESIDUAL_TOL, unit))
             .collect();
-        let rms = numerics::rms(&weighed);
-        if rms < tolerance {
+        if numerics::rms(&weighed) < RESIDUAL_TOL {
             continue;
         }
         let mut row = 0;
@@ -741,7 +737,7 @@ pub(crate) fn unmet_constraints<E: Equations + ?Sized>(
             let count = eqs.equation_count(c);
             unmet[c] = weighed[row..row + count]
                 .iter()
-                .any(|v| v.is_nan() || v.abs() > tolerance);
+                .any(|v| v.is_nan() || v.abs() > RESIDUAL_TOL);
             row += count;
         }
     }

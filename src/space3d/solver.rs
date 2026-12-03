@@ -16,8 +16,9 @@
 use glam::DVec3;
 
 use crate::edit::ConstraintState;
-use crate::numerics::{self, CoreOptions, FailurePolicy, SolveOptions, SolveResult, SolveStatus};
+use crate::numerics::{CoreOptions, FailurePolicy, SolveOptions, SolveResult, SolveStatus};
 use crate::space3d::constraint::SpaceConstraint;
+use crate::space3d::diagnosis::SpaceGauge;
 use crate::space3d::entity::{SpaceEntity, SpaceEntityId, SpaceEntityKind};
 use crate::system::{self, Equations, SparseRow};
 
@@ -50,6 +51,13 @@ impl<'a> SpaceEquations<'a> {
             entities,
             constraints,
             states,
+        }
+    }
+
+    /// What the parameters of its entities store twice.
+    pub(crate) fn gauge(&self) -> SpaceGauge<'a> {
+        SpaceGauge {
+            entities: self.entities,
         }
     }
 
@@ -469,8 +477,7 @@ fn reject_collapsed(
             continue;
         }
         let broke = entities.iter().any(|entity| {
-            let start = entity.param(0);
-            let range = start..start + entity.param_count();
+            let range = entity.params();
             if !range.clone().any(|p| touched.binary_search(&p).is_ok()) {
                 return false;
             }
@@ -489,8 +496,7 @@ fn reject_collapsed(
     if collapsed {
         result.converged = false;
         result.status = result.status.max(SolveStatus::Stalled);
-        let f = system::eval_residuals(eqs, &system::all_indices(eqs), params);
-        result.residual = numerics::rms(&f);
+        result.residual = system::residual_rms(eqs, params);
     }
 }
 
@@ -504,8 +510,7 @@ pub(crate) fn residual_report(
     params: &[f64],
     tolerance: f64,
 ) -> SolveResult {
-    let f = system::eval_residuals(eqs, &system::all_indices(eqs), params);
-    let residual = numerics::rms(&f);
+    let residual = system::residual_rms(eqs, params);
     let converged = residual < tolerance;
     SolveResult {
         converged,
@@ -810,7 +815,7 @@ mod tests {
         };
         let mut jfd = vec![vec![0.0_f64; free.len()]; n_eq];
         let t1 = Instant::now();
-        numerics::numerical_jacobian_into(&params, &free, n_eq, &mut eval, &mut jfd);
+        crate::numerics::numerical_jacobian_into(&params, &free, n_eq, &mut eval, &mut jfd);
         let fd_us = t1.elapsed().as_secs_f64() * 1e6;
 
         let max_err = ja

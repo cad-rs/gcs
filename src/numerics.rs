@@ -2216,6 +2216,22 @@ impl LuFactors {
     }
 }
 
+/// The size of the drawing `params` describe: the span of its finite
+/// values, or one when they span nothing.
+pub(crate) fn extent(params: &[f64]) -> f64 {
+    let (lo, hi) = params
+        .iter()
+        .filter(|v| v.is_finite())
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), &v| {
+            (lo.min(v), hi.max(v))
+        });
+    if hi > lo {
+        hi - lo
+    } else {
+        1.0
+    }
+}
+
 /// Root-mean-square of a residual vector.
 pub(crate) fn rms(v: &[f64]) -> f64 {
     if v.is_empty() {
