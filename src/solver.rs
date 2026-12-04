@@ -13,9 +13,9 @@ use std::sync::OnceLock;
 use glam::DVec2;
 
 use crate::constraint::{pair, Constraint};
-use crate::curve;
+use crate::curve::{self, Curve};
 use crate::edit::ConstraintState;
-use crate::entity::{Entity, EntityId, EntityKind, PointRef};
+use crate::entity::{carried, Entity, EntityId, EntityKind, PointRef};
 use crate::expression::Expr;
 use crate::limits::{self, Range};
 use crate::numerics::{CoreOptions, FailurePolicy};
@@ -248,8 +248,7 @@ impl<'a> SketchEquations<'a> {
     pub(crate) fn acts_on(&self, index: usize) -> impl Iterator<Item = EntityId> + '_ {
         self.constraints[index]
             .entities()
-            .flat_map(|e| [Some(e), self.entities[e].on])
-            .flatten()
+            .flat_map(|e| carried(e, self.entities))
             .chain(self.expression(index).map_or(Vec::new(), Expr::variables))
     }
 
@@ -571,9 +570,9 @@ impl Equations for SketchEquations<'_> {
     fn step_limits(&self) -> &[(usize, f64)] {
         self.strides.get_or_init(|| {
             let mut limits: Vec<(usize, f64)> = Vec::new();
-            for e in self.entities {
-                let curve = e.on.map_or(e, |on| &self.entities[on]);
-                let stride = curve::stride(curve);
+            for (id, e) in self.entities.iter().enumerate() {
+                let curve = e.on.filter(|_| e.kind == EntityKind::Contact);
+                let stride = curve::stride(Curve::new(curve.unwrap_or(id), self.entities));
                 let places = match (e.kind, e.kind.ends()) {
                     (EntityKind::Contact, _) => 0..1,
                     (_, Some(start)) => start..start + 2,
@@ -645,7 +644,8 @@ impl Equations for SketchEquations<'_> {
                         let (x, y) = PointRef::OnCurve(id).point_coords(params, self.entities);
                         add(x, y, 0.0)
                     }
-                    EntityKind::Variable => size,
+                    // (The curve it is of is there as well.)
+                    EntityKind::Offset | EntityKind::Variable => size,
                 };
             }
             if size >= enough {

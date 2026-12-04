@@ -21,7 +21,7 @@
 use std::f64::consts::TAU;
 
 use crate::constraint::Constraint;
-use crate::curve;
+use crate::curve::{self, Curve};
 use crate::entity::{Entity, EntityId, PointRef};
 
 /// The range a dimension is to stay in: either end may be missing.
@@ -93,7 +93,7 @@ pub(crate) fn passed(
 /// length of curve between the two.
 fn past_an_end(contact: EntityId, params: &[f64], entities: &[Entity]) -> Option<Constraint> {
     let (start, end) = ends(contact, entities)?;
-    let curve = &entities[entities[contact].on?];
+    let curve = Curve::new(entities[contact].on?, entities);
     let past = curve::past(curve, params, params[entities[contact].param(0)]);
     let at = PointRef::OnCurve(contact);
     if past == 0.0 {
@@ -114,7 +114,7 @@ fn ends(contact: EntityId, entities: &[Entity]) -> Option<(PointRef, PointRef)> 
     let on = entities[contact].on?;
     match entities[on].kind {
         Line => Some((PointRef::LineStart(on), PointRef::LineEnd(on))),
-        Arc | EllipseArc => Some((PointRef::ArcStart(on), PointRef::ArcEnd(on))),
+        Arc | EllipseArc | Offset => Some((PointRef::ArcStart(on), PointRef::ArcEnd(on))),
         Spline => Some((PointRef::SplineStart(on), PointRef::SplineEnd(on))),
         Circle | Ellipse | Point | Contact | Variable => None,
     }

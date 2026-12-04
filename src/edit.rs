@@ -94,6 +94,13 @@ pub enum SketchError<K: 'static = EntityKind> {
         /// The contact entity.
         contact: usize,
     },
+    /// An offset that is of no curve: the entity it names does not exist, has
+    /// been removed, or has no points along it, or is an offset itself. Only
+    /// the 2D family has them.
+    OffsetWithoutCurve {
+        /// The offset entity.
+        offset: usize,
+    },
     /// A spline whose degree, knots and weights do not make a curve of its
     /// control points. Only the 2D family has them.
     SplineDefect {
@@ -159,6 +166,9 @@ impl<K: std::fmt::Debug> std::fmt::Display for SketchError<K> {
             ),
             SketchError::Misfit { constraint, defect } => {
                 write!(f, "constraint {constraint} {defect}")
+            }
+            SketchError::OffsetWithoutCurve { offset } => {
+                write!(f, "offset {offset} is of no curve")
             }
             SketchError::ContactWithoutCurve { contact } => write!(
                 f,

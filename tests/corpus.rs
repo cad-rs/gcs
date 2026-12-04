@@ -2424,6 +2424,58 @@ fn push_offset_families(cases: &mut Vec<Case>) {
             Box::new(build),
         );
     }
+    for j in [0.0, 0.1] {
+        let tag = format!("j{}", j * 100.0);
+        // A band round an ellipse as thick as it takes to touch a line.
+        let build = move || {
+            let mut sk = Sketch::new();
+            let ellipse = sk.add_ellipse((0.0, 0.0), (5.0, 0.0), 3.0);
+            let line = sk.add_line(-9.0, 4.0, 9.0, 4.0);
+            sk.fix_entity(ellipse);
+            sk.fix_entity(line);
+            let by = sk.add_variable(0.7 + j);
+            let band = sk.add_offset(&[ellipse], -Expr::var(by))[0].0;
+            let touch = sk.add_contact(band, (0.3 + j, 4.0));
+            let touch = PointRef::OnCurve(touch);
+            sk.add_constraint(PointOnLine { point: touch, line });
+            sk.add_constraint(TangentAt {
+                a: touch,
+                b: PointRef::LineStart(line),
+            });
+            sk
+        };
+        push(
+            format!("offset-band-{tag}"),
+            "offset",
+            Expect::Solve,
+            Box::new(build),
+        );
+        // Inside of a line, a bend, a spline and a line back.
+        let build = move || {
+            let mut sk = Sketch::new();
+            let line = sk.add_line(-4.0, 0.0, 0.0, 0.0);
+            let turn = -0.5 * std::f64::consts::PI;
+            let bend = sk.add_ellipse_arc((0.0, 3.0), (5.0, 3.0), 3.0, turn, 0.0);
+            let controls = [(5.0, 3.0), (4.0, 6.0), (0.0, 4.0), (-2.0, 8.0), (-4.0, 5.0)];
+            let top = sk.add_spline(3, &controls);
+            let back = sk.add_line(-4.0, 5.0, -4.0, 0.0);
+            let outline = [line, bend, top, back];
+            outline.iter().for_each(|&e| sk.fix_entity(e));
+            let by = sk.add_variable(0.3);
+            sk.add_offset(&outline, Expr::var(by));
+            sk.add_constraint(VariableValue {
+                variable: by,
+                value: 0.3 + 2.0 * j,
+            });
+            sk
+        };
+        push(
+            format!("offset-mixed-{tag}"),
+            "offset",
+            Expect::Solve,
+            Box::new(build),
+        );
+    }
     // Both radii and what is between them.
     for (id, family, expect, off) in [
         ("redundant-offset", "redundant", Expect::Redundant, 0.0),
@@ -3355,6 +3407,9 @@ fn what_if_candidates(sk: &Sketch) -> Vec<Constraint> {
                 });
                 points.push(PointRef::SplineEnd(e));
                 directed.extend([PointRef::SplineStart(e), PointRef::SplineEnd(e)]);
+            }
+            EntityKind::Offset => {
+                directed.extend([PointRef::ArcStart(e), PointRef::ArcEnd(e)]);
             }
             EntityKind::Contact => {
                 points.insert(0, PointRef::OnCurve(e));

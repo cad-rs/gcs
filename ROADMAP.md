@@ -201,7 +201,7 @@ change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
 
 ## 3. Constraint vocabulary
 
-- **2D:** offset curves, hyperbolas and parabolas (a new kind is an arm in
+- **2D:** hyperbolas and parabolas (a new kind is an arm in
   `src/curve.rs`, and every relation at a point then takes it), the foci of
   an ellipse as points (their distance from the centre is a square root that
   has no derivative where the ellipse is a circle). An arc of exactly one
@@ -222,6 +222,10 @@ change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
 - **Rigid pose (`rigid3d`):** the host (rcad) currently models
   tangent / symmetric / lock / gear / cam above the solver. Evaluate moving
   the purely positional ones into the solver vocabulary.
+- **Offsets (2D), beyond what there is:** the loops an offset has where its curve
+  bends more than one over the distance are not cut off, an arc round a corner is
+  the host's to add, and so is leaving out a piece that has vanished; an offset
+  cannot be copied (its original can, and that offset).
 - **Copies and groups, beyond what there is:** a group that can be scaled; a
   copy of a contact; the 3D sketch. Testing one more constraint against a large
   group (`what_if`) still factors all of it once.

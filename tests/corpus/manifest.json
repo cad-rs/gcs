@@ -2541,6 +2541,26 @@
       "id": "offset-corners-j10"
     },
     {
+      "expect": "solve",
+      "family": "offset",
+      "id": "offset-band-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "offset",
+      "id": "offset-mixed-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "offset",
+      "id": "offset-band-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "offset",
+      "id": "offset-mixed-j10"
+    },
+    {
       "expect": "redundant",
       "family": "redundant",
       "id": "redundant-offset"
@@ -2551,6 +2571,6 @@
       "id": "conflict-offset"
     }
   ],
-  "count": 510,
+  "count": 514,
   "generator": "rcad-gcs corpus v1 (fixed-seed, deterministic)"
 }

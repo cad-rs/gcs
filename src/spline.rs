@@ -39,8 +39,8 @@ pub(crate) fn control_points(p: &[f64]) -> impl Iterator<Item = DVec2> + '_ {
 }
 
 /// How much of one control point there is at a parameter, and the first
-/// three derivatives of that.
-pub(crate) type Share = [f64; 4];
+/// four derivatives of that.
+pub(crate) type Share = [f64; 5];
 
 impl Spline {
     /// The spline of `degree` over `count` control points that starts at the
@@ -133,11 +133,11 @@ impl Spline {
         // The functions of every degree up to this one, each from the one
         // below, in the first column; and from those of degree `p − k`, in
         // the column for it, the `k`-th derivatives.
-        let mut shares = vec![[0.0; 4]; p + 1];
+        let mut shares = vec![[0.0; 5]; p + 1];
         shares[0][0] = 1.0;
         for q in 0..=p {
             let order = p - q;
-            if (1..4).contains(&order) {
+            if (1..5).contains(&order) {
                 shares.iter_mut().for_each(|share| share[order] = share[0]);
                 for degree in q + 1..=p {
                     let by = degree as f64;
@@ -181,21 +181,22 @@ impl Spline {
 /// The shares of weighted control points: `w N / Σ w N`, and its derivatives
 /// by the quotient rule.
 fn make_rational(shares: &mut [Share], weights: &[f64]) {
-    let mut whole = [0.0; 4];
+    let mut whole = [0.0; 5];
     for (share, w) in shares.iter_mut().zip(weights) {
         for (part, of_all) in share.iter_mut().zip(&mut whole) {
             *part *= w;
             *of_all += *part;
         }
     }
-    let [w, w1, w2, w3] = whole;
+    let [w, w1, w2, w3, w4] = whole;
     for share in shares {
-        let [a, a1, a2, a3] = *share;
+        let [a, a1, a2, a3, a4] = *share;
         let r = a / w;
         let r1 = (a1 - w1 * r) / w;
         let r2 = (a2 - 2.0 * w1 * r1 - w2 * r) / w;
         let r3 = (a3 - 3.0 * w1 * r2 - 3.0 * w2 * r1 - w3 * r) / w;
-        *share = [r, r1, r2, r3];
+        let r4 = (a4 - 4.0 * w1 * r3 - 6.0 * w2 * r2 - 4.0 * w3 * r1 - w4 * r) / w;
+        *share = [r, r1, r2, r3, r4];
     }
 }
 
@@ -203,9 +204,9 @@ fn make_rational(shares: &mut [Share], weights: &[f64]) {
 mod tests {
     use super::*;
 
-    fn at(s: &Spline, controls: &[DVec2], t: f64) -> [DVec2; 4] {
+    fn at(s: &Spline, controls: &[DVec2], t: f64) -> [DVec2; 5] {
         let (first, shares) = s.shares(t);
-        let mut out = [DVec2::ZERO; 4];
+        let mut out = [DVec2::ZERO; 5];
         for (share, control) in shares.iter().zip(&controls[first..]) {
             for (sum, by) in out.iter_mut().zip(share) {
                 *sum += *control * *by;
@@ -253,18 +254,21 @@ mod tests {
                     .shares(t)
                     .1
                     .iter()
-                    .fold([0.0; 4], |sum, of| std::array::from_fn(|k| sum[k] + of[k]));
+                    .fold([0.0; 5], |sum, of| std::array::from_fn(|k| sum[k] + of[k]));
                 for (k, want) in [1.0, 0.0, 0.0, 0.0].into_iter().enumerate() {
                     assert!((sum[k] - want).abs() < 1e-7, "{s:?} at {t}: {sum:?}");
                 }
                 let h = 1e-5 * (end - start);
                 let (up, down) = (at(&s, &controls, t + h), at(&s, &controls, t - h));
                 let here = at(&s, &controls, t);
-                for k in 0..3 {
+                for k in 0..4 {
                     let fd = (up[k] - down[k]) / (2.0 * h);
                     let off = (fd - here[k + 1]).length();
                     let size = here[k + 1].length().max(1.0 / h.powf(0.3 * k as f64));
-                    assert!(off < 1e-4 * size, "{s:?} at {t}, {k}: {off} of {size}");
+                    // (Past the ends a rational one has poles, and its fifth
+                    // derivative is far from constant.)
+                    let close = if k < 3 { 1e-4 } else { 1e-3 };
+                    assert!(off < close * size, "{s:?} at {t}, {k}: {off} of {size}");
                 }
             }
         }
@@ -292,7 +296,7 @@ mod tests {
         };
         let c = [DVec2::X, DVec2::ONE, DVec2::Y].map(|c| c * 2.0);
         for k in 0..=10 {
-            let [point, d1, d2, _] = at(&s, &c, k as f64 / 10.0);
+            let [point, d1, d2, ..] = at(&s, &c, k as f64 / 10.0);
             assert!((point.length() - 2.0).abs() < 1e-14, "{k}: {point}");
             let curvature = d1.perp_dot(d2) / d1.length().powi(3);
             assert!((curvature - 0.5).abs() < 1e-13, "{k}: {curvature}");

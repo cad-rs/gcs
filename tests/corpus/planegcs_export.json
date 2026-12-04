@@ -375467,8 +375467,8 @@
           "params": [
             -6.707106781186548,
             1.7071067811865475,
-            -3.6591537433318764,
-            4.755059819041219
+            -3.6591537433318706,
+            4.755059819041225
           ]
         },
         {
@@ -375478,16 +375478,16 @@
             0.0,
             0.0,
             6.0,
-            0.9149137177800509,
-            2.2266789358097423
+            0.9149137177800521,
+            2.226678935809741
           ]
         },
         {
           "id": 6,
           "kind": "line",
           "params": [
-            3.6591537433318764,
-            4.755059819041219,
+            3.6591537433318706,
+            4.755059819041223,
             6.707106781186548,
             1.7071067811865475
           ]
@@ -375682,7 +375682,7 @@
           "id": 4,
           "kind": "line",
           "params": [
-            1.0832926345243319,
+            1.0832926345243323,
             1.0107746832500597,
             9.018016725886783,
             1.0893363079170144
@@ -375704,7 +375704,7 @@
           "params": [
             9.08470773873212,
             5.090797078637257,
-            1.0166369397343775,
+            1.0166369397343793,
             5.010116370647281
           ]
         },
@@ -375712,9 +375712,9 @@
           "id": 7,
           "kind": "line",
           "params": [
-            1.0166369397343775,
+            1.0166369397343793,
             5.010116370647281,
-            1.0832926345243319,
+            1.0832926345243323,
             1.0107746832500597
           ]
         }
@@ -376251,8 +376251,8 @@
           "params": [
             -6.707106781186548,
             1.7071067811865475,
-            -3.6591537433318764,
-            4.755059819041219
+            -3.659153743331876,
+            4.75505981904122
           ]
         },
         {
@@ -376262,7 +376262,7 @@
             0.0,
             0.0,
             6.0,
-            0.9134784487396944,
+            0.9134784487396942,
             2.2266789358097423
           ]
         },
@@ -376270,8 +376270,8 @@
           "id": 6,
           "kind": "line",
           "params": [
-            3.6659747622093954,
-            4.749803053058492,
+            3.665974762209397,
+            4.749803053058491,
             6.718602141766591,
             1.5954214275160556
           ]
@@ -376280,6 +376280,448 @@
       "expect": "solve",
       "family": "offset",
       "id": "offset-corners-j10"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "PointOnLine"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "TangentAt"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "ellipse",
+          "params": [
+            0.0,
+            0.0,
+            5.0,
+            0.0,
+            3.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            -9.0,
+            4.0,
+            9.0,
+            4.0
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "variable",
+          "params": [
+            0.7
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "offset",
+          "params": [
+            -0.7,
+            0.0,
+            6.283185307179586
+          ]
+        },
+        {
+          "id": 4,
+          "kind": "contact",
+          "params": [
+            1.5172322437053412
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "offset",
+      "id": "offset-band-j0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            6,
+            5
+          ],
+          "p2": [
+            7,
+            4
+          ]
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            7,
+            5
+          ],
+          "p2": [
+            8,
+            1
+          ]
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            8,
+            2
+          ],
+          "p2": [
+            5,
+            1
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "VariableValue"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            -4.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "ellipsearc",
+          "params": [
+            0.0,
+            3.0,
+            5.0,
+            3.0,
+            3.0,
+            -1.5707963267948966,
+            0.0
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "spline",
+          "params": [
+            5.0,
+            3.0,
+            4.0,
+            6.0,
+            0.0,
+            4.0,
+            -2.0,
+            8.0,
+            -4.0,
+            5.0
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "line",
+          "params": [
+            -4.0,
+            5.0,
+            -4.0,
+            0.0
+          ]
+        },
+        {
+          "id": 4,
+          "kind": "variable",
+          "params": [
+            0.3
+          ]
+        },
+        {
+          "id": 5,
+          "kind": "line",
+          "params": [
+            -3.7,
+            0.2999999999999998,
+            0.0,
+            0.3
+          ]
+        },
+        {
+          "id": 6,
+          "kind": "offset",
+          "params": [
+            0.3,
+            -1.5707963267948966,
+            -0.018836954202434694
+          ]
+        },
+        {
+          "id": 7,
+          "kind": "offset",
+          "params": [
+            0.3,
+            0.0027998860688381627,
+            0.9956492130325496
+          ]
+        },
+        {
+          "id": 8,
+          "kind": "line",
+          "params": [
+            -3.7000000000000006,
+            4.9083996712378735,
+            -3.7,
+            0.2999999999999998
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "offset",
+      "id": "offset-mixed-j0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "PointOnLine"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "TangentAt"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "ellipse",
+          "params": [
+            0.0,
+            0.0,
+            5.0,
+            0.0,
+            3.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            -9.0,
+            4.0,
+            9.0,
+            4.0
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "variable",
+          "params": [
+            0.7999999999999999
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "offset",
+          "params": [
+            -0.7999999999999999,
+            0.0,
+            6.283185307179586
+          ]
+        },
+        {
+          "id": 4,
+          "kind": "contact",
+          "params": [
+            1.499385211706589
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "offset",
+      "id": "offset-band-j10"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            6,
+            5
+          ],
+          "p2": [
+            7,
+            4
+          ]
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            7,
+            5
+          ],
+          "p2": [
+            8,
+            1
+          ]
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            8,
+            2
+          ],
+          "p2": [
+            5,
+            1
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "VariableValue"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            -4.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "ellipsearc",
+          "params": [
+            0.0,
+            3.0,
+            5.0,
+            3.0,
+            3.0,
+            -1.5707963267948966,
+            0.0
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "spline",
+          "params": [
+            5.0,
+            3.0,
+            4.0,
+            6.0,
+            0.0,
+            4.0,
+            -2.0,
+            8.0,
+            -4.0,
+            5.0
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "line",
+          "params": [
+            -4.0,
+            5.0,
+            -4.0,
+            0.0
+          ]
+        },
+        {
+          "id": 4,
+          "kind": "variable",
+          "params": [
+            0.3
+          ]
+        },
+        {
+          "id": 5,
+          "kind": "line",
+          "params": [
+            -3.7,
+            0.2999999999999998,
+            0.0,
+            0.3
+          ]
+        },
+        {
+          "id": 6,
+          "kind": "offset",
+          "params": [
+            0.3,
+            -1.5707963267948966,
+            -0.018836954202434694
+          ]
+        },
+        {
+          "id": 7,
+          "kind": "offset",
+          "params": [
+            0.3,
+            0.0027998860688381627,
+            0.9956492130325496
+          ]
+        },
+        {
+          "id": 8,
+          "kind": "line",
+          "params": [
+            -3.7000000000000006,
+            4.9083996712378735,
+            -3.7,
+            0.2999999999999998
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "offset",
+      "id": "offset-mixed-j10"
     },
     {
       "constraints": [
@@ -376382,6 +376824,6 @@
       "id": "conflict-offset"
     }
   ],
-  "count": 510,
+  "count": 514,
   "generator": "rcad-gcs corpus planegcs export v1 (fixed-seed, deterministic)"
 }

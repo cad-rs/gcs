@@ -7,14 +7,14 @@ use glam::DVec2;
 
 use crate::constraint::{Constraint, SHAPES, VARIABLE};
 use crate::copies::By;
-use crate::curve;
+use crate::curve::{self, Curve};
 use crate::drag::{self, Drag, DragFrame};
 use crate::edit::{ConstraintState, SketchError};
-use crate::entity::{Entity, EntityId, EntityKind, PointRef, CENTRED};
+use crate::entity::{carried, Entity, EntityId, EntityKind, PointRef, CENTRED};
 use crate::expression::Expr;
 use crate::limits::Range;
 use crate::numerics::CoreOptions;
-use crate::offset::{self, OFFSET};
+use crate::offset;
 use crate::solver::{solve_within, SketchEquations, SolveOptions, SolveResult};
 use crate::spline::{control_points, Spline};
 use crate::system::{self, Equations as _, NoGauge};
@@ -419,7 +419,8 @@ impl Sketch {
             "entity {curve} is a {:?}, not a curve",
             e.kind
         );
-        let t = curve::nearest(e, &self.params, near.into());
+        let near = near.into();
+        let t = curve::nearest(Curve::new(curve, &self.entities), &self.params, near);
         let id = self.push_entity(EntityKind::Contact, &[t]);
         self.entities[id].on = Some(curve);
         id
@@ -535,16 +536,79 @@ impl Sketch {
         })
     }
 
+    /// Add the curve that is `distance` to the left of the curve `of` all
+    /// along it, from opposite the start of that to opposite its end, or all
+    /// round it. Returns its [`EntityId`].
+    ///
+    /// It goes with the curve it is of, and has three freedoms of its own: the
+    /// distance, and where it starts and ends ([`crate::entity`] has the
+    /// parameters). [`Sketch::add_offset`] adds one with a constraint for
+    /// those, which is how to say what they are; by itself the curve finds
+    /// them. An offset of an offset is one of the curve that is of, at both
+    /// distances together.
+    ///
+    /// Its ends are [`PointRef::ArcStart`] and [`PointRef::ArcEnd`], a point on
+    /// it is by way of a contact, and so it can be tangent, have a length, and
+    /// do what else the relations at a point of a curve say.
+    ///
+    /// ```
+    /// use rcad_gcs::constraint::Constraint::*;
+    /// use rcad_gcs::{PointRef, Sketch};
+    ///
+    /// // How thick a band round an ellipse is that touches a line.
+    /// let mut sk = Sketch::new();
+    /// let ellipse = sk.add_ellipse((0.0, 0.0), (5.0, 0.0), 3.0);
+    /// let line = sk.add_line(-9.0, 4.0, 9.0, 4.0);
+    /// sk.fix_entity(ellipse);
+    /// sk.fix_entity(line);
+    /// let band = sk.add_offset_curve(ellipse, -0.5);
+    /// let touch = sk.add_contact(band, (0.3, 3.5));
+    /// sk.add_constraint(PointOnLine { point: PointRef::OnCurve(touch), line });
+    /// sk.add_constraint(TangentAt {
+    ///     a: PointRef::OnCurve(touch),
+    ///     b: PointRef::LineStart(line),
+    /// });
+    /// assert!(sk.solve().converged);
+    /// assert!((sk.entity_params(band)[0] + 1.0).abs() < 1e-9);
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// If `of` is no entity of this sketch, or not a curve.
+    pub fn add_offset_curve(&mut self, of: EntityId, distance: f64) -> EntityId {
+        let e = &self.entities[of];
+        assert!(
+            curve::CURVES.contains(&e.kind),
+            "a {:?} has no offset",
+            e.kind
+        );
+        let basis = carried(of, &self.entities).last().unwrap_or(of);
+        let from = if basis == of {
+            0.0
+        } else {
+            self.params[e.param(0)]
+        };
+        let ends = Curve::new(of, &self.entities).places();
+        let [start, end] = ends.map(|end| end.t(&self.params));
+        let id = self.push_entity(EntityKind::Offset, &[from + distance, start, end]);
+        self.entities[id].on = Some(basis);
+        id
+    }
+
     /// Draw the outline `outline` again at a distance from it, and keep it
     /// there. Returns the offset of each of its entities in turn, with the
     /// constraint that makes it that ([`Constraint::Offset`]).
     ///
-    /// The entities are lines and arcs, one after the other as they meet, or
-    /// one by itself (a circle, say). The outline is closed if the last meets
-    /// the first. It runs from the first to the second, whichever way each of
-    /// them is drawn, and one by itself as that is: a line from start to end,
-    /// a circle and an arc counter-clockwise. A positive distance is to the
-    /// left of it, which is inside an outline that runs counter-clockwise.
+    /// The entities are curves, one after the other as they meet, or one by
+    /// itself. The offsets of lines, circles and arcs are lines, circles and
+    /// arcs; those of ellipses and splines, and of offsets, are
+    /// [`EntityKind::Offset`] ([`Sketch::add_offset_curve`]).
+    ///
+    /// The outline is closed if the last meets the first. It runs from the
+    /// first to the second, whichever way each of them is drawn, and one by
+    /// itself as that is: a line or a spline from start to end, the rest
+    /// counter-clockwise. A positive distance is to the left of it, which is
+    /// inside an outline that runs counter-clockwise.
     ///
     /// The distance is an expression ([`Sketch::set_constraint_expression`]),
     /// so that one variable moves all of it. A number is a number in each of
@@ -581,8 +645,7 @@ impl Sketch {
     ///
     /// # Panics
     ///
-    /// If one of them is no entity of this sketch, or not a line, a circle or
-    /// an arc.
+    /// If one of them is no entity of this sketch, or not a curve.
     pub fn add_offset(
         &mut self,
         outline: &[EntityId],
@@ -590,7 +653,7 @@ impl Sketch {
     ) -> Vec<(EntityId, usize)> {
         for &id in outline {
             let kind = self.entities[id].kind;
-            assert!(OFFSET.contains(&kind), "a {kind:?} has no offset");
+            assert!(curve::CURVES.contains(&kind), "a {kind:?} has no offset");
         }
         let left = distance.into();
         // The variables that are given a value may not have it yet.
@@ -614,7 +677,12 @@ impl Sketch {
                 (-left.clone(), -worth, [opposite[1], opposite[0]])
             };
             let e = &self.entities[of];
-            let is = self.push_entity(e.kind, &offset::offset_of(e, &self.params, distance));
+            let is = if offset::is_of_its_kind(e) {
+                let drawn = offset::offset_of(e, &self.params, distance);
+                self.push_entity(e.kind, &drawn)
+            } else {
+                self.add_offset_curve(of, distance)
+            };
             let constraint = self.add_constraint(Constraint::Offset {
                 of,
                 is,
@@ -635,8 +703,7 @@ impl Sketch {
             let ends = [piece.forward, !pieces[next].forward];
             let [p, q] = [(a, ends[0]), (b, ends[1])]
                 .map(|(id, last)| offset::end(id, &self.entities[id], last));
-            let (ea, eb) = (&self.entities[a], &self.entities[b]);
-            offset::meet(ea, eb, ends, &mut self.params);
+            offset::meet([a, b], ends, &mut self.params, &self.entities);
             self.add_constraint(Constraint::Coincident(p, q));
         }
         drawn
@@ -648,7 +715,10 @@ impl Sketch {
     pub fn is_contact_between_ends(&self, id: EntityId) -> bool {
         let e = &self.entities[id];
         e.on.is_some_and(|on| {
-            curve::contains(&self.entities[on], &self.params, self.params[e.param(0)])
+            e.kind == EntityKind::Contact && {
+                let curve = Curve::new(on, &self.entities);
+                curve::contains(curve, &self.params, self.params[e.param(0)])
+            }
         })
     }
 
@@ -709,20 +779,23 @@ impl Sketch {
     /// the drift probe never silently re-positions fixed geometry. A
     /// contact's parameter is a fraction or an angle whatever the size of
     /// its curve, so the contact is slid along the curve by that much
-    /// instead.
+    /// instead, and so are the ends of an offset.
     pub fn drift_free_params(&mut self, amp: f64, seed: u64) {
         let mut next = crate::numerics::uniform(seed);
-        // Per contact parameter, what it changes by as the contact slides
-        // one unit.
-        let slides: std::collections::HashMap<usize, f64> = self
-            .entities
-            .iter()
-            .filter_map(|e| {
-                let t = e.param(0);
-                let speed = curve::jet(&self.entities[e.on?], &self.params, self.params[t])
-                    .d1
-                    .length();
-                (speed > 0.0).then_some((t, 1.0 / speed))
+        // Per parameter of a place on a curve, what it changes by as the place
+        // slides one unit.
+        let slides: std::collections::HashMap<usize, f64> = (0..self.entities.len())
+            .flat_map(|id| match self.entities[id].kind {
+                EntityKind::Contact => vec![(0, PointRef::OnCurve(id))],
+                EntityKind::Offset => {
+                    vec![(1, PointRef::ArcStart(id)), (2, PointRef::ArcEnd(id))]
+                }
+                _ => Vec::new(),
+            })
+            .filter_map(|(k, place)| {
+                let at = curve::jet_at(place, &self.params, &self.entities);
+                let speed = at.d1.length();
+                (speed > 0.0).then(|| (self.entities[place.entity()].param(k), 1.0 / speed))
             })
             .collect();
         for (i, v) in self.params.iter_mut().enumerate() {
@@ -874,9 +947,10 @@ impl Sketch {
         if self.removed[id] {
             return Vec::new();
         }
-        // A contact goes with the curve it is on.
+        // A contact goes with the curve it is on, and an offset with the one
+        // it is of.
         let gone: Vec<EntityId> = (0..self.entities.len())
-            .filter(|&e| e == id || (self.entities[e].on == Some(id) && !self.removed[e]))
+            .filter(|&e| !self.removed[e] && carried(e, &self.entities).any(|on| on == id))
             .collect();
         for &e in &gone {
             self.removed[e] = true;
@@ -930,9 +1004,9 @@ impl Sketch {
     /// panic: constraints referring to entities that do not exist, were
     /// removed, or are of the wrong kind, control points a spline does not
     /// have, a curve length between points of two curves, contacts on no
-    /// curve, splines that are none, copies of another kind than their
-    /// originals, groups with another shape, and values or parameters that are
-    /// not finite. Removed constraints are not checked.
+    /// curve and offsets of none, splines that are none, copies of another kind
+    /// than their originals, groups with another shape, and values or
+    /// parameters that are not finite. Removed constraints are not checked.
     pub fn validate(&self) -> Result<(), Vec<SketchError>> {
         let mut errors = Vec::new();
         for (index, value) in self.params.iter().enumerate() {
@@ -949,6 +1023,13 @@ impl Sketch {
             });
             if e.kind == EntityKind::Contact && !on_a_curve && !self.is_entity_removed(id) {
                 errors.push(SketchError::ContactWithoutCurve { contact: id });
+            }
+            let of_an_offset = || (e.on).is_some_and(|on| self.entities[on].on.is_some());
+            if e.kind == EntityKind::Offset
+                && !self.is_entity_removed(id)
+                && (!on_a_curve || of_an_offset())
+            {
+                errors.push(SketchError::OffsetWithoutCurve { offset: id });
             }
             if e.kind == EntityKind::Spline {
                 let defect = match &e.spline {
@@ -1434,7 +1515,10 @@ impl Sketch {
                         let first = DVec2::new(p[0], p[1]);
                         control_points(p).all(|c| (c - first).length() < tiny)
                     }
-                    EntityKind::Point | EntityKind::Contact | EntityKind::Variable => false,
+                    EntityKind::Point
+                    | EntityKind::Contact
+                    | EntityKind::Variable
+                    | EntityKind::Offset => false,
                 }
             })
             .collect()
@@ -2209,10 +2293,11 @@ impl Sketch {
     /// What unknown variables are worth comes first. Positions are measured
     /// from `datum`: by default the first point that cannot move, else the
     /// first point, which is then suggested a `Fixed` before the rest (as a
-    /// given datum is when it can move). Then, entity by entity: a circle's or arc's radius, an ellipse's two, a line's
-    /// length, and the x and y distances of its points from the datum (a
-    /// point, a line's two ends, a centre, the major end of an ellipse, an
-    /// arc's ends, a contact). A candidate is taken when each of its
+    /// given datum is when it can move). Then, entity by entity: a circle's or
+    /// arc's radius, an ellipse's two, a line's length, the distance of an
+    /// offset, and the x and y distances of its points from the datum (a
+    /// point, a line's two ends, a centre, the major end of an ellipse, the
+    /// ends of an arc or an offset, a contact). A candidate is taken when each of its
     /// equations takes a freedom no earlier one took, so the result
     /// holds where the geometry stands and adds nothing redundant. A datum
     /// already held in one coordinate is not fixed: the distances of the
@@ -2248,6 +2333,7 @@ impl Sketch {
                     .map(|index| PointRef::Control { spline: e, index })
                     .collect(),
                 EntityKind::Contact => vec![PointRef::OnCurve(e)],
+                EntityKind::Offset => vec![PointRef::ArcStart(e), PointRef::ArcEnd(e)],
                 EntityKind::Variable => Vec::new(),
             }
         };
@@ -2335,6 +2421,17 @@ impl Sketch {
                         },
                     ] {
                         offer(measured(radius), &mut space);
+                    }
+                }
+                EntityKind::Offset => {
+                    if let Some(of) = self.entities[e].on {
+                        let distance = Constraint::Offset {
+                            of,
+                            is: e,
+                            distance: 0.0,
+                            opposite: [false; 2],
+                        };
+                        offer(measured(distance), &mut space);
                     }
                 }
                 EntityKind::Point

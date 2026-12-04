@@ -68,12 +68,12 @@ impl Layout {
             EntityKind::Circle | EntityKind::Arc => (1, true),
             EntityKind::Ellipse | EntityKind::EllipseArc => (2, true),
             EntityKind::Spline => (e.param_count() / 2, false),
-            EntityKind::Contact | EntityKind::Variable => (0, false),
+            EntityKind::Contact | EntityKind::Variable | EntityKind::Offset => (0, false),
         };
         Self {
             points,
             radius,
-            ends: e.kind.ends().is_some(),
+            ends: matches!(e.kind, EntityKind::Arc | EntityKind::EllipseArc),
         }
     }
 

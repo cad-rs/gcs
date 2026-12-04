@@ -41,7 +41,7 @@ through them from a host's side.
 ### Changed
 
 - **The 2D enums have new variants and `Entity` a new field.**
-  `EntityKind::{Contact, Ellipse, EllipseArc, Spline, Variable}`, `PointRef::{OnCurve,
+  `EntityKind::{Contact, Ellipse, EllipseArc, Spline, Variable, Offset}`, `PointRef::{OnCurve,
   MajorEnd, MinorEnd, Control, SplineStart, SplineEnd}`,
   `Constraint::{TangentAt, NormalAt, AngleAt, EqualCurvatureAt, CurveLength,
   MajorRadius, MinorRadius, EqualMajorRadius,
@@ -49,8 +49,8 @@ through them from a host's side.
   CircleLineDistance, CircleCircleDistance, HorizontalPoints, VerticalPoints,
   LineAngle, Collinear, EqualAngle, LengthRatio, BetweenEnds,
   VariableValue, Copy, Rigid, Offset}`, `Measure::{MajorRadius, MinorRadius, Start,
-  End, Value}`, `SketchError::{ContactWithoutCurve, DifferentCurves,
-  SplineDefect, Misfit}`,
+  End, Value, Distance}`, `SketchError::{ContactWithoutCurve,
+  DifferentCurves, SplineDefect, Misfit, OffsetWithoutCurve}`,
   `Entity::on` (the curve of a contact) and `Entity::spline` (the degree,
   knots and weights of one): an exhaustive match has arms to add, a struct
   literal of `Entity` two fields (`Entity::new` is unchanged). A sketch stored
@@ -416,6 +416,16 @@ through them from a host's side.
   iteration a piece, and 0.03 ms for a rounded rectangle. What is left of a
   piece that the offset goes in further than is `SolveStatus::BranchFlip`.
   (`tests/offset.rs`, 8 corpus cases.)
+- **Offsets of ellipses and splines (2D).** `EntityKind::Offset` is the curve at
+  a distance from another, all along it, exactly: `Sketch::add_offset_curve(of,
+  distance)`, and `add_offset` for whatever has no offset of its own kind. It
+  stores the distance and where it starts and ends, which can be past the ends
+  of the curve it is of, so that corners meet; `PointRef::ArcStart` and `ArcEnd`
+  are its ends and a contact is a point on it, and with those go the relations at
+  a point, curvature and `CurveLength` included. `Constraint::Offset` says the
+  distance, and between two offsets of one curve. (Moving the control points of
+  a spline instead, 32 of them, is off by up to 2.4% of the distance.)
+  `Measure::Distance` and `SketchError::OffsetWithoutCurve` go with it.
 - **Copies and rigid groups (2D).** `Constraint::Copy { of, is, by }` keeps an
   entity the image of another of its kind under a mirror (a line), a move (so
   many times the way from one point to another) or a turn about a point, whose

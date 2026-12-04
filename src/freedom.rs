@@ -56,6 +56,9 @@ pub enum Measure {
     End,
     /// What a variable is worth.
     Value,
+    /// How far an offset is from the curve it is of. (Where it starts and ends
+    /// are [`Measure::Start`] and [`Measure::End`].)
+    Distance,
 }
 
 /// One way a 2D entity can move (see the [module docs](self)).
@@ -609,14 +612,18 @@ pub(crate) fn frame_2d(kind: crate::EntityKind, p: &[f64]) -> Frame {
         }
         // A contact's one parameter is where it is on its curve; which way
         // that goes is the curve's to say (see `Sketch::freedoms`).
-        Contact | Variable => Frame {
+        Contact | Variable | Offset => Frame {
             reference: DVec3::ZERO,
             translations: Vec::new(),
             rotations: Vec::new(),
-            measures: if kind == Variable {
-                vec![(Measure::Value, unit(n, 0))]
-            } else {
-                Vec::new()
+            measures: match kind {
+                Variable => vec![(Measure::Value, unit(n, 0))],
+                Offset => vec![
+                    (Measure::Distance, unit(n, 0)),
+                    (Measure::Start, unit(n, 1)),
+                    (Measure::End, unit(n, 2)),
+                ],
+                _ => Vec::new(),
             },
             gauge: Vec::new(),
         },

@@ -12,13 +12,15 @@
 //! | Ellipse | `[0]`=cx, `[1]`=cy, `[2]`=mx, `[3]`=my, `[4]`=minor radius |
 //! | EllipseArc | as the ellipse, then `[5]`=start, `[6]`=end          |
 //! | Spline | `[2i]`=x, `[2i + 1]`=y of control point `i`; the rest is [`Entity::spline`] |
+//! | Offset | `[0]`=distance, `[1]`=start, `[2]`=end, the last two in the parameter of the curve it is of ([`Entity::on`]) |
 //! | Contact | `[0]`=t, the place on its curve ([`Entity::on`])  |
 //! | Variable | `[0]`=what it is worth                           |
 //!
 //! All but points, contacts and variables are **curves**: each has a point for every
 //! value of a parameter `t` — the fraction of the way from start to end of
 //! a line, the angle from +X (counter-clockwise, in radians) of a circle or
-//! an arc, what its knots are in for a spline. A
+//! an arc, what its knots are in for a spline, and for an offset whatever
+//! the curve it is of has. A
 //! [`Contact`](EntityKind::Contact) is a point that lives on one
 //! of them: it stores its `t` and nothing else.
 //!
@@ -36,6 +38,17 @@
 //! angle at which a point is seen from the centre. "Major" is a name, not
 //! a promise: nothing keeps the minor radius the smaller of the two, and an
 //! ellipse passes through being a circle without anything happening to it.
+
+//!
+//! An **offset** is the curve at a distance from another, all along it: at `t`
+//! that far to the left of the other's point at `t`, seen the way that runs.
+//! Of a line or a circle that is a line or a circle, which
+//! [`crate::Sketch::add_offset`] draws; of an ellipse or a spline it is
+//! neither, and this is what it is kept as. It starts and ends at parameters of
+//! its own, which can be before the start of the other curve and after its end.
+//! Where the other bends to that side by more than one over the distance the
+//! offset turns back on itself, in a loop between two cusps, and nothing here
+//! cuts that off.
 
 use crate::curve;
 use crate::spline::Spline;
@@ -58,6 +71,9 @@ pub enum EntityKind {
     EllipseArc,
     /// A B-spline: see [`crate::Sketch::add_spline`].
     Spline,
+    /// The curve at a distance from another: see
+    /// [`crate::Sketch::add_offset_curve`].
+    Offset,
     /// A point on a curve, which stores where on it: see
     /// [`crate::Sketch::add_contact`].
     Contact,
@@ -75,19 +91,20 @@ impl EntityKind {
             EntityKind::Spline => 0,
             EntityKind::Point => 2,
             EntityKind::Line => 4,
-            EntityKind::Circle => 3,
+            EntityKind::Circle | EntityKind::Offset => 3,
             EntityKind::Arc | EntityKind::Ellipse => 5,
             EntityKind::EllipseArc => 7,
             EntityKind::Contact | EntityKind::Variable => 1,
         }
     }
 
-    /// Where an arc stores the parameter it starts at; the one it ends at
-    /// is next to it. `None` for what is no arc.
+    /// Where an arc, or an offset, stores the parameter it starts at; the one
+    /// it ends at is next to it. `None` for the rest.
     pub(crate) fn ends(self) -> Option<usize> {
         match self {
             EntityKind::Arc => Some(3),
             EntityKind::EllipseArc => Some(5),
+            EntityKind::Offset => Some(1),
             _ => None,
         }
     }
@@ -100,8 +117,8 @@ pub struct Entity {
     pub kind: EntityKind,
     /// Index of the first parameter in the sketch's flat `params` vector.
     pub param_start: usize,
-    /// The curve a [`EntityKind::Contact`] is on; `None` for every other
-    /// kind.
+    /// The curve a [`EntityKind::Contact`] is on, or an
+    /// [`EntityKind::Offset`] is of; `None` for every other kind.
     #[cfg_attr(feature = "serde", serde(default))]
     pub on: Option<EntityId>,
     /// The degree, knots and weights of a [`EntityKind::Spline`]; `None` for
@@ -146,6 +163,11 @@ impl Entity {
     pub fn param(&self, offset: usize) -> usize {
         self.param_start + offset
     }
+}
+
+/// The entity `id`, the curve it is on or of, and the one that is of.
+pub(crate) fn carried(id: EntityId, entities: &[Entity]) -> impl Iterator<Item = EntityId> + '_ {
+    std::iter::successors(Some(id), |&e| entities.get(e)?.on).take(3)
 }
 
 /// The kinds that are an ellipse, or a piece of one.
@@ -227,7 +249,7 @@ impl PointRef {
             PointRef::LineStart(_) | PointRef::LineEnd(_) => &[EntityKind::Line],
             PointRef::Center(_) => CENTRED,
             PointRef::ArcStart(_) | PointRef::ArcEnd(_) => {
-                &[EntityKind::Arc, EntityKind::EllipseArc]
+                &[EntityKind::Arc, EntityKind::EllipseArc, EntityKind::Offset]
             }
             PointRef::MajorEnd(_) | PointRef::MinorEnd(_) => ELLIPTICAL,
             PointRef::Control { .. } | PointRef::SplineStart(_) | PointRef::SplineEnd(_) => {
@@ -271,9 +293,11 @@ impl PointRef {
     pub fn param_indices(&self, entities: &[Entity]) -> (usize, usize) {
         self.stored(entities).unwrap_or_else(|| {
             let id = self.entity();
-            match (entities[id].kind, entities[id].on) {
+            match (entities[id].kind, carried(id, entities).last()) {
                 // On no curve: all it has is its `t`.
-                (EntityKind::Contact, None) => (entities[id].param(0), entities[id].param(0)),
+                (EntityKind::Contact, Some(on)) if on == id => {
+                    (entities[id].param(0), entities[id].param(0))
+                }
                 (_, on) => {
                     let curve = &entities[on.unwrap_or(id)];
                     (curve.param(0), curve.param(1))

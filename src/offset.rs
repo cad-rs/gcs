@@ -1,12 +1,16 @@
-//! Offsets: a line, a circle or an arc at a distance from another, and an
-//! outline of them at a distance from an outline.
+//! Offsets: a curve at a distance from another, and an outline at a distance
+//! from an outline.
 //!
 //! A distance is positive to the left, the way the original runs: a line from
-//! its start to its end, a circle and an arc counter-clockwise, so that those
-//! get smaller.
+//! its start to its end, a circle, an ellipse and an arc of either
+//! counter-clockwise, so that those get smaller.
 //!
-//! The offset of a piece ([`Constraint::Offset`])
-//! is on the offset of the whole line or circle. Where it ends is said for
+//! The offset of a line is a line, and that of a circle a circle. That of any
+//! other curve is an entity that says what it is of and how far from it
+//! ([`EntityKind::Offset`], [`crate::curve`]), and its constraint
+//! ([`Constraint::Offset`]) says the same of its parameters.
+//!
+//! The offset of a piece is on the offset of the whole line or circle. Where it ends is said for
 //! each end by itself. At a joint where the outline goes on smoothly the ends
 //! are **opposite** those of the original, and so in one place, whatever the
 //! distance. That the two pieces meet there would not say where: a line and a
@@ -20,13 +24,26 @@ use glam::DVec2;
 
 use crate::constraint::{line_distance, pair, push, Constraint};
 use crate::copies::wrapped;
-use crate::curve;
+use crate::curve::{self, Curve, Place};
 use crate::entity::{Entity, EntityId, EntityKind, PointRef};
 use crate::solver::SOLVER_NORM_TOL;
 use crate::system::{Alias, SparseRow};
 
-/// The kinds that have an offset of their own kind.
-pub(crate) const OFFSET: &[EntityKind] = &[EntityKind::Line, EntityKind::Circle, EntityKind::Arc];
+/// The kinds that an offset is of.
+pub(crate) const OFFSET: &[EntityKind] = &[
+    EntityKind::Line,
+    EntityKind::Circle,
+    EntityKind::Arc,
+    EntityKind::Offset,
+];
+
+/// Whether the offset of `e` is an entity of its own kind.
+pub(crate) fn is_of_its_kind(e: &Entity) -> bool {
+    matches!(
+        e.kind,
+        EntityKind::Line | EntityKind::Circle | EntityKind::Arc
+    )
+}
 
 /// The sine of the angle between two pieces from which on there is a corner
 /// between them. The offsets of a corner this blunt meet within a rounding of
@@ -37,11 +54,23 @@ const CORNER: f64 = 1.0e-6;
 /// the ends of.
 const MEET: f64 = 1.0e-6;
 
+/// What a piece is offset as.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Form {
+    Line,
+    Circle,
+    /// Parameters on the same curve.
+    Along,
+}
+
 /// A piece and its offset.
 #[derive(Clone, Copy)]
 pub(crate) struct Offset<'a> {
     of: &'a Entity,
     is: &'a Entity,
+    /// The original as a curve.
+    curve: Curve<'a>,
+    form: Form,
     /// Whether it starts, and ends, opposite the original.
     opposite: [bool; 2],
 }
@@ -53,11 +82,19 @@ impl<'a> Offset<'a> {
         opposite: [bool; 2],
         entities: &'a [Entity],
     ) -> Self {
+        let curve = Curve::new(of, entities);
         let (of, is) = (&entities[of], &entities[is]);
-        let ends = [of, is].iter().all(|e| has_ends(e));
+        let form = match is.kind {
+            EntityKind::Offset => Form::Along,
+            _ if of.kind == EntityKind::Line => Form::Line,
+            _ => Form::Circle,
+        };
+        let ends = form == Form::Along || [of, is].iter().all(|e| has_ends(e));
         Self {
             of,
             is,
+            curve,
+            form,
             opposite: opposite.map(|opposite| opposite && ends),
         }
     }
@@ -67,17 +104,38 @@ impl<'a> Offset<'a> {
         (0..2).filter(move |&k| self.opposite[k])
     }
 
-    fn is_line(self) -> bool {
-        self.of.kind == EntityKind::Line
-    }
-
     /// The equations that put it on the offset of the whole: for a line the
     /// distances of its two ends, for a circle the centre and the radius.
     fn on(self) -> usize {
-        if self.is_line() {
-            2
+        match self.form {
+            Form::Line => 2,
+            Form::Circle => 3,
+            Form::Along => 1,
+        }
+    }
+
+    /// How far the original is itself from the curve both are of, when it is
+    /// an offset: the parameter that says so.
+    fn from(self) -> Option<usize> {
+        (self.of.kind == EntityKind::Offset).then(|| self.of.param(0))
+    }
+
+    /// Where `is` stores its ends, and where those of the original are.
+    fn places(self) -> [(usize, Place); 2] {
+        let k = self.is.kind.ends().unwrap_or(0);
+        let [start, end] = self.curve.places();
+        [(self.is.param(k), start), (self.is.param(k + 1), end)]
+    }
+
+    /// How much further along the curve `is` starts, or ends, than the
+    /// original.
+    fn further(self, k: usize, params: &[f64]) -> f64 {
+        let (own, place) = self.places()[k];
+        let off = params[own] - place.t(params);
+        if self.curve.is_round() {
+            wrapped(off)
         } else {
-            3
+            off
         }
     }
 
@@ -95,37 +153,44 @@ impl<'a> Offset<'a> {
 
     /// What its distance is, taken over a line from its two ends.
     pub(crate) fn measure(self, params: &[f64]) -> f64 {
-        if self.is_line() {
-            let (ends, d) = self.line(params);
-            0.5 * (line_distance(ends[0], d).0 + line_distance(ends[1], d).0)
-        } else {
-            params[self.of.param(2)] - params[self.is.param(2)]
+        match self.form {
+            Form::Line => {
+                let (ends, d) = self.line(params);
+                0.5 * (line_distance(ends[0], d).0 + line_distance(ends[1], d).0)
+            }
+            Form::Circle => params[self.of.param(2)] - params[self.is.param(2)],
+            Form::Along => {
+                params[self.is.param(0)] - self.from().map_or(0.0, |distance| params[distance])
+            }
         }
     }
 
     pub(crate) fn residuals(self, distance: f64, params: &[f64], out: &mut [f64]) {
-        if self.is_line() {
+        let (on, ends_out) = out.split_at_mut(self.on());
+        if self.form == Form::Line {
             let (ends, d) = self.line(params);
             for k in 0..2 {
-                out[k] = line_distance(ends[k], d).0 - distance;
+                on[k] = line_distance(ends[k], d).0 - distance;
             }
             let length = d.length().max(SOLVER_NORM_TOL);
-            for (out, k) in out[2..].iter_mut().zip(self.ends()) {
+            for (out, k) in ends_out.iter_mut().zip(self.ends()) {
                 let past = ends[k] - d * k as f64;
                 *out = past.dot(d) / length;
             }
-        } else {
-            (pair(params, self.is, 0) - pair(params, self.of, 0)).write_to_slice(out);
-            out[2] = params[self.of.param(2)] - params[self.is.param(2)] - distance;
-            for (out, k) in out[3..].iter_mut().zip(self.ends()) {
-                *out = wrapped(params[self.is.param(3 + k)] - params[self.of.param(3 + k)]);
-            }
+            return;
+        }
+        if self.form == Form::Circle {
+            (pair(params, self.is, 0) - pair(params, self.of, 0)).write_to_slice(on);
+        }
+        on[self.on() - 1] = self.measure(params) - distance;
+        for (out, k) in ends_out.iter_mut().zip(self.ends()) {
+            *out = self.further(k, params);
         }
     }
 
     pub(crate) fn jacobian(self, params: &[f64], out: &mut [SparseRow]) {
         let (of, is) = (|k| self.of.param(k), |k| self.is.param(k));
-        if self.is_line() {
+        if self.form == Form::Line {
             let (ends, d) = self.line(params);
             for k in 0..2 {
                 let (_, by_point, by_start, by_end) = line_distance(ends[k], d);
@@ -146,21 +211,31 @@ impl<'a> Offset<'a> {
                 push(out, own, turning * way - u);
                 push(out, other, turning * -way);
             }
-        } else {
-            for (k, row) in out.iter_mut().enumerate().take(3) {
+            return;
+        }
+        let (on, ends_out) = out.split_at_mut(self.on());
+        if self.form == Form::Circle {
+            for (k, row) in on.iter_mut().enumerate() {
                 // The radius is of the original less its own.
                 let way = if k == 2 { -1.0 } else { 1.0 };
                 row.extend([(is(k), way), (of(k), -way)]);
             }
-            for (out, k) in out[3..].iter_mut().zip(self.ends()) {
-                out.extend([(is(3 + k), 1.0), (of(3 + k), -1.0)]);
+        } else {
+            on[0].push((is(0), 1.0));
+            on[0].extend(self.from().map(|distance| (distance, -1.0)));
+        }
+        for (out, k) in ends_out.iter_mut().zip(self.ends()) {
+            let (own, place) = self.places()[k];
+            out.push((own, 1.0));
+            if let Place::Stored(other) = place {
+                out.push((other, -1.0));
             }
         }
     }
 
     /// How equation `row` goes with the distance.
     pub(crate) fn distance_slope(self, row: usize) -> f64 {
-        let says = if self.is_line() { row < 2 } else { row == 2 };
+        let says = row < self.on() && (self.form == Form::Line || row + 1 == self.on());
         if says {
             -1.0
         } else {
@@ -168,22 +243,35 @@ impl<'a> Offset<'a> {
         }
     }
 
-    /// The equations of a circle that are one parameter less another.
+    /// The equations that are one parameter less another, or less a number:
+    /// all but those of a line, and of places that can be a turn apart.
     pub(crate) fn alias(self, row: usize, distance: f64) -> Option<Alias> {
-        if self.is_line() || row > 2 {
-            return None;
-        }
-        let (of, is) = (self.of.param(row), self.is.param(row));
-        let (param, base, offset) = if row == 2 {
-            (of, is, distance)
-        } else {
-            (is, of, 0.0)
+        let less = |param, base: Option<usize>, offset| {
+            Some(match base {
+                Some(base) => Alias::Offset {
+                    param,
+                    base,
+                    offset,
+                },
+                None => Alias::Value {
+                    param,
+                    value: offset,
+                },
+            })
         };
-        Some(Alias::Offset {
-            param,
-            base,
-            offset,
-        })
+        match (self.form, row.checked_sub(self.on())) {
+            (Form::Line, _) => None,
+            (_, Some(_)) if self.curve.is_round() => None,
+            (_, Some(end)) => match self.places()[self.ends().nth(end)?] {
+                (own, Place::Stored(other)) => less(own, Some(other), 0.0),
+                (own, Place::At(t)) => less(own, None, t),
+            },
+            (Form::Circle, None) if row == 2 => {
+                less(self.of.param(2), Some(self.is.param(2)), distance)
+            }
+            (Form::Circle, None) => less(self.is.param(row), Some(self.of.param(row)), 0.0),
+            (Form::Along, None) => less(self.is.param(0), self.from(), distance),
+        }
     }
 
     /// What tells that it is there at all: a line that runs the way its
@@ -191,17 +279,27 @@ impl<'a> Offset<'a> {
     /// outline that goes further in than a piece of it is long has lost the
     /// piece, and the equations hold on with one that runs backwards.
     pub(crate) fn witnesses(self, params: &[f64], out: &mut Vec<f64>) {
-        if self.is_line() {
-            let way = |e| (pair(params, e, 2) - pair(params, e, 0)).normalize_or_zero();
-            out.push(way(self.of).dot(way(self.is)));
-            return;
+        match self.form {
+            Form::Line => {
+                let way = |e| (pair(params, e, 2) - pair(params, e, 0)).normalize_or_zero();
+                out.push(way(self.of).dot(way(self.is)));
+                return;
+            }
+            Form::Circle => {
+                let [from, to] = [self.of, self.is].map(|e| params[e.param(2)]);
+                let both = from.abs() + to.abs();
+                out.push(if both > 0.0 { to / both } else { 0.0 });
+            }
+            Form::Along => {}
         }
-        let [from, to] = [self.of, self.is].map(|e| params[e.param(2)]);
-        let both = from.abs() + to.abs();
-        out.push(if both > 0.0 { to / both } else { 0.0 });
-        if self.is.kind == EntityKind::Arc {
-            let round = params[self.is.param(4)] - params[self.is.param(3)];
-            out.push((0.5 * round).sin());
+        if let Some(k) = self.is.kind.ends() {
+            let [start, end] = [k, k + 1].map(|k| params[self.is.param(k)]);
+            out.push(if self.curve.is_round() {
+                (0.5 * (end - start)).sin()
+            } else {
+                let [first, last] = self.curve.range(params);
+                (end - start) / (last - first)
+            });
         }
     }
 }
@@ -209,7 +307,7 @@ impl<'a> Offset<'a> {
 // ── Outlines ─────────────────────────────────────────────────────────────────
 
 fn has_ends(e: &Entity) -> bool {
-    matches!(e.kind, EntityKind::Line | EntityKind::Arc)
+    !matches!(e.kind, EntityKind::Circle | EntityKind::Ellipse)
 }
 
 /// A piece of an outline, in the order and the way the outline runs.
@@ -227,9 +325,19 @@ pub(crate) fn end(id: EntityId, e: &Entity, last: bool) -> PointRef {
     match (e.kind, last) {
         (EntityKind::Line, false) => PointRef::LineStart(id),
         (EntityKind::Line, true) => PointRef::LineEnd(id),
+        (EntityKind::Spline, false) => PointRef::SplineStart(id),
+        (EntityKind::Spline, true) => PointRef::SplineEnd(id),
         (_, false) => PointRef::ArcStart(id),
         (_, true) => PointRef::ArcEnd(id),
     }
+}
+
+/// How far it is from one end of a curve to the other by way of its middle.
+fn size(curve: Curve, params: &[f64]) -> f64 {
+    let [start, end] = curve.range(params);
+    let at = |t| curve::jet(curve, params, t).point;
+    let middle = at(0.5 * (start + end));
+    middle.distance(at(start)) + middle.distance(at(end))
 }
 
 /// What the constraints say of the joint of two pieces, so that it is seen for
@@ -267,15 +375,7 @@ pub(crate) fn outline(
         (jet.point, jet.d1.normalize_or_zero())
     };
     // How near two ends are that meet, where they are of the piece `k`.
-    let near_enough = |k: usize| {
-        let e = &entities[ids[k]];
-        let size = if e.kind == EntityKind::Line {
-            pair(params, e, 0).distance(pair(params, e, 2))
-        } else {
-            params[e.param(2)].abs()
-        };
-        MEET * size
-    };
+    let near_enough = |k: usize| MEET * size(Curve::new(ids[k], entities), params);
     let n = ids.len();
     let meets = |k: usize| has_ends(&entities[ids[k]]) && has_ends(&entities[ids[(k + 1) % n]]);
     // Each runs away from the one before it, the first towards the second.
@@ -325,7 +425,8 @@ pub(crate) fn outline(
         .collect()
 }
 
-/// The parameters of the offset of the piece `e`, with its ends opposite.
+/// The parameters of the offset of the line, circle or arc `e`, with its ends
+/// opposite.
 pub(crate) fn offset_of(e: &Entity, params: &[f64], distance: f64) -> Vec<f64> {
     let mut own = params[e.params()].to_vec();
     if e.kind == EntityKind::Line {
@@ -340,65 +441,47 @@ pub(crate) fn offset_of(e: &Entity, params: &[f64], distance: f64) -> Vec<f64> {
     own
 }
 
-/// Where the line or the circle `a` is on meets that of `b`, nearest to
-/// `near`.
-fn crossing(a: &Entity, b: &Entity, params: &[f64], near: DVec2) -> Option<DVec2> {
-    let line = |e: &Entity| {
-        let start = pair(params, e, 0);
-        (start, (pair(params, e, 2) - start).normalize_or_zero())
-    };
-    let circle = |e: &Entity| (pair(params, e, 0), params[e.param(2)]);
-    // Of the two points where a line through `p` along `u` meets a circle.
-    let on_circle = |(p, u): (DVec2, DVec2), (centre, r): (DVec2, f64)| {
-        let foot = p + u * u.dot(centre - p);
-        let half = (r * r - foot.distance_squared(centre)).sqrt();
-        let points = [foot - u * half, foot + u * half];
-        points.into_iter().min_by(|p, q| {
-            let away = |p: &DVec2| p.distance_squared(near);
-            away(p).total_cmp(&away(q))
-        })
-    };
-    let met = match (a.kind, b.kind) {
-        (EntityKind::Line, EntityKind::Line) => {
-            let ((p, u), (q, v)) = (line(a), line(b));
-            Some(p + u * ((q - p).perp_dot(v) / u.perp_dot(v)))
-        }
-        (EntityKind::Line, _) => on_circle(line(a), circle(b)),
-        (_, EntityKind::Line) => on_circle(line(b), circle(a)),
-        _ => {
-            // Two circles meet where either meets the line of equal powers.
-            let ((p, r), (q, s)) = (circle(a), circle(b));
-            let apart = p.distance(q);
-            let u = (q - p) / apart;
-            let along = 0.5 * (apart + (r * r - s * s) / apart);
-            on_circle((p + u * along, u.perp()), (p, r))
-        }
-    };
-    met.filter(|p| p.is_finite())
-}
+/// How small a step of [`meet`] is the last, over the size of the two.
+const CLOSE: f64 = 1.0e-14;
 
-/// Draws a corner where the pieces `a` and `b` end, `ends` saying which end of
-/// each, at the point they meet in. It stays as it is where they do not.
-pub(crate) fn meet(a: &Entity, b: &Entity, ends: [bool; 2], params: &mut [f64]) {
-    let at = |e: &Entity, last: bool, params: &[f64]| {
-        if e.kind == EntityKind::Line {
-            pair(params, e, if last { 2 } else { 0 })
-        } else {
-            let angle = params[e.param(if last { 4 } else { 3 })];
-            pair(params, e, 0) + DVec2::from_angle(angle) * params[e.param(2)]
+/// How many steps [`meet`] takes at most.
+const STEPS: usize = 30;
+
+/// Draws a corner where the offsets `a` and `b` end, `lasts` saying which end
+/// of each, at the point next to there that the two go on to. It stays as it
+/// is where they do not meet.
+pub(crate) fn meet(ids: [EntityId; 2], lasts: [bool; 2], params: &mut [f64], entities: &[Entity]) {
+    let curves = ids.map(|id| Curve::new(id, entities));
+    let size = size(curves[0], params).max(size(curves[1], params));
+    let end = |k: usize| curves[k].places()[usize::from(lasts[k])];
+    let mut t = [0, 1].map(|k| end(k).t(params));
+    for _ in 0..STEPS {
+        let [p, q] = [0, 1].map(|k| curve::jet(curves[k], params, t[k]));
+        let apart = q.point - p.point;
+        let turn = p.d1.perp_dot(q.d1);
+        let by = [apart.perp_dot(q.d1) / turn, apart.perp_dot(p.d1) / turn];
+        if !by.iter().all(|by| by.is_finite()) {
+            return;
         }
-    };
-    let near = (at(a, ends[0], params) + at(b, ends[1], params)) * 0.5;
-    let Some(corner) = crossing(a, b, params, near) else {
+        for k in 0..2 {
+            t[k] += by[k];
+        }
+        if (p.d1 * by[0]).length() + (q.d1 * by[1]).length() <= CLOSE * size {
+            break;
+        }
+    }
+    let [p, q] = [0, 1].map(|k| curve::jet(curves[k], params, t[k]).point);
+    let met = p.distance(q) <= MEET * size;
+    if !met {
         return;
-    };
-    for (e, last) in [(a, ends[0]), (b, ends[1])] {
-        if e.kind == EntityKind::Line {
-            corner.write_to_slice(&mut params[e.param(if last { 2 } else { 0 })..]);
-        } else {
-            let out = (corner - pair(params, e, 0)) * params[e.param(2)].signum();
-            let angle = &mut params[e.param(if last { 4 } else { 3 })];
-            *angle += wrapped(out.to_angle() - *angle);
+    }
+    for k in 0..2 {
+        match end(k) {
+            Place::Stored(param) => params[param] = t[k],
+            Place::At(_) => {
+                let e = &entities[ids[k]];
+                p.write_to_slice(&mut params[e.param(if lasts[k] { 2 } else { 0 })..]);
+            }
         }
     }
 }
@@ -431,8 +514,29 @@ mod tests {
         let arcs = [(1.0, 2.0, 3.0, 0.4, 2.0), (1.3, 1.8, 2.2, 0.1, 2.3)]
             .map(|(x, y, r, start, end)| sk.add_arc(x, y, r, start, end));
         let circles = [(0.0, 1.0, 2.0), (0.2, 0.9, 1.5)].map(|(x, y, r)| sk.add_circle(x, y, r));
+        let ellipse = sk.add_ellipse((0.0, 1.0), (2.0, 2.0), 0.8);
+        let arc = sk.add_ellipse_arc((0.5, 1.0), (2.0, 2.5), 0.8, 0.3, 2.5);
+        let controls = [(0.0, 0.0), (1.0, 2.0), (2.5, 1.0), (4.0, 2.0), (5.0, 0.0)];
+        let spline = sk.add_spline(3, &controls);
+        // Each with an offset that is drawn somewhere else along it.
+        let mut along = [ellipse, arc, spline].map(|of| {
+            let is = sk.add_offset_curve(of, 0.4);
+            [of, is]
+        });
+        let other = sk.add_offset_curve(along[2][1], 0.2);
+        assert_eq!(sk.entities[other].on, Some(spline));
+        assert!((sk.entity_params(other)[0] - 0.6).abs() < 1e-15);
+        let mut params = sk.params_snapshot();
+        for is in along.map(|[_, is]| is).into_iter().chain([other]) {
+            params[sk.entities[is].param(1)] += 0.13;
+            params[sk.entities[is].param(2)] -= 0.07;
+        }
+        sk.set_params(params);
         let pairs = [lines, arcs, circles, [arcs[0], circles[1]]];
-        for (k, [of, is]) in pairs.into_iter().enumerate() {
+        let between = [along[2][1], other];
+        along.reverse();
+        let pairs = pairs.into_iter().chain(along).chain([between]);
+        for (k, [of, is]) in pairs.enumerate() {
             for opposite in [[false, false], [true, false], [false, true], [true, true]] {
                 let offset = |is, distance| Constraint::Offset {
                     of,
@@ -441,8 +545,9 @@ mod tests {
                     opposite,
                 };
                 let c = offset(is, 0.7);
-                let ends = opposite.into_iter().filter(|&end| end && k < 2).count();
-                let on = if k == 0 { 2 } else { 3 };
+                let is_open = ![2, 3].contains(&k);
+                let ends = opposite.into_iter().filter(|&end| end && is_open).count();
+                let on = [2, 3, 3, 3, 1, 1, 1, 1][k];
                 assert_eq!(c.equation_count(&sk.entities), on + ends);
                 check(&c, &sk);
                 // Drawn there it is there, and measures what it is by.
@@ -471,12 +576,14 @@ mod tests {
         let arc = sk.add_arc(0.0, 0.0, 5.0, 0.2 + 2.0 * std::f64::consts::TAU, 13.4);
         let other = sk.add_arc(6.0, 0.0, 5.0, 1.0, 2.0);
         let mut params = sk.params_snapshot();
-        let [line, arc, other] = [line, arc, other].map(|id| &sk.entities[id]);
-        meet(line, arc, [true, false], &mut params);
+        let entities = &sk.entities;
+        meet([line, arc], [true, false], &mut params, entities);
+        let ids = [other, arc];
+        let [line, arc, other] = [line, arc, other].map(|id| &entities[id]);
         assert!((pair(&params, line, 2) - DVec2::new(4.0, 3.0)).length() < 1e-14);
         let start = 0.75_f64.atan() + 2.0 * std::f64::consts::TAU;
         assert!((params[arc.param(3)] - start).abs() < 1e-13);
-        meet(other, arc, [true, false], &mut params);
+        meet(ids, [true, false], &mut params, entities);
         let ends = [
             pair(&params, other, 0) + DVec2::from_angle(params[other.param(4)]) * 5.0,
             DVec2::from_angle(params[arc.param(3)]) * 5.0,
@@ -487,7 +594,7 @@ mod tests {
         // Where they do not meet they stay as they are.
         let before = params.clone();
         params[other.param(2)] = 0.5;
-        meet(other, arc, [true, false], &mut params);
+        meet(ids, [true, false], &mut params, entities);
         params[other.param(2)] = 5.0;
         assert_eq!(params, before);
     }

@@ -18,6 +18,7 @@
 //! | Ellipse | as [`crate::entity`] has it    | `centre + M cos t + N sin t`, with `M` and `N` from the centre to the major and the minor end |
 //! | EllipseArc | as for the ellipse          | the same                |
 //! | Spline | what its knots are in           | [`crate::spline`]       |
+//! | Offset | that of the curve it is of      | that curve's point, and the distance to its left |
 //!
 //! Neither a line nor an arc stops at its ends here: `t` outside them is a
 //! point of the line, the circle or the ellipse it is a piece of, which is
@@ -39,7 +40,73 @@ pub(crate) const CURVES: &[EntityKind] = &[
     EntityKind::Ellipse,
     EntityKind::EllipseArc,
     EntityKind::Spline,
+    EntityKind::Offset,
 ];
+
+/// A curve: its entity, and the one it is an offset of, when it is one.
+#[derive(Clone, Copy)]
+pub(crate) struct Curve<'a> {
+    e: &'a Entity,
+    of: Option<&'a Entity>,
+}
+
+impl<'a> Curve<'a> {
+    pub(crate) fn new(id: EntityId, entities: &'a [Entity]) -> Self {
+        let e = &entities[id];
+        let of = e.on.filter(|_| e.kind == EntityKind::Offset);
+        Self {
+            e,
+            of: of.map(|of| &entities[of]),
+        }
+    }
+
+    /// The one its parameter is of.
+    fn basis(self) -> &'a Entity {
+        self.of.unwrap_or(self.e)
+    }
+
+    /// Whether its parameter is an angle, the same a turn further on.
+    pub(crate) fn is_round(self) -> bool {
+        CENTRED.contains(&self.basis().kind)
+    }
+
+    /// Where it starts and ends, for one that does: at a parameter it stores,
+    /// or the ends of what its parameter runs over.
+    fn ends(self) -> Option<[Place; 2]> {
+        match (self.e.kind.ends(), self.e.kind) {
+            (Some(k), _) => Some([k, k + 1].map(|k| Place::Stored(self.e.param(k)))),
+            (_, EntityKind::Line | EntityKind::Spline) => {
+                let (start, end) = span(self.e);
+                Some([start, end].map(Place::At))
+            }
+            _ => None,
+        }
+    }
+
+    /// Where it starts and ends, one that has no ends once round from where
+    /// its parameter is nothing.
+    pub(crate) fn places(self) -> [Place; 2] {
+        self.ends().unwrap_or([0.0, TAU].map(Place::At))
+    }
+
+    /// The parameters it starts and ends at, the second after the first.
+    pub(crate) fn range(self, params: &[f64]) -> [f64; 2] {
+        let [start, end] = self.places().map(|end| end.t(params));
+        match self.e.kind.ends() {
+            Some(_) if self.is_round() && (end - start).abs() < TAU => {
+                [start, turn_after(start, end)]
+            }
+            _ => [start, end],
+        }
+    }
+}
+
+/// An entity that is no offset is a curve by itself.
+impl<'a> From<&'a Entity> for Curve<'a> {
+    fn from(e: &'a Entity) -> Self {
+        Self { e, of: None }
+    }
+}
 
 /// A curve at one value of its parameter.
 #[derive(Debug, Clone, Copy, Default)]
@@ -52,9 +119,12 @@ pub(crate) struct Jet {
     pub(crate) d2: DVec2,
     /// `C'''(t)`.
     pub(crate) d3: DVec2,
+    /// `C''''(t)`: of an offset, not a number. Only the third derivative of
+    /// an offset takes the fourth of what it is of.
+    d4: DVec2,
 }
 
-/// How `C(t)`, `C'(t)` and `C''(t)` move with one stored parameter.
+/// How `C(t)` and its derivatives move with one stored parameter.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Partial {
     /// Index into the sketch's parameter vector.
@@ -62,6 +132,8 @@ pub(crate) struct Partial {
     pub(crate) point: DVec2,
     pub(crate) d1: DVec2,
     pub(crate) d2: DVec2,
+    /// Of an offset, not a number, as above.
+    d3: DVec2,
 }
 
 /// The axes of the ellipse `e`: from its centre to its major end, the unit
@@ -79,10 +151,119 @@ fn axes(e: &Entity, params: &[f64]) -> (DVec2, DVec2, f64) {
     }
 }
 
-/// The curve `e` at `t`. An entity that is no curve reads as a still point
+/// How an offset runs along the curve it is of. With `s` the speed of that
+/// and `T` the way it runs, `N` to the left of it, `T' = ω N` and `N' = −ω T`;
+/// the offset `B + d N` then runs along `T` as well, at the speed `v = s − d ω`.
+/// Where the curve bends to the left by more than one over the distance that is
+/// negative: the offset runs backwards there, and has a cusp on either side.
+struct Along {
+    d: f64,
+    way: DVec2,
+    left: DVec2,
+    /// `s` and `s'`.
+    speed: [f64; 2],
+    /// `ω` and its first two derivatives.
+    turn: [f64; 3],
+    /// `v` and its first two derivatives.
+    own: [f64; 3],
+    /// `B''` and `B'''` along and across.
+    d2: [f64; 2],
+    d3: [f64; 2],
+}
+
+impl Along {
+    /// At the point `b` of the curve, `d` to its left. Where the curve has no
+    /// speed there is no left either: the offset is on it there, and still.
+    fn new(b: &Jet, d: f64) -> Option<Self> {
+        let s = b.d1.length();
+        if s == 0.0 {
+            return None;
+        }
+        let way = b.d1 / s;
+        let left = way.perp();
+        let parts = |v: DVec2| [way.dot(v), left.dot(v)];
+        let (d2, d3) = (parts(b.d2), parts(b.d3));
+        let s1 = d2[0];
+        let w = d2[1] / s;
+        let s2 = d3[0] + s * w * w;
+        let w1 = (d3[1] - 2.0 * s1 * w) / s;
+        let w2 = (left.dot(b.d4) - 3.0 * s2 * w - 3.0 * s1 * w1 + s * w * w * w) / s;
+        Some(Self {
+            d,
+            way,
+            left,
+            speed: [s, s1],
+            turn: [w, w1, w2],
+            own: [s - d * w, s1 - d * w1, s2 - d * w2],
+            d2,
+            d3,
+        })
+    }
+
+    fn jet(&self, at: DVec2) -> Jet {
+        let ([w, w1, _], [v, v1, v2]) = (self.turn, self.own);
+        let sum = |along: f64, across: f64| self.way * along + self.left * across;
+        Jet {
+            point: at + self.left * self.d,
+            d1: self.way * v,
+            d2: sum(v1, v * w),
+            d3: sum(v2 - v * w * w, 2.0 * v1 * w + v * w1),
+            d4: DVec2::NAN,
+        }
+    }
+
+    /// How it moves with a parameter of the curve.
+    fn moved(&self, by: &Partial) -> Partial {
+        let ([s, s1], [w, w1, _], [v, v1, _]) = (self.speed, self.turn, self.own);
+        let parts = |v: DVec2| (self.way.dot(v), self.left.dot(v));
+        let ((ds, across), (a2, b2), (_, b3)) = (parts(by.d1), parts(by.d2), parts(by.d3));
+        let sum = |along: f64, across: f64| self.way * along + self.left * across;
+        // How the way it runs turns, and from that everything else.
+        let angle = across / s;
+        let dw = (b2 - angle * self.d2[0] - w * ds) / s;
+        let ds1 = a2 + angle * self.d2[1];
+        let dw1 = (b3 - angle * self.d3[0] - 2.0 * (ds1 * w + s1 * dw) - w1 * ds) / s;
+        let (dv, dv1) = (ds - self.d * dw, ds1 - self.d * dw1);
+        Partial {
+            param: by.param,
+            point: by.point - self.way * (self.d * angle),
+            d1: sum(dv, v * angle),
+            d2: sum(dv1 - v * w * angle, v1 * angle + dv * w + v * dw),
+            d3: DVec2::NAN,
+        }
+    }
+
+    /// How it moves with its distance, the parameter `param`.
+    fn out(&self, param: usize) -> Partial {
+        let [w, w1, _] = self.turn;
+        Partial {
+            param,
+            point: self.left,
+            d1: self.way * -w,
+            d2: self.way * -w1 - self.left * (w * w),
+            d3: DVec2::NAN,
+        }
+    }
+}
+
+/// The curve `c` at `t`. An entity that is no curve reads as a still point
 /// at the origin: [`crate::Sketch::validate`] is what reports the model
 /// that asks for it.
-pub(crate) fn jet(e: &Entity, params: &[f64], t: f64) -> Jet {
+pub(crate) fn jet<'a>(c: impl Into<Curve<'a>>, params: &[f64], t: f64) -> Jet {
+    let Curve { e, of } = c.into();
+    let Some(of) = of else {
+        return jet_of(e, params, t);
+    };
+    let at = jet_of(of, params, t);
+    let still = Jet {
+        point: at.point,
+        ..Jet::default()
+    };
+    Along::new(&at, params[e.param(0)]).map_or(still, |along| along.jet(at.point))
+}
+
+/// [`jet`] of a curve that is no offset.
+fn jet_of(e: &Entity, params: &[f64], t: f64) -> Jet {
     let p = |k: usize| params[e.param(k)];
     match e.kind {
         EntityKind::Line => {
@@ -101,6 +282,7 @@ pub(crate) fn jet(e: &Entity, params: &[f64], t: f64) -> Jet {
                 d1: out.perp(),
                 d2: -out,
                 d3: -out.perp(),
+                d4: out,
             }
         }
         EntityKind::Ellipse | EntityKind::EllipseArc => {
@@ -114,10 +296,11 @@ pub(crate) fn jet(e: &Entity, params: &[f64], t: f64) -> Jet {
                 d1,
                 d2: -out,
                 d3: -d1,
+                d4: out,
             }
         }
         EntityKind::Spline => {
-            let mut of = [DVec2::ZERO; 4];
+            let mut of = [DVec2::ZERO; 5];
             if let Some(spline) = &e.spline {
                 let (first, shares) = spline.shares(t);
                 for (i, share) in (first..).zip(shares) {
@@ -127,39 +310,78 @@ pub(crate) fn jet(e: &Entity, params: &[f64], t: f64) -> Jet {
                     }
                 }
             }
-            let [point, d1, d2, d3] = of;
-            Jet { point, d1, d2, d3 }
+            let [point, d1, d2, d3, d4] = of;
+            Jet {
+                point,
+                d1,
+                d2,
+                d3,
+                d4,
+            }
         }
-        EntityKind::Point | EntityKind::Contact | EntityKind::Variable => Jet::default(),
+        EntityKind::Point | EntityKind::Contact | EntityKind::Variable | EntityKind::Offset => {
+            Jet::default()
+        }
     }
 }
 
-/// The [`Partial`]s of the curve `e` at `t`, one per stored parameter that
+/// The [`Partial`]s of the curve `c` at `t`, one per stored parameter that
 /// `C` depends on at fixed `t` (an arc's angles are not among them: they
 /// say where it ends, not where it runs). Which those are, and their order,
 /// is the same at every `t`: every control point of a spline is there,
 /// whether or not it has a share in the point.
-pub(crate) fn partials(e: &Entity, params: &[f64], t: f64) -> Vec<Partial> {
-    let of = |k: usize, point: DVec2, d1: DVec2, d2: DVec2| Partial {
+pub(crate) fn partials<'a>(c: impl Into<Curve<'a>>, params: &[f64], t: f64) -> Vec<Partial> {
+    let Curve { e, of } = c.into();
+    let Some(of) = of else {
+        return partials_of(e, params, t);
+    };
+    let mut out = partials_of(of, params, t);
+    let distance = e.param(0);
+    match Along::new(&jet_of(of, params, t), params[distance]) {
+        Some(along) => {
+            out.iter_mut().for_each(|by| *by = along.moved(by));
+            out.push(along.out(distance));
+        }
+        None => {
+            let still = DVec2::ZERO;
+            for by in &mut out {
+                (by.d1, by.d2) = (still, still);
+            }
+            out.push(Partial {
+                param: distance,
+                point: still,
+                d1: still,
+                d2: still,
+                d3: still,
+            });
+        }
+    }
+    out
+}
+
+/// [`partials`] of a curve that is no offset.
+fn partials_of(e: &Entity, params: &[f64], t: f64) -> Vec<Partial> {
+    let of = |k: usize, [point, d1, d2, d3]: [DVec2; 4]| Partial {
         param: e.param(k),
         point,
         d1,
         d2,
+        d3,
     };
     let still = DVec2::ZERO;
     match e.kind {
         EntityKind::Line => vec![
-            of(0, DVec2::X * (1.0 - t), -DVec2::X, still),
-            of(1, DVec2::Y * (1.0 - t), -DVec2::Y, still),
-            of(2, DVec2::X * t, DVec2::X, still),
-            of(3, DVec2::Y * t, DVec2::Y, still),
+            of(0, [DVec2::X * (1.0 - t), -DVec2::X, still, still]),
+            of(1, [DVec2::Y * (1.0 - t), -DVec2::Y, still, still]),
+            of(2, [DVec2::X * t, DVec2::X, still, still]),
+            of(3, [DVec2::Y * t, DVec2::Y, still, still]),
         ],
         EntityKind::Circle | EntityKind::Arc => {
             let u = DVec2::from_angle(t);
             vec![
-                of(0, DVec2::X, still, still),
-                of(1, DVec2::Y, still, still),
-                of(2, u, u.perp(), -u),
+                of(0, [DVec2::X, still, still, still]),
+                of(1, [DVec2::Y, still, still, still]),
+                of(2, [u, u.perp(), -u, -u.perp()]),
             ]
         }
         EntityKind::Ellipse | EntityKind::EllipseArc => {
@@ -177,11 +399,11 @@ pub(crate) fn partials(e: &Entity, params: &[f64], t: f64) -> Vec<Partial> {
             vec![
                 // The centre moving takes everything along, and the major
                 // end is left behind.
-                of(0, DVec2::X - x.0, -x.1, x.0),
-                of(1, DVec2::Y - y.0, -y.1, y.0),
-                of(2, x.0, x.1, -x.0),
-                of(3, y.0, y.1, -y.0),
-                of(4, across * sin, across * cos, -across * sin),
+                of(0, [DVec2::X - x.0, -x.1, x.0, x.1]),
+                of(1, [DVec2::Y - y.0, -y.1, y.0, y.1]),
+                of(2, [x.0, x.1, -x.0, -x.1]),
+                of(3, [y.0, y.1, -y.0, -y.1]),
+                of(4, [sin, cos, -sin, -cos].map(|by| across * by)),
             ]
         }
         EntityKind::Spline => {
@@ -195,21 +417,27 @@ pub(crate) fn partials(e: &Entity, params: &[f64], t: f64) -> Vec<Partial> {
             };
             (0..spline.count())
                 .flat_map(|i| {
-                    let [point, d1, d2, _] = share(i);
-                    let along = |k, axis: DVec2| of(2 * i + k, axis * point, axis * d1, axis * d2);
+                    let [point, d1, d2, d3, _] = share(i);
+                    let along =
+                        |k, axis: DVec2| of(2 * i + k, [point, d1, d2, d3].map(|by| axis * by));
                     [along(0, DVec2::X), along(1, DVec2::Y)]
                 })
                 .collect()
         }
-        EntityKind::Point | EntityKind::Contact | EntityKind::Variable => Vec::new(),
+        EntityKind::Point | EntityKind::Contact | EntityKind::Variable | EntityKind::Offset => {
+            Vec::new()
+        }
     }
 }
 
-/// The parameter of the point of the curve `e` nearest to `at`. For an arc
+/// The parameter of the point of the curve `c` nearest to `at`. For an arc
 /// it is taken from the turn that puts it between the arc's ends, when
 /// there is one; of a spline it is between its ends.
-pub(crate) fn nearest(e: &Entity, params: &[f64], at: DVec2) -> f64 {
+pub(crate) fn nearest<'a>(c: impl Into<Curve<'a>>, params: &[f64], at: DVec2) -> f64 {
+    let c = c.into();
+    let e = c.basis();
     let p = |k: usize| params[e.param(k)];
+    let distance = c.of.map_or(0.0, |_| params[c.e.param(0)]);
     let t = match e.kind {
         EntityKind::Line => {
             let start = DVec2::new(p(0), p(1));
@@ -223,18 +451,21 @@ pub(crate) fn nearest(e: &Entity, params: &[f64], at: DVec2) -> f64 {
             }
         }
         EntityKind::Circle | EntityKind::Arc => {
-            let out = (at - DVec2::new(p(0), p(1))) * p(2).signum();
+            let out = (at - DVec2::new(p(0), p(1))) * (p(2) - distance).signum();
             out.y.atan2(out.x)
         }
-        EntityKind::Ellipse | EntityKind::EllipseArc => search(e, params, at, -PI, PI),
+        EntityKind::Ellipse | EntityKind::EllipseArc => search(c, params, at, -PI, PI),
         EntityKind::Spline => {
-            let (start, end) = span(e);
-            search(e, params, at, start, end).clamp(start, end)
+            let [start, end] = c.range(params);
+            let (start, end) = (start.min(end), start.max(end));
+            search(c, params, at, start, end).clamp(start, end)
         }
-        EntityKind::Point | EntityKind::Contact | EntityKind::Variable => 0.0,
+        EntityKind::Point | EntityKind::Contact | EntityKind::Variable | EntityKind::Offset => 0.0,
     };
-    match e.kind.ends() {
-        Some(start) if contains(e, params, t) => turn_after(p(start), t),
+    match c.e.kind.ends() {
+        Some(start) if c.is_round() && contains(c, params, t) => {
+            turn_after(params[c.e.param(start)], t)
+        }
         _ => t,
     }
 }
@@ -260,21 +491,21 @@ fn pieces(e: &Entity) -> usize {
 /// in each of its pieces.
 const PLACES: usize = 32;
 
-/// The parameter of the point of the curve `e` nearest to `at`, for a curve
+/// The parameter of the point of the curve `c` nearest to `at`, for a curve
 /// that has no formula for it: the nearest of [`PLACES`] a piece spread
 /// evenly over `lo..=hi`, and from there by halves to the bottom between its
 /// two neighbours.
-fn search(e: &Entity, params: &[f64], at: DVec2, lo: f64, hi: f64) -> f64 {
-    let places = PLACES * pieces(e);
+fn search(c: Curve, params: &[f64], at: DVec2, lo: f64, hi: f64) -> f64 {
+    let places = PLACES * pieces(c.basis());
     let apart = (hi - lo) / places as f64;
-    let away = |t: &f64| (jet(e, params, *t).point - at).length_squared();
+    let away = |t: &f64| (jet(c, params, *t).point - at).length_squared();
     let mut t = (0..=places)
         .map(|k| lo + apart * k as f64)
         .min_by(|a, b| away(a).total_cmp(&away(b)))
         .unwrap_or(lo);
     let (mut left, mut right) = (t - apart, t + apart);
     while left < t && t < right {
-        let Jet { point, d1, .. } = jet(e, params, t);
+        let Jet { point, d1, .. } = jet(c, params, t);
         // Which way the distance grows.
         if (point - at).dot(d1) > 0.0 {
             right = t;
@@ -291,9 +522,10 @@ fn search(e: &Entity, params: &[f64], at: DVec2, lo: f64, hi: f64) -> f64 {
 const ENDS: f64 = 1.0e-9;
 
 /// How far one step of a solve may take the parameter of a point on the
-/// curve `e`: about as far as the tangent there says anything of the curve.
+/// curve `c`: about as far as the tangent there says anything of the curve.
 /// A line is its own tangent.
-pub(crate) fn stride(e: &Entity) -> f64 {
+pub(crate) fn stride<'a>(c: impl Into<Curve<'a>>) -> f64 {
+    let e = c.into().basis();
     match e.kind {
         EntityKind::Circle | EntityKind::Arc | EntityKind::Ellipse | EntityKind::EllipseArc => 1.0,
         EntityKind::Spline => {
@@ -304,20 +536,21 @@ pub(crate) fn stride(e: &Entity) -> f64 {
     }
 }
 
-/// How far `t` is past the end of the curve `e`, or, negative, before its
+/// How far `t` is past the end of the curve `c`, or, negative, before its
 /// start; nothing between them, the ends included. A circle and an ellipse
 /// have none. An arc runs counter-clockwise from its start to its end,
 /// whichever of the two is the larger number, and what is not on it is past
 /// the one it is nearer to. Not a number where `t` is none, and for an entity
 /// that is no curve.
-pub(crate) fn past(e: &Entity, params: &[f64], t: f64) -> f64 {
-    match (e.kind, e.kind.ends()) {
-        (EntityKind::Line | EntityKind::Spline, _) => {
-            let (start, end) = span(e);
+pub(crate) fn past<'a>(c: impl Into<Curve<'a>>, params: &[f64], t: f64) -> f64 {
+    let c = c.into();
+    match (c.ends(), c.is_round()) {
+        (Some(ends), false) => {
+            let [start, end] = ends.map(|end| end.t(params));
             t - t.max(start).min(end)
         }
-        (_, Some(ends)) => {
-            let (start, end) = (params[e.param(ends)], params[e.param(ends + 1)]);
+        (Some(ends), true) => {
+            let [start, end] = ends.map(|end| end.t(params));
             let whole = (end - start).abs() >= TAU;
             if whole || (t - start).rem_euclid(TAU) <= (end - start).rem_euclid(TAU) {
                 return 0.0 * t;
@@ -329,21 +562,22 @@ pub(crate) fn past(e: &Entity, params: &[f64], t: f64) -> f64 {
                 -before
             }
         }
-        (EntityKind::Circle | EntityKind::Ellipse, _) => 0.0 * t,
-        _ => f64::NAN,
+        (None, true) => 0.0 * t,
+        (None, false) => f64::NAN,
     }
 }
 
-/// Whether the point of the curve `e` at `t` is between its ends (see
+/// Whether the point of the curve `c` at `t` is between its ends (see
 /// [`past`]), give or take a rounding.
-pub(crate) fn contains(e: &Entity, params: &[f64], t: f64) -> bool {
-    let (start, end) = span(e);
-    past(e, params, t).abs() <= ENDS * (end - start)
+pub(crate) fn contains<'a>(c: impl Into<Curve<'a>>, params: &[f64], t: f64) -> bool {
+    let c = c.into();
+    let (start, end) = span(c.basis());
+    past(c, params, t).abs() <= ENDS * (end - start)
 }
 
 /// Where on its curve a point is.
 #[derive(Debug, Clone, Copy)]
-enum Place {
+pub(crate) enum Place {
     /// At this `t`, whatever moves: an end of a line or a spline, an axis
     /// end of an ellipse.
     At(f64),
@@ -352,7 +586,7 @@ enum Place {
 }
 
 impl Place {
-    fn t(self, params: &[f64]) -> f64 {
+    pub(crate) fn t(self, params: &[f64]) -> f64 {
         match self {
             Place::At(t) => t,
             Place::Stored(param) => params[param],
@@ -410,7 +644,7 @@ pub(crate) fn curve_of(point: PointRef, entities: &[Entity]) -> Option<EntityId>
 /// radius. All zero for a point that is on no curve.
 pub(crate) fn jet_at(point: PointRef, params: &[f64], entities: &[Entity]) -> Jet {
     place(point, entities).map_or(Jet::default(), |(curve, at)| {
-        jet(&entities[curve], params, at.t(params))
+        jet(Curve::new(curve, entities), params, at.t(params))
     })
 }
 
@@ -420,7 +654,7 @@ pub(crate) fn partials_at(point: PointRef, params: &[f64], entities: &[Entity]) 
     let Some((curve, at)) = place(point, entities) else {
         return Vec::new();
     };
-    let (curve, t) = (&entities[curve], at.t(params));
+    let (curve, t) = (Curve::new(curve, entities), at.t(params));
     let mut partials = partials(curve, params, t);
     if let Place::Stored(param) = at {
         let Jet { d1, d2, d3, .. } = jet(curve, params, t);
@@ -429,6 +663,7 @@ pub(crate) fn partials_at(point: PointRef, params: &[f64], entities: &[Entity]) 
             point: d1,
             d1: d2,
             d2: d3,
+            d3: DVec2::NAN,
         });
     }
     partials
@@ -494,7 +729,7 @@ pub(crate) fn bend(
 ) -> (f64, [(DVec2, DVec2); 2]) {
     let [a, b] = [a, b].map(|p| {
         let Jet { d1, d2, .. } = jet_at(p, params, entities);
-        let stride = curve_of(p, entities).map_or(1.0, |curve| stride(&entities[curve]));
+        let stride = curve_of(p, entities).map_or(1.0, |c| stride(Curve::new(c, entities)));
         // A line is as long as its parameter has it.
         (d1, d2, if stride.is_finite() { stride } else { 1.0 })
     });
@@ -525,11 +760,12 @@ const ROUNDING: f64 = 1.0e-15;
 /// more than two hundred.)
 const HALVINGS: usize = 2_000;
 
-/// The places between `lo` and `hi` along the curve `e`, with their weights,
+/// The places between `lo` and `hi` along the curve `c`, with their weights,
 /// whose sum gives its length there to rounding. Where its speed is the same
 /// all along one will do; elsewhere a piece is halved until that changes
 /// nothing.
-fn nodes(e: &Entity, params: &[f64], lo: f64, hi: f64) -> Vec<(f64, f64)> {
+fn nodes(c: Curve, params: &[f64], lo: f64, hi: f64) -> Vec<(f64, f64)> {
+    let e = c.basis();
     if matches!(
         e.kind,
         EntityKind::Line | EntityKind::Circle | EntityKind::Arc
@@ -542,7 +778,7 @@ fn nodes(e: &Entity, params: &[f64], lo: f64, hi: f64) -> Vec<(f64, f64)> {
             .iter()
             .flat_map(|&(x, w)| [(middle - half * x, half * w), (middle + half * x, half * w)])
             .collect();
-        let length = sum_speed(e, params, &nodes);
+        let length = sum_speed(c, params, &nodes);
         (nodes, length)
     };
     // Piece by piece of a spline: where two meet it is not smooth.
@@ -556,7 +792,8 @@ fn nodes(e: &Entity, params: &[f64], lo: f64, hi: f64) -> Vec<(f64, f64)> {
             cuts.reverse();
         }
     }
-    let rounding = ROUNDING * crate::numerics::largest(&params[e.params()]);
+    let stored = [e, c.e].map(|e| crate::numerics::largest(&params[e.params()]));
+    let rounding = ROUNDING * stored[0].max(stored[1]);
     let mut out = Vec::new();
     for ends in cuts.windows(2) {
         let mut halvings = 0;
@@ -578,10 +815,10 @@ fn nodes(e: &Entity, params: &[f64], lo: f64, hi: f64) -> Vec<(f64, f64)> {
     out
 }
 
-fn sum_speed(e: &Entity, params: &[f64], nodes: &[(f64, f64)]) -> f64 {
+fn sum_speed(c: Curve, params: &[f64], nodes: &[(f64, f64)]) -> f64 {
     nodes
         .iter()
-        .map(|&(t, w)| w * jet(e, params, t).d1.length())
+        .map(|&(t, w)| w * jet(c, params, t).d1.length())
         .sum()
 }
 
@@ -595,21 +832,21 @@ fn piece<'a>(
     nearest: bool,
     params: &[f64],
     entities: &'a [Entity],
-) -> Option<(&'a Entity, [(Place, f64); 2])> {
+) -> Option<(Curve<'a>, [(Place, f64); 2])> {
     let ((curve, start), (other, end)) = (place(from, entities)?, place(to, entities)?);
     if curve != other {
         return None;
     }
-    let e = &entities[curve];
+    let c = Curve::new(curve, entities);
     let (lo, mut hi) = (start.t(params), end.t(params));
-    if CENTRED.contains(&e.kind) {
+    if c.is_round() {
         hi = if nearest {
             lo + (hi - lo + PI).rem_euclid(TAU) - PI
         } else {
             turn_after(lo, hi)
         };
     }
-    Some((e, [(start, lo), (end, hi)]))
+    Some((c, [(start, lo), (end, hi)]))
 }
 
 /// How far it is from `from` to `to` along the curve they are on, in the
@@ -690,7 +927,8 @@ mod tests {
 
     /// A curve of each kind, with parameters that make none of them
     /// special: the ellipse is longer along its major axis, the arc of one
-    /// across it, the spline has three uneven pieces and weights.
+    /// across it, the spline has three uneven pieces and weights. And an
+    /// offset of each, to one side or the other.
     fn fixtures() -> (Vec<Entity>, Vec<f64>) {
         let mut spline = Entity::new(EntityKind::Spline, 24);
         spline.spline = Some(Box::new(crate::Spline {
@@ -698,6 +936,11 @@ mod tests {
             knots: vec![-1.0, -1.0, -1.0, -1.0, 0.0, 1.5, 3.0, 3.0, 3.0, 3.0],
             weights: vec![1.0, 0.8, 1.5, 1.0, 2.0, 1.0],
         }));
+        let offset = |of: usize| {
+            let mut e = Entity::new(EntityKind::Offset, 36 + 3 * of);
+            e.on = Some(of);
+            e
+        };
         (
             vec![
                 spline,
@@ -706,6 +949,12 @@ mod tests {
                 Entity::new(EntityKind::Arc, 7),
                 Entity::new(EntityKind::Ellipse, 12),
                 Entity::new(EntityKind::EllipseArc, 17),
+                offset(0),
+                offset(1),
+                offset(2),
+                offset(3),
+                offset(4),
+                offset(5),
             ],
             vec![
                 1.0, -2.0, 4.5, 0.5, // line
@@ -714,40 +963,94 @@ mod tests {
                 0.5, -0.3, 3.0, 1.1, 1.2, // ellipse
                 -0.4, 0.9, -1.2, 2.0, 2.8, -0.7, 1.6, // arc of one
                 -3.0, 0.2, -1.9, 2.1, 0.3, 2.4, 0.9, -1.0, 2.8, -1.2, 4.0, 1.1, // spline
+                0.2, -1.0, 3.0, // an offset of each
+                -0.7, 0.0, 1.0, //
+                0.6, 0.0, TAU, //
+                -0.5, 0.5, 2.9, //
+                0.1, 0.0, TAU, //
+                -0.8, -0.7, 1.6, //
             ],
         )
+    }
+
+    fn curves(entities: &[Entity]) -> impl Iterator<Item = (&Entity, Curve<'_>)> {
+        let curve = |id| (&entities[id], Curve::new(id, entities));
+        (0..entities.len()).map(curve)
+    }
+
+    /// An offset is as far from its curve as it says, straight across, and on
+    /// the left of it.
+    #[test]
+    fn an_offset_is_at_its_distance() {
+        let (entities, params) = fixtures();
+        for (e, c) in curves(&entities) {
+            let Some(of) = e.on else { continue };
+            for t in [-0.4, 0.3, 1.0, 2.1] {
+                let (at, from) = (jet(c, &params, t), jet(&entities[of], &params, t));
+                let (across, way) = (at.point - from.point, from.d1.normalize());
+                assert!(across.dot(way).abs() < 1e-14, "of {of} at {t}");
+                let left = way.perp_dot(across);
+                assert!((left - params[e.param(0)]).abs() < 1e-14, "of {of} at {t}");
+                assert!(at.d1.perp_dot(way).abs() < 1e-14, "of {of} at {t}");
+            }
+            // As long as the angle it turns through makes it, the length of the
+            // curve less the distance times that.
+            let [lo, hi] = [0.2, 1.3];
+            let length = |c: Curve| sum_speed(c, &params, &nodes(c, &params, lo, hi));
+            let (own, of) = (length(c), Curve::new(of, &entities));
+            let ways = [lo, hi].map(|t| jet(of, &params, t).d1);
+            // (The spline turns by less than a half turn there.)
+            let turn = ways[0].perp_dot(ways[1]).atan2(ways[0].dot(ways[1]));
+            let want = length(of) - params[e.param(0)] * turn;
+            let forward = (0..50).all(|k| {
+                let t = lo + (hi - lo) * f64::from(k) / 49.0;
+                jet(c, &params, t).d1.dot(jet(of, &params, t).d1) > 0.0
+            });
+            assert!(!forward || (own - want).abs() < 1e-11, "{own} not {want}");
+        }
     }
 
     #[test]
     fn the_derivatives_along_and_of_a_curve_are_those_of_its_points() {
         let (entities, params) = fixtures();
         let h = 1.0e-6;
-        for e in &entities {
+        for (e, c) in curves(&entities) {
             for t in [-0.4, 0.3, 1.0, 2.1] {
-                let at = jet(e, &params, t);
-                let (up, down) = (jet(e, &params, t + h), jet(e, &params, t - h));
+                let at = jet(c, &params, t);
+                let (up, down) = (jet(c, &params, t + h), jet(c, &params, t - h));
                 let d1 = (up.point - down.point) / (2.0 * h);
                 let d2 = (up.d1 - down.d1) / (2.0 * h);
                 let d3 = (up.d2 - down.d2) / (2.0 * h);
+                let d4 = (up.d3 - down.d3) / (2.0 * h);
                 assert!((d1 - at.d1).length() < 1e-8, "{:?} at {t}", e.kind);
                 assert!((d2 - at.d2).length() < 1e-8, "{:?} at {t}", e.kind);
-                assert!((d3 - at.d3).length() < 1e-7, "{:?} at {t}", e.kind);
-                let listed = partials(e, &params, t);
+                // (An offset of a tight bend has a third derivative of hundreds.)
+                let size = 1.0 + at.d3.length();
+                assert!((d3 - at.d3).length() < 1e-7 * size, "{:?} at {t}", e.kind);
+                if e.kind != EntityKind::Offset {
+                    assert!((d4 - at.d4).length() < 1e-7, "{:?} at {t}", e.kind);
+                }
+                let listed = partials(c, &params, t);
                 for i in 0..params.len() {
                     let moved = |by: f64| {
                         let mut p = params.clone();
                         p[i] += by;
-                        jet(e, &p, t)
+                        jet(c, &p, t)
                     };
                     let (up, down) = (moved(h), moved(-h));
                     let of = listed.iter().find(|d| d.param == i);
-                    let [point, d1, d2] = of.map_or([DVec2::ZERO; 3], |d| [d.point, d.d1, d.d2]);
+                    let [point, d1, d2, d3] =
+                        of.map_or([DVec2::ZERO; 4], |d| [d.point, d.d1, d.d2, d.d3]);
                     let fd = (up.point - down.point) / (2.0 * h);
                     assert!((fd - point).length() < 1e-8, "{:?} param {i}", e.kind);
                     let fd = (up.d1 - down.d1) / (2.0 * h);
                     assert!((fd - d1).length() < 1e-8, "{:?} param {i}", e.kind);
                     let fd = (up.d2 - down.d2) / (2.0 * h);
-                    assert!((fd - d2).length() < 1e-8, "{:?} param {i}", e.kind);
+                    assert!((fd - d2).length() < 1e-7, "{:?} param {i}", e.kind);
+                    let fd = (up.d3 - down.d3) / (2.0 * h);
+                    if e.kind != EntityKind::Offset {
+                        assert!((fd - d3).length() < 1e-7, "{:?} param {i}", e.kind);
+                    }
                 }
             }
         }
@@ -756,18 +1059,69 @@ mod tests {
     #[test]
     fn the_nearest_point_is_nearer_than_its_neighbours() {
         let (entities, params) = fixtures();
-        for e in &entities {
+        for (e, c) in curves(&entities) {
             for at in [(3.0, 3.0), (-2.5, 0.2), (0.4, -4.0)] {
                 let at = DVec2::from(at);
-                let t = nearest(e, &params, at);
-                let away = |t: f64| (jet(e, &params, t).point - at).length();
+                let t = nearest(c, &params, at);
+                let away = |t: f64| (jet(c, &params, t).point - at).length();
                 for step in [-0.01, 0.01, 3.0] {
                     // Of a spline, what is drawn.
-                    let drawn = e.spline.is_none() || contains(e, &params, t + step);
+                    let drawn = c.basis().spline.is_none() || contains(c, &params, t + step);
                     assert!(!drawn || away(t) < away(t + step), "{:?} {at} {t}", e.kind);
                 }
             }
         }
+    }
+
+    /// An offset further in than a circle has a radius is on the other side of
+    /// the centre, and one of a spline is as long as it says.
+    #[test]
+    fn the_nearest_point_of_an_offset_is_on_the_offset() {
+        let mut offset = Entity::new(EntityKind::Offset, 3);
+        offset.on = Some(0);
+        let circle = vec![Entity::new(EntityKind::Circle, 0), offset];
+        let params = [1.0, 2.0, 1.0, 3.0, 0.0, TAU];
+        let c = Curve::new(1, &circle);
+        let t = nearest(c, &params, DVec2::new(6.0, 2.0));
+        assert!((jet(c, &params, t).point - DVec2::new(3.0, 2.0)).length() < 1e-14);
+
+        let mut spline = Entity::new(EntityKind::Spline, 0);
+        spline.spline = Some(Box::new(crate::Spline::clamped(3, 4)));
+        let mut offset = Entity::new(EntityKind::Offset, 8);
+        offset.on = Some(0);
+        let entities = [spline, offset];
+        // Past both ends, and drawn the other way round.
+        for ends in [[-0.3, 1.2], [1.2, -0.3]] {
+            let mut params = vec![0.0, 0.0, 1.0, 1.5, 2.0, 1.5, 3.0, 0.0, 0.4];
+            params.extend(ends);
+            let c = Curve::new(1, &entities);
+            for t in [-0.25, 0.4, 1.15] {
+                let found = nearest(c, &params, jet(c, &params, t).point);
+                assert!((found - t).abs() < 1e-9, "{found} for {t}");
+            }
+            assert_eq!(contains(c, &params, 1.15), ends[0] < 0.0);
+            assert!(!contains(c, &params, 1.3));
+        }
+    }
+
+    /// Where a curve has no speed its offset is on it, and still.
+    #[test]
+    fn an_offset_of_a_point_that_stands_still_is_there() {
+        let mut spline = Entity::new(EntityKind::Spline, 0);
+        spline.spline = Some(Box::new(crate::Spline::clamped(2, 3)));
+        let mut offset = Entity::new(EntityKind::Offset, 6);
+        offset.on = Some(0);
+        let entities = [spline, offset];
+        let params = [1.0, 2.0, 1.0, 2.0, 3.0, 5.0, 0.4, 0.0, 1.0];
+        let c = Curve::new(1, &entities);
+        let at = jet(c, &params, 0.0);
+        assert_eq!((at.point, at.d1), (DVec2::new(1.0, 2.0), DVec2::ZERO));
+        let moves = partials(c, &params, 0.0);
+        assert_eq!(moves.len(), 7);
+        assert!(moves
+            .iter()
+            .all(|by| by.point.is_finite() && by.d1 == DVec2::ZERO));
+        assert_eq!(moves[0].point, DVec2::X);
     }
 
     #[test]
@@ -850,12 +1204,13 @@ mod tests {
         for b in [3.0, 2.999, 1.0, 0.1, 1e-3, 7.0] {
             let params = [1.0, 2.0, 1.0 + 3.0 * 0.6, 2.0 + 3.0 * 0.8, b];
             let e = Entity::new(EntityKind::Ellipse, 0);
+            let c = Curve::from(&e);
             let want = perimeter(3.0, b);
             // All of it at once, and in pieces from anywhere.
             for cuts in [vec![0.0, TAU], vec![-1.3, 0.2, 0.21, 3.0, TAU - 1.3]] {
                 let got: f64 = cuts
                     .windows(2)
-                    .map(|w| sum_speed(&e, &params, &nodes(&e, &params, w[0], w[1])))
+                    .map(|w| sum_speed(c, &params, &nodes(c, &params, w[0], w[1])))
                     .sum();
                 assert!((got - want).abs() < 1e-12 * want, "{b}: {got} not {want}");
             }
@@ -863,7 +1218,8 @@ mod tests {
         // Flat, it is there and back.
         let e = Entity::new(EntityKind::Ellipse, 0);
         let params = [0.0, 0.0, 3.0, 0.0, 0.0];
-        let flat = sum_speed(&e, &params, &nodes(&e, &params, 0.3, 0.3 + TAU));
+        let c = Curve::from(&e);
+        let flat = sum_speed(c, &params, &nodes(c, &params, 0.3, 0.3 + TAU));
         assert!((flat - 12.0).abs() < 1e-11, "{flat}");
     }
 

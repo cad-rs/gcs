@@ -10,6 +10,19 @@ use rcad_gcs::constraint::Constraint::*;
 use rcad_gcs::entity::{EntityId, EntityKind, PointRef};
 use rcad_gcs::{Constraint, EntityStatus, Expr, Sketch, SketchError, SolveStatus};
 
+/// An outline with an arc of an ellipse that goes on from a line smoothly and
+/// a spline that goes back from there in corners.
+fn mixed(sk: &mut Sketch, s: f64) -> Pieces {
+    let p = |x: f64, y: f64| DVec2::new(x, y) * s;
+    let line = sk.add_line(-4.0 * s, 0.0, 0.0, 0.0);
+    // A quarter from its minor end at the bottom to the major end on the right.
+    let bend = sk.add_ellipse_arc(p(0.0, 3.0), p(5.0, 3.0), 3.0 * s, -0.5 * PI, 0.0);
+    let controls = [(5.0, 3.0), (4.0, 6.0), (0.0, 4.0), (-2.0, 8.0), (-4.0, 5.0)];
+    let top = sk.add_spline(3, &controls.map(|(x, y)| p(x, y)));
+    let left = sk.add_line(-4.0 * s, 0.0, -4.0 * s, 5.0 * s);
+    vec![(line, true), (bend, true), (top, true), (left, false)]
+}
+
 /// A piece of an outline that runs counter-clockwise or along +X, and whether
 /// it runs the way the piece does.
 type Pieces = Vec<(EntityId, bool)>;
@@ -83,6 +96,7 @@ fn bent(sk: &mut Sketch, s: f64) -> Pieces {
 fn ends(sk: &Sketch, (id, forward): (EntityId, bool)) -> [DVec2; 2] {
     let refs = match sk.entities[id].kind {
         EntityKind::Line => [PointRef::LineStart(id), PointRef::LineEnd(id)],
+        EntityKind::Spline => [PointRef::SplineStart(id), PointRef::SplineEnd(id)],
         _ => [PointRef::ArcStart(id), PointRef::ArcEnd(id)],
     };
     let [start, end] = refs.map(|p| sk.point_coords(p));
@@ -93,14 +107,29 @@ fn ends(sk: &Sketch, (id, forward): (EntityId, bool)) -> [DVec2; 2] {
     }
 }
 
-/// How far `p` is to the left of the outline that the piece is of.
-fn left_of(sk: &Sketch, (id, forward): (EntityId, bool), p: DVec2) -> f64 {
+/// How far `p` is to the left of the outline that the piece is of: straight
+/// across from its point at `t`, of a curve that is not a line or a circle.
+fn left_of(sk: &Sketch, (id, forward): (EntityId, bool), p: DVec2, t: f64) -> f64 {
     let own = sk.entity_params(id);
-    let left = if sk.entities[id].kind == EntityKind::Line {
+    let kind = sk.entities[id].kind;
+    let left = if kind == EntityKind::Line {
         let (a, b) = (DVec2::new(own[0], own[1]), DVec2::new(own[2], own[3]));
         (b - a).normalize().perp_dot(p - a)
-    } else {
+    } else if matches!(kind, EntityKind::Circle | EntityKind::Arc) {
         own[2] - (p - DVec2::new(own[0], own[1])).length()
+    } else {
+        let mut sk = sk.clone();
+        let foot = sk.add_contact(id, p);
+        let mut at = |t: f64| {
+            let mut params = sk.params_snapshot();
+            params[sk.entities[foot].param(0)] = t;
+            sk.set_params(params);
+            sk.point_coords(PointRef::OnCurve(foot))
+        };
+        let (from, way) = (at(t), (at(t + 1e-5) - at(t - 1e-5)).normalize());
+        let along = way.dot(p - from);
+        assert!(along.abs() < 1e-8 * p.length(), "{along}");
+        way.perp_dot(p - from)
     };
     if forward {
         left
@@ -114,8 +143,11 @@ fn left_of(sk: &Sketch, (id, forward): (EntityId, bool), p: DVec2) -> f64 {
 fn check(sk: &Sketch, of: &Pieces, is: &[(EntityId, usize)], d: f64, closed: bool, s: f64) {
     let n = of.len();
     for (k, (&piece, &(id, _))) in of.iter().zip(is).enumerate() {
-        for p in ends(sk, (id, piece.1)) {
-            let off = left_of(sk, piece, p) - d;
+        let own = sk.entity_params(id);
+        let [start, end] = [own.len() - 2, own.len() - 1].map(|k| own[k]);
+        let at = if piece.1 { [start, end] } else { [end, start] };
+        for (p, t) in ends(sk, (id, piece.1)).into_iter().zip(at) {
+            let off = left_of(sk, piece, p, t) - d;
             assert!(off.abs() < 1e-9 * s, "piece {k}: {off}");
         }
         if closed || k + 1 < n {
@@ -167,6 +199,12 @@ fn outlines(s: f64) -> Vec<(&'static str, Draw, bool, [f64; 4])> {
             Box::new(move |sk| bent(sk, s)),
             false,
             [1.0, -2.0, 3.0, -2.9],
+        ),
+        (
+            "mixed",
+            Box::new(move |sk| mixed(sk, s)),
+            true,
+            [0.3, -0.3, 0.5, -1.0],
         ),
     ]
 }
@@ -424,6 +462,90 @@ fn a_piece_that_is_gone_is_told() {
     };
     assert_eq!(gone(&roof, -1.0, -4.8), SolveStatus::Converged);
     assert_eq!(gone(&roof, -1.0, -4.9), SolveStatus::BranchFlip);
+    // A flat spline over steeper ones.
+    let tower = |sk: &mut Sketch| {
+        let up = sk.add_line(-6.0, 0.0, -1.0, 10.0);
+        let top = sk.add_spline(2, &[(-1.0, 10.0), (0.0, 10.2), (1.0, 10.0)]);
+        let down = sk.add_line(1.0, 10.0, 6.0, 0.0);
+        vec![(up, true), (top, true), (down, true)]
+    };
+    assert_eq!(gone(&tower, -0.1, -1.5), SolveStatus::Converged);
+    assert_eq!(gone(&tower, -0.1, -2.0), SolveStatus::BranchFlip);
+}
+
+/// An end of an offset is the end it says, at the turn it is drawn at.
+#[test]
+fn an_end_that_is_opposite_is_that_end() {
+    let mut sk = Sketch::new();
+    let arc = sk.add_ellipse_arc((0.0, 0.0), (5.0, 1.0), 3.0, 0.3, 2.0);
+    let controls = [(9.0, 0.0), (10.0, 2.0), (12.0, 2.0), (13.0, 0.0)];
+    let spline = sk.add_spline(3, &controls);
+    for (of, turn) in [(arc, TAU), (spline, 0.0)] {
+        sk.fix_entity(of);
+        for opposite in [[true, false], [false, true], [true, true]] {
+            let is = sk.add_offset_curve(of, 0.2);
+            let drawn = sk.entity_params(is).to_vec();
+            let mut params = sk.params_snapshot();
+            let first = sk.entities[is].param(0);
+            params[first + 1] = drawn[1] + turn + 0.1;
+            params[first + 2] = drawn[2] + turn - 0.1;
+            sk.set_params(params);
+            sk.add_constraint(Offset {
+                of,
+                is,
+                distance: 0.5,
+                opposite,
+            });
+            assert!(sk.solve().converged);
+            let own = sk.entity_params(is);
+            let off = [0.1, -0.1].map(|off| off + turn);
+            for k in 0..2 {
+                let want = drawn[k + 1] + if opposite[k] { turn } else { off[k] };
+                assert!((own[k + 1] - want).abs() < 1e-9, "{opposite:?}: {own:?}");
+            }
+            assert!((own[0] - 0.5).abs() < 1e-12);
+        }
+    }
+}
+
+/// What holds a point on an offset holds the curve that is of.
+#[test]
+fn what_is_on_an_offset_is_of_its_curve() {
+    let mut sk = Sketch::new();
+    let ellipse = sk.add_ellipse((0.0, 0.0), (5.0, 0.0), 3.0);
+    let is = sk.add_offset_curve(ellipse, -1.0);
+    let touch = sk.add_contact(is, (0.0, 4.0));
+    let level = sk.add_point(-9.0, 4.0);
+    sk.fix_entity(level);
+    let held = HorizontalPoints(PointRef::OnCurve(touch), PointRef::Point(level));
+    sk.add_constraint(held.clone());
+    assert_eq!(
+        sk.status().entities[ellipse],
+        Some(EntityStatus::UnderDefined)
+    );
+    sk.add_constraint(held);
+    let status = sk.status().entities;
+    for e in [ellipse, is, touch] {
+        assert_eq!(status[e], Some(EntityStatus::OverDefined), "{e}");
+    }
+}
+
+/// Drifted by so much, an offset of any size has ends that far from where they
+/// were.
+#[test]
+fn the_ends_of_an_offset_drift_by_lengths() {
+    let mut sk = Sketch::new();
+    let controls = [(0.0, 0.0), (1e3, 2e3), (2e3, 2e3), (3e3, 0.0)];
+    let spline = sk.add_spline(3, &controls);
+    sk.fix_entity(spline);
+    let is = sk.add_offset_curve(spline, 100.0);
+    let ends = [PointRef::ArcStart(is), PointRef::ArcEnd(is)];
+    let before = ends.map(|p| sk.point_coords(p));
+    sk.drift_free_params(1.0, 3);
+    for (p, was) in ends.into_iter().zip(before) {
+        let off = (sk.point_coords(p) - was).length();
+        assert!(off > 1e-3 && off < 1.5, "{off}");
+    }
 }
 
 /// What the outline is to be, its constraints say before it is.
@@ -568,6 +690,233 @@ fn what_is_no_outline_is_offset_one_by_one() {
     }
 }
 
+/// Any curve that has no offset of its own kind, with a contact on either of
+/// them next to a point, and how far apart those are.
+#[test]
+fn the_offset_of_a_curve_is_a_curve() {
+    let mut sk = Sketch::new();
+    let controls = [(0.0, 0.0), (2.0, 3.0), (5.0, 1.0), (8.0, 3.0), (9.0, 0.0)];
+    let curves = [
+        sk.add_ellipse((0.0, -9.0), (5.0, -8.0), 3.0),
+        sk.add_ellipse_arc((20.0, 0.0), (25.0, 1.0), 3.0, 0.3, 2.5),
+        sk.add_spline(3, &controls),
+    ];
+    for of in curves {
+        sk.fix_entity(of);
+    }
+    let by = sk.add_variable(0.4);
+    let given = sk.add_constraint(VariableValue {
+        variable: by,
+        value: 0.4,
+    });
+    for of in curves {
+        let [(is, c)] = sk.add_offset(&[of], Expr::var(by))[..] else {
+            panic!("one of one");
+        };
+        assert_eq!(sk.entities[is].kind, EntityKind::Offset);
+        assert_eq!(sk.entities[is].on, Some(of));
+        // A point that slides along it, held to a height, and one on the
+        // original straight below.
+        let near = sk.point_coords(PointRef::ArcStart(is));
+        let (p, q) = (sk.add_contact(is, near), sk.add_contact(of, near));
+        sk.add_constraint(Constraint::distance_x(
+            PointRef::OnCurve(p),
+            PointRef::ArcStart(is),
+            -0.5,
+        ));
+        let across = sk.add_line(near.x, near.y, near.x, near.y - 0.4);
+        for (end, at) in [
+            (PointRef::LineStart(across), p),
+            (PointRef::LineEnd(across), q),
+        ] {
+            sk.add_constraint(Coincident(end, PointRef::OnCurve(at)));
+        }
+        sk.add_constraint(NormalAt {
+            a: PointRef::OnCurve(q),
+            b: PointRef::LineStart(across),
+        });
+        for to in [0.4, -0.7, 0.2, -1.5] {
+            sk.set_constraint_value(given, to);
+            let r = sk.solve();
+            assert!(r.converged, "{of}, {to}: {:?}", r.status);
+            assert!((sk.measure(c).unwrap() - to).abs() < 1e-12);
+            let ends = [PointRef::LineStart(across), PointRef::LineEnd(across)];
+            let ends = ends.map(|p| sk.point_coords(p));
+            let length = (ends[0] - ends[1]).length();
+            assert!((length - f64::abs(to)).abs() < 1e-9, "{of}, {to}: {length}");
+        }
+        sk.set_constraint_value(given, 0.4);
+        assert!(sk.solve().converged);
+        assert_eq!(sk.dof(), 0);
+        assert!(sk.diagnose().dependency_groups.is_empty());
+    }
+}
+
+/// How far an offset is can be what is found: by what it goes through, by its
+/// length, by what it touches.
+#[test]
+fn how_far_an_offset_is_can_be_found() {
+    let mut sk = Sketch::new();
+    let ellipse = sk.add_ellipse((0.0, 0.0), (5.0, 0.0), 3.0);
+    sk.fix_entity(ellipse);
+    let is = sk.add_offset_curve(ellipse, -0.4);
+    assert_eq!(sk.dof(), 3);
+    let top = sk.add_contact(is, (0.0, 3.4));
+    let held = sk.add_constraint(Constraint::fix_point(PointRef::OnCurve(top), 0.0, 4.0));
+    assert!(sk.solve().converged);
+    assert!((sk.entity_params(is)[0] + 1.0).abs() < 1e-9);
+    sk.remove_constraint(held);
+    // Round half of it the offset is as much longer as half a turn is.
+    let half = [(5.4, 0.0), (-5.4, 0.0)].map(|at| sk.add_contact(is, at));
+    let of_half = [(5.0, 0.0), (-5.0, 0.0)].map(|at| sk.add_contact(ellipse, at));
+    for (contact, t) in [(half[0], 0.0), (half[1], PI)] {
+        let mut params = sk.params_snapshot();
+        params[sk.entities[contact].param(0)] = t;
+        sk.set_params(params);
+        sk.fix_entity(contact);
+    }
+    let length = |ends: [EntityId; 2], length| CurveLength {
+        from: PointRef::OnCurve(ends[0]),
+        to: PointRef::OnCurve(ends[1]),
+        length,
+    };
+    let own = sk.measure_constraint(&length(of_half, 0.0)).unwrap();
+    // (The other way on it is the other half.)
+    let back = sk
+        .measure_constraint(&length([half[1], half[0]], 0.0))
+        .unwrap();
+    let there = sk.measure_constraint(&length(half, 0.0)).unwrap();
+    assert!((back - there).abs() < 1e-9 && back > 0.0, "{back} {there}");
+    sk.add_constraint(length(half, own + 2.0 * PI));
+    assert!(sk.solve().converged);
+    assert!((sk.entity_params(is)[0] + 2.0).abs() < 1e-9);
+}
+
+#[test]
+fn an_offset_is_smooth_where_its_curve_is() {
+    let mut sk = Sketch::new();
+    let of = mixed(&mut sk, 1.0);
+    let ids: Vec<EntityId> = of.iter().map(|&(id, _)| id).collect();
+    ids.iter().for_each(|&id| sk.fix_entity(id));
+    let is = sk.add_offset(&ids, 0.5);
+    // The line goes on into the offset of the bend: the same way, and from no
+    // curvature to what that has there, one over 25/3 less the distance.
+    let (line, bend) = (is[0].0, is[1].0);
+    let (p, q) = (PointRef::LineEnd(line), PointRef::ArcStart(bend));
+    assert!((sk.point_coords(p) - sk.point_coords(q)).length() < 1e-12);
+    let added = |c| sk.what_if().would_add(&c).verdict;
+    assert_eq!(
+        added(TangentAt { a: p, b: q }),
+        rcad_gcs::Verdict::Redundant
+    );
+    let circle = sk.add_arc(
+        0.0,
+        0.5 + 25.0 / 3.0 - 0.5,
+        25.0 / 3.0 - 0.5,
+        -0.5 * PI,
+        0.0,
+    );
+    let start = PointRef::ArcStart(circle);
+    sk.fix_entity(circle);
+    assert!((sk.point_coords(start) - sk.point_coords(q)).length() < 1e-12);
+    for c in [
+        TangentAt { a: start, b: q },
+        EqualCurvatureAt { a: start, b: q },
+    ] {
+        let mut sk = sk.clone();
+        sk.add_constraint(c);
+        assert_eq!(sk.solve().iterations, 0);
+    }
+}
+
+/// The offset of a spline goes with it, and it with the offset.
+#[test]
+fn a_curve_is_dragged_by_its_offset() {
+    let mut sk = Sketch::new();
+    let controls = [(0.0, 0.0), (2.0, 3.0), (5.0, 1.0), (8.0, 3.0), (9.0, 0.0)];
+    let spline = sk.add_spline(3, &controls);
+    let is = sk.add_offset(&[spline], 0.5)[0].0;
+    let at = sk.point_coords(PointRef::ArcEnd(is));
+    let held = sk.add_point(at.x, at.y);
+    sk.add_constraint(Coincident(PointRef::Point(held), PointRef::ArcEnd(is)));
+    assert_eq!(sk.dof(), 10);
+    for handle in [
+        PointRef::Point(held),
+        PointRef::Control { spline, index: 2 },
+    ] {
+        let at = sk.point_coords(handle);
+        let drag = sk.begin_drag(&[handle]);
+        for k in 1..=10 {
+            let cursor = at + DVec2::new(0.1, 0.15) * f64::from(k);
+            let frame = sk.drag_to(&drag, &[cursor.into()]);
+            assert!(frame.reached, "{handle:?}, {k}: {frame:?}");
+        }
+        sk.end_drag(drag);
+        for (end, of) in [
+            (PointRef::ArcStart(is), PointRef::SplineStart(spline)),
+            (PointRef::ArcEnd(is), PointRef::SplineEnd(spline)),
+        ] {
+            let apart = (sk.point_coords(end) - sk.point_coords(of)).length();
+            assert!((apart - 0.5).abs() < 1e-7, "{apart}");
+        }
+    }
+}
+
+#[test]
+fn an_offset_by_itself_has_three_freedoms() {
+    use rcad_gcs::{Measure, Motion2};
+    let mut sk = Sketch::new();
+    let arc = sk.add_ellipse_arc((0.0, 0.0), (5.0, 0.0), 3.0, 0.3, 2.0);
+    sk.fix_entity(arc);
+    let is = sk.add_offset_curve(arc, 0.5);
+    let outer = sk.add_offset_curve(is, -1.5);
+    assert_eq!(sk.entities[outer].on, Some(arc));
+    assert_eq!(sk.entity_params(outer), [-1.0, 0.3, 2.0]);
+    for id in [is, outer] {
+        let freedom = sk.freedoms()[id].clone().unwrap();
+        let what = [Measure::Distance, Measure::Start, Measure::End];
+        let want = what.map(|what| Motion2::Resize { what });
+        assert_eq!(freedom.motions, want);
+    }
+    // One held from the other, both by that.
+    let between = sk.add_constraint(Offset {
+        of: is,
+        is: outer,
+        distance: -1.5,
+        opposite: [true, true],
+    });
+    assert_eq!((sk.dof(), sk.validate()), (3, Ok(())));
+    let offered = sk.auto_dimensions(None);
+    let distance = |c: &Constraint| matches!(c, Offset { .. });
+    assert_eq!(offered.len(), 3, "{offered:?}");
+    assert!(distance(&offered[0]), "{offered:?}");
+    offered.into_iter().for_each(|c| {
+        sk.add_constraint(c);
+    });
+    assert_eq!(sk.dof(), 0);
+    sk.set_constraint_value(between, -2.0);
+    assert!(sk.solve().converged);
+    assert!((sk.entity_params(outer)[0] + 1.5).abs() < 1e-12);
+    // A contact stays on as much of it as there is.
+    let contact = sk.add_contact(is, (-1.0, 2.4));
+    sk.add_constraint(BetweenEnds(contact));
+    let far = PointRef::OnCurve(contact);
+    let hold = sk.add_constraint(Constraint::distance_x(far, PointRef::Center(arc), -1.0));
+    assert!(sk.solve().converged && sk.is_contact_between_ends(contact));
+    sk.set_constraint_value(hold, -4.0);
+    assert!(!sk.solve().converged);
+    // What is of a curve goes with it, and what is on that.
+    let mut gone = sk.clone();
+    let constraints = gone.remove_entity(is);
+    assert!(constraints.contains(&between) && constraints.contains(&hold));
+    assert!(gone.is_entity_removed(contact) && !gone.is_entity_removed(outer));
+    sk.remove_entity(arc);
+    assert!([is, outer, contact]
+        .iter()
+        .all(|&e| sk.is_entity_removed(e)));
+    assert_eq!(sk.validate(), Ok(()));
+}
+
 #[test]
 fn the_model_check_knows_what_is_no_offset() {
     let mut sk = Sketch::new();
@@ -596,13 +945,42 @@ fn the_model_check_knows_what_is_no_offset() {
     };
     let itself = misfit("makes an entity an offset of itself");
     assert_eq!(error(line, line, 1.0), itself);
-    let other = misfit("has a line for the offset of a circle, or a circle for that of a line");
+    let other = misfit("has an offset that is none of its original");
     assert_eq!(error(line, arc, 1.0), other);
     assert_eq!(error(circle, line, 1.0), other);
     let infinite = SketchError::NonFiniteValue { constraint: 0 };
     assert_eq!(error(circle, arc, f64::NAN), Some(vec![infinite]));
-    let found = error(ellipse, circle, 1.0).unwrap();
-    assert!(matches!(found[0], SketchError::WrongEntityKind { .. }));
+    assert_eq!(error(ellipse, circle, 1.0), other);
+    let found = error(circle, ellipse, 1.0).unwrap();
+    let wrong = |e: &SketchError| matches!(e, SketchError::WrongEntityKind { .. });
+    assert!(found.iter().any(wrong), "{found:?}");
+    let [a, b] = [ellipse, circle].map(|of| sk.add_offset_curve(of, 0.5));
+    let further = sk.add_offset_curve(a, 0.5);
+    let error = |of, is| {
+        let mut sk = sk.clone();
+        sk.add_constraint(Offset {
+            of,
+            is,
+            distance: 1.0,
+            opposite: [true; 2],
+        });
+        sk.solve();
+        sk.validate().err()
+    };
+    for (of, is) in [(ellipse, a), (circle, b), (a, further), (further, a)] {
+        assert_eq!(error(of, is), None);
+    }
+    for (of, is) in [(ellipse, b), (circle, a), (a, b), (a, circle)] {
+        assert_eq!(error(of, is), other);
+    }
+    // An offset of nothing, of a point, and of an offset.
+    let point = sk.add_point(0.0, 0.0);
+    for on in [None, Some(99), Some(point), Some(a)] {
+        let mut sk = sk.clone();
+        sk.entities[further].on = on;
+        let wrong = SketchError::OffsetWithoutCurve { offset: further };
+        assert_eq!(sk.validate(), Err(vec![wrong]), "{on:?}");
+    }
 }
 
 #[test]
@@ -619,6 +997,8 @@ fn an_offset_is_stored_and_read_back() {
     let p = plate();
     let mut sk = p.sk.clone();
     let is = sk.add_offset(&p.outline(), 1.0);
+    let spline = sk.add_spline(2, &[(30.0, 0.0), (32.0, 3.0), (35.0, 1.0)]);
+    sk.add_offset(&[spline], 0.5);
     let json = serde_json::to_string(&sk).unwrap();
     let mut back: Sketch = serde_json::from_str(&json).unwrap();
     for sk in [&mut sk, &mut back] {

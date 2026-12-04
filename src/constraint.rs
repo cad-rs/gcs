@@ -317,17 +317,20 @@ pub enum Constraint {
 
     /// A line is at a distance from another, or a circle or an arc from
     /// another of those, all along it: parallel and the distance to the side,
-    /// or about the same centre and that much smaller. (2 equations for a
-    /// line, 3 for a circle, and one for each end that is `opposite`)
+    /// or about the same centre and that much smaller. Of any other curve, how
+    /// far its offset ([`crate::Sketch::add_offset_curve`]) is from it, or
+    /// from another offset of the same. (2 equations for a line, 3 for a
+    /// circle, 1 for the rest, and one for each end that is `opposite`)
     ///
     /// The distance is signed, like that of a
     /// [`Constraint::PointLineDistance`]: positive to the left of the
-    /// original, seen the way it runs, and a circle and an arc run
-    /// counter-clockwise, so that a positive one is inside.
+    /// original, seen the way it runs, and a circle, an ellipse and an arc
+    /// run counter-clockwise, so that a positive one is inside.
     ///
     /// `opposite` says of the start and of the end whether it is straight
-    /// across from that of the original. An end that is not is free to be
-    /// where the offset meets its neighbour.
+    /// across from that of the original (of a whole ellipse both are at its
+    /// major end). An end that is not is free to be where the offset meets its
+    /// neighbour.
     /// [`crate::Sketch::add_offset`] knows which is which along an outline.
     ///
     /// Further in than a piece of an outline is long, there is nothing left of
@@ -1322,7 +1325,7 @@ impl Constraint {
                 [a, b, of(from, SHAPES), of(is, SHAPES)]
             }
             Constraint::Offset { of: from, is, .. } => {
-                [of(from, OFFSET), of(is, OFFSET), None, None]
+                [of(from, curve::CURVES), of(is, OFFSET), None, None]
             }
             Constraint::Rigid { .. } => [None; 4],
             Constraint::LineLength { line: l, .. }
@@ -1481,12 +1484,15 @@ impl Constraint {
                 }
             }
             Constraint::Offset { of, is, .. } => {
-                let line = |id: &EntityId| entities[*id].kind == EntityKind::Line;
-                match (of == is, line(of) == line(is)) {
+                let (a, b) = (&entities[*of], &entities[*is]);
+                let fits = match b.kind {
+                    EntityKind::Offset => b.on == Some(*of) || (a.kind == b.kind && b.on == a.on),
+                    EntityKind::Line => a.kind == EntityKind::Line,
+                    _ => CIRCULAR.contains(&a.kind),
+                };
+                match (of == is, fits) {
                     (true, _) => Some("makes an entity an offset of itself"),
-                    (_, false) => Some(
-                        "has a line for the offset of a circle, or a circle for that of a line",
-                    ),
+                    (_, false) => Some("has an offset that is none of its original"),
                     _ => None,
                 }
             }
