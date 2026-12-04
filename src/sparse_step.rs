@@ -19,7 +19,7 @@ use crate::cholesky::{Cholesky, Symbolic};
 use crate::numerics::{dot, SparseJacobian};
 
 /// From how many columns on a step is worth analysing a pattern for.
-const MANY_COLUMNS: usize = 128;
+const MANY_COLUMNS: usize = 64;
 
 /// What is added to the diagonal of `JᵀJ`, over the largest entry there.
 const RIDGE: f64 = 1.0e-10;

@@ -830,7 +830,8 @@ freedoms) and a pattern of 200 holes round a centre.
 
 ## With sparse steps for large systems (2026-12-04)
 
-From 128 free columns in a component on the Gauss–Newton step is taken with a
+From 128 free columns in a component on (64 since 2026-12-05, which takes a linkage
+of 20 bodies with four loops from 71 to 8 ms) the Gauss–Newton step is taken with a
 sparse factorisation (`src/sparse_step.rs`). Criterion, median of three
 alternating rounds, against `704d2a8`; what is not listed is within the noise.
 
