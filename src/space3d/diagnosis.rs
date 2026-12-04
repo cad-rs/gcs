@@ -1,10 +1,9 @@
 //! Rank-revealing diagnosis of a 3D constraint system.
 //!
 //! Mirrors the 2D [`crate::diagnosis`] module over the analytic 3D
-//! Jacobian: the row space is analyzed by a column-pivoted Householder QR of
-//! the transposed Jacobian, the pivot columns are the linearly independent
-//! constraint rows, and the complement is classified by whether its residual
-//! agrees with the least-squares step of the independent rows:
+//! Jacobian: a sparse elimination tells the linearly independent constraint
+//! rows from those that are combinations of them, and each of these is
+//! classified by whether its residual is the same combination of theirs:
 //!
 //! - **redundant** — dependent and consistent (removable without changing
 //!   the solution);
@@ -219,22 +218,9 @@ fn plane_tangents(normal: DVec3) -> Option<(DVec3, DVec3)> {
 
 #[cfg(test)]
 mod tests {
-    use crate::numerics::householder_qr_column_pivoting;
     use crate::space3d::constraint::SpaceConstraint;
     use crate::space3d::entity::SpacePointRef;
     use crate::space3d::sketch::SpaceSketch;
-
-    #[test]
-    fn qr_reveals_rank_and_pivots() {
-        let mut a = vec![
-            vec![1.0, 1.0, 0.0, 0.0],
-            vec![0.0, 1.0, 1.0, 0.0],
-            vec![0.0, 0.0, 0.0, 0.0],
-        ];
-        let (pivots, rank) = householder_qr_column_pivoting(&mut a, 1.0e-10);
-        assert_eq!(rank, 2);
-        assert_eq!(pivots[..2], [1, 0]);
-    }
 
     #[test]
     fn fully_constrained_plane_has_zero_dof() {

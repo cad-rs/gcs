@@ -831,12 +831,7 @@ impl SpaceSketch {
         let gauge = eqs.gauge();
         SpaceWhatIf {
             sketch: self,
-            spaces: crate::whatif::RowSpaces::new(
-                eqs,
-                self.params.clone(),
-                self.fixed.clone(),
-                gauge,
-            ),
+            probe: crate::whatif::Probe::new(eqs, self.params.clone(), self.fixed.clone(), gauge),
         }
     }
 
@@ -1115,7 +1110,7 @@ impl SpaceSketch {
 /// [`crate::WhatIf`]). Made by [`SpaceSketch::what_if`].
 pub struct SpaceWhatIf<'a> {
     sketch: &'a SpaceSketch,
-    spaces: crate::whatif::RowSpaces<SpaceEquations<'a>, crate::space3d::diagnosis::SpaceGauge<'a>>,
+    probe: crate::whatif::Probe<SpaceEquations<'a>, crate::space3d::diagnosis::SpaceGauge<'a>>,
 }
 
 impl SpaceWhatIf<'_> {
@@ -1128,7 +1123,6 @@ impl SpaceWhatIf<'_> {
         let mut constraints = sk.constraints.clone();
         constraints.push(constraint.clone());
         let with = SpaceEquations::with_states(&sk.entities, &constraints, &sk.states);
-        self.spaces
-            .would_add(&with, &sk.fixed, sk.constraints.len(), false)
+        self.probe.would_add(&with, &sk.fixed, sk.constraints.len())
     }
 }

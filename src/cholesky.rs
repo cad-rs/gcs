@@ -59,6 +59,14 @@ pub(crate) fn minimum_degree(mut adjacent: Vec<Vec<usize>>) -> (Vec<usize>, Vec<
         if eliminated[v] || degree != adjacent[v].len() {
             continue;
         }
+        if degree + 1 == n - order.len() {
+            // Each of the rest is next to all of them, and is so to the end: the
+            // degrees are the same, and the lowest index is first.
+            let rest: Vec<usize> = (0..n).filter(|&u| !eliminated[u]).collect();
+            patterns.extend((1..=rest.len()).map(|next| rest[next..].to_vec()));
+            order.extend(rest);
+            break;
+        }
         eliminated[v] = true;
         let neighbours = std::mem::take(&mut adjacent[v]);
         for &u in &neighbours {

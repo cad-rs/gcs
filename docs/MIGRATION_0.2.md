@@ -120,7 +120,7 @@ let now = system.measure(index, &next.positions, &next.rotations);
 
 `assembly_mobility` 报的是“哪些坐标参与了某个剩余运动”，不是“有几个独立运动”：沿对角线滑动的刚体有两个平移坐标可动，但只有一个自由度。总自由度以 `diagnose_assembly().dof` 为准。
 
-互相重复的几个配合里，`redundant` / `conflicting` 点哪一个，由选主元决定：128 列以上的大连通块里多半是后加的那个，小的里不一定。要列出全部相关的，读 `dependency_groups`，或用 `assembly_status` 的逐约束状态。2D、3D 草图同样。
+互相重复或矛盾的几个配合里，`redundant` / `conflicting` 点名后加的那个（除非它在这组关系里分量太小；测试语料里 96%）。0.1.0 点哪一个是选主元碰巧决定的，宿主的测试如果写死了点名要更新。要列出全部相关的，读 `dependency_groups`，或用 `assembly_status` 的逐约束状态。2D、3D 草图同样。
 
 诊断与位姿有关：冗余要在解出的位姿上读，冲突在求解失败后留下的位姿上读（默认策略下就是起始位姿，矛盾在那里的线性化里是可见的）。
 

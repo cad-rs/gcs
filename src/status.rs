@@ -7,8 +7,9 @@
 //! stay available (`diagnose()`, `mobility()`).
 
 use crate::diagnosis::Diagnosis;
+use crate::elimination::{self, Elimination};
 use crate::numerics::{self, RESIDUAL_TOL};
-use crate::system::{self, Equations, Spare};
+use crate::system::{self, Eliminated, Equations, Spare};
 
 /// The state of an entity, from the least to the most serious. An entity
 /// gets the most serious one that applies.
@@ -390,8 +391,8 @@ pub(crate) fn motion_spaces<E: Equations + ?Sized, G: system::Gauge>(
         if touched.is_empty() {
             continue;
         }
-        let free = system::motions(eqs, &group, params, fixed, gauge, &touched);
-        let columns = &free.columns;
+        let eliminated = Eliminated::of(eqs, &group, params, fixed, gauge, touched);
+        let columns = eliminated.columns();
         // A motion along the effective columns as one of the stored parameters,
         // by entity, the largest entry one.
         let mut to_motion = |along: &mut dyn Iterator<Item = (usize, f64)>| {
@@ -414,8 +415,8 @@ pub(crate) fn motion_spaces<E: Equations + ?Sized, G: system::Gauge>(
             motion.retain(|&(p, _)| owner[p] != usize::MAX);
             motion
         };
-        for motion in &free.basis {
-            let motion = to_motion(&mut motion.iter().copied());
+        for motion in eliminated.by.motions() {
+            let motion = to_motion(&mut motion.into_iter());
             for moved in motion.chunk_by(|a, b| owner[a.0] == owner[b.0]) {
                 let e = owner[moved[0].0];
                 if let Some(v) = local(e, moved) {
@@ -438,7 +439,7 @@ pub(crate) fn motion_spaces<E: Equations + ?Sized, G: system::Gauge>(
                 own_columns[e].push(c);
             }
         }
-        for (r, row) in free.rows.iter().enumerate() {
+        for (r, row) in eliminated.rows.iter().enumerate() {
             for &(e, _) in row.iter().filter_map(|&(c, _)| place[c].as_ref()) {
                 if own_rows[e].last() != Some(&r) {
                     own_rows[e].push(r);
@@ -450,23 +451,16 @@ pub(crate) fn motion_spaces<E: Equations + ?Sized, G: system::Gauge>(
                 continue;
             }
             let restricted = |&r: &usize| {
-                let mut out = vec![0.0_f64; mine.len()];
-                for &(c, v) in &free.rows[r] {
-                    if let Some((_, at)) = place[c].filter(|&(of, _)| of == e) {
-                        out[at] = v;
-                    }
-                }
-                out
+                let entries = eliminated.rows[r].iter();
+                let of_it = |&(c, v): &(usize, f64)| Some((place[c].filter(|p| p.0 == e)?.1, v));
+                let mut row: system::SparseRow = entries.filter_map(of_it).collect();
+                elimination::equilibrate(&mut row);
+                row
             };
-            let mut rows: Vec<Vec<f64>> = own_rows[e].iter().map(restricted).collect();
-            if rows.is_empty() {
-                // Nothing holds it.
-                rows.push(vec![0.0; mine.len()]);
-            }
+            let rows: Vec<system::SparseRow> = own_rows[e].iter().map(restricted).collect();
             let dim = params_of(e).len();
-            for b in numerics::null_space_basis(&rows, tol) {
-                let along = mine.iter().copied().zip(b).filter(|(_, v)| *v != 0.0);
-                let motion = to_motion(&mut along.into_iter());
+            for motion in Elimination::of(&rows, mine.len()).motions() {
+                let motion = to_motion(&mut motion.into_iter().map(|(at, v)| (mine[at], v)));
                 if let Some(v) = local(e, &motion) {
                     extend_basis(&mut spaces[e].own, dim, v, tol);
                 }

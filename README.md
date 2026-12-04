@@ -362,11 +362,12 @@ every active constraint is kept.
 
 ## Degrees of freedom and diagnosis
 
-`sk.diagnose()` runs a rank-revealing factorisation per connected component
-(a sparse one where that is large) and reports:
+`sk.diagnose()` runs a sparse, rank-revealing elimination per connected
+component and reports:
 
 - `dof` — the true degrees of freedom (free parameters − Jacobian rank);
-- `redundant` / `conflicting` / `partially_redundant` constraint indices;
+- `redundant` / `conflicting` / `partially_redundant` constraint indices: of
+  several that repeat or contradict each other, the one that was added last;
 - `dependency_groups` — for each dependency, every constraint taking part
   in it (not just one representative).
 

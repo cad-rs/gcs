@@ -3,12 +3,10 @@
 //! rigid-pose Jacobian.
 //!
 //! The assembly Jacobian (m equations × 6·n pose columns) is analyzed by a
-//! column-pivoted QR of its transpose, per BODY-CLUSTER of the constraint
-//! graph (constraints joining different bodies are trivially independent,
-//! so per-cluster QRs are equivalent to one global QR while scaling with
-//! the cluster sizes; a large cluster is put through a sparse elimination
-//! that finds the same). Dependent rows are classified by whether their
-//! residual agrees with the least-squares step of the independent rows:
+//! sparse elimination, per BODY-CLUSTER of the constraint graph (constraints
+//! joining different bodies are trivially independent). Dependent rows are
+//! classified by whether their residual is the combination of those of the
+//! independent rows that they are themselves:
 //!
 //! - **redundant** — dependent and consistent (a duplicate or implied
 //!   mate; removable without changing the assembly's solution);
@@ -284,7 +282,7 @@ pub fn what_if<'a>(
 ) -> AssemblyWhatIf<'a> {
     AssemblyWhatIf {
         system,
-        spaces: crate::whatif::RowSpaces::new(
+        probe: crate::whatif::Probe::new(
             RigidEquations::new(system),
             pack(positions, rots),
             system.held_columns(),
@@ -296,7 +294,7 @@ pub fn what_if<'a>(
 /// A what-if probe of an assembly (see [`what_if`]).
 pub struct AssemblyWhatIf<'a> {
     system: &'a ConstraintSystem,
-    spaces: crate::whatif::RowSpaces<RigidEquations<'a>, NoGauge>,
+    probe: crate::whatif::Probe<RigidEquations<'a>, NoGauge>,
 }
 
 impl AssemblyWhatIf<'_> {
@@ -307,12 +305,8 @@ impl AssemblyWhatIf<'_> {
     pub fn would_add(&self, constraint: &crate::rigid3d::Constraint) -> crate::whatif::Addition {
         let mut with = self.system.clone();
         let slot = with.add_constraint(*constraint);
-        self.spaces.would_add(
-            &RigidEquations::new(&with),
-            &with.held_columns(),
-            slot,
-            false,
-        )
+        let eqs = RigidEquations::new(&with);
+        self.probe.would_add(&eqs, &with.held_columns(), slot)
     }
 }
 

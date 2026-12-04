@@ -858,18 +858,21 @@ for that of driven hinges, 8.3 s for the tower.)
 
 ## With a sparse elimination for the diagnosis (2026-12-05)
 
-From 128 columns in a component on, the rank, the dependent rows and the free motions
-come from `src/elimination.rs`; below that the dense factorisation works on whole
-columns. Criterion, median of three alternating rounds, against `0c26a0e`; the
-machine was busy, so only the sizes count.
+The rank, the dependent rows and the free motions come from `src/elimination.rs`.
+Criterion, median of three alternating rounds, against `0c26a0e`; the machine was
+busy, so only the sizes count.
 
 | Benchmark | before | after |
 |---|---:|---:|
-| `assembly/diagnose_star/20` (dense) | 4.9 ms | 3.2 ms |
-| `assembly/diagnose_star/40` | 36 ms | 2.0 ms |
-| `sketch/diagnose_chain/792` | 5.8 ms | 1.2 ms |
-| `space/diagnose_truss/240` | 26 ms | 4.1 ms |
-| `space/diagnose_truss/780` | 1.67 s | 71 ms |
+| `assembly/diagnose_star/5` | 198 µs | 153 µs |
+| `assembly/diagnose_star/20` | 5.7 ms | 0.7 ms |
+| `assembly/diagnose_star/40` | 43 ms | 1.7 ms |
+| `sketch/diagnose_chain/54` | 55 µs | 53 µs |
+| `sketch/diagnose_chain/198` | 501 µs | 246 µs |
+| `sketch/diagnose_chain/792` | 7.5 ms | 1.0 ms |
+| `space/diagnose_truss/60` | 332 µs | 351 µs |
+| `space/diagnose_truss/240` | 30 ms | 4.5 ms |
+| `space/diagnose_truss/780` | 2.1 s | 72 ms |
 
 By hand, one call each, at the solved pose, in ms. Before, of 100 and of 200 bodies:
 `diagnose_assembly` 87 to 445 and 830 to 9500, `assembly_status` of 100 127 to 900.

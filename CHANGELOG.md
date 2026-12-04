@@ -40,6 +40,15 @@ through them from a host's side.
 
 ### Changed
 
+- **The diagnosis names what was added last.** Of several constraints that repeat or
+  contradict each other, `redundant` and `conflicting` name one, and which was the
+  choice of a pivot: by the sizes of the rows, as often the first as the last. It is
+  the one that was added last now, unless it hardly takes part: where one group had
+  one constraint named, that was the last of the group in 60% of the diagnoses of the
+  test suite, and is in 96%. `dependency_groups` can be other combinations of the
+  same relations. `would_add()` says what the diagnosis would, so of a system that has
+  a conflict or a repetition already some verdicts are other ones (153 of 36 591). The
+  rank, the degrees of freedom, `status()` and `conflicts()` are as they were.
 - **`rigid3d::ConstraintKind::bodies` is an iterator**, and
   `Constraint::component1` an `Option`: a `Drive`, a `Gear`, a `Rack` and a
   `Limit` name joints and no body. `ConstraintSystem::bodies_of(index)` follows
@@ -1288,21 +1297,16 @@ through them from a host's side.
   ms; what is smaller is as it was. Of 304 000 solves and queries of the test suite
   73 solves came out different, all but two by 1e-10 or less and those by 2e-7
   along what nothing holds, none with another status.
-- **The diagnosis of a large component is sparse.** Of 128 columns or more, what
-  depends on what and what is free to move comes from an elimination in an order that
-  keeps the rows sparse, and no longer from dense factorisations, whose cost is
-  cubic: `diagnose()`, `status()`, `freedoms()`, `mobility()`, `auto_dimensions()`,
+- **The diagnosis is sparse.** What depends on what and what is free to move comes
+  from an elimination in an order that keeps the rows sparse, and no longer from dense
+  factorisations, whose cost is cubic: `diagnose()`, `status()`, `freedoms()`, `mobility()`, `auto_dimensions()`,
   `would_add()` and `sensitivities()`, of all three families. `diagnose_assembly` of a
   driven chain of 200 bodies 3.1 s → 4 ms, of 500 bodies 8 to 33 ms, of 1000 17 to 100
   ms; a 2D sketch of 1024 parameters in one piece: `status()` 166 → 3 ms, `mobility()`
   795 → 1.4 ms, `sensitivities()` 7.6 s → 1.3 ms, the first `would_add()` 622 → 2 ms.
-  What is smaller has the dense factorisation as before, 1.5 to 3 times as fast.
-  *Which* of several constraints that repeat each other `redundant` and `conflicting`
-  name was never more than the choice of a pivot; in a large component it is now
-  rather the one that was added last. Nothing else is told differently: with the
-  elimination put to work on components of every size, the rank and the degrees of
-  freedom of all 31 000 diagnoses of the test suite are the same, and so are all its
-  2117 statuses.
+  An assembly of 20 bodies 5 → 0.7 ms; what is very small costs what it did. The
+  rank and the degrees of freedom of all 31 000 diagnoses of the test suite are the
+  same, and so are all its 2117 statuses; what is named is not (see above).
 - **Rows with a column to themselves are taken out of the dense
   factorisations.** An equation that has a parameter no other has is met by
   that parameter whatever the others do. The shortest step of an

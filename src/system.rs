@@ -15,17 +15,15 @@
 //! constraint lists, plus a [`Gauge`] if some of its storage parameters are
 //! not physical freedoms (the 3D planes and cylinders).
 
-use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use crate::alias::{Aliases, ClassSpace, Classes};
 use crate::cholesky::{Cholesky, Symbolic};
 use crate::diagnosis::{Diagnosis, CONSIST_TOL, PARTIAL_TOL, RANK_REL_TOL};
-use crate::elimination::{self, Elimination, MANY_COLUMNS};
+use crate::elimination::{self, Elimination};
 use crate::numerics::{
-    self, gt, householder_qr_column_pivoting, le, AdditiveSpace, CoreOptions, SolveResult,
-    SolveStatus, SparseJacobian, StepSpace,
+    self, le, AdditiveSpace, CoreOptions, SolveResult, SolveStatus, SparseJacobian, StepSpace,
 };
 use crate::structure;
 
@@ -1716,10 +1714,9 @@ impl Gauge for NoGauge {}
 
 /// Rank-revealing diagnosis of the constraints at `params`.
 ///
-/// Per connected component, the transposed Jacobian over the free
-/// parameters is factored by a column-pivoted Householder QR: the pivot
-/// columns are the independent constraint rows, and each remaining
-/// (dependent) row is classified by whether its residual is the combination
+/// Per connected component, the rows of the Jacobian over the free parameters
+/// are eliminated ([`Elimination`]): some are kept, which are independent, and
+/// each that is left with nothing (a dependent one) is classified by whether its residual is the combination
 /// of theirs that the row itself is — redundant, partially redundant, or
 /// conflicting. Dependencies can only occur inside a component, so the
 /// per-component analysis is equivalent to a global one. See
@@ -1753,7 +1750,7 @@ where
     let mut soft_free = 0usize;
     let mut d = Diagnosis::default();
     for group in &components_of(eqs, indices, params) {
-        let component = Component::of(eqs, group, params, fixed, gauge, false);
+        let component = Component::of(eqs, group, params, fixed, gauge);
         let part = component.diagnose(&soft, &mut soft_seen);
         look(&component, group);
         d.rank += component.rank;
@@ -1781,26 +1778,81 @@ pub(crate) struct ComponentDiagnosis {
     pub(crate) redundant: Vec<usize>,
     pub(crate) partially_redundant: Vec<usize>,
     pub(crate) dependency_groups: Vec<Vec<usize>>,
-    /// Per dependent row, how far its residual is from agreeing with those
-    /// of the independent ones (none for a component nothing can move in).
-    pub(crate) misses: Vec<f64>,
 }
 
-/// The equations of one connected component, as the diagnosis takes them:
-/// each a row over the effective free directions, divided by its largest
-/// entry so that a distance in mm and an angle in radians contribute alike
-/// to the rank, and the rank-revealing factor of those rows.
-pub(crate) struct Component {
+/// The equations of some constraints, eliminated: each a row over the effective
+/// free directions, divided by its largest entry so that a distance in mm and an
+/// angle in radians contribute alike to the rank.
+pub(crate) struct Eliminated {
     /// The free parameters the rows list, ascending.
     touched: Vec<usize>,
-    /// The Jacobian over positions in `touched`, as the equations state it.
-    raw: Vec<SparseRow>,
     /// The effective free directions (hard gauge is left out of them), as
-    /// combinations of positions in `touched`; `None` when they are the
-    /// parameters themselves.
-    effective: Option<Vec<SparseRow>>,
+    /// combinations of positions in `touched`, and the Jacobian over `touched`
+    /// itself; `None` when they are the parameters themselves.
+    effective: Option<(Vec<SparseRow>, Vec<SparseRow>)>,
     /// How many of those there are.
     n: usize,
+    pub(crate) rows: Vec<SparseRow>,
+    /// What each row was divided by; zero where there is nothing in it.
+    pub(crate) largest: Vec<f64>,
+    pub(crate) by: Elimination,
+}
+
+impl Eliminated {
+    /// Those of the constraints `group`, over `touched`: the free ones of the
+    /// parameters they list.
+    pub(crate) fn of<E, G>(
+        eqs: &E,
+        group: &[usize],
+        params: &[f64],
+        fixed: &[bool],
+        gauge: &G,
+        touched: Vec<usize>,
+    ) -> Self
+    where
+        E: Equations + ?Sized,
+        G: Gauge + ?Sized,
+    {
+        let raw = sparse_jacobian(eqs, group, params, &touched);
+        let (mut rows, effective) = match gauge.effective_columns(params, fixed, &touched) {
+            None => (raw, None),
+            Some(columns) => {
+                let rows = over_columns(&raw, touched.len(), &columns);
+                (rows, Some((columns, raw)))
+            }
+        };
+        let n = effective.as_ref().map_or(touched.len(), |e| e.0.len());
+        let largest = rows.iter_mut().map(elimination::equilibrate).collect();
+        Self {
+            by: Elimination::of(&rows, n),
+            touched,
+            effective,
+            n,
+            rows,
+            largest,
+        }
+    }
+
+    /// The effective free directions, as combinations of parameters.
+    pub(crate) fn columns(&self) -> Vec<SparseRow> {
+        let effective = self.effective.as_ref().map(|(columns, _)| columns.clone());
+        to_parameters(effective, &self.touched)
+    }
+
+    /// The rows over positions in the parameters `touched`, each as large as it
+    /// comes.
+    fn over_touched(&self) -> &[SparseRow] {
+        self.effective.as_ref().map_or(&self.rows, |(_, raw)| raw)
+    }
+}
+
+/// A row that depends on others, and the coefficients of those.
+type Relation = (usize, SparseRow);
+
+/// The equations of one connected component, as the diagnosis takes them.
+pub(crate) struct Component {
+    eliminated: Eliminated,
+    relations: Vec<Relation>,
     /// The constraint of every row.
     owner: Vec<usize>,
     /// The residual of every row, divided as the row is.
@@ -1811,129 +1863,16 @@ pub(crate) struct Component {
     /// every component, a contradiction of 0.2% on a triangle 1e-6 across
     /// read as partially redundant.
     unit: f64,
-    factored: Factored,
     pub(crate) rank: usize,
 }
 
-/// The rows of a [`Component`], and which of them depend on others.
-enum Factored {
-    Dense(Dense),
-    Sparse(Sparse),
-}
-
-struct Dense {
-    rows: Vec<Vec<f64>>,
-    /// What [`householder_qr_column_pivoting`] leaves of the rows that can
-    /// depend on each other, taken as columns, and the row at each of its
-    /// positions: the independent ones first, `independent` of them. (Rows
-    /// left out, [`numerics::peel`], are independent, and nothing depends on
-    /// them.)
-    factor: Vec<Vec<f64>>,
-    pivots: Vec<usize>,
-    independent: usize,
-}
-
-/// The same of a large component ([`Elimination`]).
-struct Sparse {
-    rows: Vec<SparseRow>,
-    n: usize,
-    relations: Vec<Relation>,
-    /// The smallest pivot of the independent rows.
-    smallest: f64,
-}
-
-/// A row that depends on others, and the coefficients of those.
-type Relation = (usize, SparseRow);
-
-impl Dense {
-    fn of(rows: Vec<Vec<f64>>, whole: bool) -> (Self, usize) {
-        let n_cols = rows.first().map_or(0, Vec::len);
-        let peeled = if whole {
-            Vec::new()
-        } else {
-            numerics::peel(&rows)
-        };
-        let mut left = vec![true; rows.len()];
-        peeled.iter().for_each(|&(r, _)| left[r] = false);
-        let left: Vec<usize> = (0..rows.len()).filter(|&r| left[r]).collect();
-        let mut factor: Vec<Vec<f64>> = (0..n_cols)
-            .map(|c| left.iter().map(|&r| rows[r][c]).collect())
-            .collect();
-        let (places, independent) = householder_qr_column_pivoting(&mut factor, RANK_REL_TOL);
-        let pivots = places.into_iter().map(|at| left[at]).collect();
-        let dense = Self {
-            rows,
-            factor,
-            pivots,
-            independent,
-        };
-        (dense, peeled.len() + independent)
-    }
-
-    /// The independent rows of the factor, in its order.
-    fn independent(&self) -> &[usize] {
-        &self.pivots[..self.independent]
-    }
-
-    /// In the order of the equations, read off the factor.
-    fn relations(&self) -> Vec<Relation> {
-        let mut places: Vec<usize> = (self.independent..self.pivots.len()).collect();
-        places.sort_unstable_by_key(|&at| self.pivots[at]);
-        places
-            .into_iter()
-            .map(|at| {
-                let y = numerics::pivoted_coefficients(&self.factor, self.independent, at);
-                let of = self.independent().iter().copied().zip(y).collect();
-                (self.pivots[at], of)
-            })
-            .collect()
-    }
-}
-
-/// The rows of a large component over its effective free directions.
-pub(crate) struct Eliminated {
-    /// Each divided by its largest entry, and those.
-    pub(crate) rows: Vec<SparseRow>,
-    pub(crate) largest: Vec<f64>,
-    /// How many directions there are.
-    n: usize,
-    pub(crate) by: Elimination,
-}
-
-/// The rows `raw` over `n` columns, or over the combinations `effective` of
-/// those; `None` when they are not many columns, or not sparse.
-pub(crate) fn eliminate(
-    raw: &[SparseRow],
-    n: usize,
-    effective: Option<&[SparseRow]>,
-) -> Option<Eliminated> {
-    let directions = effective.map_or(n, <[_]>::len);
-    if directions < MANY_COLUMNS {
-        return None;
-    }
-    let mut rows = match effective {
-        None => raw.to_vec(),
-        Some(columns) => sparse_over_columns(raw, n, columns),
-    };
-    let largest = rows.iter_mut().map(elimination::equilibrate).collect();
-    Some(Eliminated {
-        by: Elimination::of(&rows, directions)?,
-        rows,
-        largest,
-        n: directions,
-    })
-}
-
 impl Component {
-    /// With `whole`, every row is in the factor, which is what a
-    /// [`RowSpace`] is made from.
     pub(crate) fn of<E, G>(
         eqs: &E,
         group: &[usize],
         params: &[f64],
         fixed: &[bool],
         gauge: &G,
-        whole: bool,
     ) -> Self
     where
         E: Equations + ?Sized,
@@ -1941,113 +1880,37 @@ impl Component {
     {
         let mut touched = touched_params(eqs, group, params);
         touched.retain(|&p| !fixed[p]);
-        let raw = sparse_jacobian(eqs, group, params, &touched);
-        let effective = gauge.effective_columns(params, fixed, &touched);
-        let n = effective.as_ref().map_or(touched.len(), Vec::len);
+        let eliminated = Eliminated::of(eqs, group, params, fixed, gauge, touched);
         let mut f = eval_residuals(eqs, group, params);
-        let mut divide = |r: usize, largest: f64| {
-            if largest > 0.0 {
-                f[r] /= largest;
+        for (f, largest) in f.iter_mut().zip(&eliminated.largest) {
+            if *largest > 0.0 {
+                *f /= largest;
             }
-        };
-        let eliminated = (!whole)
-            .then(|| eliminate(&raw, touched.len(), effective.as_deref()))
-            .flatten();
-        let (factored, rank) = if let Some(eliminated) = eliminated {
-            let largest = eliminated.largest.iter().enumerate();
-            largest.for_each(|(r, &largest)| divide(r, largest));
-            let sparse = Sparse {
-                relations: eliminated.by.relations(),
-                smallest: eliminated.by.smallest(),
-                rows: eliminated.rows,
-                n: eliminated.n,
-            };
-            (Factored::Sparse(sparse), eliminated.by.rank())
-        } else {
-            let dense = to_dense(&raw, touched.len());
-            let mut rows = match &effective {
-                None => dense,
-                Some(columns) => over_columns(&dense, columns),
-            };
-            for (r, row) in rows.iter_mut().enumerate() {
-                divide(r, numerics::equilibrate(row));
-            }
-            let (dense, rank) = Dense::of(rows, whole);
-            (Factored::Dense(dense), rank)
-        };
+        }
         let owner = group
             .iter()
             .flat_map(|&c| std::iter::repeat_n(c, eqs.equation_count(c)))
             .collect();
         Self {
-            touched,
-            raw,
-            effective,
-            n,
+            relations: eliminated.by.relations(),
+            rank: eliminated.by.rank(),
             owner,
             f,
             unit: equation_unit(eqs, group, params),
-            factored,
-            rank,
-        }
-    }
-
-    pub(crate) fn is_sparse(&self) -> bool {
-        matches!(self.factored, Factored::Sparse(_))
-    }
-
-    /// The rows that depend on others.
-    fn relations(&self) -> Cow<'_, [Relation]> {
-        match &self.factored {
-            Factored::Dense(dense) => Cow::Owned(dense.relations()),
-            Factored::Sparse(sparse) => Cow::Borrowed(&sparse.relations),
+            eliminated,
         }
     }
 
     /// What is left of row `row` without its part in the rows `of`; its
     /// largest entry.
     fn left_of<'r>(&self, row: usize, of: impl Iterator<Item = &'r (usize, f64)>) -> f64 {
-        match &self.factored {
-            Factored::Dense(Dense { rows, .. }) => {
-                let mut left = rows[row].clone();
-                for &(r, y) in of {
-                    for (l, v) in left.iter_mut().zip(&rows[r]) {
-                        *l -= y * v;
-                    }
-                }
-                numerics::largest(&left)
-            }
-            Factored::Sparse(Sparse { rows, n, .. }) => {
-                let mut left = vec![0.0_f64; *n];
-                rows[row].iter().for_each(|&(c, v)| left[c] = v);
-                for &(r, y) in of {
-                    rows[r].iter().for_each(|&(c, v)| left[c] -= y * v);
-                }
-                numerics::largest(&left)
-            }
+        let rows = &self.eliminated.rows;
+        let mut left = vec![0.0_f64; self.eliminated.n];
+        rows[row].iter().for_each(|&(c, v)| left[c] = v);
+        for &(r, y) in of {
+            rows[r].iter().for_each(|&(c, v)| left[c] -= y * v);
         }
-    }
-
-    /// The size of the smallest pivot of the independent rows next to the
-    /// largest row: how well they are conditioned.
-    fn smallest_pivot(&self) -> f64 {
-        let smallest = match &self.factored {
-            Factored::Dense(dense) => (0..dense.independent)
-                .map(|k| dense.factor[k][k].abs())
-                .fold(f64::INFINITY, f64::min),
-            Factored::Sparse(sparse) => sparse.smallest,
-        };
-        smallest / self.largest_row()
-    }
-
-    fn largest_row(&self) -> f64 {
-        match &self.factored {
-            Factored::Dense(Dense { rows, .. }) => rows
-                .iter()
-                .map(|row| numerics::norm(row))
-                .fold(0.0, f64::max),
-            Factored::Sparse(Sparse { rows, .. }) => elimination::longest(rows),
-        }
+        numerics::largest(&left)
     }
 
     /// `soft` are the soft gauge directions, of which those the component
@@ -2058,15 +1921,14 @@ impl Component {
         soft_seen: &mut [bool],
     ) -> ComponentDiagnosis {
         let mut part = ComponentDiagnosis {
-            soft_unpinned: unpinned_gauge_dims(&self.raw, &self.touched, soft, soft_seen),
+            soft_unpinned: self.eliminated.unpinned(soft, soft_seen),
             conflicting: Vec::new(),
             redundant: Vec::new(),
             partially_redundant: Vec::new(),
             dependency_groups: Vec::new(),
-            misses: Vec::new(),
         };
         let scale = self.f.iter().fold(self.unit, |m, v| m.max(v.abs()));
-        if self.n == 0 {
+        if self.eliminated.n == 0 {
             // Nothing here can move: any unsatisfied residual is a genuine
             // conflict.
             let unmet = (self.f.iter().zip(&self.owner))
@@ -2078,7 +1940,7 @@ impl Component {
         if self.rank == 0 {
             return part;
         }
-        for (dep, of) in self.relations().iter() {
+        for (dep, of) in &self.relations {
             let dep = *dep;
             // The dependency group: the coefficient support is the whole
             // mutually-dependent row group, invariant to pivot tie-breaking.
@@ -2117,7 +1979,6 @@ impl Component {
             if !list.contains(&self.owner[dep]) {
                 list.push(self.owner[dep]);
             }
-            part.misses.push(miss);
         }
         part
     }
@@ -2125,7 +1986,7 @@ impl Component {
     /// Which of its constraints, `group`, could go without the rank falling;
     /// `None` when no row depends on others, and so none could.
     pub(crate) fn spare(&self, group: &[usize]) -> Option<Spare> {
-        let relations = self.relations();
+        let relations = &self.relations;
         if relations.is_empty() {
             return None;
         }
@@ -2134,99 +1995,28 @@ impl Component {
             .fold(0.0_f64, f64::max);
         // The error of a coefficient is that of its combination over the
         // smallest pivot of the rows combined.
-        let known = self.rank == 0 || le(error, 0.1 * NOT_SPANNED * self.smallest_pivot());
+        let eliminated = &self.eliminated;
+        let smallest = eliminated.by.smallest() / elimination::longest(&eliminated.rows);
+        let known = self.rank == 0 || le(error, 0.1 * NOT_SPANNED * smallest);
+        // A row less the others it depends on is a combination that is zero.
+        // With a row to itself each, none of them is made shorter than its
+        // coefficients by adding them up; and none longer than this times.
         let mut zero: Vec<SparseRow> = vec![Vec::new(); self.owner.len()];
-        let mut size = 1.0;
-        match &self.factored {
-            _ if !known => {}
-            Factored::Dense(_) => {
-                let combination = |(dep, of): &Relation| {
-                    let mut combination = vec![0.0_f64; self.owner.len()];
-                    combination[*dep] = 1.0;
-                    of.iter().for_each(|&(row, y)| combination[row] = -y);
-                    combination
-                };
-                let basis = numerics::orthonormal(relations.iter().map(combination).collect());
-                for (k, basis) in basis.iter().enumerate() {
-                    let entries = zero.iter_mut().zip(basis).filter(|(_, v)| **v != 0.0);
-                    entries.for_each(|(row, &v)| row.push((k, v)));
-                }
-            }
-            Factored::Sparse(_) => {
-                for (k, (dep, of)) in relations.iter().enumerate() {
-                    zero[*dep].push((k, 1.0));
-                    of.iter().for_each(|&(row, y)| zero[row].push((k, -y)));
-                }
-                // No combination of them is longer than this, over the length
-                // of its coefficients.
-                let sum = |row: &SparseRow| row.iter().map(|(_, v)| v.abs()).sum::<f64>();
-                let rows = zero.iter().map(sum).fold(0.0, f64::max);
-                let combinations = (relations.iter()).map(|(_, of)| 1.0 + sum(of));
-                size = (rows * combinations.fold(0.0, f64::max)).sqrt();
-            }
+        for (k, (dep, of)) in relations.iter().enumerate() {
+            zero[*dep].push((k, 1.0));
+            of.iter().for_each(|&(row, y)| zero[row].push((k, -y)));
         }
+        let sum = |row: &SparseRow| row.iter().map(|(_, v)| v.abs()).sum::<f64>();
+        let rows = zero.iter().map(sum).fold(0.0, f64::max);
+        let combinations = relations.iter().map(|(_, of)| 1.0 + sum(of));
         Some(Spare {
             group: group.to_vec(),
             rank: self.rank,
             owner: self.owner.clone(),
             zero: known.then_some(zero),
-            size,
+            size: (rows * combinations.fold(0.0, f64::max)).sqrt(),
         })
     }
-
-    /// What it takes to test one more constraint against the component, every
-    /// row of which is in the factor, without factoring it again; `None` when it has no row space (nothing
-    /// in it can move, or no equation asks for a motion).
-    pub(crate) fn into_row_space(self) -> Option<RowSpace> {
-        if self.rank == 0 {
-            return None;
-        }
-        let Factored::Dense(dense) = &self.factored else {
-            unreachable!("every row is in the factor");
-        };
-        // The shortest step that takes the independent rows to zero.
-        let independent = dense.independent();
-        let f: Vec<f64> = independent.iter().map(|&row| self.f[row]).collect();
-        debug_assert_eq!(independent.len(), self.rank, "rows are left out");
-        let weights = numerics::pivoted_weights(&dense.factor, self.rank, &f);
-        let mut z = vec![0.0_f64; self.n];
-        for (&row, w) in independent.iter().zip(weights) {
-            for (z, v) in z.iter_mut().zip(&dense.rows[row]) {
-                *z += w * v;
-            }
-        }
-        let independent = independent.iter().map(|&row| dense.rows[row].clone());
-        Some(RowSpace {
-            q: numerics::orthonormal(independent.collect()),
-            largest_row: self.largest_row(),
-            smallest_pivot: self.smallest_pivot(),
-            z,
-            f_max: numerics::largest(&self.f),
-            columns: to_parameters(self.effective, &self.touched),
-            touched: self.touched,
-            raw: self.raw,
-        })
-    }
-}
-
-/// The row space of a [`Component`].
-pub(crate) struct RowSpace {
-    /// The free parameters the rows list, ascending, and the Jacobian over
-    /// them as the equations state it.
-    pub(crate) touched: Vec<usize>,
-    pub(crate) raw: Vec<SparseRow>,
-    /// The effective free directions, as combinations of parameters.
-    pub(crate) columns: Vec<SparseRow>,
-    /// An orthonormal basis of the span of the rows, over `columns`.
-    pub(crate) q: Vec<Vec<f64>>,
-    /// The norm of the largest row (the factor's yardstick).
-    pub(crate) largest_row: f64,
-    /// See [`Component::smallest_pivot`].
-    pub(crate) smallest_pivot: f64,
-    /// The shortest step that takes the independent rows to zero.
-    pub(crate) z: Vec<f64>,
-    /// The largest residual, in the units of the rows.
-    pub(crate) f_max: f64,
 }
 
 /// Which constraints of a component could go without lowering its rank,
@@ -2249,7 +2039,6 @@ pub(crate) struct Spare {
     /// when they are not known well enough to read anything off them.
     zero: Option<Vec<SparseRow>>,
     /// What multiplying by that basis stretches at most; nothing shrinks by it.
-    /// (One when it is orthonormal.)
     size: f64,
 }
 
@@ -2289,30 +2078,6 @@ impl Spare {
         }
         (pivot > SPANNED * self.size).then_some(true)
     }
-}
-
-/// The Jacobian of the constraints `group` over the parameters `columns`
-/// (ascending), dense; entries of other parameters are dropped.
-pub(crate) fn dense_jacobian<E: Equations + ?Sized>(
-    eqs: &E,
-    group: &[usize],
-    params: &[f64],
-    columns: &[usize],
-) -> Vec<Vec<f64>> {
-    let mut out = Vec::with_capacity(equation_total(eqs, group));
-    let mut scratch: Vec<SparseRow> = Vec::new();
-    for &i in group {
-        for entries in jacobian_rows(eqs, i, params, &mut scratch) {
-            let mut row = vec![0.0_f64; columns.len()];
-            for (param, v) in entries {
-                if let Ok(col) = columns.binary_search(param) {
-                    row[col] += v;
-                }
-            }
-            out.push(row);
-        }
-    }
-    out
 }
 
 /// The Jacobian of the constraints `group` by positions in `columns`
@@ -2356,18 +2121,9 @@ fn to_dense_row(row: &SparseRow, at: &[usize]) -> Vec<f64> {
     out
 }
 
-/// `rows` over `n` columns, dense.
-fn to_dense(rows: &[SparseRow], n: usize) -> Vec<Vec<f64>> {
-    let dense = |row: &SparseRow| {
-        let mut out = vec![0.0_f64; n];
-        row.iter().for_each(|&(c, v)| out[c] = v);
-        out
-    };
-    rows.iter().map(dense).collect()
-}
-
-/// [`over_columns`] of sparse rows over `n` columns.
-fn sparse_over_columns(raw: &[SparseRow], n: usize, columns: &[SparseRow]) -> Vec<SparseRow> {
+/// The rows `raw` over `n` columns as rows over `columns`, each a combination of
+/// those.
+fn over_columns(raw: &[SparseRow], n: usize, columns: &[SparseRow]) -> Vec<SparseRow> {
     // Per column of `raw`, the combinations that have it.
     let mut of: Vec<SparseRow> = vec![Vec::new(); n];
     for (k, column) in columns.iter().enumerate() {
@@ -2378,14 +2134,6 @@ fn sparse_over_columns(raw: &[SparseRow], n: usize, columns: &[SparseRow]) -> Ve
         gathered(entries.collect())
     };
     raw.iter().map(along).collect()
-}
-
-/// The rows `raw` over `columns`, each a combination of the columns of `raw`.
-fn over_columns(raw: &[Vec<f64>], columns: &[SparseRow]) -> Vec<Vec<f64>> {
-    let along = |row: &[f64], column: &SparseRow| column.iter().map(|&(c, w)| row[c] * w).sum();
-    raw.iter()
-        .map(|row| columns.iter().map(|column| along(row, column)).collect())
-        .collect()
 }
 
 /// Effective directions given as combinations of positions in `touched`
@@ -2405,151 +2153,48 @@ pub(crate) fn to_parameters(
     }
 }
 
-/// The effective free directions of the constraints `group` over their free
-/// parameters `touched`, as combinations of parameters, and the Jacobian
-/// over those directions.
-pub(crate) fn effective_jacobian<E, G>(
-    eqs: &E,
-    group: &[usize],
-    params: &[f64],
-    fixed: &[bool],
-    gauge: &G,
-    touched: &[usize],
-) -> (Vec<SparseRow>, Vec<Vec<f64>>)
-where
-    E: Equations + ?Sized,
-    G: Gauge + ?Sized,
-{
-    let raw = dense_jacobian(eqs, group, params, touched);
-    let effective = gauge.effective_columns(params, fixed, touched);
-    let rows = match &effective {
-        None => raw,
-        Some(columns) => over_columns(&raw, columns),
-    };
-    (to_parameters(effective, touched), rows)
-}
-
-/// [`effective_jacobian`] of a large component, eliminated; `None` as
-/// [`eliminate`].
-pub(crate) fn eliminated_jacobian<E, G>(
-    eqs: &E,
-    group: &[usize],
-    params: &[f64],
-    fixed: &[bool],
-    gauge: &G,
-    touched: &[usize],
-) -> Option<(Vec<SparseRow>, Eliminated)>
-where
-    E: Equations + ?Sized,
-    G: Gauge + ?Sized,
-{
-    if touched.len() < MANY_COLUMNS {
-        return None;
-    }
-    let effective = gauge.effective_columns(params, fixed, touched);
-    let raw = sparse_jacobian(eqs, group, params, touched);
-    let eliminated = eliminate(&raw, touched.len(), effective.as_deref())?;
-    Some((to_parameters(effective, touched), eliminated))
-}
-
-/// What the constraints of a component leave free ([`motions`]).
-pub(crate) struct Motions {
-    /// The effective free directions, as combinations of parameters.
-    pub(crate) columns: Vec<SparseRow>,
-    /// The Jacobian over those; of a large component each row is divided by its
-    /// largest entry.
-    pub(crate) rows: Vec<SparseRow>,
-    /// The motions along them that no row resists: a basis.
-    pub(crate) basis: Vec<SparseRow>,
-}
-
-/// The motions that the constraints `group` leave their free parameters
-/// `touched`.
-pub(crate) fn motions<E, G>(
-    eqs: &E,
-    group: &[usize],
-    params: &[f64],
-    fixed: &[bool],
-    gauge: &G,
-    touched: &[usize],
-) -> Motions
-where
-    E: Equations + ?Sized,
-    G: Gauge + ?Sized,
-{
-    if let Some((columns, eliminated)) =
-        eliminated_jacobian(eqs, group, params, fixed, gauge, touched)
-    {
-        return Motions {
-            columns,
-            basis: eliminated.by.motions(),
-            rows: eliminated.rows,
-        };
-    }
-    let (columns, j) = effective_jacobian(eqs, group, params, fixed, gauge, touched);
-    let sparse = |row: &Vec<f64>| {
-        let entries = row.iter().copied().enumerate();
-        entries.filter(|(_, v)| *v != 0.0).collect()
-    };
-    Motions {
-        columns,
-        rows: j.iter().map(sparse).collect(),
-        basis: (numerics::null_space_basis(&j, RANK_REL_TOL).iter())
-            .map(sparse)
-            .collect(),
-    }
-}
-
-/// Number of soft gauge directions that this component touches and that no
-/// row of its Jacobian pins — freedom of the representation, not of the
-/// geometry.
-///
-/// `raw` is the component Jacobian over its free parameters `touched`
-/// (ascending). `seen` is flagged for every direction the component touches,
-/// so the caller can count the directions no component touches at all. The
-/// count is `k − rank(J·G)` for the `k` touched directions `G`: the dimension
-/// of their span inside the null space.
-pub(crate) fn unpinned_gauge_dims(
-    raw: &[SparseRow],
-    touched: &[usize],
-    gauges: &[SparseRow],
-    seen: &mut [bool],
-) -> usize {
-    let mut local: Vec<SparseRow> = Vec::new();
-    for (gauge, flag) in gauges.iter().zip(seen.iter_mut()) {
-        let cols: SparseRow = gauge
-            .iter()
-            .filter_map(|&(p, coeff)| Some((touched.binary_search(&p).ok()?, coeff)))
-            .collect();
-        if !cols.is_empty() {
-            *flag = true;
-            local.push(cols);
-        }
-    }
-    if local.is_empty() {
-        return 0;
-    }
-
-    // M = J·G, rows scaled to a unit largest Jacobian entry like the rank
-    // analysis. Against such a row a unit gauge direction is O(1) when the
-    // row pins it and roundoff when it does not.
-    let mut m = vec![vec![0.0_f64; local.len()]; raw.len()];
-    for (m_row, j_row) in m.iter_mut().zip(raw) {
-        let scale = j_row.iter().fold(0.0_f64, |m, (_, v)| m.max(v.abs()));
-        if !gt(scale, 0.0) {
-            continue;
-        }
-        for (entry, cols) in m_row.iter_mut().zip(&local) {
-            let at = |c: usize| j_row.binary_search_by_key(&c, |&(c, _)| c).ok();
-            let along = cols.iter().filter_map(|&(c, w)| Some(j_row[at(c)?].1 * w));
-            let v = along.sum::<f64>() / scale;
-            if v.abs() > RANK_REL_TOL {
-                *entry = v;
+impl Eliminated {
+    /// Number of soft gauge directions that this component touches and that no
+    /// row of its Jacobian pins — freedom of the representation, not of the
+    /// geometry.
+    ///
+    /// `seen` is flagged for every direction the component touches, so the
+    /// caller can count the directions no component touches at all. The count
+    /// is `k − rank(J·G)` for the `k` touched directions `G`: the dimension of
+    /// their span inside the null space.
+    fn unpinned(&self, gauges: &[SparseRow], seen: &mut [bool]) -> usize {
+        // The directions by positions in `touched`.
+        let mut count = 0;
+        let mut of: Vec<SparseRow> = vec![Vec::new(); self.touched.len()];
+        for (gauge, flag) in gauges.iter().zip(seen.iter_mut()) {
+            let at = |&(p, w): &(usize, f64)| Some((self.touched.binary_search(&p).ok()?, w));
+            let local: SparseRow = gauge.iter().filter_map(at).collect();
+            if !local.is_empty() {
+                *flag = true;
+                local.iter().for_each(|&(c, w)| of[c].push((count, w)));
+                count += 1;
             }
         }
+        if count == 0 {
+            return 0;
+        }
+
+        // M = J·G, rows scaled to a unit largest Jacobian entry like the rank
+        // analysis. Against such a row a unit gauge direction is O(1) when the
+        // row pins it and roundoff when it does not.
+        let along = |row: &SparseRow| {
+            let scale = row.iter().fold(0.0_f64, |m, (_, v)| m.max(v.abs()));
+            let entries = row
+                .iter()
+                .flat_map(|&(c, v)| of[c].iter().map(move |&(k, w)| (k, v * w)));
+            let mut along = gathered(entries.collect());
+            along.iter_mut().for_each(|(_, v)| *v /= scale);
+            along.retain(|(_, v)| v.abs() > RANK_REL_TOL);
+            along
+        };
+        let m: Vec<SparseRow> = self.over_touched().iter().map(along).collect();
+        count - Elimination::of(&m, count).rank()
     }
-    let (_, rank) = householder_qr_column_pivoting(&mut m, RANK_REL_TOL);
-    local.len() - rank
 }
 
 // ── Drag: the motions the constraints leave free ─────────────────────────

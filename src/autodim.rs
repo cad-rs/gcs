@@ -17,7 +17,7 @@
 use std::collections::HashMap;
 
 use crate::numerics;
-use crate::system::{self, Equations, Gauge, SparseRow};
+use crate::system::{self, Eliminated, Equations, Gauge, SparseRow};
 
 /// A part of a row in the null space below this, relative to the row,
 /// does not count: it would be a near-dependency to the diagnosis.
@@ -85,10 +85,11 @@ impl NullBasis {
             if touched.is_empty() {
                 continue;
             }
-            let free = system::motions(eqs, &group, params, fixed, gauge, &touched);
-            for motion in &free.basis {
+            let eliminated = Eliminated::of(eqs, &group, params, fixed, gauge, touched);
+            let columns = eliminated.columns();
+            for motion in eliminated.by.motions() {
                 let (columns, by): (Vec<_>, Vec<_>) =
-                    motion.iter().map(|&(c, v)| (&free.columns[c], v)).unzip();
+                    motion.iter().map(|&(c, v)| (&columns[c], v)).unzip();
                 basis.push(combination(columns, &by));
             }
         }

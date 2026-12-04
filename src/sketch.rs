@@ -2200,7 +2200,7 @@ fn leave_group(
 /// sketch, so the sketch cannot change while it is alive.
 pub struct WhatIf<'a> {
     sketch: &'a Sketch,
-    spaces: crate::whatif::RowSpaces<SketchEquations<'a>, NoGauge>,
+    probe: crate::whatif::Probe<SketchEquations<'a>, NoGauge>,
 }
 
 impl WhatIf<'_> {
@@ -2208,20 +2208,14 @@ impl WhatIf<'_> {
     /// [`Verdict`](crate::whatif::Verdict) — independent, redundant,
     /// partially redundant or conflicting, as [`Sketch::diagnose`] would
     /// have it with the constraint added — and how many degrees of freedom
-    /// it would take away. The first question about a connected component
-    /// factors it once; later ones only project.
+    /// it would take away. It costs a diagnosis of the connected component it
+    /// is in, or of the several it joins (the first question about one, two).
     pub fn would_add(&self, constraint: &Constraint) -> crate::whatif::Addition {
         let sk = self.sketch;
         let mut constraints = sk.constraints.clone();
         constraints.push(constraint.clone());
         let with = sk.equations_of(&constraints);
-        // A candidate that puts an end of a tangency's line on its circle
-        // changes that tangency's equation (see `SketchEquations::contact`).
-        // (One that gives a variable its value does not: that is put in to
-        // the same end as its equation beside the others.)
-        let candidate = sk.constraints.len();
-        let rewrites = (0..candidate).any(|i| self.spaces.eqs.contact(i) != with.contact(i));
-        self.spaces.would_add(&with, &sk.fixed, candidate, rewrites)
+        self.probe.would_add(&with, &sk.fixed, sk.constraints.len())
     }
 }
 
@@ -2469,7 +2463,7 @@ impl Sketch {
     pub fn what_if(&self) -> WhatIf<'_> {
         WhatIf {
             sketch: self,
-            spaces: crate::whatif::RowSpaces::new(
+            probe: crate::whatif::Probe::new(
                 self.equations(),
                 self.params.clone(),
                 self.fixed.clone(),

@@ -1,15 +1,8 @@
-//! What the rows of a large sparse matrix say more than once, and what they
-//! leave free.
+//! What the rows of a matrix say more than once, and what they leave free.
 //!
 //! The diagnosis asks which equations are combinations of others, and which
-//! motions none of them resists. Of a small component that is answered by dense
-//! factorisations that take the largest first
-//! ([`crate::numerics::householder_qr_column_pivoting`],
-//! [`crate::numerics::null_space_basis`]). That order fills in whatever is
-//! sparse, and the cost goes with the cube of the size: seconds for an assembly
-//! of 200 bodies.
-//!
-//! Here the columns are taken in an order that keeps the rows sparse
+//! motions none of them resists. An equation is on a handful of parameters, so
+//! the columns are taken in an order that keeps the rows sparse
 //! ([`minimum_degree`]). At each, one of the rows that still have it is kept, and
 //! is taken from the others as often as it takes for them to lose it. A row that
 //! is left with nothing depends on those that were kept, and going back over the
@@ -19,18 +12,16 @@
 //! The row that is kept is the first of those whose entry is of a size with the
 //! largest ([`AS_GOOD`]), so what is found to depend on others is rather what
 //! was added after them.
+//!
+//! (Dense factorisations that take the largest first tell the same, but fill in
+//! whatever is sparse: their cost went with the cube of the size, to seconds for
+//! an assembly of 200 bodies, and which of several rows depends on the others was
+//! up to the sizes of them.)
 
 use crate::cholesky::minimum_degree;
 use crate::diagnosis::RANK_REL_TOL;
 use crate::numerics::{dot, gt};
 use crate::system::SparseRow;
-
-/// From how many columns on it is worth it.
-pub(crate) const MANY_COLUMNS: usize = 128;
-
-/// How much of the upper triangle the rows kept may fill before they are no
-/// longer sparse.
-const FILLED: f64 = 0.25;
 
 /// What an entry that is zero but for rounding is no larger than, of rows whose
 /// largest is one.
@@ -69,9 +60,9 @@ struct Kept {
 }
 
 impl Elimination {
-    /// Of `rows` over `n` columns; `None` when they do not stay sparse. Nothing
-    /// is what is no larger than [`RANK_REL_TOL`] of the longest row.
-    pub(crate) fn of(rows: &[SparseRow], n: usize) -> Option<Self> {
+    /// Of `rows` over `n` columns. Nothing is what is no larger than
+    /// [`RANK_REL_TOL`] of the longest row.
+    pub(crate) fn of(rows: &[SparseRow], n: usize) -> Self {
         let tol = RANK_REL_TOL * longest(rows);
         // Two columns are neighbours when a row has both.
         let mut adjacent: Vec<Vec<usize>> = vec![Vec::new(); n];
@@ -84,11 +75,7 @@ impl Elimination {
             neighbours.sort_unstable();
             neighbours.dedup();
         }
-        let (order, patterns) = minimum_degree(adjacent);
-        let filled: usize = patterns.iter().map(Vec::len).sum();
-        if filled as f64 > FILLED * 0.5 * (n * n) as f64 {
-            return None;
-        }
+        let (order, _) = minimum_degree(adjacent);
         let mut step = vec![0usize; n];
         order.iter().enumerate().for_each(|(k, &c)| step[c] = k);
 
@@ -143,7 +130,7 @@ impl Elimination {
                 out.go_on(r, other, tol, &mut waiting);
             }
         }
-        Some(out)
+        out
     }
 
     /// Row `r`, of which `row` is left, to the next column that it has.
@@ -310,7 +297,7 @@ fn less(a: &[(usize, f64)], times: f64, b: &[(usize, f64)]) -> SparseRow {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::numerics::{householder_qr_column_pivoting, norm, null_space_basis, uniform};
+    use crate::numerics::{norm, rank_of, uniform};
 
     /// Rows of five neighbours each among `n` columns in a ring, at random, the
     /// largest of each one.
@@ -342,10 +329,62 @@ mod tests {
 
     fn rank(rows: &[SparseRow], n: usize) -> usize {
         let rows: Vec<Vec<f64>> = rows.iter().map(|row| dense(row, n)).collect();
-        let mut columns: Vec<Vec<f64>> = (0..n)
-            .map(|c| rows.iter().map(|row| row[c]).collect())
-            .collect();
-        householder_qr_column_pivoting(&mut columns, RANK_REL_TOL).1
+        rank_of(&rows, RANK_REL_TOL)
+    }
+
+    /// Which of `n` columns the rows `rows` leave some motion.
+    fn movable(rows: &[&[f64]], n: usize) -> Vec<bool> {
+        let sparse = |row: &&[f64]| row.iter().copied().enumerate().collect();
+        let mut rows: Vec<SparseRow> = rows.iter().map(sparse).collect();
+        rows.iter_mut().for_each(|row| {
+            equilibrate(row);
+        });
+        let mut out = vec![false; n];
+        for (c, v) in Elimination::of(&rows, n).motions().into_iter().flatten() {
+            out[c] |= v.abs() > RANK_REL_TOL;
+        }
+        out
+    }
+
+    #[test]
+    fn a_column_moves_where_a_motion_has_it() {
+        for (rows, want) in [
+            // Held by a row of its own, the others free.
+            (&[&[1.0, 0.0, 0.0][..]][..], &[false, true, true][..]),
+            // Two that go together, and two ways to say where they are.
+            (&[&[1.0, 1.0]], &[true, true]),
+            (
+                &[&[1.0, 1.0, 0.0], &[1.0, -1.0, 0.0]],
+                &[false, false, true],
+            ),
+            // Each held by what the others say.
+            (
+                &[&[1.0, 0.0, 0.0], &[-1.0, 2.0, 1.0], &[0.0, 2.0, 0.0]],
+                &[false, false, false],
+            ),
+            // Nothing said.
+            (&[&[0.0, 0.0]], &[true, true]),
+            (&[], &[true]),
+        ] {
+            assert_eq!(movable(rows, want.len()), want, "{rows:?}");
+        }
+    }
+
+    /// Of the differences along x and y and of all of it the last is on the
+    /// other two, as much as its direction says.
+    #[test]
+    fn coefficients_of_a_relation_are_what_it_says() {
+        let rows = vec![
+            vec![(0, 1.0)],
+            vec![(1, 1.0)],
+            vec![(0, 0.75), (1, 1.0)],
+            vec![],
+        ];
+        let e = Elimination::of(&rows, 3);
+        assert_eq!((e.rank(), e.smallest()), (2, 1.0));
+        let want = [(2, vec![(0, 0.75), (1, 1.0)]), (3, vec![])];
+        assert_eq!(e.relations(), want);
+        assert_eq!(e.motions(), [vec![(2, 1.0)]]);
     }
 
     /// Few rows, as many as columns, too many, and some that others make: in
@@ -367,7 +406,7 @@ mod tests {
                     rows.insert(2 * k, made);
                 }
                 rows.push(Vec::new());
-                let e = Elimination::of(&rows, n).expect(name);
+                let e = Elimination::of(&rows, n);
                 assert_eq!(e.rank(), rank(&rows, n), "{name} {seed}");
                 assert!(e.smallest() > 1e-6, "{name} {seed}: {}", e.smallest());
 
@@ -385,19 +424,15 @@ mod tests {
 
                 let motions = e.motions();
                 assert_eq!(motions.len(), n - e.rank());
-                let mut moved: Vec<Vec<f64>> = motions.iter().map(|m| dense(m, n)).collect();
+                let moved: Vec<Vec<f64>> = motions.iter().map(|m| dense(m, n)).collect();
                 for m in &moved {
                     for row in &rows {
                         let along: f64 = row.iter().map(|&(c, v)| v * m[c]).sum();
                         assert!(along.abs() < 1e-11 * norm(m), "{name} {seed}: {along}");
                     }
                 }
-                if !moved.is_empty() {
-                    // Together they are all there are.
-                    let found = null_space_basis(&moved, RANK_REL_TOL).len();
-                    assert_eq!(found, e.rank(), "{name} {seed}");
-                    moved.clear();
-                }
+                // Together they are all there are.
+                assert_eq!(rank_of(&moved, RANK_REL_TOL), moved.len(), "{name} {seed}");
             }
         }
     }
@@ -408,7 +443,7 @@ mod tests {
         let mut rows = banded(150, 100, 3);
         let twin = rows[20].iter().map(|&(c, v)| (c, -v)).collect();
         rows.insert(60, twin);
-        let relations = Elimination::of(&rows, 150).unwrap().relations();
+        let relations = Elimination::of(&rows, 150).relations();
         assert_eq!(relations, [(60, vec![(20, -1.0)])]);
     }
 
@@ -424,7 +459,7 @@ mod tests {
             near[1].1 += by;
             rows.push(near);
             assert_eq!(rank(&rows, n), 101 - usize::from(dependent));
-            let e = Elimination::of(&rows, n).unwrap();
+            let e = Elimination::of(&rows, n);
             assert_eq!(e.rank(), rank(&rows, n), "{by}");
 
             let mut rows = banded(n, n, 6);
@@ -433,7 +468,7 @@ mod tests {
                     *v *= by;
                 }
             });
-            let e = Elimination::of(&rows, n).unwrap();
+            let e = Elimination::of(&rows, n);
             assert_eq!(e.rank(), n - usize::from(dependent), "{by}");
             let free: Vec<SparseRow> = e.motions();
             assert_eq!(free.len(), usize::from(dependent), "{by}");
@@ -451,7 +486,7 @@ mod tests {
             let made = sum(&rows[k], 0.9, &rows[k + 1]);
             rows.push(made);
         }
-        let e = Elimination::of(&rows, n).unwrap();
+        let e = Elimination::of(&rows, n);
         let mut next = uniform(2);
         let mut row = vec![0.0; n];
         for r in &rows {
@@ -476,11 +511,26 @@ mod tests {
         assert!(dot(&left, &motion) > 0.1);
     }
 
-    /// A row that has everything makes the rest as full.
+    /// Rows that have everything are as good.
     #[test]
-    fn what_does_not_stay_sparse_is_left_alone() {
-        let mut rows = banded(150, 100, 1);
-        rows.push((0..150).map(|c| (c, 1.0)).collect());
-        assert!(Elimination::of(&rows, 150).is_none());
+    fn what_is_full_is_eliminated_as_well() {
+        let (n, mut next) = (40, uniform(4));
+        let mut rows: Vec<SparseRow> = (0..30)
+            .map(|_| (0..n).map(|c| (c, next() - 0.5)).collect())
+            .collect();
+        for k in 0..5 {
+            let made = sum(&rows[k], -0.3, &rows[k + 7]);
+            rows.push(made);
+        }
+        let e = Elimination::of(&rows, n);
+        assert_eq!((e.rank(), rank(&rows, n)), (30, 30));
+        for (r, of) in e.relations() {
+            let mut left = dense(&rows[r], n);
+            for (r, y) in of {
+                rows[r].iter().for_each(|&(c, v)| left[c] -= y * v);
+            }
+            assert!(norm(&left) < 1e-12);
+        }
+        assert_eq!(e.motions().len(), 10);
     }
 }

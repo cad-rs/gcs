@@ -2,38 +2,22 @@
 //! again.
 //!
 //! A what-if probe (`Sketch::what_if`, `SpaceSketch::what_if`,
-//! `rigid3d::assembly_what_if`) keeps, per connected component, the row space of
-//! the equilibrated constraint Jacobian at the current parameters as the
-//! diagnosis saw it: an orthonormal basis of the independent rows, their
-//! least-squares step, and how far each dependent row is from it. It is
-//! built for a component the first time a candidate touches it. Asked
-//! about a candidate, it projects the candidate's rows onto that space: a
-//! row with something left over (beyond the rank tolerance of the
-//! diagnosis) is independent and extends the space; a row without is
-//! dependent, and is classified the way the diagnosis classifies a
-//! dependent row — by how far its residual is from the least-squares step
-//! of the independent rows. The verdict is the one [`crate::Diagnosis`]
-//! gives with the candidate added: [`Verdict::Independent`] when the rank
-//! grows by its number of equations; otherwise [`Verdict::Conflicting`]
-//! when the diagnosis would name a constraint conflicting that it does not
-//! name now, [`Verdict::PartiallyRedundant`] likewise for the gray band,
-//! and [`Verdict::Redundant`] when neither.
+//! `rigid3d::assembly_what_if`) knows the connected components of a system and
+//! keeps the diagnosis of each that a candidate has touched. Asked about a
+//! candidate, it diagnoses the components it touches with it, and compares. So
+//! the verdict is the one [`crate::Diagnosis`] gives with the candidate added:
+//! [`Verdict::Independent`] when the rank grows by its number of equations;
+//! otherwise [`Verdict::Conflicting`] when the diagnosis would name a constraint
+//! conflicting that it does not name now, [`Verdict::PartiallyRedundant`]
+//! likewise for the gray band, and [`Verdict::Redundant`] when neither.
 //!
-//! Candidates that change more than rows — held columns that differ, a
-//! plane whose effective columns change because the candidate reaches a
-//! parameter of it the component did not, a component with nothing free —
-//! are diagnosed exactly on the components they touch instead, and so are those
-//! on a large sparse component, where a diagnosis costs less than the row space.
-//! Either way the system itself is not touched. Like the diagnosis, the answer
-//! is at the current parameters: probe a solved system.
+//! The system itself is not touched. Like the diagnosis, the answer is at the
+//! current parameters: probe a solved system.
 
 use std::cell::OnceCell;
-use std::collections::HashMap;
 
-use crate::diagnosis::{Diagnosis, CONSIST_TOL, PARTIAL_TOL, RANK_REL_TOL};
-use crate::elimination::MANY_COLUMNS;
-use crate::numerics::{self, dot, le, norm};
-use crate::system::{self, Component, ComponentDiagnosis, Equations, Gauge, RowSpace, SparseRow};
+use crate::diagnosis::Diagnosis;
+use crate::system::{self, Equations, Gauge};
 
 /// What adding a constraint would make of it (see the
 /// [module docs](self)).
@@ -64,44 +48,20 @@ pub struct Addition {
     pub removes: usize,
 }
 
-/// The cached row spaces of a system, component by component.
-pub(crate) struct RowSpaces<E, G> {
-    pub(crate) eqs: E,
+/// A system as it stands, component by component.
+pub(crate) struct Probe<E, G> {
+    eqs: E,
     params: Vec<f64>,
     fixed: Vec<bool>,
     gauge: G,
     components: Vec<Vec<usize>>,
     /// Per column, the component whose rows list it.
     component_of: Vec<usize>,
-    parts: Vec<OnceCell<(ComponentDiagnosis, Option<RowSpace>)>>,
-    /// The diagnosis of each alone, and whether it took a sparse elimination.
-    alone: Vec<OnceCell<(Diagnosis, bool)>>,
-    soft: Vec<SparseRow>,
-    /// Per soft gauge direction, whether some component touches it.
-    soft_touched: Vec<bool>,
+    /// The diagnosis of each component alone.
+    alone: Vec<OnceCell<Diagnosis>>,
 }
 
-/// A row whose part outside the row space is within this factor of the
-/// rank tolerance either way could fall on either side of the diagnosis's
-/// decision: the exact test decides it.
-const RANK_MARGIN: f64 = 1.0e3;
-/// Below this smallest relative pivot the independent rows are too poorly
-/// conditioned for the step through them to classify a dependent row the
-/// way a re-pivoted factorisation would: the exact test decides.
-const WELL_CONDITIONED: f64 = 1.0e-3;
-/// A dependent row within this factor of a classification threshold
-/// could be classified either way once the factorisation re-pivots (its
-/// distance scales with the coefficient of the row it swaps with): the
-/// exact test decides.
-const CLASS_MARGIN: f64 = 1.0e2;
-
-/// The key of an effective column: its global parameters and weights,
-/// bit for bit.
-fn key(column: &SparseRow) -> Vec<(usize, u64)> {
-    column.iter().map(|&(p, w)| (p, w.to_bits())).collect()
-}
-
-impl<E: Equations, G: Gauge> RowSpaces<E, G> {
+impl<E: Equations, G: Gauge> Probe<E, G> {
     pub(crate) fn new(eqs: E, params: Vec<f64>, fixed: Vec<bool>, gauge: G) -> Self {
         let components = system::components(&eqs, &params);
         let mut component_of = vec![usize::MAX; eqs.column_count(&params)];
@@ -110,323 +70,60 @@ impl<E: Equations, G: Gauge> RowSpaces<E, G> {
                 component_of[p] = k;
             }
         }
-        let soft = gauge.soft_directions(&params, &fixed);
-        let soft_touched = soft
-            .iter()
-            .map(|dir| {
-                dir.iter()
-                    .any(|&(p, _)| !fixed[p] && component_of[p] != usize::MAX)
-            })
-            .collect();
-        let parts = components.iter().map(|_| OnceCell::new()).collect();
-        let alone = components.iter().map(|_| OnceCell::new()).collect();
         Self {
             eqs,
             params,
             fixed,
             gauge,
+            alone: components.iter().map(|_| OnceCell::new()).collect(),
             components,
             component_of,
-            parts,
-            alone,
-            soft,
-            soft_touched,
         }
     }
 
-    fn is_large(&self, k: usize) -> bool {
-        let columns = self.component_of.iter().zip(&self.fixed);
-        let free = columns.filter(|(&c, &fixed)| c == k && !fixed).count();
-        free >= MANY_COLUMNS
-    }
-
-    /// The diagnosis of component `k`, and whether it took a sparse elimination.
-    fn alone(&self, k: usize) -> &(Diagnosis, bool) {
-        self.alone[k].get_or_init(|| {
-            let (group, params) = (&self.components[k], &self.params);
-            let mut sparse = false;
-            let look = |component: &Component, _: &[usize]| sparse = component.is_sparse();
-            let alone =
-                system::diagnose_of(&self.eqs, group, params, &self.fixed, &self.gauge, look);
-            (alone, sparse)
-        })
-    }
-
-    /// The diagnosis of component `k` and its row space, if it has one.
-    fn part(&self, k: usize) -> &(ComponentDiagnosis, Option<RowSpace>) {
-        self.parts[k].get_or_init(|| {
-            let group = &self.components[k];
-            let component = Component::of(
-                &self.eqs,
-                group,
-                &self.params,
-                &self.fixed,
-                &self.gauge,
-                true,
-            );
-            let mut seen = vec![false; self.soft.len()];
-            let diagnosis = component.diagnose(&self.soft, &mut seen);
-            (diagnosis, component.into_row_space())
-        })
+    /// The diagnosis of the constraints `group` as they stand.
+    fn diagnose(&self, group: &[usize]) -> Diagnosis {
+        let (params, fixed) = (&self.params, &self.fixed);
+        system::diagnose_of(&self.eqs, group, params, fixed, &self.gauge, |_, _| {})
     }
 
     /// What adding constraint `candidate` of `with` — this system's
     /// equations with the candidate appended, over the same columns, with
-    /// the held columns `fixed_with` — would do. `rewrites` says that its
-    /// arrival changes the equations of constraints already there, which
-    /// the kept row spaces then do not describe: the exact test answers.
+    /// the held columns `fixed_with` — would do.
     pub(crate) fn would_add<W: Equations + ?Sized>(
         &self,
         with: &W,
         fixed_with: &[bool],
         candidate: usize,
-        rewrites: bool,
     ) -> Addition {
-        if with.equation_count(candidate) == 0 {
+        let equations = with.equation_count(candidate);
+        if equations == 0 {
             return Addition {
                 verdict: Verdict::Independent,
                 removes: 0,
             };
         }
-        let listed = system::touched_params(with, &[candidate], &self.params);
-        let mut merged: Vec<usize> = listed
-            .iter()
-            .map(|&p| self.component_of[p])
-            .filter(|&c| c != usize::MAX)
-            .collect();
+        let params = &self.params;
+        let listed = system::touched_params(with, &[candidate], params);
+        let mut merged: Vec<usize> = listed.iter().map(|&p| self.component_of[p]).collect();
+        merged.retain(|&c| c != usize::MAX);
         merged.sort_unstable();
         merged.dedup();
-        let fast = if rewrites {
-            None
-        } else {
-            self.fast(with, fixed_with, candidate, &merged, &listed)
-        };
-        fast.unwrap_or_else(|| self.exact(with, fixed_with, candidate, &merged))
-    }
-
-    /// The incremental test; `None` when it does not apply.
-    fn fast<W: Equations + ?Sized>(
-        &self,
-        with: &W,
-        fixed_with: &[bool],
-        candidate: usize,
-        merged: &[usize],
-        listed: &[usize],
-    ) -> Option<Addition> {
-        if fixed_with != self.fixed.as_slice() || merged.is_empty() {
-            return None;
-        }
-        // A row space is dense. That of a large sparse component costs more than
-        // hundreds of exact tests, and projecting on it as much as one.
-        if merged.iter().any(|&c| self.is_large(c) && self.alone(c).1) {
-            return None;
-        }
-        let mut parts: Vec<&ComponentDiagnosis> = Vec::with_capacity(merged.len());
-        let mut spaces: Vec<&RowSpace> = Vec::with_capacity(merged.len());
-        for &c in merged {
-            let (diagnosis, space) = self.part(c);
-            parts.push(diagnosis);
-            spaces.push(space.as_ref()?);
-        }
-        // The candidate's rows over the effective columns of the merged
-        // component, equilibrated, and where each component's columns sit
-        // among those.
-        let mut touched: Vec<usize> = spaces
-            .iter()
-            .flat_map(|b| b.touched.iter().copied())
-            .chain(listed.iter().copied().filter(|&p| !self.fixed[p]))
-            .collect();
-        touched.sort_unstable();
-        touched.dedup();
-        let (columns, mut rows) = system::effective_jacobian(
-            with,
-            &[candidate],
-            &self.params,
-            &self.fixed,
-            &self.gauge,
-            &touched,
-        );
-        let mut f = system::eval_residuals(with, &[candidate], &self.params);
-        for (row, fi) in rows.iter_mut().zip(&mut f) {
-            let scale = numerics::equilibrate(row);
-            if scale > 0.0 {
-                *fi /= scale;
-            }
-        }
-        let index: HashMap<Vec<(usize, u64)>, usize> = columns
-            .iter()
-            .enumerate()
-            .map(|(c, col)| (key(col), c))
-            .collect();
-        let places: Vec<Vec<usize>> = spaces
-            .iter()
-            .map(|b| {
-                b.columns
-                    .iter()
-                    .map(|col| index.get(&key(col)).copied())
-                    .collect()
-            })
-            .collect::<Option<Vec<_>>>()?;
-        let n = columns.len();
-
-        // Project onto the components' row spaces and the rows already
-        // taken; extend the step for every independent row.
-        let mut z = vec![0.0; n];
-        for (b, place) in spaces.iter().zip(&places) {
-            for (c, &at) in place.iter().enumerate() {
-                z[at] += b.z[c];
-            }
-        }
-        let max0 = rows
-            .iter()
-            .map(|r| norm(r))
-            .chain(spaces.iter().map(|b| b.largest_row))
-            .fold(0.0_f64, f64::max);
-        let mut extra: Vec<Vec<f64>> = Vec::new();
-        let mut gain = 0usize;
-        let mut dependent: Vec<usize> = Vec::new();
-        for (i, row) in rows.iter().enumerate() {
-            let mut rest = row.clone();
-            for _ in 0..2 {
-                for (b, place) in spaces.iter().zip(&places) {
-                    for q in &b.q {
-                        let along: f64 = place.iter().zip(q).map(|(&at, qc)| rest[at] * qc).sum();
-                        for (&at, qc) in place.iter().zip(q) {
-                            rest[at] -= along * qc;
-                        }
-                    }
-                }
-                for u in &extra {
-                    numerics::take_out(&mut rest, u);
-                }
-            }
-            let left = norm(&rest);
-            let tol = RANK_REL_TOL * max0;
-            if left > tol / RANK_MARGIN && left <= tol * RANK_MARGIN {
-                return None;
-            }
-            if left > tol {
-                gain += 1;
-                let u: Vec<f64> = rest.iter().map(|v| v / left).collect();
-                let beta = (-f[i] - dot(row, &z)) / dot(row, &u);
-                for (a, b) in z.iter_mut().zip(&u) {
-                    *a += beta * b;
-                }
-                extra.push(u);
-            } else {
-                dependent.push(i);
-            }
-        }
-
-        let mut group: Vec<usize> = merged
-            .iter()
-            .flat_map(|&c| self.components[c].iter().copied())
-            .collect();
-        group.push(candidate);
-        let unit = system::equation_unit(with, &group, &self.params);
-        let scale = f
-            .iter()
-            .map(|v| v.abs())
-            .chain(spaces.iter().map(|b| b.f_max))
-            .fold(unit, f64::max);
-        // A dependent row is only classified here when the answer cannot
-        // hang on which rows a re-pivoted factorisation takes: the
-        // components are well conditioned and consistent, and the row is
-        // clearly on one side of the thresholds.
-        if gain < rows.len()
-            && (spaces.iter().any(|b| b.smallest_pivot < WELL_CONDITIONED)
-                || parts
-                    .iter()
-                    .any(|p| !p.conflicting.is_empty() || !p.partially_redundant.is_empty()))
-        {
-            return None;
-        }
-        let verdict = if gain == rows.len() {
-            Verdict::Independent
-        } else {
-            // No row there is conflicting or partially redundant now, so any
-            // that would be is new.
-            let mut misses: Vec<f64> = parts.iter().flat_map(|p| p.misses.clone()).collect();
-            for &i in &dependent {
-                let e = (f[i] + dot(&rows[i], &z)).abs();
-                if e > CONSIST_TOL * scale / CLASS_MARGIN && e <= PARTIAL_TOL * scale * CLASS_MARGIN
-                {
-                    return None;
-                }
-                misses.push(e);
-            }
-            if misses.iter().any(|&e| !le(e, PARTIAL_TOL * scale)) {
-                Verdict::Conflicting
-            } else if misses.iter().any(|&e| !le(e, CONSIST_TOL * scale)) {
-                Verdict::PartiallyRedundant
-            } else {
-                Verdict::Redundant
-            }
-        };
-
-        // Soft gauge directions the candidate pins take a rank without
-        // taking a freedom.
-        let pinned = if self.soft.is_empty() {
-            0
-        } else {
-            let mut raw: Vec<SparseRow> = Vec::new();
-            for space in &spaces {
-                // Ascending there and here.
-                let at = |p| touched.binary_search(p).expect("merged from these");
-                let to: Vec<usize> = space.touched.iter().map(at).collect();
-                let merged = |row: &SparseRow| row.iter().map(|&(c, v)| (to[c], v)).collect();
-                raw.extend(space.raw.iter().map(merged));
-            }
-            raw.extend(system::sparse_jacobian(
-                with,
-                &[candidate],
-                &self.params,
-                &touched,
-            ));
-            let mut seen = vec![false; self.soft.len()];
-            let after = system::unpinned_gauge_dims(&raw, &touched, &self.soft, &mut seen);
-            let before = parts.iter().map(|p| p.soft_unpinned).sum::<usize>()
-                + seen
-                    .iter()
-                    .zip(&self.soft_touched)
-                    .filter(|(now, before)| **now && !**before)
-                    .count();
-            before.saturating_sub(after)
-        };
-        Some(Addition {
-            verdict,
-            removes: gain.saturating_sub(pinned),
-        })
-    }
-
-    /// The exact test: the components the candidate touches diagnosed
-    /// with and without it.
-    fn exact<W: Equations + ?Sized>(
-        &self,
-        with: &W,
-        fixed_with: &[bool],
-        candidate: usize,
-        merged: &[usize],
-    ) -> Addition {
-        let mut group: Vec<usize> = merged
-            .iter()
-            .flat_map(|&c| self.components[c].iter().copied())
-            .collect();
+        let components = merged.iter().flat_map(|&c| &self.components[c]);
+        let mut group: Vec<usize> = components.copied().collect();
         group.sort_unstable();
-        let (params, gauge) = (&self.params, &self.gauge);
+
         let several;
-        let before = if let [one] = merged {
-            &self.alone(*one).0
+        let before = if let [one] = merged[..] {
+            self.alone[one].get_or_init(|| self.diagnose(&group))
         } else {
-            several = system::diagnose_of(&self.eqs, &group, params, &self.fixed, gauge, |_, _| {});
+            several = self.diagnose(&group);
             &several
         };
         group.push(candidate);
-        let after = system::diagnose_of(with, &group, params, fixed_with, gauge, |_, _| {});
-        let k = with.equation_count(candidate) as i64;
-        let gain = after.rank as i64 - before.rank as i64;
+        let after = system::diagnose_of(with, &group, params, fixed_with, &self.gauge, |_, _| {});
         let grew = |now: &[usize], then: &[usize]| now.iter().any(|c| !then.contains(c));
-        let verdict = if gain == k {
+        let verdict = if after.rank == before.rank + equations {
             Verdict::Independent
         } else if grew(&after.conflicting, &before.conflicting) {
             Verdict::Conflicting

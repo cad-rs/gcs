@@ -1212,20 +1212,6 @@ pub(crate) fn reject(mut v: Vec<f64>, basis: &[Vec<f64>]) -> Vec<f64> {
     v
 }
 
-/// An orthonormal basis of the span of `vs`, which are independent.
-pub(crate) fn orthonormal(vs: Vec<Vec<f64>>) -> Vec<Vec<f64>> {
-    let mut q: Vec<Vec<f64>> = Vec::with_capacity(vs.len());
-    for v in vs {
-        let mut v = reject(v, &q);
-        let length = norm(&v);
-        if length > 0.0 {
-            v.iter_mut().for_each(|x| *x /= length);
-            q.push(v);
-        }
-    }
-    q
-}
-
 /// Columns whose remaining norm falls to this fraction of the largest
 /// column norm or below end the rank of a [`min_norm_step`]: such a
 /// direction is too weakly determined to step along.
@@ -1436,59 +1422,13 @@ fn min_norm_dense(mut cols: Vec<Vec<f64>>, mut b: Vec<f64>) -> Option<Vec<f64>> 
     Some(h)
 }
 
-/// How many rows with a column to themselves make it worth to take them out:
-/// of a [`min_norm_step`], when they are also half of the columns, and of a
-/// factorisation of cubic cost ([`peel`]).
+/// How many rows with a column to themselves make it worth to take them out of a
+/// [`min_norm_step`], when they are also half of the columns.
 const MANY_OWN: usize = 32;
 
 /// How small the entry of a row in a column of its own may be next to its
 /// largest, for the row to be met by that column.
 const OWN_MIN: f64 = 0.1;
-
-/// The rows that can be taken out of `rows` one after the other, each having a
-/// column that none of those left has (see [`OWN_MIN`]), as `(row, column)` in
-/// that order; none when they are few.
-///
-/// Whatever the rows say together, such a row takes no part in: no combination
-/// of them that is zero has it in it, and a motion the others allow is one of
-/// the whole, with that column going as the row asks. So what depends on what
-/// is found in the rest, and that is often little: of a rigid group of two
-/// hundred lines, or of geometry that is drawn one after the other, nothing.
-pub(crate) fn peel(rows: &[Vec<f64>]) -> Vec<(usize, usize)> {
-    let n = rows.first().map_or(0, Vec::len);
-    let entries = |r: usize| (0..n).filter(move |&c| rows[r][c] != 0.0);
-    // Per column, how many rows left have it, and those rows folded into one
-    // number: the row itself when it is one.
-    let (mut count, mut which) = (vec![0usize; n], vec![0usize; n]);
-    for r in 0..rows.len() {
-        for c in entries(r) {
-            count[c] += 1;
-            which[c] ^= r;
-        }
-    }
-    let mut queue: Vec<usize> = (0..n).filter(|&c| count[c] == 1).collect();
-    let mut out = Vec::new();
-    let mut next = 0;
-    while let Some(&column) = queue.get(next) {
-        next += 1;
-        let r = which[column];
-        if count[column] != 1 || rows[r][column].abs() < OWN_MIN * largest(&rows[r]) {
-            continue;
-        }
-        out.push((r, column));
-        for c in entries(r) {
-            count[c] -= 1;
-            which[c] ^= r;
-            if count[c] == 1 {
-                queue.push(c);
-            }
-        }
-    }
-    if out.len() < MANY_OWN {
-        out.clear();
-    }
-    out
-}
 
 /// The rows that have a column no other row has, each with the one of those
 /// its entry is largest in, as `(row, column, entry)`, in order; `None` when
@@ -1815,314 +1755,33 @@ pub(crate) fn numerical_jacobian_into<F>(
     }
 }
 
-/// Householder QR with column pivoting (Golub & Van Loan, Alg. 5.4.1),
-/// rank-revealing: the matrix `a` (n_rows × n_cols) is reduced in place,
-/// and columns are permuted so that the leading `rank` columns are the
-/// linearly independent ones (each step pivots the column with the largest
-/// remaining norm). Returns `(pivots, rank)` where `pivots[j]` is the
-/// original column index now at position j; what is left in the leading
-/// `rank` rows of `a` is the factor `R` of the permuted matrix.
-///
-/// `rel_tol` is relative to the largest initial column norm: a column whose
-/// remaining norm falls at or below `rel_tol × max_initial` ends the
-/// factorization. With finite-difference Jacobians the threshold must sit
-/// above the differentiation noise floor (~1e-8 relative) — see
-/// `diagnosis::RANK_REL_TOL`.
-pub(crate) fn householder_qr_column_pivoting(
-    a: &mut [Vec<f64>],
-    rel_tol: f64,
-) -> (Vec<usize>, usize) {
-    let n_rows = a.len();
-    let n_cols = if n_rows == 0 { 0 } else { a[0].len() };
-    let mut pivots: Vec<usize> = (0..n_cols).collect();
-    // The columns, each in one piece: they are what is worked on.
-    let mut columns: Vec<Vec<f64>> = (0..n_cols)
-        .map(|c| a.iter().map(|row| row[c]).collect())
-        .collect();
-    let norm_from =
-        |column: &[f64], from: usize| column[from..].iter().map(|v| v * v).sum::<f64>().sqrt();
-    // What remains of each; taken again when the column has changed.
-    let mut norms: Vec<f64> = columns.iter().map(|c| norm_from(c, 0)).collect();
-    let max0 = norms.iter().copied().fold(0.0_f64, f64::max);
-    if !gt(max0, 0.0) {
-        return (pivots, 0);
-    }
-
-    let mut rank = 0usize;
-    // The entries of the reflector that are not zero, with their rows.
-    let mut v: Vec<(usize, f64)> = Vec::with_capacity(n_rows);
-    for k in 0..n_rows.min(n_cols) {
-        // Pivot: the column with the largest remaining norm.
-        let mut p = k;
-        for j in (k + 1)..n_cols {
-            if norms[j] > norms[p] {
-                p = j;
-            }
-        }
-        if norms[p] <= rel_tol * max0 {
-            break;
-        }
-        // Whole columns: the rows above belong to the factor already.
-        columns.swap(k, p);
-        norms.swap(k, p);
-        pivots.swap(k, p);
-
-        // Householder reflector H = I − 2 v vᵀ / vᵀv over rows k.., column k.
-        let (done, rest) = columns.split_at_mut(k + 1);
-        let pivot = &mut done[k];
-        let alpha = if pivot[k] > 0.0 { -norms[k] } else { norms[k] };
-        pivot[k] -= alpha;
-        v.clear();
-        v.extend(
-            (k..)
-                .zip(&pivot[k..])
-                .filter(|(_, x)| **x != 0.0)
-                .map(|(i, x)| (i, *x)),
-        );
-        let v_norm2: f64 = v.iter().map(|(_, x)| x * x).sum();
-        for (column, norm) in rest.iter_mut().zip(&mut norms[k + 1..]) {
-            let dot: f64 = v.iter().map(|&(i, x)| column[i] * x).sum();
-            // Most of a sparse system has nothing in common with the pivot.
-            if dot != 0.0 {
-                let beta = 2.0 * dot / v_norm2;
-                v.iter().for_each(|&(i, x)| column[i] -= beta * x);
-            } else if column[k] == 0.0 {
-                continue;
-            }
-            *norm = norm_from(column, k + 1);
-        }
-        pivot[k] = alpha;
-        pivot[k + 1..].fill(0.0);
-        rank += 1;
-    }
-    for (r, row) in a.iter_mut().enumerate() {
-        row.iter_mut().zip(&columns).for_each(|(x, c)| *x = c[r]);
-    }
-    (pivots, rank)
-}
-
-/// The coefficients over the leading `rank` columns that reproduce the column
-/// at position `at` (`rank` or beyond), from the factor `a` that
-/// [`householder_qr_column_pivoting`] leaves: with `A·P = Q·R`, that column is
-/// `Q·R₁₂` against the leading `Q·R₁₁`, so they are `R₁₁⁻¹·R₁₂`.
-///
-/// No entry of `R₁₂` is larger than the pivot of its row, so a pivot that is
-/// barely above the rank threshold does not blow the coefficients up.
-pub(crate) fn pivoted_coefficients(a: &[Vec<f64>], rank: usize, at: usize) -> Vec<f64> {
-    let mut y: Vec<f64> = (0..rank).map(|i| a[i][at]).collect();
-    back_substitute(a, &mut y);
-    y
-}
-
-/// The weights `w` of the leading `rank` columns in the shortest `z = A₁·w`
-/// with `A₁ᵀ·z = −f` (`f` in pivoted order): `R₁₁ᵀ·R₁₁·w = −f`.
-pub(crate) fn pivoted_weights(a: &[Vec<f64>], rank: usize, f: &[f64]) -> Vec<f64> {
-    let mut w: Vec<f64> = f[..rank].iter().map(|v| -v).collect();
-    for i in 0..rank {
-        w[i] /= a[i][i];
-        for k in i + 1..rank {
-            w[k] -= a[i][k] * w[i];
-        }
-    }
-    back_substitute(a, &mut w);
-    w
-}
-
-/// Solve `R·x = b` in place for the leading upper triangle `R` of `a`.
-fn back_substitute(a: &[Vec<f64>], b: &mut [f64]) {
-    for i in (0..b.len()).rev() {
-        let rest: f64 = (i + 1..b.len()).map(|k| a[i][k] * b[k]).sum();
-        b[i] = (b[i] - rest) / a[i][i];
-    }
-}
-
-/// Per-column mobility from the null space of `j` (rows × cols).
-///
-/// The Jacobian is row-equilibrated, then reduced to RREF with column
-/// pivoting: the pivot columns span the row space and every remaining column
-/// is free. Each free column yields one null-space basis vector (1 at the
-/// free column, the negated RREF entry at every pivot column), so a parameter
-/// is movable iff it has a non-negligible component in at least one basis
-/// vector.
-///
-/// The distinction matters: for `x = 5, y + z = 7` the columns of `y` and `z`
-/// are coupled by one free direction, while `x` is pinned by its own pivot
-/// column even though the system still has one DOF. `rel_tol` is relative to
-/// the equilibrated RREF entries (exact dependencies land at roundoff).
-///
-/// Dense reference implementation, compiled for tests only: production code
-/// uses the sparse variant in [`crate::mobility`].
+/// The rank of `rows`, by Householder QR of them taken as columns, the largest
+/// left first (Golub & Van Loan, Alg. 5.4.1): what the tests hold
+/// [`crate::elimination`] to. Nothing is what is no larger than `rel_tol` of the
+/// largest of them.
 #[cfg(test)]
-pub(crate) fn null_space_support(j: &[Vec<f64>], rel_tol: f64) -> Vec<bool> {
-    let n_cols = j.first().map_or(0, |row| row.len());
-    let mut movable = vec![false; n_cols];
-    for v in null_space_basis(j, rel_tol) {
-        for (m, x) in movable.iter_mut().zip(&v) {
-            *m |= x.abs() > rel_tol;
+pub(crate) fn rank_of(rows: &[Vec<f64>], rel_tol: f64) -> usize {
+    let mut left = rows.to_vec();
+    let largest = left.iter().map(|row| norm(row)).fold(0.0, f64::max);
+    let n = rows.first().map_or(0, Vec::len);
+    for k in 0..rows.len().min(n) {
+        let size = |row: &Vec<f64>| norm(&row[k..]);
+        let next = (k..left.len()).max_by(|&a, &b| size(&left[a]).total_cmp(&size(&left[b])));
+        left.swap(k, next.expect("rows left"));
+        let alpha = size(&left[k]);
+        if alpha <= rel_tol * largest {
+            return k;
+        }
+        // The reflection that leaves it in column k alone.
+        let mut v = left[k][k..].to_vec();
+        v[0] += alpha.copysign(v[0]);
+        let vv = dot(&v, &v);
+        for row in &mut left[k + 1..] {
+            let by = 2.0 * dot(&row[k..], &v) / vv;
+            row[k..].iter_mut().zip(&v).for_each(|(x, v)| *x -= by * v);
         }
     }
-    movable
-}
-
-/// [`null_space_basis`] of `j` from that of the rows left when `peeled` are
-/// taken out ([`peel`]), over the columns left.
-fn null_space_around(j: &[Vec<f64>], peeled: &[(usize, usize)], rel_tol: f64) -> Vec<Vec<f64>> {
-    let n = j[0].len();
-    let (mut rows, mut columns) = (vec![true; j.len()], vec![true; n]);
-    for &(r, c) in peeled {
-        (rows[r], columns[c]) = (false, false);
-    }
-    let columns: Vec<usize> = (0..n).filter(|&c| columns[c]).collect();
-    let rest: Vec<Vec<f64>> = (j.iter().zip(rows))
-        .filter(|(_, left)| *left)
-        .map(|(row, _)| columns.iter().map(|&c| row[c]).collect())
-        .collect();
-    let basis = if rest.is_empty() {
-        let unit = |k: usize| {
-            (0..columns.len())
-                .map(|c| f64::from(u8::from(c == k)))
-                .collect()
-        };
-        (0..columns.len()).map(unit).collect()
-    } else {
-        null_space_basis(&rest, rel_tol)
-    };
-    let extended = basis.into_iter().map(|b| {
-        let mut v = vec![0.0_f64; n];
-        columns.iter().zip(b).for_each(|(&c, x)| v[c] = x);
-        // The last taken out has only columns of the rest beside its own.
-        for &(r, c) in peeled.iter().rev() {
-            v[c] = -dot(&j[r], &v) / j[r][c];
-        }
-        v
-    });
-    extended.collect()
-}
-
-/// A basis of the null space of `j` (rows of equal length), from the same
-/// reduced row echelon form as [`null_space_support`]: one vector per free
-/// column, 1 there and the negated RREF entry at every pivot column.
-/// Entries at or below `rel_tol` (relative to the equilibrated rows) are
-/// left as computed; an empty `j` has every column free.
-pub(crate) fn null_space_basis(j: &[Vec<f64>], rel_tol: f64) -> Vec<Vec<f64>> {
-    let n_cols = j.first().map_or(0, |row| row.len());
-    if n_cols == 0 {
-        return Vec::new();
-    }
-    let peeled = peel(j);
-    if !peeled.is_empty() {
-        return null_space_around(j, &peeled, rel_tol);
-    }
-    // Row equilibration: a distance row in mm and an angle row in radians
-    // then contribute comparable pivot norms.
-    let mut r = j.to_vec();
-    for row in &mut r {
-        equilibrate(row);
-    }
-    let n_rows = r.len();
-    let mut remaining: Vec<usize> = (0..n_cols).collect();
-    let mut pivot_cols: Vec<usize> = Vec::new();
-    let mut pivot_row = 0usize;
-    while pivot_row < n_rows && !remaining.is_empty() {
-        // Pivot on the remaining column with the largest residual norm.
-        let mut best_pos = 0usize;
-        let mut best = -1.0_f64;
-        for (pos, &col) in remaining.iter().enumerate() {
-            let norm = r[pivot_row..]
-                .iter()
-                .map(|row| row[col] * row[col])
-                .sum::<f64>()
-                .sqrt();
-            if norm > best {
-                best = norm;
-                best_pos = pos;
-            }
-        }
-        if best <= rel_tol {
-            break;
-        }
-        let pcol = remaining.remove(best_pos);
-        // The row with the largest entry in the pivot column becomes the
-        // pivot row (the column was chosen over all the rows left; the row
-        // standing at the pivot position may have a zero there).
-        let best_row = (pivot_row..n_rows)
-            .max_by(|&a, &b| r[a][pcol].abs().total_cmp(&r[b][pcol].abs()))
-            .expect("rows remain");
-        r.swap(pivot_row, best_row);
-        let pivot = r[pivot_row][pcol];
-        for v in r[pivot_row].iter_mut() {
-            *v /= pivot;
-        }
-        // Eliminate the pivot column from every other row (RREF).
-        for i in 0..n_rows {
-            if i == pivot_row {
-                continue;
-            }
-            let factor = r[i][pcol];
-            if factor != 0.0 {
-                for col in 0..n_cols {
-                    r[i][col] -= factor * r[pivot_row][col];
-                }
-            }
-        }
-        pivot_cols.push(pcol);
-        pivot_row += 1;
-    }
-    remaining.sort_unstable();
-    remaining
-        .iter()
-        .map(|&free| {
-            let mut v = vec![0.0_f64; n_cols];
-            v[free] = 1.0;
-            for (row, &pivot) in pivot_cols.iter().enumerate() {
-                v[pivot] = -r[row][free];
-            }
-            v
-        })
-        .collect()
-}
-
-#[cfg(test)]
-mod null_space_tests {
-    use super::null_space_support;
-
-    #[test]
-    fn pinned_column_is_not_movable() {
-        let j = vec![vec![1.0, 0.0, 0.0]];
-        assert_eq!(null_space_support(&j, 1e-9), vec![false, true, true]);
-    }
-
-    #[test]
-    fn coupled_columns_are_both_movable() {
-        let j = vec![vec![1.0, 1.0]];
-        assert_eq!(null_space_support(&j, 1e-9), vec![true, true]);
-    }
-
-    #[test]
-    fn pinned_pair_leaves_only_the_untouched_column() {
-        let j = vec![vec![1.0, 1.0, 0.0], vec![1.0, -1.0, 0.0]];
-        assert_eq!(null_space_support(&j, 1e-9), vec![false, false, true]);
-    }
-
-    #[test]
-    fn a_pivot_column_missing_from_the_pivot_row_is_found_below() {
-        // Column 1 has the largest norm but no entry in row 0: x0 pinned,
-        // then x1 − x0 + x2 = 0 and x1 = 0 pin x1 and x2 too.
-        let j = vec![
-            vec![1.0, 0.0, 0.0],
-            vec![-1.0, 2.0, 1.0],
-            vec![0.0, 2.0, 0.0],
-        ];
-        assert_eq!(null_space_support(&j, 1e-9), vec![false, false, false]);
-    }
-
-    #[test]
-    fn zero_and_empty_rows_mark_every_column_movable() {
-        let j = vec![vec![0.0, 0.0]];
-        assert_eq!(null_space_support(&j, 1e-9), vec![true, true]);
-        let empty: Vec<Vec<f64>> = Vec::new();
-        assert!(null_space_support(&empty, 1e-9).is_empty());
-    }
+    rows.len().min(n)
 }
 
 /// The normal-equation pair `A = JᵀJ` (n×n) and `b = Jᵀ(−F)`, over dense
@@ -2641,47 +2300,6 @@ mod tests {
         }
     }
 
-    /// A long chain of rows, each on what the one before it was on and on a
-    /// column more, with a few in a ring at its end: the motions found with the
-    /// chain taken out are motions of the whole, and all there are.
-    #[test]
-    fn a_null_space_is_the_same_around_the_rows_taken_out() {
-        let mut next = uniform(8);
-        for ring in [0, 4, 6] {
-            let (chain, n) = (2 * MANY_OWN, 2 * MANY_OWN + 6);
-            let mut rows = vec![vec![0.0_f64; n]; chain + ring];
-            for (r, row) in rows.iter_mut().enumerate() {
-                let on: Vec<usize> = if r < chain {
-                    (r.max(3) - 3..=r + 3).collect()
-                } else {
-                    (chain..n).collect()
-                };
-                on.into_iter().for_each(|c| row[c] = next() - 0.5);
-                if r < chain {
-                    row[r] = 1.0;
-                    row[..r].fill(0.0);
-                }
-            }
-            let peeled = peel(&rows);
-            assert!(peeled.len() >= chain, "{ring}: {}", peeled.len());
-            let basis = null_space_basis(&rows, 1e-9);
-            let rank = {
-                let mut columns: Vec<Vec<f64>> = (0..n)
-                    .map(|c| rows.iter().map(|row| row[c]).collect())
-                    .collect();
-                householder_qr_column_pivoting(&mut columns, 1e-9).1
-            };
-            assert_eq!(basis.len(), n - rank, "{ring}");
-            assert_eq!(orthonormal(basis.clone()).len(), basis.len(), "{ring}");
-            for v in &basis {
-                let size = largest(v);
-                for row in &rows {
-                    assert!(dot(row, v).abs() < 1e-10 * size, "{ring}");
-                }
-            }
-        }
-    }
-
     #[test]
     fn min_norm_step_takes_the_shortest_of_many_solutions() {
         // Two equations, three unknowns, full row rank: h = −Jᵀ(JJᵀ)⁻¹f.
@@ -2784,46 +2402,6 @@ mod tests {
     fn lu_factors_reject_a_singular_matrix() {
         let singular = vec![vec![1.0, 2.0], vec![2.0, 4.0]];
         assert!(LuFactors::factor(Square::from_rows(&singular)).is_none());
-    }
-
-    /// The rows of a test as the columns of the matrix the pivoted QR takes.
-    fn transposed(rows: &[Vec<f64>]) -> Vec<Vec<f64>> {
-        (0..rows[0].len())
-            .map(|c| rows.iter().map(|row| row[c]).collect())
-            .collect()
-    }
-
-    #[test]
-    fn the_pivoted_factor_gives_the_coefficients_and_the_shortest_step() {
-        // Three independent rows with zeros in them, and two combinations.
-        let rows = vec![
-            vec![1.0, 0.0, 2.0, 0.0, -1.0],
-            vec![0.0, 3.0, 0.0, 0.5, 0.0],
-            vec![0.25, 0.0, 0.0, -2.0, 4.0],
-            vec![1.25, 3.0, 2.0, -1.5, 3.0],
-            vec![0.0, -6.0, 0.0, -1.0, 0.0],
-        ];
-        let mut a = transposed(&rows);
-        let (pivots, rank) = householder_qr_column_pivoting(&mut a, 1e-9);
-        assert_eq!(rank, 3);
-        for at in rank..rows.len() {
-            let y = pivoted_coefficients(&a, rank, at);
-            for c in 0..5 {
-                let sum: f64 = (0..rank).map(|i| y[i] * rows[pivots[i]][c]).sum();
-                assert!((sum - rows[pivots[at]][c]).abs() < 1e-14, "{at} {c}");
-            }
-        }
-        let f = [1.0, -2.0, 0.5];
-        let w = pivoted_weights(&a, rank, &f);
-        let z: Vec<f64> = (0..5)
-            .map(|c| (0..rank).map(|i| w[i] * rows[pivots[i]][c]).sum())
-            .collect();
-        for (i, f) in f.iter().enumerate() {
-            assert!((dot(&rows[pivots[i]], &z) + f).abs() < 1e-14);
-        }
-        let taken: Vec<Vec<f64>> = (0..rank).map(|i| rows[pivots[i]].clone()).collect();
-        let shortest = min_norm_step(&sparse(&taken, 5), &f).unwrap();
-        assert!(close(&z, &shortest, 1e-14), "{z:?} vs {shortest:?}");
     }
 
     #[test]

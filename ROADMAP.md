@@ -14,10 +14,10 @@ change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
 
 ## 1. Numerical core
 
-- **Sparse linear algebra, beyond what there is.** From 128 columns in a
-  component on, steps come from conjugate gradients with a sparse Cholesky
-  factor (`src/sparse_step.rs`), and the diagnosis from a sparse elimination
-  (`src/elimination.rs`); both leave what fills in to the dense
+- **Sparse linear algebra, beyond what there is.** The diagnosis is a sparse
+  elimination (`src/elimination.rs`), and from 128 columns in a component on
+  steps come from conjugate gradients with a sparse Cholesky factor
+  (`src/sparse_step.rs`), which leave what fills in to the dense
   factorisations, whose cost is cubic. Left: the order is minimum degree on
   the columns one by one, with no blocks (the six columns of a body go
   together) and no nested dissection, so what is closely knit in three
@@ -207,11 +207,9 @@ change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
   out with the spline leaving its joint the other way, as `BranchFlip`.
 - **3D geometric (`space3d`):** torus and B-spline surface incidence, more
   plane/angle families, distance-to-surface.
-- **Which constraint is named.** Of constraints that repeat each other, the one
-  that `redundant` or `conflicting` names is the choice of a pivot: in a component of
-  less than 128 columns by the largest rows first, in a larger one rather the last
-  added. One rule for both (the sparse elimination gets every test right at every
-  size) would name the last added everywhere, and change what small sketches say.
+- **Which constraint is named.** Of constraints that repeat each other,
+  `redundant` and `conflicting` name the one that was added last where it takes
+  enough part in the relation to be a pivot: 96% of the time in the test suite.
 - **Rigid pose (`rigid3d`):** symmetric mates, cams, two cylinders that touch
   crosswise, cones and tori as faces, a range for the gap of a mate. A ball joint has
   no coordinates, so a cone that it stays in cannot be said. A limit is on where a

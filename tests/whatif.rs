@@ -300,8 +300,7 @@ fn pinning_a_cylinder_axis_point_takes_three_ranks_and_two_freedoms() {
     // axis is how it is stored, and nothing pins it. Making it concentric
     // with a held sphere pins all three coordinates of that point (three
     // ranks) but takes only the two freedoms across the axis: the slide
-    // was never one. (The cylinder is in a component already, so this is
-    // the incremental test.)
+    // was never one.
     let mut sk = SpaceSketch::new();
     let cylinder = sk.add_cylinder(0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0);
     let sphere = sk.add_sphere(0.0, 0.0, 0.0, 2.0);
@@ -326,6 +325,32 @@ fn pinning_a_cylinder_axis_point_takes_three_ranks_and_two_freedoms() {
 }
 
 // ── assemblies ──────────────────────────────────────────────────────────────
+
+/// What a plane stores twice and what a cylinder does are told apart in one
+/// component, whichever of the two is the first in it.
+#[test]
+fn a_plane_and_a_cylinder_through_one_point_are_as_free_either_way_round() {
+    for plane_first in [true, false] {
+        let mut sk = SpaceSketch::new();
+        let plane = |sk: &mut SpaceSketch| sk.add_plane(0.48, -0.6, 0.64, 0.0);
+        let mut first = None;
+        if plane_first {
+            first = Some(plane(&mut sk));
+        }
+        let cylinder = sk.add_cylinder(-1.0, 0.0, 0.0, 0.0, 0.6, 0.8, 1.0);
+        let plane = first.unwrap_or_else(|| plane(&mut sk));
+        let p = SpacePointRef::Point(sk.add_point(0.0, 0.0, 0.0));
+        sk.add_constraint(SpaceConstraint::PointOnPlane { point: p, plane });
+        sk.add_constraint(SpaceConstraint::PointOnCylinder { point: p, cylinder });
+        // Three of the plane, five of the cylinder, three of the point.
+        assert_eq!(sk.diagnose().dof, 3 + 5 + 3 - 2, "{plane_first}");
+        // The point of its axis where it is: a place along it is no freedom.
+        let sphere = sk.add_sphere(-1.0, 0.0, 0.0, 2.0);
+        sk.fix_entity(sphere);
+        sk.add_constraint(SpaceConstraint::Concentric3D(cylinder, sphere));
+        assert_eq!(sk.diagnose().dof, 9 - 2, "{plane_first}");
+    }
+}
 
 #[test]
 fn a_full_fixed_on_a_free_body_takes_its_six_freedoms() {

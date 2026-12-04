@@ -1,12 +1,10 @@
 //! Rank-revealing diagnosis of a constraint system (solver roadmap M1/M2).
 //!
 //! Before (or instead of) iterating, the constraint Jacobian is analyzed by
-//! a column-pivoted Householder QR of its transpose: the pivot columns are
-//! the linearly independent constraint rows, so the complement is the set
-//! of dependent constraints. Each dependent row is then classified by
-//! whether its residual agrees with the least-squares step of the
-//! independent rows. (Of a component of 128 columns or more, which rows those
-//! are comes from a sparse elimination instead; the rest is the same.)
+//! a sparse elimination of its rows: those that are kept are linearly
+//! independent, and one that is left with nothing is a combination of them.
+//! Each such dependent row is then classified by whether its residual is the
+//! same combination of theirs:
 //!
 //! - **redundant** — dependent and consistent (adds no information; the
 //!   solve can proceed and the row can be removed without changing the
@@ -29,15 +27,13 @@ use crate::entity::Entity;
 use crate::solver::SketchEquations;
 use crate::system::{self, NoGauge};
 
-/// Column-pivot rank threshold, relative to the largest initial column
-/// norm of the (row-equilibrated) transpose Jacobian. With analytic
-/// derivatives an exact dependency projects to floating-point roundoff
-/// (~1e-14 relative), so 1e-9 sits comfortably above it.
+/// Rank threshold, relative to the longest row of the (row-equilibrated)
+/// Jacobian. With analytic derivatives an exact dependency is left with
+/// floating-point roundoff (~1e-14 relative), so 1e-9 sits comfortably above it.
 pub const RANK_REL_TOL: f64 = 1.0e-9;
 
 /// Dependent-row consistency threshold (relative to the residual scale):
-/// at or below this the row agrees with the independent rows' least-squares
-/// step — redundant.
+/// at or below this the row agrees with the independent rows — redundant.
 pub const CONSIST_TOL: f64 = 1.0e-9;
 
 /// Upper end of the gray band between redundant and conflicting
@@ -52,12 +48,11 @@ pub struct Diagnosis {
     pub dof: i64,
     /// Rank of the constraint Jacobian over the free parameters, from the
     /// same factorisation that decides `dof` (`rank = free − dof`).
-    /// Deterministic: column pivoting ties break by position.
     #[cfg_attr(feature = "serde", serde(default))]
     pub rank: usize,
     /// Constraints that are dependent but consistent — removable without
     /// changing the solution. Of several that repeat each other it names one,
-    /// in a large component rather the one added last.
+    /// rather one that was added later.
     pub redundant: Vec<usize>,
     /// Constraints whose demands are inconsistent with the rest — no
     /// solution exists at this linearization.
@@ -79,8 +74,8 @@ pub struct Diagnosis {
 /// Constraint indices are the positions in `constraints` (equations stack
 /// in order, 1 or 2 rows per constraint). The analysis runs per component of
 /// the constraint graph: rows of different components share no parameter, so
-/// dependencies only occur inside one, and the QRs of the components are
-/// equivalent to one of the whole while scaling with their sizes. The reported
+/// dependencies only occur inside one, and what is found in the components is
+/// what there is in the whole. The reported
 /// indices are global.
 pub fn diagnose(
     params: &[f64],
@@ -98,10 +93,8 @@ pub fn diagnose(
 
 /// Rank of the constraint Jacobian over the free parameters at `params`.
 ///
-/// Thin convenience wrapper over [`diagnose`]: same per-component
-/// rank-revealing QR on the ANALYTIC Jacobian, same deterministic
-/// column-pivoting tie-breaks, same linearization point (the current
-/// parameters). Callers that also need the redundant/conflicting
+/// Thin convenience wrapper over [`diagnose`]: the same elimination per
+/// component, at the same linearization point (the current parameters). Callers that also need the redundant/conflicting
 /// classification should call [`diagnose`] directly.
 pub fn rank(
     params: &[f64],
@@ -116,26 +109,7 @@ pub fn rank(
 mod tests {
     use super::*;
     use crate::entity::{EntityId, PointRef};
-    use crate::numerics::householder_qr_column_pivoting;
     use crate::sketch::Sketch;
-
-    // ── direct QR kernel test ────────────────────────────────────────────
-
-    #[test]
-    fn qr_reveals_rank_and_pivots() {
-        // Columns: col1 has the largest norm and pivots first; then cols 0
-        // and 2 tie at 1/√2 (the earlier position wins), col 3 is zero.
-        // col2 = col1 − col0, so the rank-revealing set is {1, 0}.
-        let mut a = vec![
-            vec![1.0, 1.0, 0.0, 0.0],
-            vec![0.0, 1.0, 1.0, 0.0],
-            vec![0.0, 0.0, 0.0, 0.0],
-        ];
-        let (pivots, rank) = householder_qr_column_pivoting(&mut a, 1.0e-10);
-        assert_eq!(rank, 2);
-        assert_eq!(pivots[..2], [1, 0]);
-        assert_eq!(pivots[2..], [2, 3]);
-    }
 
     /// v2 dependency groups: the 3-4-5 directional family's whole
     /// mutually-dependent set — DistanceX + DistanceY + Length — lands in
