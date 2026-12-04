@@ -760,7 +760,7 @@ pub(crate) fn solve_within(
 ///
 /// Uses the default [`SolveOptions`]: a component that does not converge
 /// gets its starting parameters back (see
-/// [`FailurePolicy`][crate::numerics::FailurePolicy]).
+/// [`FailurePolicy`]).
 pub fn solve(
     params: &mut [f64],
     fixed: &[bool],
