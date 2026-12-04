@@ -562,6 +562,11 @@ impl ConstraintSolver {
                     between.hold(joint, positions, rots, rj);
                 }
             }
+            ConstraintKind::Mate { .. } => {
+                if let Some(mated) = kind.mated() {
+                    mated.hold(positions, rots, rj);
+                }
+            }
             // What they say is of the joints (see `RigidEquations`).
             ConstraintKind::Drive { .. }
             | ConstraintKind::Gear { .. }

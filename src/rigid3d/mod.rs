@@ -14,7 +14,8 @@
 //! Constraint set: Fixed (± orientation), Coincident, Distance, Angle,
 //! Parallel, Perpendicular, Concentric, PointOnPlane, Lock; joints between two
 //! [`Frame`]s (revolute, prismatic, cylindrical, ball, planar, universal,
-//! screw), and Drive, the value of a joint's [`Coordinate`].
+//! screw), and Drive, Limit, Gear and Rack of their [`Coordinate`]s; mates
+//! between two [`Face`]s.
 //!
 //! This family is deliberately at the *constraint-system* level: a host
 //! (e.g. an assembly layer) resolves geometric references to body-local
@@ -25,6 +26,7 @@ mod constraint;
 pub mod diagnosis;
 mod equations;
 mod joint;
+mod mate;
 mod solver;
 
 pub use constraint::{
@@ -37,6 +39,7 @@ pub use diagnosis::{
     CONSIST_TOL, PARTIAL_TOL, RANK_REL_TOL,
 };
 pub use joint::{Coordinate, Frame, Joint};
+pub use mate::{Face, Relation};
 #[allow(deprecated)]
 pub use solver::SolveOptions;
 pub use solver::{ConstraintSolver, PoseSolveOptions, PoseSolveResult};

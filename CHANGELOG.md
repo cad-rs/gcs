@@ -44,8 +44,8 @@ through them from a host's side.
   `Constraint::component1` an `Option`: a `Drive`, a `Gear`, a `Rack` and a
   `Limit` name joints and no body. `ConstraintSystem::bodies_of(index)` follows
   them to the bodies of those. `ConstraintKind` and `ConstraintType` have `Joint`,
-  `Drive`, `Gear`, `Rack` and `Limit`, `AssemblyError` has `NoSuchCoordinate`,
-  `NoTeeth` and `NoRange`.
+  `Drive`, `Gear`, `Rack`, `Limit` and `Mate`, `AssemblyError` has
+  `NoSuchCoordinate`, `NoTeeth`, `NoRange` and `NoSuchMate`.
 - **The 2D enums have new variants and `Entity` a new field.**
   `EntityKind::{Contact, Ellipse, EllipseArc, Spline, Variable, Offset}`, `PointRef::{OnCurve,
   MajorEnd, MinorEnd, Control, SplineStart, SplineEnd}`,
@@ -409,6 +409,18 @@ through them from a host's side.
   Added).
 ### Added
 
+- **Mates between faces (rigid pose).** `ConstraintKind::Mate { body1, face1, body2,
+  face2, relation, flipped }` (`Constraint::mate`) lays a `Face` (`Plane`,
+  `Cylinder`, `Sphere`; a radius of nothing is a line or a point) to another as a
+  `Relation` says: `Touch { gap }`, `Concentric` or `Angle { angle }`. The gap and
+  the angle are dimensions. Put together from `Parallel` and points on planes, two
+  faces a distance apart came out the wrong way round from 31% of all poses, two
+  cylinders side by side could not be said (by the distance of two points, 1 of
+  1000 really touched), nor a ball on a cylinder; and an `Angle` of nothing was met
+  to 0.04 degrees, since it compares cosines. All 34 pairs of faces and relations
+  there are, either way round, go to each other from any pose, in three iterations
+  on average. `AssemblyError::NoSuchMate` goes with them. (`tests/mates.rs`, 8
+  corpus cases.)
 - **Limits on joints (rigid pose).** `ConstraintKind::Limit { joint, coordinate,
   min, max }` (`Constraint::limit`) keeps a coordinate of a joint in a range, either
   end of which may be infinite. It goes by the rules of the limits in a sketch: no

@@ -228,6 +228,23 @@ Gears are given by their teeth, since a pose has angles within a turn and no
 count of them: the solve keeps the teeth that are in mesh where it starts, and
 follows the angles from there, however far they go and whichever side is driven.
 
+### Mates
+
+```rust
+use rcad_gcs::rigid3d::{Face, Relation};
+
+let top = Face::Plane { origin: p, normal: up };
+let shaft = Face::Cylinder { origin: q, axis: along, radius: 5.0 };
+let lies = Constraint::mate(6, base, top, rod, shaft, Relation::Touch { gap: 0.0 });
+assembly.add_constraint(lies);
+```
+
+A mate names a face of either body and how the two lie to each other: `Touch` with
+a gap, which can be changed like any dimension, `Concentric`, or `Angle`. Which way
+round is said and not found: two planes face each other, a cylinder or a sphere is
+in front of a plane and outside of what is round, and a `flipped` mate is the other
+case of each.
+
 ### Patterns, mirrors and groups
 
 A copy is an entity of its own that stays the image of another. One per
@@ -489,11 +506,12 @@ tells which of each body's six coordinates can still move.
 - **3D geometric** (43): point / line / plane / sphere / cylinder /
   circle / arc / spline incidence, distance / length / angle / radius
   families, tangency, symmetry, midpoint.
-- **3D rigid pose** (14): Fixed (± orientation), Coincident, Distance,
+- **3D rigid pose** (15): Fixed (± orientation), Coincident, Distance,
   Angle, Parallel, Perpendicular, Concentric, PointOnPlane, Lock; Joint
   (revolute, prismatic, cylindrical, ball, planar, universal, screw), Drive, the
   value of a joint's coordinate, Limit, the range it stays in, and Gear and Rack
-  between two joints.
+  between two joints; Mate between two faces (planes, cylinders, spheres):
+  touching or a gap apart, concentric, at an angle.
 
 ## Using it from rcad
 

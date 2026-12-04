@@ -28,6 +28,7 @@ use glam::{DQuat, DVec3};
 
 use super::constraint::{ConstraintKind, ConstraintSystem};
 use super::joint::{Between, Coordinate, Couple, Engaged, FOLLOWED};
+use super::mate::Mated;
 use super::solver::{ConstraintSolver, ResidualJacobian};
 use crate::limits::Range;
 use crate::numerics::StepSpace;
@@ -95,7 +96,7 @@ pub(crate) struct RigidEquations<'a> {
 const MOST_BODIES: usize = 4;
 
 /// What a constraint says of its own bodies, those renumbered from `0` on.
-enum Relation {
+enum Rule {
     Own(ConstraintKind),
     /// A drive, with the frames of its joint.
     Drive(Box<(Between, Coordinate, f64)>),
@@ -103,6 +104,7 @@ enum Relation {
     Couple(Box<Couple>),
     /// A limit, with those of its joint.
     Limit(Box<(Between, Coordinate, Range)>),
+    Mate(Box<Mated>),
 }
 
 /// Where the angles of a gear are, at the last evaluation and at the first, and
@@ -112,11 +114,14 @@ struct Meshed {
     first: Option<(Engaged, Vec<[f64; STORED_PER_BODY]>)>,
 }
 
-impl Relation {
-    /// That of a constraint which names joints, when it has those; `local`
-    /// renumbers its bodies.
+impl Rule {
+    /// That of a mate, and of a constraint which names joints, when it has
+    /// those; `local` renumbers its bodies.
     fn of(system: &ConstraintSystem, index: usize, local: &dyn Fn(usize) -> usize) -> Option<Self> {
         let kind = &system.constraints[index].kind;
+        if let ConstraintKind::Mate { .. } = kind {
+            return Some(Rule::Mate(Box::new(kind.map_bodies(local).mated()?)));
+        }
         kind.joints().next()?;
         let mut of = system.coordinates_of(index)?;
         for (joint, _) in &mut of {
@@ -124,19 +129,19 @@ impl Relation {
         }
         Some(match (kind, of[..].first()) {
             (ConstraintKind::Drive { value, .. }, Some(&(joint, coordinate))) => {
-                Relation::Drive(Box::new((joint, coordinate, *value)))
+                Rule::Drive(Box::new((joint, coordinate, *value)))
             }
             (ConstraintKind::Limit { .. }, Some(&(joint, coordinate))) => {
-                Relation::Limit(Box::new((joint, coordinate, kind.range()?)))
+                Rule::Limit(Box::new((joint, coordinate, kind.range()?)))
             }
-            _ => Relation::Couple(Box::new(kind.couple(&of)?)),
+            _ => Rule::Couple(Box::new(kind.couple(&of)?)),
         })
     }
 }
 
 /// One constraint over its own bodies.
 struct Alone {
-    relation: Relation,
+    rule: Rule,
     /// The constraint's bodies in the full system, ascending.
     bodies: [usize; MOST_BODIES],
     /// How many bodies there are.
@@ -177,10 +182,10 @@ impl<'a> RigidEquations<'a> {
                 let count = count.max(1);
                 let local = |body: usize| bodies[..count].iter().position(|b| *b == body);
                 let local = |body: usize| local(body).unwrap_or(0);
-                let relation = Relation::of(system, index, &local)
-                    .unwrap_or_else(|| Relation::Own(constraint.kind.map_bodies(local)));
+                let rule = Rule::of(system, index, &local)
+                    .unwrap_or_else(|| Rule::Own(constraint.kind.map_bodies(local)));
                 Alone {
-                    relation,
+                    rule,
                     bodies,
                     count,
                 }
@@ -199,7 +204,7 @@ impl<'a> RigidEquations<'a> {
                 })
             })
             .collect();
-        let geared = |alone: &&Alone| matches!(alone.relation, Relation::Couple(_));
+        let geared = |alone: &&Alone| matches!(alone.rule, Rule::Couple(_));
         // (By the numbers of the quaternion that turn with them.)
         let columns = |body: usize| (3..6).map(move |d| (body * STORED_PER_BODY + d, FOLLOWED));
         let mut followed: Vec<(usize, f64)> = (alone.iter().filter(geared))
@@ -281,7 +286,7 @@ impl<'a> RigidEquations<'a> {
 
     /// Whether there is a gear or a rack among the constraints `group`.
     pub(crate) fn is_geared(&self, group: &[usize]) -> bool {
-        let geared = |&index: &usize| matches!(self.alone[index].relation, Relation::Couple(_));
+        let geared = |&index: &usize| matches!(self.alone[index].rule, Rule::Couple(_));
         group.iter().any(geared)
     }
 
@@ -357,19 +362,26 @@ impl<'a> RigidEquations<'a> {
                 (positions[k], rots[k]) = (position(params, body), rotation(params, body));
             }
             let (positions, rots) = (&positions[..count], &rots[..count]);
-            match &alone.relation {
-                Relation::Own(kind) => {
+            match &alone.rule {
+                Rule::Own(kind) => {
                     ConstraintSolver::evaluate(kind, positions, rots, &mut seen.rj);
                 }
-                Relation::Drive(drive) => {
+                Rule::Drive(drive) => {
                     let (between, coordinate, value) = **drive;
                     between.drive(coordinate, value, positions, rots, &mut seen.rj);
                 }
-                Relation::Limit(limit) => {
+                Rule::Limit(limit) => {
                     let (between, coordinate, range) = &**limit;
                     between.keep(*coordinate, range, positions, rots, &mut seen.rj);
                 }
-                Relation::Couple(couple) => {
+                Rule::Mate(mated) => {
+                    mated.hold(positions, rots, &mut seen.rj);
+                    // Between two faces of one body it is what it is.
+                    if count == 1 {
+                        seen.rj.j.iter_mut().for_each(|row| row.fill(0.0));
+                    }
+                }
+                Rule::Couple(couple) => {
                     let inputs = &seen.inputs[..count];
                     let Meshed { last, first } = &mut seen.meshed;
                     if let Some((engaged, _)) = first.as_ref().filter(|(_, at)| at == inputs) {
@@ -395,7 +407,7 @@ impl Equations for RigidEquations<'_> {
     /// A suppressed or removed constraint has no equation.
     fn equation_count(&self, index: usize) -> usize {
         if self.is_in(index) {
-            let limit = matches!(self.alone[index].relation, Relation::Limit(_));
+            let limit = matches!(self.alone[index].rule, Rule::Limit(_));
             usize::from(limit) + self.system.constraints[index].equation_count()
         } else {
             0
@@ -437,9 +449,10 @@ impl Equations for RigidEquations<'_> {
                 ..
             } => out.push(aligned(body1, dir1, body2, dir2)),
             // The rest hold on one connected set of poses: a fixed body, a
-            // coincidence, a distance, a point on a plane, a joint; and an
-            // angle between two directions in space has no sense to turn
-            // over, there being no third direction to measure it against.
+            // coincidence, a distance, a point on a plane, a joint; a mate of two
+            // cylinders side by side can be either way round; and an angle
+            // between two directions in space has no sense to turn over, there
+            // being no third direction to measure it against.
             _ => {}
         }
     }

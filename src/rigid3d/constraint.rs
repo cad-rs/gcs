@@ -5,6 +5,7 @@ use std::f64::consts::TAU;
 use glam::{DQuat, DVec3};
 
 use super::joint::{Between, Coordinate, Couple, Frame, Joint};
+use super::mate::{Face, Mated, Relation};
 use super::Point3;
 use crate::edit::ConstraintState;
 use crate::limits::Range;
@@ -47,6 +48,8 @@ pub enum ConstraintType {
     Rack,
     /// The range a coordinate of a joint stays in (none removed)
     Limit,
+    /// A relation between two faces (one to four DOF removed)
+    Mate,
 }
 
 /// What a constraint asks for, with exactly the data that takes.
@@ -209,6 +212,19 @@ pub enum ConstraintKind {
         min: f64,
         max: f64,
     },
+    /// A face of `body1` lies to a face of `body2` as `relation` says:
+    /// touching or a gap apart, about one axis or centre, at an angle.
+    /// [`Relation`] has what `flipped` is for each.
+    ///
+    /// The gap and the angle are the value of the mate.
+    Mate {
+        body1: ComponentId,
+        face1: Face,
+        body2: ComponentId,
+        face2: Face,
+        relation: Relation,
+        flipped: bool,
+    },
 }
 
 impl ConstraintKind {
@@ -229,6 +245,7 @@ impl ConstraintKind {
             ConstraintKind::Gear { .. } => ConstraintType::Gear,
             ConstraintKind::Rack { .. } => ConstraintType::Rack,
             ConstraintKind::Limit { .. } => ConstraintType::Limit,
+            ConstraintKind::Mate { .. } => ConstraintType::Mate,
         }
     }
 
@@ -246,7 +263,8 @@ impl ConstraintKind {
             | ConstraintKind::Concentric { body1, body2, .. }
             | ConstraintKind::PointOnPlane { body1, body2, .. }
             | ConstraintKind::Lock { body1, body2, .. }
-            | ConstraintKind::Joint { body1, body2, .. } => (Some(body1), Some(body2)),
+            | ConstraintKind::Joint { body1, body2, .. }
+            | ConstraintKind::Mate { body1, body2, .. } => (Some(body1), Some(body2)),
             ConstraintKind::Drive { .. }
             | ConstraintKind::Gear { .. }
             | ConstraintKind::Rack { .. }
@@ -338,7 +356,8 @@ impl ConstraintKind {
             | ConstraintKind::Concentric { body1, body2, .. }
             | ConstraintKind::PointOnPlane { body1, body2, .. }
             | ConstraintKind::Lock { body1, body2, .. }
-            | ConstraintKind::Joint { body1, body2, .. } => {
+            | ConstraintKind::Joint { body1, body2, .. }
+            | ConstraintKind::Mate { body1, body2, .. } => {
                 *body1 = f(*body1);
                 *body2 = f(*body2);
             }
@@ -372,17 +391,39 @@ impl ConstraintKind {
             | ConstraintKind::Gear { .. }
             | ConstraintKind::Rack { .. } => 1,
             ConstraintKind::Limit { .. } => 0,
+            ConstraintKind::Mate { .. } => self.mated().map_or(0, |mated| mated.equation_count()),
+        }
+    }
+
+    /// The equations of a mate, if its relation says anything of its faces.
+    pub(crate) fn mated(&self) -> Option<Mated> {
+        match *self {
+            ConstraintKind::Mate {
+                body1,
+                face1,
+                body2,
+                face2,
+                relation,
+                flipped,
+            } => Mated::new([body1, body2], [face1, face2], relation, flipped),
+            _ => None,
         }
     }
 
     /// The driving value of a dimensional constraint: the distance of a
-    /// `Distance`, the angle (radians) of an `Angle`, the value of a `Drive`.
-    /// `None` for the kinds without a single scalar value.
+    /// `Distance`, the angle (radians) of an `Angle`, the value of a `Drive`,
+    /// the gap or the angle of a `Mate`. `None` for the kinds without a single
+    /// scalar value.
     pub fn value(&self) -> Option<f64> {
         match *self {
             ConstraintKind::Distance { distance, .. } => Some(distance),
             ConstraintKind::Angle { angle, .. } => Some(angle),
             ConstraintKind::Drive { value, .. } => Some(value),
+            ConstraintKind::Mate { relation, .. } => match relation {
+                Relation::Touch { gap } => Some(gap),
+                Relation::Angle { angle } => Some(angle),
+                Relation::Concentric => None,
+            },
             _ => None,
         }
     }
@@ -395,6 +436,11 @@ impl ConstraintKind {
             ConstraintKind::Distance { distance, .. } => *distance = value,
             ConstraintKind::Angle { angle, .. } => *angle = value,
             ConstraintKind::Drive { value: own, .. } => *own = value,
+            ConstraintKind::Mate { relation, .. } => match relation {
+                Relation::Touch { gap } => *gap = value,
+                Relation::Angle { angle } => *angle = value,
+                Relation::Concentric => return false,
+            },
             _ => return false,
         }
         true
@@ -441,6 +487,7 @@ impl ConstraintKind {
                 let d2 = (rotations[body2] * dir2).normalize_or_zero();
                 Some(d1.dot(d2).clamp(-1.0, 1.0).acos())
             }
+            ConstraintKind::Mate { .. } => self.mated()?.measure(positions, rotations),
             _ => None,
         }
     }
@@ -497,6 +544,10 @@ impl ConstraintKind {
             ConstraintKind::Drive { value, .. } => value.is_finite(),
             ConstraintKind::Gear { phase, .. } => phase.is_finite(),
             ConstraintKind::Rack { travel, phase, .. } => travel.is_finite() && phase.is_finite(),
+            ConstraintKind::Mate { face1, face2, .. } => {
+                let value = self.value().unwrap_or(0.0);
+                face1.is_finite() && face2.is_finite() && value.is_finite()
+            }
             // Its ends need not be: see `ConstraintKind::range`.
             ConstraintKind::Limit { .. } => true,
         }
@@ -519,6 +570,10 @@ impl ConstraintKind {
             ConstraintKind::Lock { rotation: q, .. } => rotation(q),
             ConstraintKind::Joint { frame1, frame2, .. } => {
                 rotation(frame1.rotation) && rotation(frame2.rotation)
+            }
+            ConstraintKind::Mate { face1, face2, .. } => {
+                let directions = [face1, face2].map(|face| face.direction());
+                directions.into_iter().flatten().all(direction)
             }
             ConstraintKind::Coincident { .. }
             | ConstraintKind::Distance { .. }
@@ -825,6 +880,29 @@ impl Constraint {
         )
     }
 
+    /// Mate a face of the first component with one of the second. (For a
+    /// `flipped` mate: [`ConstraintKind::Mate`].)
+    pub fn mate(
+        id: usize,
+        comp1: ComponentId,
+        face1: Face,
+        comp2: ComponentId,
+        face2: Face,
+        relation: Relation,
+    ) -> Self {
+        Self::new(
+            id,
+            ConstraintKind::Mate {
+                body1: comp1,
+                face1,
+                body2: comp2,
+                face2,
+                relation,
+                flipped: false,
+            },
+        )
+    }
+
     /// The kind of the constraint, without its data.
     pub fn constraint_type(&self) -> ConstraintType {
         self.kind.constraint_type()
@@ -876,6 +954,9 @@ pub enum AssemblyError {
     NoTeeth { constraint: usize },
     /// A limit whose ends are the wrong way round, or no numbers.
     NoRange { constraint: usize },
+    /// A mate of two faces that its relation says nothing of: concentric with a
+    /// plane, at an angle to a sphere; or of one with a radius below nothing.
+    NoSuchMate { constraint: usize },
     /// A point, direction, distance, angle or rotation is NaN or infinite.
     NonFiniteValue { constraint: usize },
     /// A direction or a rotation of zero length.
@@ -914,6 +995,9 @@ impl std::fmt::Display for AssemblyError {
             }
             AssemblyError::NoRange { constraint } => {
                 write!(f, "constraint {constraint} is a limit without a range")
+            }
+            AssemblyError::NoSuchMate { constraint } => {
+                write!(f, "constraint {constraint} is no mate of two such faces")
             }
             AssemblyError::NonFiniteValue { constraint } => {
                 write!(f, "constraint {constraint} has a value that is not finite")
@@ -1234,6 +1318,10 @@ impl ConstraintSystem {
             }
             if matches!(c.kind, ConstraintKind::Limit { .. }) && c.kind.range().is_none() {
                 errors.push(AssemblyError::NoRange { constraint });
+            }
+            let finite = c.kind.has_finite_values();
+            if finite && matches!(c.kind, ConstraintKind::Mate { .. }) && c.kind.mated().is_none() {
+                errors.push(AssemblyError::NoSuchMate { constraint });
             }
             if !c.kind.has_finite_values() {
                 errors.push(AssemblyError::NonFiniteValue { constraint });

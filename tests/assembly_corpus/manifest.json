@@ -1824,8 +1824,48 @@
       "expect": "conflict",
       "family": "conflict",
       "id": "conflict-double-drive"
+    },
+    {
+      "expect": "solve",
+      "family": "mate",
+      "id": "mate-corner-0"
+    },
+    {
+      "expect": "solve",
+      "family": "mate",
+      "id": "mate-shaft-0"
+    },
+    {
+      "expect": "solve",
+      "family": "mate",
+      "id": "mate-corner-1"
+    },
+    {
+      "expect": "solve",
+      "family": "mate",
+      "id": "mate-shaft-1"
+    },
+    {
+      "expect": "solve",
+      "family": "mate",
+      "id": "mate-corner-2"
+    },
+    {
+      "expect": "solve",
+      "family": "mate",
+      "id": "mate-shaft-2"
+    },
+    {
+      "expect": "redundant",
+      "family": "redundant",
+      "id": "redundant-double-gap"
+    },
+    {
+      "expect": "conflict",
+      "family": "conflict",
+      "id": "conflict-double-gap"
     }
   ],
-  "count": 365,
+  "count": 373,
   "generator": "rcad-gcs assembly corpus v1 (fixed-seed, deterministic)"
 }

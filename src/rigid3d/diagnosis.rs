@@ -241,8 +241,8 @@ fn nudged(
     (positions, rots)
 }
 
-/// How the driven dimension `driven` (a `Distance`, an `Angle` or a `Drive`,
-/// not necessarily in the system) follows the driving ones at the given pose
+/// How the driven dimension `driven` (a `Distance`, an `Angle`, a `Drive`, or
+/// the gap or the angle of a `Mate`, not necessarily in the system) follows the driving ones at the given pose
 /// (see [`crate::sensitivity`] and [`crate::Sketch::sensitivities`]): for
 /// every active one of those that it depends on, its slot and `∂m/∂v`,
 /// ascending. `None` when it is not determined or has no value.
@@ -265,7 +265,11 @@ pub fn sensitivities(
     let mut rows: Vec<system::SparseRow> = vec![Vec::new()];
     RigidEquations::new(&with).jacobian(slot, &params, &mut rows);
     let slope = with.constraints[slot].kind.value_slope()?;
-    let slope_of = |j: usize, _: usize| system.constraints[j].kind.value_slope();
+    // (The first equation of a mate has its value.)
+    let slope_of = |j: usize, row: usize| {
+        let slope = system.constraints[j].kind.value_slope();
+        slope.filter(|_| row == 0)
+    };
     crate::sensitivity::sensitivities(&eqs, &params, &fixed, &NoGauge, &rows[0], slope, &slope_of)
 }
 

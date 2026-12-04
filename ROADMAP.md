@@ -218,7 +218,8 @@ change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
   out with the spline leaving its joint the other way, as `BranchFlip`.
 - **3D geometric (`space3d`):** torus and B-spline surface incidence, more
   plane/angle families, distance-to-surface.
-- **Rigid pose (`rigid3d`):** tangent and symmetric mates, cams. A ball joint has
+- **Rigid pose (`rigid3d`):** symmetric mates, cams, two cylinders that touch
+  crosswise, cones and tori as faces, a range for the gap of a mate. A ball joint has
   no coordinates, so a cone that it stays in cannot be said. A limit is on where a
   solve comes out, not on the way there.
 - **Offsets (2D), beyond what there is:** the loops an offset has where its curve

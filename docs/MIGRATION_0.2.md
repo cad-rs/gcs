@@ -447,6 +447,35 @@ let angle = system.joint_coordinate(hinge, Coordinate::Angle, &positions, &rotat
   - 只看结果在不在范围里，不看中途：一步跨过禁区、落到范围另一头，是允许的。要挡住就把步子分小。
 - `ConstraintKind::bodies()` 现在是迭代器，`component1()` 返回 `Option`：`Drive`、`Gear`、`Rack`、`Limit` 自己不带零件。要它涉及的零件用 `system.bodies_of(槽位)`。
 
+### 3.28 面配合
+
+```rust
+use rcad_gcs::rigid3d::{Constraint, ConstraintKind, Face, Relation};
+
+let top = Face::Plane { origin, normal };                     // 法向朝材料外
+let shaft = Face::Cylinder { origin, axis, radius };          // 轴和孔都用它；半径 0 就是直线
+let ball = Face::Sphere { center, radius };                   // 半径 0 就是点
+let c = system.add_constraint(Constraint::mate(id, a, top, b, shaft, Relation::Touch { gap: 0.0 }));
+system.set_constraint_value(c, 0.2);                          // 改间隙
+```
+
+宿主选中两个面，直接填进去。都在零件自己的坐标系里。
+
+| 关系 | 默认 | `flipped: true` |
+|---|---|---|
+| `Touch { gap }`，面对面 | 法向相反（贴合），间隙沿第一个面的法向量 | 法向同向（平齐），同样从第一个面量 |
+| `Touch`，圆柱或球对平面 | 在法向一侧，圆柱轴线平行于平面 | 在背面 |
+| `Touch`，圆柱对圆柱、球对圆柱、球对球 | 外切；两个圆柱轴线平行，哪头朝哪都行 | 内切：小的在大的里面，间隙是到孔壁的 |
+| `Concentric` | 圆柱同轴同向；球心在轴线上；两球同心 | 圆柱轴反向 |
+| `Angle { angle }` | 法向或轴线之间的角，0 到 π | 第二个取反向 |
+
+- 间隙和角度是尺寸：`constraint_value`、`set_constraint_value`、`measure` 都能用，间隙可以是负的（互相切入）。
+- 角度是无向的。绕已知边转的夹角用转动关节加驱动，能分正负、能转整圈。
+- 圆心正好落在轴线上、两心重合，用 `Concentric`，不要用算出来距离为 0 的 `Touch`。
+- 两个圆柱交叉相切（轴线不平行）没有做。
+- 平面没有同轴，球没有角度：`validate()` 报 `NoSuchMate`。
+- 以前用 `Parallel`、`Perpendicular`、`PointOnPlane` 拼的写法仍然能用，但不分正反，建议换掉。
+
 ## 4. 这一版没有动的
 
 以下已知问题仍在，迁移时不要指望它们已经解决（都在 [CATCHUP_PLAN.md](CATCHUP_PLAN.md) 里排了阶段）：

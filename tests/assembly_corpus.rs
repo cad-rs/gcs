@@ -15,7 +15,7 @@
 use glam::{DQuat, DVec3};
 use rcad_gcs::rigid3d::{
     diagnose_assembly, Constraint, ConstraintKind, ConstraintSolver, ConstraintSystem, Coordinate,
-    Frame, Joint, PoseSolveOptions,
+    Face, Frame, Joint, PoseSolveOptions, Relation,
 };
 use rcad_gcs::{EntityStatus, Motion3};
 use serde_json::json;
@@ -777,12 +777,110 @@ fn push_joint_families(cases: &mut Vec<Case>) {
     }
 }
 
+/// Faces of a body on faces of the ground, turned anyhow.
+fn push_mate_families(cases: &mut Vec<Case>) {
+    let plane = |origin: DVec3, normal: DVec3| Face::Plane { origin, normal };
+    let turn = |i: usize| DQuat::from_euler(glam::EulerRot::XYZ, 0.3 + i as f64, 0.5, -0.2);
+    for i in 0..3usize {
+        // A block on three walls: on the first by a face, against the second
+        // by a bar on it and against the third by a ball, a little way off each.
+        cases.push(Case {
+            id: format!("mate-corner-{i}"),
+            family: "mate",
+            expect: Expect::Solve,
+            build: Box::new(move || {
+                let mut s = new_ground();
+                let body = s.add_component();
+                let corner = DVec3::new(1.0, -0.5, 0.5 * i as f64);
+                let sides = [
+                    plane(DVec3::X * -0.4, -DVec3::X),
+                    Face::Cylinder {
+                        origin: DVec3::Y * -0.4,
+                        axis: DVec3::Z,
+                        radius: 0.2,
+                    },
+                    Face::Sphere {
+                        center: DVec3::Z * -0.4,
+                        radius: 0.1,
+                    },
+                ];
+                for (k, side) in sides.into_iter().enumerate() {
+                    let wall = plane(corner, turn(i) * DVec3::AXES[k]);
+                    let gap = 0.1 * k as f64;
+                    let touch = Relation::Touch { gap };
+                    s.add_constraint(Constraint::mate(1 + k, 0, wall, body, side, touch));
+                }
+                s
+            }),
+        });
+        // A shaft in a bore up to its collar, with a flat on it at an angle.
+        cases.push(Case {
+            id: format!("mate-shaft-{i}"),
+            family: "mate",
+            expect: Expect::Solve,
+            build: Box::new(move || {
+                let mut s = new_ground();
+                let body = s.add_component();
+                let (origin, axis) = (DVec3::new(0.4, 0.8, -0.3), turn(i) * DVec3::Z);
+                let bar = |origin, axis| Face::Cylinder {
+                    origin,
+                    axis,
+                    radius: 0.5,
+                };
+                let bore = bar(origin, axis);
+                let shaft = bar(DVec3::ZERO, DVec3::X);
+                let coaxial = Constraint::mate(1, 0, bore, body, shaft, Relation::Concentric);
+                s.add_constraint(coaxial);
+                let collar = plane(DVec3::X * 1.5, -DVec3::X);
+                let touch = Relation::Touch { gap: 0.2 };
+                s.add_constraint(Constraint::mate(
+                    2,
+                    0,
+                    plane(origin, axis),
+                    body,
+                    collar,
+                    touch,
+                ));
+                let side = plane(origin, turn(i) * DVec3::X);
+                let flat = plane(DVec3::Y * 0.4, DVec3::Y);
+                let angle = Relation::Angle { angle: 0.8 };
+                s.add_constraint(Constraint::mate(3, 0, side, body, flat, angle));
+                s
+            }),
+        });
+    }
+    // A ball on two walls that is asked to be at one distance from the first,
+    // and at that or another.
+    for (name, expect, off) in [
+        ("redundant", Expect::Redundant, 0.0),
+        ("conflict", Expect::Conflict, 0.5),
+    ] {
+        cases.push(Case {
+            id: format!("{name}-double-gap"),
+            family: name,
+            expect,
+            build: Box::new(move || {
+                let mut s = new_ground();
+                let body = s.add_component();
+                for (id, gap) in [(1, 0.3), (2, 0.3 + off)] {
+                    let face = plane(DVec3::ZERO, -DVec3::Z);
+                    let touch = Relation::Touch { gap };
+                    let wall = plane(DVec3::ZERO, DVec3::Z);
+                    s.add_constraint(Constraint::mate(id, 0, wall, body, face, touch));
+                }
+                s
+            }),
+        });
+    }
+}
+
 // ── the full corpus ─────────────────────────────────────────────────────────
 
 fn generate_all() -> Vec<Case> {
     let mut cases = generate();
     push_fault_families(&mut cases);
     push_joint_families(&mut cases);
+    push_mate_families(&mut cases);
     cases
 }
 
@@ -1082,8 +1180,9 @@ fn expected_body_status(case: &Case, system: &ConstraintSystem) -> Vec<Option<En
     match (case.family, case.expect) {
         // The ground is fixed with its orientation; every other body is
         // pinned (pair, star), or held by exactly its six freedoms (chain).
-        // So is one with a value for every coordinate of its joint.
-        ("pair" | "chain" | "star" | "joint", Expect::Solve) => all(WellDefined),
+        // So is one with a value for every coordinate of its joint, and one
+        // that its mates leave nowhere to go.
+        ("pair" | "chain" | "star" | "joint" | "mate", Expect::Solve) => all(WellDefined),
         // The shaft keeps its spin about the axis.
         ("shaft", Expect::Under) => {
             let mut v = all(UnderDefined);
@@ -1294,6 +1393,13 @@ fn expected_body_motions(
             };
             v[b] = (Moves::free(3, 3, Through::Point(pos[b])), own);
         }
+    } else if id == "redundant-double-gap" {
+        // A face over a face.
+        let over = Moves {
+            across: Some(DVec3::Z),
+            ..Moves::free(2, 1, Through::Anywhere).axes(&[DVec3::Z])
+        };
+        v[1] = (over.clone(), over);
     } else if id.starts_with("redundant-angle90-") {
         // Body 0 is held in position only, body 1 free; the angle between
         // body 0's x and body 1's y is demanded twice.
@@ -1385,6 +1491,8 @@ fn expected_conflict(id: &str) -> Vec<usize> {
     } else if id == "conflict-double-drive" {
         // The two, and the joint they are of: without that they say nothing.
         vec![3, 2, 1]
+    } else if id == "conflict-double-gap" {
+        vec![2, 1]
     } else if id == "conflict-geared-drives" {
         // Both drives, the gear between them and the joints they are of.
         vec![5, 4, 3, 2, 1]
@@ -1487,6 +1595,24 @@ fn what_if_candidates(system: &ConstraintSystem, pos: &[DVec3], rot: &[DQuat]) -
             let off = Frame::new(there.origin + DVec3::X * 0.2, there.rotation);
             out.push(Constraint::joint(id, b, here, c, there, Joint::Revolute));
             out.push(Constraint::joint(id, b, here, c, off, Joint::Prismatic));
+            // Faces that are 0.2 apart, as far or not.
+            let up = rot[b].inverse() * DVec3::Z;
+            let wall = Face::Plane {
+                origin: local(b, w),
+                normal: up,
+            };
+            let ball = Face::Sphere {
+                center: local(c, w + DVec3::new(0.3, 0.1, 0.7)),
+                radius: 0.5,
+            };
+            let other = Face::Plane {
+                origin: local(c, w + DVec3::new(0.3, 0.1, 0.2)),
+                normal: -(rot[c].inverse() * DVec3::Z),
+            };
+            for (face, gap) in [(ball, 0.2), (ball, 0.0), (other, 0.2), (other, 0.5)] {
+                let touch = Relation::Touch { gap };
+                out.push(Constraint::mate(id, b, wall, c, face, touch));
+            }
         }
     }
     for (joint, c) in system.constraints.iter().enumerate() {
@@ -1584,6 +1710,10 @@ fn sensitivities_are_given_exactly_for_determined_dimensions() {
                 continue;
             };
             if (c.kind.value().unwrap() - m).abs() > 1e-12 {
+                continue;
+            }
+            // (A mate of two planes says more than the gap that it measures.)
+            if c.equation_count() != 1 {
                 continue;
             }
             let s = rcad_gcs::rigid3d::assembly_sensitivities(&system, &pos, &rot, &c);

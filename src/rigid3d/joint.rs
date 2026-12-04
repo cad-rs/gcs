@@ -163,15 +163,15 @@ pub(crate) struct Between {
 /// A number, and what it changes by with the translation and the rotation of
 /// the two bodies.
 #[derive(Clone, Copy)]
-struct Moving {
-    value: f64,
+pub(crate) struct Moving {
+    pub(crate) value: f64,
     by: [(DVec3, [f64; 3]); 2],
 }
 
 impl Moving {
     /// The derivative of something that is so much of `a` and so much of `b`,
     /// which comes to `value`.
-    fn of(value: f64, a: (f64, Moving), b: (f64, Moving)) -> Self {
+    pub(crate) fn of(value: f64, a: (f64, Moving), b: (f64, Moving)) -> Self {
         let sum = |k: usize| {
             let ((p, a), (q, b)) = (a, b);
             let turn = std::array::from_fn(|j| p * a.by[k].1[j] + q * b.by[k].1[j]);
@@ -181,6 +181,18 @@ impl Moving {
             value,
             by: [sum(0), sum(1)],
         }
+    }
+
+    /// The length of a vector across two axes. Of one that is nothing it is
+    /// that along the first.
+    pub(crate) fn size(x: Moving, y: Moving) -> Self {
+        let size = x.value.hypot(y.value);
+        let (p, q) = if size > 0.0 {
+            (x.value / size, y.value / size)
+        } else {
+            (1.0, 0.0)
+        };
+        Self::of(size, (p, x), (q, y))
     }
 
     /// The angle whose tangent is `s` over `c`.
@@ -194,7 +206,7 @@ impl Moving {
 }
 
 /// The two frames of a joint, in the world.
-struct Placed {
+pub(crate) struct Placed {
     rots: [DQuat; 2],
     /// From the origin of each body to that of its frame.
     arms: [DVec3; 2],
@@ -209,7 +221,7 @@ struct Placed {
 impl Placed {
     /// The component of axis `k` of the second frame along axis `i` of the
     /// first.
-    fn dot(&self, i: usize, k: usize) -> Moving {
+    pub(crate) fn dot(&self, i: usize, k: usize) -> Moving {
         let (u, v) = (self.axes[0][i], self.axes[1][k]);
         let (value, by1, by2) = across(u, self.rots[0], v, self.rots[1]);
         Moving {
@@ -219,7 +231,7 @@ impl Placed {
     }
 
     /// How far the second origin is from the first along axis `i` of that.
-    fn offset(&self, i: usize) -> Moving {
+    pub(crate) fn offset(&self, i: usize) -> Moving {
         let u = self.axes[0][i];
         // The first body turns the axis and moves the origin.
         let (turn, arm) = (turns(self.rots[0], u), turns(self.rots[0], self.arms[0]));
@@ -234,7 +246,7 @@ impl Placed {
     /// The rotation that takes the one Z axis to the other, as its components
     /// along two directions across the first: `θ / sin θ` times those of the
     /// second axis.
-    fn aligned(&self) -> [Moving; 2] {
+    pub(crate) fn aligned(&self) -> [Moving; 2] {
         let (x, y, c) = (self.dot(0, 2), self.dot(1, 2), self.dot(2, 2));
         let s = x.value.hypot(y.value);
         if s < OPPOSITE && c.value < 0.0 {
@@ -250,6 +262,12 @@ impl Placed {
             (angle / s, -(s - angle * c.value) / (s * s * s))
         };
         [x, y].map(|of| Moving::of(by * of.value, (by, of), (slope * of.value, c)))
+    }
+
+    /// The angle between the two Z axes, up to a half turn.
+    pub(crate) fn angle_between(&self) -> Moving {
+        let [x, y] = self.aligned();
+        Moving::size(x, y)
     }
 
     fn coordinate(&self, coordinate: Coordinate) -> Moving {
@@ -342,7 +360,7 @@ impl Couple {
 }
 
 impl Between {
-    fn placed(&self, positions: &[DVec3], rots: &[DQuat]) -> Placed {
+    pub(crate) fn placed(&self, positions: &[DVec3], rots: &[DQuat]) -> Placed {
         let each = |k: usize| {
             let (body, frame) = (self.bodies[k], &self.frames[k]);
             let turned = rots[body] * frame.rotation.normalize();
@@ -477,7 +495,7 @@ impl Between {
         }
     }
 
-    fn push(&self, row: usize, moving: Moving, out: &mut ResidualJacobian) {
+    pub(crate) fn push(&self, row: usize, moving: Moving, out: &mut ResidualJacobian) {
         out.r[row] = moving.value;
         self.add(row, moving, 1.0, out);
     }
@@ -491,7 +509,7 @@ impl Between {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::super::solver::apply_parameter_delta;
     use super::*;
     use crate::numerics::uniform;
@@ -524,7 +542,7 @@ mod tests {
         (between, positions, rots)
     }
 
-    fn check(
+    pub(crate) fn check(
         what: &str,
         rows: impl Fn(&[DVec3], &[DQuat], &mut ResidualJacobian),
         positions: &[DVec3],
