@@ -103,7 +103,7 @@ struct Case {
     id: String,
     family: &'static str,
     expect: Expect,
-    build: Box<dyn Fn() -> Sketch>,
+    build: Build,
 }
 
 impl Case {
@@ -117,6 +117,21 @@ impl Case {
 }
 
 // ── shared builders ─────────────────────────────────────────────────────────
+
+type Build = Box<dyn Fn() -> Sketch>;
+
+/// Adds a case to `cases`: its id, its family, what is expected of it and how
+/// it is drawn.
+fn pusher(cases: &mut Vec<Case>) -> impl FnMut(String, &'static str, Expect, Build) + '_ {
+    |id, family, expect, build| {
+        cases.push(Case {
+            id,
+            family,
+            expect,
+            build,
+        })
+    }
+}
 
 /// One fully-constrained rectangle (18 params / 18 equations): fixed
 /// corner point, chained coincidences, H/V pair, two driven lengths.
@@ -782,14 +797,7 @@ fn drawn_end(at: glam::DVec2, angle: f64, len: f64, j: f64) -> glam::DVec2 {
 fn push_contact_families(cases: &mut Vec<Case>) {
     use glam::DVec2;
     use std::f64::consts::{FRAC_PI_2, PI};
-    let mut push = |id: String, family, expect, build: Box<dyn Fn() -> Sketch>| {
-        cases.push(Case {
-            id,
-            family,
-            expect,
-            build,
-        })
-    };
+    let mut push = pusher(cases);
 
     // joint: the rounded corner of a profile. Nothing but the ends of the
     // line and the arc is needed to make it smooth.
@@ -1047,14 +1055,7 @@ fn tilt(e: usize, height: f64) -> Constraint {
 
 fn push_ellipse_families(cases: &mut Vec<Case>) {
     use glam::DVec2;
-    let mut push = |id: String, family, expect, build: Box<dyn Fn() -> Sketch>| {
-        cases.push(Case {
-            id,
-            family,
-            expect,
-            build,
-        })
-    };
+    let mut push = pusher(cases);
 
     // sized: the centre held, both radii and the tilt given. The minor
     // radius is the smaller, the same and the larger.
@@ -1288,14 +1289,7 @@ fn arc_length(arc: usize, length: f64) -> Constraint {
 fn push_length_families(cases: &mut Vec<Case>) {
     use glam::DVec2;
     use std::f64::consts::{FRAC_PI_2, PI};
-    let mut push = |id: String, family, expect, build: Box<dyn Fn() -> Sketch>| {
-        cases.push(Case {
-            id,
-            family,
-            expect,
-            build,
-        })
-    };
+    let mut push = pusher(cases);
 
     // span: an arc over two held points, as long as given.
     for degrees in [60.0, 150.0, 240.0] {
@@ -1430,14 +1424,7 @@ fn push_length_families(cases: &mut Vec<Case>) {
 
 fn push_vocabulary_families(cases: &mut Vec<Case>) {
     use glam::DVec2;
-    let mut push = |id: String, family, expect, build: Box<dyn Fn() -> Sketch>| {
-        cases.push(Case {
-            id,
-            family,
-            expect,
-            build,
-        })
-    };
+    let mut push = pusher(cases);
     /// A held line from (1, 1), ten long, and the unit vectors along it and to
     /// its left.
     fn base(sk: &mut Sketch) -> (usize, DVec2, DVec2) {
@@ -1765,14 +1752,7 @@ fn on_arch(t: f64) -> (glam::DVec2, glam::DVec2) {
 
 fn push_spline_families(cases: &mut Vec<Case>) {
     use glam::DVec2;
-    let mut push = |id: String, family, expect, build: Box<dyn Fn() -> Sketch>| {
-        cases.push(Case {
-            id,
-            family,
-            expect,
-            build,
-        })
-    };
+    let mut push = pusher(cases);
     let control = |spline, index| PointRef::Control { spline, index };
 
     // through: given points at given parameters, as many as it has control
@@ -1954,14 +1934,8 @@ fn push_spline_families(cases: &mut Vec<Case>) {
 // ── limits that are kept ────────────────────────────────────────────────────
 
 fn push_limit_families(cases: &mut Vec<Case>) {
-    let mut push = |id: String, build: Box<dyn Fn() -> Sketch>| {
-        cases.push(Case {
-            id,
-            family: "limit",
-            expect: Expect::Solve,
-            build,
-        })
-    };
+    let mut push = pusher(cases);
+    let mut push = |id, build| push(id, "limit", Expect::Solve, build);
     for k in 0..2usize {
         // The triangle of three distances, the third corner kept on the left
         // of the base and so far from its middle.
