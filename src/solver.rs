@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 
 use glam::DVec2;
 
-use crate::constraint::Constraint;
+use crate::constraint::{pair, Constraint};
 use crate::curve;
 use crate::edit::ConstraintState;
 use crate::entity::{Entity, EntityId, EntityKind, PointRef};
@@ -36,6 +36,7 @@ enum Role {
 }
 
 /// The 2D constraint list as the pipeline's [`Equations`].
+#[derive(Clone)]
 pub(crate) struct SketchEquations<'a> {
     entities: &'a [Entity],
     constraints: &'a [Constraint],
@@ -60,43 +61,37 @@ pub(crate) struct SketchEquations<'a> {
 impl<'a> SketchEquations<'a> {
     /// Every constraint in the list is enforced.
     pub(crate) fn new(entities: &'a [Entity], constraints: &'a [Constraint]) -> Self {
-        Self::with_states(entities, constraints, &[])
+        Self::with_states(entities, constraints, &[], &[])
     }
 
     /// Only the constraints whose slot is [`ConstraintState::Active`] are
     /// enforced. A suppressed or removed one contributes no equation and
-    /// keeps its index.
+    /// keeps its index. A dimension that has a range in `ranges` is a limit
+    /// rather than an equation.
     pub(crate) fn with_states(
         entities: &'a [Entity],
         constraints: &'a [Constraint],
         states: &'a [ConstraintState],
+        ranges: &'a [Option<Range>],
     ) -> Self {
-        let role = |(index, c): (usize, &Constraint)| match (states.get(index), c) {
-            (Some(ConstraintState::Suppressed | ConstraintState::Removed), _) => Role::Off,
-            (_, Constraint::BetweenEnds(_)) => Role::Limit,
-            _ => Role::Equation,
+        let role = |(index, c): (usize, &Constraint)| {
+            let is_limit = matches!(c, Constraint::BetweenEnds(_))
+                || matches!(ranges.get(index), Some(Some(_)));
+            match states.get(index) {
+                Some(ConstraintState::Suppressed | ConstraintState::Removed) => Role::Off,
+                _ if is_limit => Role::Limit,
+                _ => Role::Equation,
+            }
         };
         Self {
             entities,
             constraints,
             roles: constraints.iter().enumerate().map(role).collect(),
-            ranges: &[],
+            ranges,
             limited: false,
             contacts: OnceLock::new(),
             strides: OnceLock::new(),
         }
-    }
-
-    /// The same with the dimensions that have a range in `ranges` limits
-    /// rather than equations.
-    pub(crate) fn within(mut self, ranges: &'a [Option<Range>]) -> Self {
-        self.ranges = ranges;
-        for (role, range) in self.roles.iter_mut().zip(ranges) {
-            if *role == Role::Equation && range.is_some() {
-                *role = Role::Limit;
-            }
-        }
-        self
     }
 
     /// The same with the limits in.
@@ -107,11 +102,6 @@ impl<'a> SketchEquations<'a> {
 
     fn range(&self, index: usize) -> Option<&Range> {
         self.ranges.get(index)?.as_ref()
-    }
-
-    /// Whether constraint `index` is a limit, in force or not.
-    pub(crate) fn is_limit(&self, index: usize) -> bool {
-        self.range(index).is_some() || matches!(self.constraints[index], Constraint::BetweenEnds(_))
     }
 
     /// The limits, kept or not, that are to be.
@@ -238,13 +228,13 @@ impl<'a> SketchEquations<'a> {
 /// The tangency of `line` to `circle` at a point `at` of it, its end
 /// (`at_end`) or its start, as an equation that is regular at its root:
 /// `ρ·θ`, where `ρ` is the distance from the centre to `at` and `θ` the
-/// angle from the tangent the circle has there to the line, in (−π, π]. "The tangent" is the one of the
-/// tangency's sign: the direction that puts the centre on the line's
-/// right, at a distance `+ρ` (the side the distance equation of
-/// [`Constraint::Tangent`] asks for: its residual is
-/// `(C − P) × d / |d| − r`), so the reversed line is not a root. The
-/// radius does not enter: the constraint that put `at` on the circle holds
-/// it to the radius.
+/// angle from the tangent the circle has there to the line, in (−π, π]. "The
+/// tangent" is the one of the tangency's sign: the direction that puts the
+/// centre on the line's right, at a distance `+ρ` (the side the distance
+/// equation of [`Constraint::Tangent`] asks for: its residual is
+/// `(C − P) × d / |d| − r`), so the reversed line is not a root. The radius
+/// does not enter: the constraint that put `at` on the circle holds it to
+/// the radius.
 ///
 /// Turning the line about `at` changes the residual by `ρ` per radian,
 /// where the distance equation changed by nothing at first order.
@@ -255,10 +245,9 @@ fn tangent_at(
     circle: &Entity,
     at_end: bool,
 ) -> (f64, [(usize, f64); 6]) {
-    let point = |e: &Entity, k: usize| DVec2::new(params[e.param(k)], params[e.param(k + 1)]);
-    let (start, end) = (point(line, 0), point(line, 2));
+    let (start, end) = (pair(params, line, 0), pair(params, line, 2));
     let d = end - start;
-    let w = point(circle, 0) - if at_end { end } else { start };
+    let w = pair(params, circle, 0) - if at_end { end } else { start };
     let rho = w.length().max(SOLVER_NORM_TOL);
     let d_sq = d.length_squared().max(SOLVER_NORM_TOL * SOLVER_NORM_TOL);
     // The tangent of the tangency's sign: w turned a quarter turn
@@ -322,32 +311,18 @@ impl Equations for SketchEquations<'_> {
         // geometry, so it reads the same at any scale; a degenerate piece
         // (a line of no length, a circle of no radius) gives zero, which
         // is "no side" and holds nothing.
-        let direction = |line: EntityId| {
-            let e = &self.entities[line];
-            let d = DVec2::new(
-                params[e.param(2)] - params[e.param(0)],
-                params[e.param(3)] - params[e.param(1)],
-            );
-            d.normalize_or_zero()
-        };
+        let pair = |id: EntityId, k: usize| pair(params, &self.entities[id], k);
+        let direction = |line: EntityId| (pair(line, 2) - pair(line, 0)).normalize_or_zero();
         let tangent = |point: PointRef| {
             curve::jet_at(point, params, self.entities)
                 .d1
                 .normalize_or_zero()
         };
-        let start_of = |line: EntityId| {
-            let e = &self.entities[line];
-            DVec2::new(params[e.param(0)], params[e.param(1)])
-        };
-        let at = |point: PointRef| {
-            let (x, y) = point.point_coords(params, self.entities);
-            DVec2::new(x, y)
-        };
+        let at = |point: PointRef| DVec2::from(point.point_coords(params, self.entities));
         let radius = |circle: EntityId| params[self.entities[circle].param(2)];
-        let centre = |circle: EntityId| {
-            let e = &self.entities[circle];
-            DVec2::new(params[e.param(0)], params[e.param(1)])
-        };
+        // The cosine of how far the angle from `a` to `b` is from `angle`.
+        let along =
+            |angle: f64, a: DVec2, b: DVec2| angle.cos() * a.dot(b) + angle.sin() * a.perp_dot(b);
         let over = |value: f64, scale: f64| {
             if scale > 0.0 {
                 value / scale
@@ -361,7 +336,7 @@ impl Equations for SketchEquations<'_> {
             // distance from its centre to the line over its radius, which
             // a satisfied tangency makes ±1.
             Constraint::Tangent { circle, line } => out.push(over(
-                direction(line).perp_dot(centre(circle) - start_of(line)),
+                direction(line).perp_dot(pair(circle, 0) - pair(line, 0)),
                 radius(circle),
             )),
             // An internal tangency has the smaller circle inside the
@@ -397,8 +372,7 @@ impl Equations for SketchEquations<'_> {
             // between ten angles came out reversed with nothing said, and
             // 6 that crossed a half turn stalled.
             Constraint::Angle { l1, l2, angle_rad } => {
-                let (a, b) = (direction(l1), direction(l2));
-                out.push(angle_rad.cos() * a.dot(b) + angle_rad.sin() * a.perp_dot(b));
+                out.push(along(angle_rad, direction(l1), direction(l2)));
             }
             Constraint::LineAngle { line, angle_rad } => {
                 out.push(DVec2::from_angle(angle_rad).dot(direction(line)));
@@ -415,17 +389,10 @@ impl Equations for SketchEquations<'_> {
             }
             Constraint::Perpendicular(a, b) => out.push(direction(a).perp_dot(direction(b))),
             // The same three between the tangents of two curves at a point.
-            Constraint::TangentAt { a, b } => {
-                let (a, b) = (tangent(a), tangent(b));
-                out.push(a.dot(b));
-            }
-            Constraint::NormalAt { a, b } => {
-                let (a, b) = (tangent(a), tangent(b));
-                out.push(a.perp_dot(b));
-            }
+            Constraint::TangentAt { a, b } => out.push(tangent(a).dot(tangent(b))),
+            Constraint::NormalAt { a, b } => out.push(tangent(a).perp_dot(tangent(b))),
             Constraint::AngleAt { a, b, angle_rad } => {
-                let (a, b) = (tangent(a), tangent(b));
-                out.push(angle_rad.cos() * a.dot(b) + angle_rad.sin() * a.perp_dot(b));
+                out.push(along(angle_rad, tangent(a), tangent(b)));
             }
             // Which way round the line runs: a horizontal line is
             // horizontal pointing either way, and a rectangle held by
@@ -437,7 +404,7 @@ impl Equations for SketchEquations<'_> {
             Constraint::Symmetric { p1, p2, line } => {
                 let (p1, p2) = (at(p1), at(p2));
                 out.push(over(
-                    direction(line).perp_dot(p1 - start_of(line)),
+                    direction(line).perp_dot(p1 - pair(line, 0)),
                     0.5 * (p1 - p2).length(),
                 ));
             }
@@ -558,22 +525,13 @@ pub(crate) fn solve_within(
     only: Option<&[usize]>,
     options: &CoreOptions,
 ) -> SolveResult {
-    let start = (eqs.limits().next().is_some()).then(|| params.to_vec());
+    if eqs.limits().next().is_none() {
+        return system::solve_planned(eqs, params, fixed, plans, only, options);
+    }
+    let start = params.to_vec();
     let mut result = system::solve_planned(eqs, params, fixed, plans, only, options);
-    let Some(start) = start else {
-        return result;
-    };
-    let limited = SketchEquations {
-        roles: eqs.roles.clone(),
-        ..SketchEquations::new(eqs.entities, eqs.constraints)
-    };
-    let limited = limited.within(eqs.ranges).with_limits();
-    let solved = only.map(|only| {
-        let group: Vec<usize> = (only.iter())
-            .flat_map(|&ordinal| plans.components()[ordinal].iter().copied())
-            .collect();
-        system::touched_params(eqs, &group, params)
-    });
+    let limited = eqs.clone().with_limits();
+    let solved = only.map(|only| system::touched_params(eqs, &plans.merged(only), params));
     let counts = |limit: usize| {
         solved.as_ref().is_none_or(|solved| {
             let on = system::touched_params(&limited, &[limit], params);
@@ -591,15 +549,15 @@ pub(crate) fn solve_within(
         if !group.iter().any(|c| passed.contains(c)) {
             continue;
         }
-        let on = system::touched_params(&limited, group, params);
-        let back_to_start = |params: &mut [f64]| on.iter().for_each(|&p| params[p] = start[p]);
         let solve = |params: &mut [f64]| {
             system::solve_planned(&limited, params, fixed, &plans, Some(&[ordinal]), options)
         };
         let mut one = solve(params);
         result.iterations += one.iterations;
         if !one.converged {
-            back_to_start(params);
+            for p in system::touched_params(&limited, group, params) {
+                params[p] = start[p];
+            }
             one = solve(params);
             result.iterations += one.iterations;
         }

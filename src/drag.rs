@@ -308,7 +308,7 @@ impl Session {
         weight_of: &dyn Fn(usize) -> f64,
     ) -> Self {
         let components = components_of(eqs, params, plans, &pulled);
-        let group = merged(plans, &components);
+        let group = plans.merged(&components);
         let signature = branch::signature(eqs, &group, params);
         let touched = system::touched_params(eqs, &group, params);
         let mut symbolic = None;
@@ -334,8 +334,7 @@ impl Session {
 
     /// How far the handle furthest from its cursor is.
     pub(crate) fn distance_to(&self, cursors: &[f64], params: &[f64]) -> f64 {
-        let pulled = self.pulled.iter().zip(cursors);
-        distance(&pulled.map(|(&p, at)| at - params[p]).collect::<Vec<_>>())
+        distance(&errors(&self.pulled, cursors, params))
     }
 
     /// Take the components afresh if the structure has changed under the
@@ -352,7 +351,7 @@ impl Session {
         if self.revision != revision {
             self.components = components_of(eqs, params, plans, &self.pulled);
             self.revision = revision;
-            self.signature = branch::signature(eqs, &merged(plans, &self.components), params);
+            self.signature = branch::signature(eqs, &plans.merged(&self.components), params);
             self.kept = None;
         }
     }
@@ -393,15 +392,6 @@ impl Kept {
     }
 }
 
-/// The constraints of the components `ordinals`, in one list.
-fn merged(plans: &Plans, ordinals: &[usize]) -> Vec<usize> {
-    let mut group: Vec<usize> = Vec::new();
-    for &ordinal in ordinals {
-        group.extend(plans.components()[ordinal].iter().copied());
-    }
-    group
-}
-
 /// The components of `plans` that any of `pulled` belongs to, as ordinals,
 /// ascending.
 fn components_of<E: Equations + ?Sized>(
@@ -420,6 +410,12 @@ fn components_of<E: Equations + ?Sized>(
         })
         .map(|(ordinal, _)| ordinal)
         .collect()
+}
+
+/// How far each of the parameters `pulled` is from its cursor.
+fn errors(pulled: &[usize], cursors: &[f64], params: &[f64]) -> Vec<f64> {
+    let pairs = pulled.iter().zip(cursors);
+    pairs.map(|(&p, cursor)| cursor - params[p]).collect()
 }
 
 /// How far the handle furthest from its cursor is, from the error of each
@@ -484,7 +480,7 @@ pub(crate) fn frame<E: Equations + ?Sized>(
     session.refresh(revision, eqs, params, plans);
     // A pulled parameter no constraint touches is free to go where the
     // cursor is, and no solve is needed for it.
-    let group = merged(plans, &session.components);
+    let group = plans.merged(&session.components);
     let touched = system::touched_params(eqs, &group, params);
     for (&p, &cursor) in session.pulled.iter().zip(cursors) {
         if !fixed[p] && touched.binary_search(&p).is_err() {
@@ -492,14 +488,7 @@ pub(crate) fn frame<E: Equations + ?Sized>(
         }
     }
 
-    let errors_at = |params: &[f64]| -> Vec<f64> {
-        session
-            .pulled
-            .iter()
-            .zip(cursors)
-            .map(|(&p, &cursor)| cursor - params[p])
-            .collect()
-    };
+    let errors_at = |params: &[f64]| errors(&session.pulled, cursors, params);
     let symbolic = RefCell::new(session.symbolic.take());
     let pulled = &session.pulled;
     let map_at = |at: &[f64]| {

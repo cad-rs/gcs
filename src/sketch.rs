@@ -152,8 +152,12 @@ impl Sketch {
     /// has changed.
     fn current_plans(&mut self) -> Arc<system::Plans> {
         let key = self.plan_key();
-        let eqs = SketchEquations::with_states(&self.entities, &self.constraints, &self.states)
-            .within(&self.ranges);
+        let eqs = SketchEquations::with_states(
+            &self.entities,
+            &self.constraints,
+            &self.states,
+            &self.ranges,
+        );
         self.plans
             .get(key, || system::Plans::new(&eqs, &self.params))
     }
@@ -353,8 +357,8 @@ impl Sketch {
     }
 
     /// Add a contact: a point that lives on `curve` (a line, a circle, an
-    /// ellipse, an arc or a spline), at the place nearest to `near`. Returns its [`EntityId`];
-    /// constraints refer to it as [`PointRef::OnCurve`].
+    /// ellipse, an arc or a spline), at the place nearest to `near`. Returns
+    /// its [`EntityId`]; constraints refer to it as [`PointRef::OnCurve`].
     ///
     /// A contact stores one parameter, where along its curve it is (see
     /// [`crate::entity`]), and is on the curve by construction: a point
@@ -411,8 +415,8 @@ impl Sketch {
     }
 
     /// Whether the contact `id` is between the ends of its curve, the ends
-    /// included (always, on a circle or an ellipse). `false` for an entity that is not a
-    /// contact.
+    /// included (always, on a circle or an ellipse). `false` for an entity
+    /// that is not a contact.
     pub fn is_contact_between_ends(&self, id: EntityId) -> bool {
         let e = &self.entities[id];
         e.on.is_some_and(|on| {
@@ -678,8 +682,7 @@ impl Sketch {
     /// removed, or are of the wrong kind, control points a spline does not
     /// have, a curve length between points of two curves, contacts on no
     /// curve, splines that are none, and values or parameters that are not
-    /// finite. Removed constraints are not
-    /// checked.
+    /// finite. Removed constraints are not checked.
     pub fn validate(&self) -> Result<(), Vec<SketchError>> {
         let mut errors = Vec::new();
         for (index, value) in self.params.iter().enumerate() {
@@ -687,15 +690,15 @@ impl Sketch {
                 errors.push(SketchError::NonFiniteParameter { index });
             }
         }
-        for (contact, e) in self.entities.iter().enumerate() {
+        for (id, e) in self.entities.iter().enumerate() {
             let on_a_curve = e.on.is_some_and(|on| {
                 self.entities
                     .get(on)
                     .is_some_and(|curve| curve::CURVES.contains(&curve.kind))
                     && !self.is_entity_removed(on)
             });
-            if e.kind == EntityKind::Contact && !on_a_curve && !self.is_entity_removed(contact) {
-                errors.push(SketchError::ContactWithoutCurve { contact });
+            if e.kind == EntityKind::Contact && !on_a_curve && !self.is_entity_removed(id) {
+                errors.push(SketchError::ContactWithoutCurve { contact: id });
             }
             if e.kind == EntityKind::Spline {
                 let defect = match &e.spline {
@@ -703,8 +706,7 @@ impl Sketch {
                     None => Some("has no degree and no knots"),
                 };
                 if let Some(defect) = defect {
-                    let spline = contact;
-                    errors.push(SketchError::SplineDefect { spline, defect });
+                    errors.push(SketchError::SplineDefect { spline: id, defect });
                 }
             }
         }
@@ -776,8 +778,12 @@ impl Sketch {
 
     /// The enforced constraints of this sketch, as the pipeline sees them.
     fn equations(&self) -> SketchEquations<'_> {
-        SketchEquations::with_states(&self.entities, &self.constraints, &self.states)
-            .within(&self.ranges)
+        self.equations_of(&self.constraints)
+    }
+
+    /// The same with other constraints in the slots.
+    fn equations_of<'a>(&'a self, constraints: &'a [Constraint]) -> SketchEquations<'a> {
+        SketchEquations::with_states(&self.entities, constraints, &self.states, &self.ranges)
     }
 
     // ── DOF analysis ─────────────────────────────────────────────────────────
@@ -931,9 +937,7 @@ impl Sketch {
         for &(slot, value) in met {
             constraints[slot].set_value(value);
         }
-        let eqs = SketchEquations::with_states(&self.entities, &constraints, &self.states)
-            .within(&self.ranges);
-        crate::branch::of_system(&eqs, &self.params)
+        crate::branch::of_system(&self.equations_of(&constraints), &self.params)
     }
 
     /// The priority levels above zero that some active constraint has,
@@ -962,8 +966,8 @@ impl Sketch {
                 state => state,
             })
             .collect();
-        let eqs = SketchEquations::with_states(&self.entities, &self.constraints, &states)
-            .within(&self.ranges);
+        let eqs =
+            SketchEquations::with_states(&self.entities, &self.constraints, &states, &self.ranges);
         let plans = system::Plans::new(&eqs, &self.params);
         solve_within(
             &eqs,
@@ -1118,8 +1122,8 @@ impl Sketch {
 
     /// Per entity, whether it has collapsed — a line of no length, a
     /// circle or arc of no radius, an ellipse with either radius gone, a
-    /// spline with its control points all in one place — next to a drawing of size `size`;
-    /// `false` for a removed entity.
+    /// spline with its control points all in one place — next to a drawing
+    /// of size `size`; `false` for a removed entity.
     fn collapsed(&self, size: f64) -> Vec<bool> {
         let tiny = 1.0e-6 * size;
         (0..self.entities.len())
@@ -1156,16 +1160,16 @@ impl Sketch {
     /// degenerate geometry (a line of no length, a circle of no radius).
     fn witness(&self) -> Option<Sketch> {
         let mut w = self.clone();
+        let limits: Vec<usize> = self.equations().limits().collect();
         let dimensions: Vec<usize> = (0..w.constraints.len())
-            .filter(|&c| w.constraint_state(c) == ConstraintState::Active)
+            .filter(|&c| w.constraint_state(c) == ConstraintState::Active && !limits.contains(&c))
             .filter(|&c| {
                 w.constraints[c].value().is_some()
                     || matches!(w.constraints[c], Constraint::Fixed { .. })
-                    || self.equations().is_limit(c)
             })
             .collect();
         let scale = self.drawing_size();
-        for &c in &dimensions {
+        for &c in dimensions.iter().chain(&limits) {
             w.set_constraint_enabled(c, false);
         }
         w.drift_free_params(0.1 * scale, 0x5717_E55E);
@@ -1175,10 +1179,7 @@ impl Sketch {
         if w.has_degenerate_geometry(scale) {
             return None;
         }
-        for &c in dimensions
-            .iter()
-            .filter(|&&c| !self.equations().is_limit(c))
-        {
+        for &c in &dimensions {
             w.set_constraint_enabled(c, true);
             if let Constraint::Fixed { point, .. } = w.constraints[c] {
                 let at = w.point_coords(point);
@@ -1289,8 +1290,12 @@ impl Sketch {
     ) -> SolveResult {
         let signature = self.branch_signature(met);
         let plans = self.current_plans();
-        let eqs = SketchEquations::with_states(&self.entities, &self.constraints, &self.states)
-            .within(&self.ranges);
+        let eqs = SketchEquations::with_states(
+            &self.entities,
+            &self.constraints,
+            &self.states,
+            &self.ranges,
+        );
         let mut result = solve_within(
             &eqs,
             &mut self.params,
@@ -1561,8 +1566,12 @@ impl Sketch {
         let plans = self.current_plans();
         let weight_of = |param: usize| weights[param];
         let options = CoreOptions::from(options);
-        let eqs = SketchEquations::with_states(&self.entities, &self.constraints, &self.states)
-            .within(&self.ranges);
+        let eqs = SketchEquations::with_states(
+            &self.entities,
+            &self.constraints,
+            &self.states,
+            &self.ranges,
+        );
         let revision = self.revision;
         let session = self.drag.as_mut().expect("the session was just checked");
         let limited = eqs.limits().next().is_some();
@@ -1586,12 +1595,11 @@ impl Sketch {
         }
     }
 
-    /// The frame `frame` of a drag, which took the geometry here from `start`
-    /// with no regard for limits, with none of them passed. What it passed is
-    /// held where it ends, the worst first, and the frame is done again from
-    /// the start, so that the handles go on along what they were stopped by.
-    /// The next frame starts without, and is let go by a cursor that turns
-    /// back. `session` is the drag's before the frame.
+    /// Takes a frame of a drag back to where no limit is passed (see
+    /// [`crate::drag`]): `frame` is what it did with no regard for them,
+    /// `start` and `session` the geometry and the drag before it. The limit
+    /// passed the furthest is held at its end and the frame is done again
+    /// from the start, until none is.
     fn stop_at_limits(
         &mut self,
         mut frame: DragFrame,
@@ -1605,8 +1613,8 @@ impl Sketch {
         let mut ranges = self.ranges.clone();
         let mut iterations = frame.iterations;
         for _ in 0..drag::STOPS {
-            let eqs = SketchEquations::with_states(&self.entities, &constraints, &self.states)
-                .within(&ranges);
+            let eqs =
+                SketchEquations::with_states(&self.entities, &constraints, &self.states, &ranges);
             let passed = |limit: usize| {
                 let (was, is) = (
                     eqs.passed_by(limit, &start),
@@ -1625,8 +1633,8 @@ impl Sketch {
             }
             self.params.copy_from_slice(&start);
             self.drag = Some(session.clone());
-            let eqs = SketchEquations::with_states(&self.entities, &constraints, &self.states)
-                .within(&ranges);
+            let eqs =
+                SketchEquations::with_states(&self.entities, &constraints, &self.states, &ranges);
             let plans = system::Plans::new(&eqs, &self.params);
             frame = drag::frame_held(
                 &eqs,
@@ -1718,8 +1726,7 @@ impl WhatIf<'_> {
         let sk = self.sketch;
         let mut constraints = sk.constraints.clone();
         constraints.push(constraint.clone());
-        let with =
-            SketchEquations::with_states(&sk.entities, &constraints, &sk.states).within(&sk.ranges);
+        let with = sk.equations_of(&constraints);
         // A candidate that puts an end of a tangency's line on its circle
         // changes that tangency's equation (see `SketchEquations::contact`).
         let candidate = sk.constraints.len();

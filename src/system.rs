@@ -1015,6 +1015,12 @@ impl Plans {
         &self.components
     }
 
+    /// The constraints of the components `ordinals`, in one list.
+    pub(crate) fn merged(&self, ordinals: &[usize]) -> Vec<usize> {
+        let groups = ordinals.iter().map(|&ordinal| &self.components[ordinal]);
+        groups.flatten().copied().collect()
+    }
+
     /// The slot of the plan of the component `group` belongs to.
     fn slot(&self, group: &[usize]) -> Option<&OnceLock<Plan>> {
         let ordinal = *self.component_of.get(*group.first()?)?;
