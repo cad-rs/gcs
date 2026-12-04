@@ -440,7 +440,12 @@ let angle = system.joint_coordinate(hinge, Coordinate::Angle, &positions, &rotat
   - **给齿数，不给比值。** 位姿里没有圈数，只给比值的减速齿轮转过第一圈就会错。带传动没有齿，用两个直径的整数比代替。
   - 一次求解守着开始时最近的那个齿，转角跟着迭代走，从哪一边带动、转多少圈都对。守着起始的齿无解时（比如两个齿轮都被驱动到另一个齿上），先不带齿轮解到位，再从那里啮合。
   - 按槽位引用关节，和 `Drive` 一样随关节删除、停用。
-- `ConstraintKind::bodies()` 现在是迭代器，`component1()` 返回 `Option`：`Drive`、`Gear`、`Rack` 自己不带零件。要它涉及的零件用 `system.bodies_of(槽位)`。
+- 限位：`Constraint::limit(id, 关节, Coordinate::Angle, 最小, 最大)`，某一端不限就给无穷。规矩和 2D 的限位一样（3.23）：
+  - 在范围里不算方程，自由度和诊断都和没有它一样；求解先不带它，越界了再从那里停到边界上（可能略微落在里面）。
+  - 驱动要的值超出范围，算没解出，零件都留在原处；`assembly_conflicts` 会点名驱动、限位和关节，`assembly_status` 给限位 `Met` / `Unmet`。
+  - 角度按整圈看，范围可以跨过 180°（例如 2.5 到 4.0）。范围宽过一圈就等于不限。
+  - 只看结果在不在范围里，不看中途：一步跨过禁区、落到范围另一头，是允许的。要挡住就把步子分小。
+- `ConstraintKind::bodies()` 现在是迭代器，`component1()` 返回 `Option`：`Drive`、`Gear`、`Rack`、`Limit` 自己不带零件。要它涉及的零件用 `system.bodies_of(槽位)`。
 
 ## 4. 这一版没有动的
 

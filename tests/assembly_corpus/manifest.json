@@ -1811,6 +1811,11 @@
       "id": "conflict-geared-drives"
     },
     {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-limited"
+    },
+    {
       "expect": "redundant",
       "family": "redundant",
       "id": "redundant-double-drive"
@@ -1821,6 +1826,6 @@
       "id": "conflict-double-drive"
     }
   ],
-  "count": 364,
+  "count": 365,
   "generator": "rcad-gcs assembly corpus v1 (fixed-seed, deterministic)"
 }

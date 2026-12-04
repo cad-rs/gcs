@@ -29,6 +29,7 @@ use glam::{DQuat, DVec3};
 use super::constraint::{ConstraintKind, ConstraintSystem};
 use super::joint::{Between, Coordinate, Couple, Engaged, FOLLOWED};
 use super::solver::{ConstraintSolver, ResidualJacobian};
+use crate::limits::Range;
 use crate::numerics::StepSpace;
 use crate::system::{Equations, SparseRow};
 
@@ -86,6 +87,8 @@ pub(crate) struct RigidEquations<'a> {
     followed: Vec<(usize, f64)>,
     /// Whether gears and racks are left out.
     ungeared: bool,
+    /// Whether limits are in: an equation each while it is passed.
+    limited: bool,
 }
 
 /// How many bodies a constraint acts on at most: two joints' worth.
@@ -98,6 +101,8 @@ enum Relation {
     Drive(Box<(Between, Coordinate, f64)>),
     /// A gear or a rack, with those of both.
     Couple(Box<Couple>),
+    /// A limit, with those of its joint.
+    Limit(Box<(Between, Coordinate, Range)>),
 }
 
 /// Where the angles of a gear are, at the last evaluation and at the first, and
@@ -120,6 +125,9 @@ impl Relation {
         Some(match (kind, of[..].first()) {
             (ConstraintKind::Drive { value, .. }, Some(&(joint, coordinate))) => {
                 Relation::Drive(Box::new((joint, coordinate, *value)))
+            }
+            (ConstraintKind::Limit { .. }, Some(&(joint, coordinate))) => {
+                Relation::Limit(Box::new((joint, coordinate, kind.range()?)))
             }
             _ => Relation::Couple(Box::new(kind.couple(&of)?)),
         })
@@ -208,6 +216,7 @@ impl<'a> RigidEquations<'a> {
             last,
             followed,
             ungeared: false,
+            limited: false,
         }
     }
 
@@ -246,6 +255,30 @@ impl<'a> RigidEquations<'a> {
         self
     }
 
+    /// The same with the limits in.
+    pub(crate) fn with_limits(mut self) -> Self {
+        self.limited = true;
+        self
+    }
+
+    /// Whether constraint `index` is a limit.
+    fn is_limit(&self, index: usize) -> bool {
+        matches!(
+            self.system.constraints[index].kind,
+            ConstraintKind::Limit { .. }
+        )
+    }
+
+    /// The limits that are enforced, each with how far it is passed.
+    pub(crate) fn limits(&self, params: &[f64]) -> Vec<(usize, f64)> {
+        let limits = (0..self.system.constraints.len())
+            .filter(|&index| self.is_limit(index) && self.system.is_active(index));
+        let passed = |index| {
+            self.with_evaluation(index, params, |rj, _| rj.r.first().copied().unwrap_or(0.0))
+        };
+        limits.map(|index| (index, passed(index))).collect()
+    }
+
     /// Whether there is a gear or a rack among the constraints `group`.
     pub(crate) fn is_geared(&self, group: &[usize]) -> bool {
         let geared = |&index: &usize| matches!(self.alone[index].relation, Relation::Couple(_));
@@ -254,7 +287,9 @@ impl<'a> RigidEquations<'a> {
 
     /// Whether constraint `index` is enforced, and not left out here.
     fn is_in(&self, index: usize) -> bool {
-        self.system.is_active(index) && !(self.ungeared && self.is_geared(&[index]))
+        self.system.is_active(index)
+            && !(self.ungeared && self.is_geared(&[index]))
+            && (self.limited || !self.is_limit(index))
     }
 
     /// Place the grounded bodies that the constraints `group` define at
@@ -330,6 +365,10 @@ impl<'a> RigidEquations<'a> {
                     let (between, coordinate, value) = **drive;
                     between.drive(coordinate, value, positions, rots, &mut seen.rj);
                 }
+                Relation::Limit(limit) => {
+                    let (between, coordinate, range) = &**limit;
+                    between.keep(*coordinate, range, positions, rots, &mut seen.rj);
+                }
                 Relation::Couple(couple) => {
                     let inputs = &seen.inputs[..count];
                     let Meshed { last, first } = &mut seen.meshed;
@@ -356,7 +395,8 @@ impl Equations for RigidEquations<'_> {
     /// A suppressed or removed constraint has no equation.
     fn equation_count(&self, index: usize) -> usize {
         if self.is_in(index) {
-            self.system.constraints[index].equation_count()
+            let limit = matches!(self.alone[index].relation, Relation::Limit(_));
+            usize::from(limit) + self.system.constraints[index].equation_count()
         } else {
             0
         }

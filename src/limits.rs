@@ -17,6 +17,9 @@
 //! exist. Turning what is passed into equations to stay, one at a time, solves
 //! 9 to 189 of them: what is passed on the way need not be at its end in the
 //! end, and two that cannot both be are soon held at once.
+//!
+//! The limits on the coordinates of a joint
+//! ([`crate::rigid3d::ConstraintKind::Limit`]) go by the same rules.
 
 use std::f64::consts::TAU;
 
@@ -52,7 +55,7 @@ impl Range {
 
     /// The end that `value` is past; `None` inside. An angle is inside when
     /// it is at any turn, and else past the end it is nearer to.
-    fn passed(&self, value: f64, is_angle: bool) -> Option<f64> {
+    pub(crate) fn passed(&self, value: f64, is_angle: bool) -> Option<f64> {
         let (min, max) = self.ends();
         if is_angle && min.is_finite() && max.is_finite() {
             let (beyond, wide) = ((value - min).rem_euclid(TAU), max - min);

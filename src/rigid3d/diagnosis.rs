@@ -121,7 +121,7 @@ pub fn status(
     );
     let removed = |b: usize| system.is_component_removed(b);
     let of_constraint = |c: usize| system.bodies_of(c).collect();
-    crate::status::status_of(
+    let mut status = crate::status::status_of(
         &eqs,
         &params,
         &fixed,
@@ -132,7 +132,16 @@ pub fn status(
             movable: &movable,
             of_constraint: &of_constraint,
         },
-    )
+    );
+    // A limit is no equation of those. It is kept or it is not.
+    for (c, by) in eqs.limits(&params) {
+        status.constraints[c] = if by.abs() <= CONSIST_TOL {
+            crate::ConstraintStatus::Met
+        } else {
+            crate::ConstraintStatus::Unmet
+        };
+    }
+    status
 }
 
 /// How each body can still move, in geometric terms (see
@@ -180,7 +189,9 @@ pub fn conflicts(
     let fixed = system.held_columns();
     let eqs = RigidEquations::new(system);
     let diagnosis = system::diagnose(&eqs, &params, &fixed, &NoGauge);
-    let components = system::components(&eqs, &params);
+    // A limit joins what it is between: it can be what does not go.
+    let limited = RigidEquations::new(system).with_limits();
+    let components = system::components(&limited, &params);
     let active: Vec<usize> = (0..system.constraints.len())
         .filter(|&c| system.constraint_state(c) == crate::edit::ConstraintState::Active)
         .collect();

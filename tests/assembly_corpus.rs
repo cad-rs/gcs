@@ -745,6 +745,18 @@ fn push_joint_families(cases: &mut Vec<Case>) {
             build: Box::new(move || geared(0, Some(off)).0),
         });
     }
+    // A value with a range round it.
+    cases.push(Case {
+        id: "joint-limited".to_string(),
+        family: "joint",
+        expect: Expect::Solve,
+        build: Box::new(move || {
+            let (mut s, joint) = grounded(1, Joint::Revolute);
+            s.add_constraint(Constraint::limit(2, joint, Angle, -1.0, 2.0));
+            s.add_constraint(Constraint::drive(3, joint, Angle, 1.5));
+            s
+        }),
+    });
     // One coordinate with two values, the same or not.
     for (name, expect, off) in [
         ("redundant", Expect::Redundant, 0.0),

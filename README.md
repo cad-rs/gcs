@@ -216,6 +216,14 @@ assembly.add_constraint(Constraint::gear(3, pinion, wheel, [20, 40]));   // two 
 assembly.add_constraint(Constraint::rack(4, pinion, slide, 62.8));       // so far along for a turn
 ```
 
+```rust
+assembly.add_constraint(Constraint::limit(5, hinge, Coordinate::Angle, -1.0, 2.0));
+```
+
+A limit takes no freedom away. What a solve takes past an end goes on from there
+held to it, and a drive that asks for more than the limit lets it have fails, with
+every part where it was.
+
 Gears are given by their teeth, since a pose has angles within a turn and no
 count of them: the solve keeps the teeth that are in mesh where it starts, and
 follows the angles from there, however far they go and whichever side is driven.
@@ -481,10 +489,11 @@ tells which of each body's six coordinates can still move.
 - **3D geometric** (43): point / line / plane / sphere / cylinder /
   circle / arc / spline incidence, distance / length / angle / radius
   families, tangency, symmetry, midpoint.
-- **3D rigid pose** (13): Fixed (± orientation), Coincident, Distance,
+- **3D rigid pose** (14): Fixed (± orientation), Coincident, Distance,
   Angle, Parallel, Perpendicular, Concentric, PointOnPlane, Lock; Joint
   (revolute, prismatic, cylindrical, ball, planar, universal, screw), Drive, the
-  value of a joint's coordinate, and Gear and Rack between two joints.
+  value of a joint's coordinate, Limit, the range it stays in, and Gear and Rack
+  between two joints.
 
 ## Using it from rcad
 

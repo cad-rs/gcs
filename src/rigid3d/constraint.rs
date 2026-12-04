@@ -7,6 +7,7 @@ use glam::{DQuat, DVec3};
 use super::joint::{Between, Coordinate, Couple, Frame, Joint};
 use super::Point3;
 use crate::edit::ConstraintState;
+use crate::limits::Range;
 
 /// Unique identifier for a component in the assembly.
 pub type ComponentId = usize;
@@ -44,6 +45,8 @@ pub enum ConstraintType {
     Gear,
     /// An angle and a slide that go together (1 DOF removed)
     Rack,
+    /// The range a coordinate of a joint stays in (none removed)
+    Limit,
 }
 
 /// What a constraint asks for, with exactly the data that takes.
@@ -186,6 +189,26 @@ pub enum ConstraintKind {
         travel: f64,
         phase: f64,
     },
+    /// A coordinate of a joint stays between `min` and `max`, both included;
+    /// infinite for no end there.
+    ///
+    /// Inside it is no equation: it takes no freedom away and the diagnosis
+    /// does not count it. A solve that comes out past an end goes on with the
+    /// coordinate held to it as long as it is past, and has failed where that
+    /// cannot be.
+    ///
+    /// An angle is inside at any number of turns from there, and past the end
+    /// that it is nearer to. It is where the solve comes out that counts, not
+    /// the way there: driven from one end to the other by more than a half
+    /// turn it goes through what is left out.
+    ///
+    /// It goes with its joint as a `Drive` does.
+    Limit {
+        joint: usize,
+        coordinate: Coordinate,
+        min: f64,
+        max: f64,
+    },
 }
 
 impl ConstraintKind {
@@ -205,11 +228,12 @@ impl ConstraintKind {
             ConstraintKind::Drive { .. } => ConstraintType::Drive,
             ConstraintKind::Gear { .. } => ConstraintType::Gear,
             ConstraintKind::Rack { .. } => ConstraintType::Rack,
+            ConstraintKind::Limit { .. } => ConstraintType::Limit,
         }
     }
 
     /// The bodies the constraint names: one for `Fixed`, two for the rest,
-    /// and none for `Drive`, `Gear` and `Rack`, which name joints
+    /// and none for `Drive`, `Gear`, `Rack` and `Limit`, which name joints
     /// ([`ConstraintSystem::bodies_of`] has the bodies of those).
     pub fn bodies(&self) -> impl Iterator<Item = ComponentId> {
         let (first, second) = match *self {
@@ -225,7 +249,8 @@ impl ConstraintKind {
             | ConstraintKind::Joint { body1, body2, .. } => (Some(body1), Some(body2)),
             ConstraintKind::Drive { .. }
             | ConstraintKind::Gear { .. }
-            | ConstraintKind::Rack { .. } => (None, None),
+            | ConstraintKind::Rack { .. }
+            | ConstraintKind::Limit { .. } => (None, None),
         };
         first.into_iter().chain(second)
     }
@@ -253,6 +278,9 @@ impl ConstraintKind {
         let named = match *self {
             ConstraintKind::Drive {
                 joint, coordinate, ..
+            }
+            | ConstraintKind::Limit {
+                joint, coordinate, ..
             } => [Some((joint, coordinate)), None],
             ConstraintKind::Gear { joint1, joint2, .. } => {
                 [Some((joint1, Angle)), Some((joint2, Angle))]
@@ -261,6 +289,14 @@ impl ConstraintKind {
             _ => [None, None],
         };
         named.into_iter().flatten()
+    }
+
+    /// The range of a limit, when its ends are those of one.
+    pub(crate) fn range(&self) -> Option<Range> {
+        match *self {
+            ConstraintKind::Limit { min, max, .. } => Range::new(min, max),
+            _ => None,
+        }
     }
 
     /// How the two coordinates a gear or a rack is about go together.
@@ -308,7 +344,8 @@ impl ConstraintKind {
             }
             ConstraintKind::Drive { .. }
             | ConstraintKind::Gear { .. }
-            | ConstraintKind::Rack { .. } => {}
+            | ConstraintKind::Rack { .. }
+            | ConstraintKind::Limit { .. } => {}
         }
         self
     }
@@ -334,6 +371,7 @@ impl ConstraintKind {
             ConstraintKind::Drive { .. }
             | ConstraintKind::Gear { .. }
             | ConstraintKind::Rack { .. } => 1,
+            ConstraintKind::Limit { .. } => 0,
         }
     }
 
@@ -459,6 +497,8 @@ impl ConstraintKind {
             ConstraintKind::Drive { value, .. } => value.is_finite(),
             ConstraintKind::Gear { phase, .. } => phase.is_finite(),
             ConstraintKind::Rack { travel, phase, .. } => travel.is_finite() && phase.is_finite(),
+            // Its ends need not be: see `ConstraintKind::range`.
+            ConstraintKind::Limit { .. } => true,
         }
     }
 
@@ -484,7 +524,8 @@ impl ConstraintKind {
             | ConstraintKind::Distance { .. }
             | ConstraintKind::Drive { .. }
             | ConstraintKind::Gear { .. }
-            | ConstraintKind::Rack { .. } => true,
+            | ConstraintKind::Rack { .. }
+            | ConstraintKind::Limit { .. } => true,
         }
     }
 }
@@ -771,6 +812,19 @@ impl Constraint {
         )
     }
 
+    /// Keep a coordinate of the joint at index `joint` between two values.
+    pub fn limit(id: usize, joint: usize, coordinate: Coordinate, min: f64, max: f64) -> Self {
+        Self::new(
+            id,
+            ConstraintKind::Limit {
+                joint,
+                coordinate,
+                min,
+                max,
+            },
+        )
+    }
+
     /// The kind of the constraint, without its data.
     pub fn constraint_type(&self) -> ConstraintType {
         self.kind.constraint_type()
@@ -814,11 +868,14 @@ pub enum AssemblyError {
         constraint: usize,
         component: ComponentId,
     },
-    /// A drive, a gear or a rack names a constraint that is not there, has
-    /// been removed or is no joint, or one without the coordinate it is about.
+    /// A drive, a gear, a rack or a limit names a constraint that is not
+    /// there, has been removed or is no joint, or one without the coordinate it
+    /// is about.
     NoSuchCoordinate { constraint: usize, joint: usize },
     /// A gear without teeth.
     NoTeeth { constraint: usize },
+    /// A limit whose ends are the wrong way round, or no numbers.
+    NoRange { constraint: usize },
     /// A point, direction, distance, angle or rotation is NaN or infinite.
     NonFiniteValue { constraint: usize },
     /// A direction or a rotation of zero length.
@@ -854,6 +911,9 @@ impl std::fmt::Display for AssemblyError {
             ),
             AssemblyError::NoTeeth { constraint } => {
                 write!(f, "constraint {constraint} is a gear without teeth")
+            }
+            AssemblyError::NoRange { constraint } => {
+                write!(f, "constraint {constraint} is a limit without a range")
             }
             AssemblyError::NonFiniteValue { constraint } => {
                 write!(f, "constraint {constraint} has a value that is not finite")
@@ -1062,11 +1122,14 @@ impl ConstraintSystem {
     }
 
     /// What dimensional constraint `index` measures at the given poses,
-    /// whatever its state (see [`ConstraintKind::measure`]); of a drive, the
-    /// coordinate of its joint.
+    /// whatever its state (see [`ConstraintKind::measure`]); of a drive or a
+    /// limit, the coordinate of its joint.
     pub fn measure(&self, index: usize, positions: &[Point3], rotations: &[DQuat]) -> Option<f64> {
         match self.constraints[index].kind {
             ConstraintKind::Drive {
+                joint, coordinate, ..
+            }
+            | ConstraintKind::Limit {
                 joint, coordinate, ..
             } => self.joint_coordinate(joint, coordinate, positions, rotations),
             kind => kind.measure(positions, rotations),
@@ -1168,6 +1231,9 @@ impl ConstraintSystem {
             }
             if matches!(c.kind, ConstraintKind::Gear { teeth, .. } if teeth.contains(&0)) {
                 errors.push(AssemblyError::NoTeeth { constraint });
+            }
+            if matches!(c.kind, ConstraintKind::Limit { .. }) && c.kind.range().is_none() {
+                errors.push(AssemblyError::NoRange { constraint });
             }
             if !c.kind.has_finite_values() {
                 errors.push(AssemblyError::NonFiniteValue { constraint });

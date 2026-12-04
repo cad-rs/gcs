@@ -23,6 +23,7 @@ use glam::{DQuat, DVec3};
 use super::constraint::ComponentId;
 use super::solver::{across, log_step, rotation_vector, turns, ResidualJacobian};
 use super::Point3;
+use crate::limits::Range;
 
 /// A coordinate system on a body: where its origin is, and how it is turned,
 /// both against the body's own.
@@ -384,6 +385,23 @@ impl Between {
         // Between two frames on one body it is what it is.
         if self.bodies[0] == self.bodies[1] {
             out.j[0].fill(0.0);
+        }
+    }
+
+    /// The equation that a coordinate is at the end of `range` that it is past;
+    /// nothing while it is inside.
+    pub(crate) fn keep(
+        &self,
+        coordinate: Coordinate,
+        range: &Range,
+        positions: &[DVec3],
+        rots: &[DQuat],
+        out: &mut ResidualJacobian,
+    ) {
+        let is = self.coordinate(coordinate, positions, rots);
+        match range.passed(is, coordinate.is_angle()) {
+            Some(end) => self.drive(coordinate, end, positions, rots, out),
+            None => out.clear(1, positions.len()),
         }
     }
 

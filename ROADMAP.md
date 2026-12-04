@@ -208,8 +208,7 @@ change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
   whole turn has a length of zero. A contact is no handle for a drag.
 - **Limits (2D), beyond what there is:** one between two dimensions (this no
   longer than that: a variable for the difference, with a range, says it); a
-  range whose ends are expressions; limits in the 3D-geometric and rigid-pose
-  families. Of 3200 random sets of ranges that can be kept 41 were not: a
+  range whose ends are expressions; limits in the 3D-geometric family. Of 3200 random sets of ranges that can be kept 41 were not: a
   solve from where the geometry stands can end between two limits that pull
   against each other.
 - **Splines (2D), beyond what there is:** a closed one that a contact can go
@@ -219,8 +218,9 @@ change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
   out with the spline leaving its joint the other way, as `BranchFlip`.
 - **3D geometric (`space3d`):** torus and B-spline surface incidence, more
   plane/angle families, distance-to-surface.
-- **Rigid pose (`rigid3d`):** limits on a joint's coordinates, tangent and
-  symmetric mates, cams. A ball joint has no coordinates.
+- **Rigid pose (`rigid3d`):** tangent and symmetric mates, cams. A ball joint has
+  no coordinates, so a cone that it stays in cannot be said. A limit is on where a
+  solve comes out, not on the way there.
 - **Offsets (2D), beyond what there is:** the loops an offset has where its curve
   bends more than one over the distance are not cut off, an arc round a corner is
   the host's to add, and so is leaving out a piece that has vanished; an offset

@@ -20,8 +20,8 @@
 use glam::{DQuat, DVec3, EulerRot};
 
 use super::constraint::{ConstraintKind, ConstraintSystem};
-use super::equations::{pack, unpack, RigidEquations};
-use crate::numerics::{CoreOptions, FailurePolicy, ResidualNorm, SolveStatus};
+use super::equations::{pack, unpack, RigidEquations, STORED_PER_BODY};
+use crate::numerics::{CoreOptions, FailurePolicy, ResidualNorm, SolveResult, SolveStatus};
 use crate::space3d::entity::least_aligned_axis;
 use crate::system;
 
@@ -132,6 +132,13 @@ fn add_to(j: &mut [Vec<f64>], row: usize, body: usize, translation: DVec3, rotat
     for (column, v) in columns.iter_mut().zip(entries) {
         *column += v;
     }
+}
+
+/// Adds to the result of a solve that of one cluster more.
+fn add(result: &mut SolveResult, one: &SolveResult) {
+    result.iterations += one.iterations;
+    result.converged &= one.converged;
+    result.status = result.status.max(one.status);
 }
 
 impl ConstraintSolver {
@@ -248,6 +255,7 @@ impl ConstraintSolver {
         }
 
         let fixed = system.held_columns();
+        let start = params.clone();
         let signature = crate::branch::of_system(&eqs, &params);
         let options = self.core_options();
         let solve = |eqs: &RigidEquations, params: &mut [f64], clusters: &[Vec<usize>]| {
@@ -271,9 +279,36 @@ impl ConstraintSolver {
                     (params, one) = (again, other);
                 }
             }
-            result.iterations += one.iterations;
-            result.converged &= one.converged;
-            result.status = result.status.max(one.status);
+            add(&mut result, &one);
+        }
+        // What is past a limit goes on from there with the limits in, and if
+        // that fails once more from the start (see [`crate::limits`]).
+        let limited = || RigidEquations::grounded(system).with_limits();
+        let mut passed = eqs.limits(&params);
+        passed.retain(|&(_, by)| by != 0.0);
+        if !passed.is_empty() {
+            let selected = (components.iter().enumerate())
+                .filter(|(ordinal, _)| only.is_none_or(|only| only.contains(ordinal)));
+            let clusters: Vec<Vec<usize>> = selected
+                .flat_map(|(_, group)| system::components_of(&limited(), group, &params))
+                .filter(|group| passed.iter().any(|(limit, _)| group.contains(limit)))
+                .collect();
+            for cluster in clusters {
+                let bodies: Vec<usize> = (cluster.iter())
+                    .flat_map(|&index| system.bodies_of(index))
+                    .collect();
+                let cluster = [cluster];
+                let mut one = solve(&limited(), &mut params, &cluster);
+                if !one.converged {
+                    result.iterations += one.iterations;
+                    for body in bodies {
+                        let stored = body * STORED_PER_BODY..(body + 1) * STORED_PER_BODY;
+                        params[stored.clone()].copy_from_slice(&start[stored]);
+                    }
+                    one = solve(&limited(), &mut params, &cluster);
+                }
+                add(&mut result, &one);
+            }
         }
         // Assembled the other way round: a mate that holds either way
         // round — parallel directions, an axis in a bore — came out half a
@@ -530,7 +565,8 @@ impl ConstraintSolver {
             // What they say is of the joints (see `RigidEquations`).
             ConstraintKind::Drive { .. }
             | ConstraintKind::Gear { .. }
-            | ConstraintKind::Rack { .. } => {}
+            | ConstraintKind::Rack { .. }
+            | ConstraintKind::Limit { .. } => {}
         }
         // A mate of a body to itself does not change as the body moves, and
         // what its two ends add up to is rounding, which the diagnosis would

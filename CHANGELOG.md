@@ -41,10 +41,11 @@ through them from a host's side.
 ### Changed
 
 - **`rigid3d::ConstraintKind::bodies` is an iterator**, and
-  `Constraint::component1` an `Option`: a `Drive`, a `Gear` and a `Rack` name
-  joints and no body. `ConstraintSystem::bodies_of(index)` follows them to the
-  bodies of those. `ConstraintKind` and `ConstraintType` have `Joint`, `Drive`,
-  `Gear` and `Rack`, `AssemblyError` has `NoSuchCoordinate` and `NoTeeth`.
+  `Constraint::component1` an `Option`: a `Drive`, a `Gear`, a `Rack` and a
+  `Limit` name joints and no body. `ConstraintSystem::bodies_of(index)` follows
+  them to the bodies of those. `ConstraintKind` and `ConstraintType` have `Joint`,
+  `Drive`, `Gear`, `Rack` and `Limit`, `AssemblyError` has `NoSuchCoordinate`,
+  `NoTeeth` and `NoRange`.
 - **The 2D enums have new variants and `Entity` a new field.**
   `EntityKind::{Contact, Ellipse, EllipseArc, Spline, Variable, Offset}`, `PointRef::{OnCurve,
   MajorEnd, MinorEnd, Control, SplineStart, SplineEnd}`,
@@ -408,6 +409,16 @@ through them from a host's side.
   Added).
 ### Added
 
+- **Limits on joints (rigid pose).** `ConstraintKind::Limit { joint, coordinate,
+  min, max }` (`Constraint::limit`) keeps a coordinate of a joint in a range, either
+  end of which may be infinite. It goes by the rules of the limits in a sketch: no
+  equation while it is kept, so the freedoms and the diagnosis are as without it;
+  a solve leaves it out first, and goes on with it in where it comes out past an end.
+  An angle is in its range at any number of turns. `assembly_conflicts` names a
+  limit that a drive disagrees with, and `assembly_status` says whether each is
+  kept. Of 200 arms of four hinges with a range each, sent to a point they can
+  reach, 199 reach it. `AssemblyError::NoRange` goes with it.
+  (`tests/joint_limits.rs`)
 - **Gears and racks (rigid pose).** `ConstraintKind::Gear { joint1, joint2, teeth,
   internal, phase }` turns two joints together by their teeth, and
   `ConstraintKind::Rack { pinion, slide, travel, phase }` slides one as another
