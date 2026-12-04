@@ -24,7 +24,7 @@ use rcad_gcs::constraint::Constraint;
 use rcad_gcs::constraint::Constraint::*;
 use rcad_gcs::entity::PointRef;
 use rcad_gcs::sketch::Sketch;
-use rcad_gcs::{EntityKind, EntityStatus, Measure, Motion2};
+use rcad_gcs::{EntityKind, EntityStatus, Expr, Measure, Motion2};
 use serde_json::json;
 
 const CONTRACT_TOL: f64 = 1e-9;
@@ -1994,6 +1994,145 @@ fn push_limit_families(cases: &mut Vec<Case>) {
     }
 }
 
+/// A dimension of `sk` with the value `e`, which it is drawn at `value` of.
+fn bound(sk: &mut Sketch, mut c: Constraint, value: f64, e: Expr) {
+    c.set_value(value);
+    let c = sk.add_constraint(c);
+    assert!(sk.set_constraint_expression(c, Some(e)));
+}
+
+fn push_variable_families(cases: &mut Vec<Case>) {
+    let mut push = pusher(cases);
+    let var = Expr::var;
+    let worth = |variable, value| VariableValue { variable, value };
+    /// A rectangle from the origin, its sides held to the axes, drawn off by
+    /// `j`: the points whose distances along them are its width and height.
+    fn frame(sk: &mut Sketch, w: f64, h: f64, j: f64) -> [PointRef; 3] {
+        let bottom = sk.add_line(0.0, 0.0, w + j, j);
+        let side = sk.add_line(w, -j, w - j, h + j);
+        let start = PointRef::LineStart(bottom);
+        sk.add_constraint(Constraint::fix_point(start, 0.0, 0.0));
+        sk.add_constraint(Coincident(
+            PointRef::LineEnd(bottom),
+            PointRef::LineStart(side),
+        ));
+        sk.add_constraint(Horizontal(bottom));
+        sk.add_constraint(Vertical(side));
+        [start, PointRef::LineEnd(bottom), PointRef::LineEnd(side)]
+    }
+    for w in [6.0, 9.0] {
+        for j in [0.0, 0.1] {
+            // given: a width, the height half of it, a bore that follows both.
+            let given = move || {
+                let mut sk = Sketch::new();
+                let [start, right, top] = frame(&mut sk, w, w / 2.0, j);
+                let (width, height) = (sk.add_variable(w), sk.add_variable(j));
+                let bore = sk.add_circle(1.0 + j, 1.0, 0.4);
+                sk.add_constraint(Constraint::fix_point(PointRef::Center(bore), 1.0, 1.0));
+                bound(&mut sk, worth(height, 0.0), w / 2.0, var(width) / 2.0);
+                let across = Constraint::distance_x(right, start, 0.0);
+                bound(&mut sk, across, w, var(width));
+                bound(
+                    &mut sk,
+                    Constraint::distance_y(top, right, 0.0),
+                    w / 2.0,
+                    var(height),
+                );
+                let radius = Radius {
+                    circle: bore,
+                    radius: 0.0,
+                };
+                let half = (var(width) - var(height)) / 6.0;
+                bound(&mut sk, radius, w / 12.0, half);
+                sk.add_constraint(worth(width, w));
+                sk
+            };
+            let id = format!("variable-given-w{w}-j{}", j * 100.0);
+            push(id, "variable", Expect::Solve, Box::new(given));
+            // area: the sides from what they make together and how they
+            // compare.
+            let area = move || {
+                let mut sk = Sketch::new();
+                let [start, right, top] = frame(&mut sk, w, w / 2.0, j);
+                let (width, height) = (sk.add_variable(w + j), sk.add_variable(w / 2.0));
+                let area = sk.add_variable(0.0);
+                sk.add_constraint(worth(area, w * w / 2.0));
+                bound(&mut sk, worth(area, 0.0), 0.0, var(width) * var(height));
+                bound(&mut sk, worth(width, 0.0), w, var(height) * 2.0);
+                let across = Constraint::distance_x(right, start, 0.0);
+                bound(&mut sk, across, w, var(width));
+                bound(
+                    &mut sk,
+                    Constraint::distance_y(top, right, 0.0),
+                    w / 2.0,
+                    var(height),
+                );
+                sk
+            };
+            let id = format!("variable-area-w{w}-j{}", j * 100.0);
+            push(id, "variable", Expect::Solve, Box::new(area));
+            // round: a triangle on a level base by its circumference and what
+            // its sides are of each other.
+            let round = move || {
+                let mut sk = Sketch::new();
+                let base = sk.add_line(0.0, 0.0, w + j, 0.0);
+                let (left, right) = (PointRef::LineStart(base), PointRef::LineEnd(base));
+                sk.add_constraint(Constraint::fix_point(left, 0.0, 0.0));
+                sk.add_constraint(Horizontal(base));
+                let top = sk.add_point(0.6 * w - j, 0.6 * w + j);
+                let [a, b, c, around] = [w, 0.5, 0.0, 0.0].map(|v| sk.add_variable(v));
+                let across = Constraint::distance_x(right, left, 0.0);
+                bound(&mut sk, across, w, var(a));
+                bound(
+                    &mut sk,
+                    Constraint::point_distance(left, top, 0.0),
+                    0.8 * w,
+                    var(b),
+                );
+                bound(
+                    &mut sk,
+                    Constraint::point_distance(right, top, 0.0),
+                    0.7 * w,
+                    var(c),
+                );
+                bound(&mut sk, worth(b, 0.0), 0.8 * w, var(a) * 0.8);
+                bound(&mut sk, worth(c, 0.0), 0.7 * w, var(a) * 0.7);
+                let rest = var(around) - var(a) - var(b);
+                bound(&mut sk, worth(c, 0.0), 0.7 * w, rest);
+                sk.add_constraint(worth(around, 2.5 * w));
+                sk
+            };
+            let id = format!("variable-round-w{w}-j{}", j * 100.0);
+            push(id, "variable", Expect::Solve, Box::new(round));
+        }
+    }
+    for (id, family, expect, values) in [
+        ("under-variable", "under", Expect::Under, vec![]),
+        (
+            "redundant-variable-twice",
+            "redundant",
+            Expect::Redundant,
+            vec![3.0, 3.0],
+        ),
+        (
+            "conflict-variable-twice",
+            "conflict",
+            Expect::Conflict,
+            vec![3.0, 4.0],
+        ),
+    ] {
+        let build = move || {
+            let mut sk = Sketch::new();
+            let v = sk.add_variable(3.0);
+            for &value in &values {
+                sk.add_constraint(worth(v, value));
+            }
+            sk
+        };
+        push(id.to_string(), family, expect, Box::new(build));
+    }
+}
+
 // ── the full corpus ─────────────────────────────────────────────────────────
 
 fn generate_all() -> Vec<Case> {
@@ -2005,6 +2144,7 @@ fn generate_all() -> Vec<Case> {
     push_vocabulary_families(&mut cases);
     push_spline_families(&mut cases);
     push_limit_families(&mut cases);
+    push_variable_families(&mut cases);
     cases
 }
 
@@ -2173,8 +2313,13 @@ fn write_planegcs_export() {
                 })
             })
             .collect();
-        let constraints: Vec<serde_json::Value> =
-            sk.constraints().iter().map(constraint_json).collect();
+        let expression = serde_json::json!({"kind": "Unsupported", "variant": "Expression"});
+        let constraints: Vec<serde_json::Value> = (0..sk.constraints_len())
+            .map(|c| match sk.constraint_expression(c) {
+                Some(_) => expression.clone(),
+                None => constraint_json(&sk.constraints()[c]),
+            })
+            .collect();
         exported.push(serde_json::json!({
             "id": case.id,
             "family": case.family,
@@ -2520,7 +2665,10 @@ fn expected_entity_status(case: &Case, sk: &Sketch) -> Vec<Option<EntityStatus>>
     if id.starts_with("under-collinear-slides-") {
         return vec![Some(WellDefined), Some(UnderDefined)];
     }
-    if id.starts_with("under-ellipse-turns-") || id.starts_with("under-arc-length-turns-") {
+    if id.starts_with("under-ellipse-turns-")
+        || id.starts_with("under-arc-length-turns-")
+        || id == "under-variable"
+    {
         return all(UnderDefined);
     }
     match case.expect {
@@ -2671,6 +2819,8 @@ fn expected_motions(case: &Case, sk: &Sketch) -> Vec<Vec<Moves>> {
         v[1] = vec![Along(0.8, 0.6)];
     } else if id.starts_with("redundant-level-angle-") {
         v[0] = vec![Along(1.0, 0.0), Along(0.0, 1.0)];
+    } else if id == "under-variable" {
+        v[0] = vec![Resizes(Measure::Value)];
     } else if id == "under-contact-line" {
         v[1] = vec![Along(2.0, 1.0)];
         v[2] = vec![Along(2.0, 1.0)];
@@ -2784,6 +2934,7 @@ fn expected_conflict(id: &str) -> Vec<usize> {
         || id.starts_with("conflict-major-radius-distance-")
         || id.starts_with("conflict-on-and-off-line-")
         || id.starts_with("conflict-spline-end-control-")
+        || id == "conflict-variable-twice"
     {
         // The two that disagree.
         vec![1, 0]
@@ -2840,14 +2991,14 @@ fn conflicts_match_the_labels() {
             assert_eq!(sk.conflicts(), Vec::new(), "{}", case.id);
         }
     }
-    assert_eq!(checked, 32);
+    assert_eq!(checked, 33);
 }
 
 /// Candidate constraints on the first few points, lines and circles of a
 /// sketch, of every kind, each dimension at what it measures and off it.
 fn what_if_candidates(sk: &Sketch) -> Vec<Constraint> {
     let (mut points, mut lines, mut circles) = (Vec::new(), Vec::new(), Vec::new());
-    let mut ellipses = Vec::new();
+    let (mut ellipses, mut variables) = (Vec::new(), Vec::new());
     // Points with a direction, where there is more than lines to have one.
     let mut directed = Vec::new();
     for e in 0..sk.entities.len() {
@@ -2888,6 +3039,7 @@ fn what_if_candidates(sk: &Sketch) -> Vec<Constraint> {
                 points.insert(0, PointRef::OnCurve(e));
                 directed.push(PointRef::OnCurve(e));
             }
+            EntityKind::Variable => variables.push(e),
         }
     }
     if !directed.is_empty() {
@@ -2917,6 +3069,17 @@ fn what_if_candidates(sk: &Sketch) -> Vec<Constraint> {
             x: at.x + 0.5,
             y: at.y,
         });
+    }
+    for &variable in &variables {
+        for off in [0.0, 0.5] {
+            out.push(with(
+                VariableValue {
+                    variable,
+                    value: 0.0,
+                },
+                off,
+            ));
+        }
     }
     for (i, &a) in points.iter().enumerate() {
         for &b in &points[i + 1..] {

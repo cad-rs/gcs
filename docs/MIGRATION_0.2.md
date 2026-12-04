@@ -349,6 +349,26 @@ sk.add_constraint(BetweenEnds(contact));                   // 接触点留在线
 - `replace_constraint` 会清掉那一格的范围。
 - 拖拽碰到限位就停在边界上，能沿着它滑就滑（角落里可以同时被几条挡住）；帧报 `Converged`、`reached = false`。光标回来就跟着回来，松手不会跳。
 
+### 3.24 变量和表达式
+
+```rust
+let w = sk.add_variable(40.0);
+let given = sk.add_constraint(VariableValue { variable: w, value: 40.0 });
+sk.set_constraint_expression(width, Some(Expr::var(w)));
+sk.set_constraint_expression(height, Some(Expr::var(w) / 2.0 - 1.0));
+sk.set_constraint_value(given, 55.0);   // 两个尺寸一起变
+```
+
+- 以前宿主自己算好每个尺寸再逐个 `set_constraint_value` 的做法照样能用。改用变量后，结果与直接输入数字逐位相同，`what_if`、`conflicts`、`sensitivities` 还能认出是哪个变量在驱动。
+- 变量没有给值（没有生效的 `VariableValue`）时由几何决定，与几何一起解出来。三角形三边写成 `a`、`b`、`12 − a − b` 就是限定周长；一个变量单独绑在一个尺寸上就是读数，不影响几何。
+- 变量的值用 `entity_params(v)[0]` 读；绑了表达式的尺寸用 `constraint_value(c)` 读。直接读 `constraints()[c]` 里的数，是绑定时留下的旧值。
+- 一个尺寸只能是数值、范围、表达式三者之一。绑了表达式以后，`set_constraint_value` 和 `set_constraint_limits` 返回 `false`；`set_constraint_expression(c, None)` 变回数值，数是当时算出来的那个。`replace_constraint` 会清掉表达式。
+- 表达式引用实体编号，不认名字，也不管单位；角度是弧度。文字公式由宿主解析后拼成 `Expr`。
+- 删除一个变量，会连同引用它的约束一起删除，和删几何一样。想保留尺寸，先 `set_constraint_expression(c, None)`。
+- 没人用的变量占一个自由度。
+- 表达式在某处没有值（除以零、负数开方）时求解失败，几何不动。
+- `crate::solver` 里那几个直接收约束列表的函数不认识表达式。
+
 ## 4. 这一版没有动的
 
 以下已知问题仍在，迁移时不要指望它们已经解决（都在 [CATCHUP_PLAN.md](CATCHUP_PLAN.md) 里排了阶段）：

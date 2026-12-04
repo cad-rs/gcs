@@ -41,13 +41,14 @@ through them from a host's side.
 ### Changed
 
 - **The 2D enums have new variants and `Entity` a new field.**
-  `EntityKind::{Contact, Ellipse, EllipseArc, Spline}`, `PointRef::{OnCurve,
+  `EntityKind::{Contact, Ellipse, EllipseArc, Spline, Variable}`, `PointRef::{OnCurve,
   MajorEnd, MinorEnd, Control, SplineStart, SplineEnd}`,
   `Constraint::{TangentAt, NormalAt, AngleAt, EqualCurvatureAt, CurveLength,
   MajorRadius, MinorRadius, EqualMajorRadius,
   EqualMinorRadius, PointLineDistance, PointCircleDistance,
   CircleLineDistance, CircleCircleDistance, HorizontalPoints, VerticalPoints,
-  LineAngle, Collinear, EqualAngle, LengthRatio, BetweenEnds}`, `Measure::{MajorRadius, MinorRadius, Start, End}`,
+  LineAngle, Collinear, EqualAngle, LengthRatio, BetweenEnds,
+  VariableValue}`, `Measure::{MajorRadius, MinorRadius, Start, End, Value}`,
   `SketchError::{ContactWithoutCurve, DifferentCurves, SplineDefect}`,
   `Entity::on` (the curve of a contact) and `Entity::spline` (the degree,
   knots and weights of one): an exhaustive match has arms to add, a struct
@@ -399,6 +400,25 @@ through them from a host's side.
   Added).
 ### Added
 
+- **Variables, and dimensions worked out from them (2D).**
+  `Sketch::add_variable(value)` adds a number to a sketch,
+  `Constraint::VariableValue { variable, value }` is its dimension, and
+  `Sketch::set_constraint_expression(index, Some(expression))` makes the value
+  of any dimension, of a variable's too, what an `Expr` of variables comes to:
+  `Expr::var(w) / 2.0 - 1.0`, with `+`, `-`, `*`, `/`, `powi`, `sqrt` and the
+  trigonometric functions, derivatives included. What is given is put in
+  before anything is solved, so the solve is to the last bit the one with the
+  numbers typed, and a variable used all over does not make one system of a
+  drawing (of fifty rectangles with one width, the diagnosis took 520 ms with
+  the width solved for, and takes 0.6). What is not given is solved for with
+  the geometry: circumferences, areas, diagonals, half angles and bolt circles
+  from starts off by 10 and 40%, drawn from a millionth to a million across,
+  3000 of 3000, to rounding. A variable that only measures moves nothing,
+  wherever it starts and whatever it is in (to about 1e-4 of the drawing).
+  `conflicts()` names what gives a variable its value among the rest,
+  `sensitivities()` goes on to it by the chain rule, `auto_dimensions()` and
+  `what_if()` know it, and a variable can have limits and a priority
+  (`tests/variables.rs`, 15 corpus cases).
 - **Limits (2D).** `Sketch::set_constraint_limits(index, Some((min, max)))`
   makes a dimension one that stays in a range instead of being a value; either
   end may be infinite, so a radius is kept positive, or a point on its side of
@@ -969,6 +989,11 @@ through them from a host's side.
   changes angles). The 3D and assembly angles are cosines of an unsigned
   angle, which a reversed direction does not satisfy, and have no such
   pair.
+
+- **The debug-build check of the Jacobians allows for the rounding of a large
+  value.** It allowed for that of the parameters an equation is computed from,
+  and not for that of the number it comes to: a dimension of ten million on
+  geometry near the origin could be called a wrong derivative.
 
 - **A circle is not dragged inside out, and a solve that turns one inside
   out says so.** Where a radius is added to a distance or taken from one —

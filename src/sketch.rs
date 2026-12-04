@@ -1,14 +1,16 @@
 //! The main [`Sketch`] API.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use glam::DVec2;
 
-use crate::constraint::Constraint;
+use crate::constraint::{Constraint, VARIABLE};
 use crate::curve;
 use crate::drag::{self, Drag, DragFrame};
 use crate::edit::{ConstraintState, SketchError};
 use crate::entity::{Entity, EntityId, EntityKind, PointRef, CENTRED};
+use crate::expression::Expr;
 use crate::limits::Range;
 use crate::numerics::CoreOptions;
 use crate::solver::{solve_within, SketchEquations, SolveOptions, SolveResult};
@@ -79,6 +81,10 @@ pub struct Sketch {
     /// a limit (see [`Sketch::set_constraint_limits`]).
     #[cfg_attr(feature = "serde", serde(default))]
     ranges: Vec<Option<Range>>,
+    /// Per constraint slot: the expression that is its dimension's value, if
+    /// it has one (see [`Sketch::set_constraint_expression`]).
+    #[cfg_attr(feature = "serde", serde(default))]
+    expressions: Vec<Option<Expr>>,
     /// Per dimension slot a host has changed since the last solve that
     /// arrived: the value that solve met (see [`crate::jump`]). What a
     /// solve that cannot reach the new value walks from. Not part of what
@@ -142,6 +148,7 @@ impl Sketch {
             weights: Vec::new(),
             priorities: Vec::new(),
             ranges: Vec::new(),
+            expressions: Vec::new(),
             pending: Vec::new(),
             drag: None,
             drags: 0,
@@ -157,6 +164,7 @@ impl Sketch {
             &self.constraints,
             &self.states,
             &self.ranges,
+            &self.expressions,
         );
         self.plans
             .get(key, || system::Plans::new(&eqs, &self.params))
@@ -414,6 +422,43 @@ impl Sketch {
         id
     }
 
+    /// Add a variable: a number, `value` for now, that dimensions can be
+    /// worked out from. Returns its [`EntityId`].
+    ///
+    /// A variable is no geometry. It gets its value from a dimension of its
+    /// own, [`Constraint::VariableValue`], and dimensions get theirs from it
+    /// by [`Sketch::set_constraint_expression`]. Without the first it is
+    /// whatever the geometry makes it; what it is worth is the one parameter
+    /// of the entity ([`Sketch::entity_params`]). One that nothing depends on
+    /// is a degree of freedom, as a point by itself is two.
+    ///
+    /// ```
+    /// use rcad_gcs::constraint::Constraint::*;
+    /// use rcad_gcs::{Constraint, Expr, PointRef, Sketch};
+    ///
+    /// // A rectangle half as high as it is wide.
+    /// let mut sk = Sketch::new();
+    /// let bottom = sk.add_line(0.0, 0.0, 8.0, 0.0);
+    /// let side = sk.add_line(8.0, 0.0, 8.0, 3.0);
+    /// sk.add_constraint(Constraint::fix_point(PointRef::LineStart(bottom), 0.0, 0.0));
+    /// sk.add_constraint(Coincident(PointRef::LineEnd(bottom), PointRef::LineStart(side)));
+    /// sk.add_constraint(Horizontal(bottom));
+    /// sk.add_constraint(Vertical(side));
+    /// let width = sk.add_variable(8.0);
+    /// let given = sk.add_constraint(VariableValue { variable: width, value: 8.0 });
+    /// for (line, length) in [(bottom, Expr::var(width)), (side, Expr::var(width) / 2.0)] {
+    ///     let c = sk.add_constraint(LineLength { line, length: 0.0 });
+    ///     assert!(sk.set_constraint_expression(c, Some(length)));
+    /// }
+    /// sk.set_constraint_value(given, 10.0);
+    /// assert!(sk.solve().converged);
+    /// let corner = sk.point_coords(PointRef::LineEnd(side));
+    /// assert!((corner.x - 10.0).abs() < 1e-9 && (corner.y - 5.0).abs() < 1e-9);
+    /// ```
+    pub fn add_variable(&mut self, value: f64) -> EntityId {
+        self.push_entity(EntityKind::Variable, &[value])
+    }
+
     /// Whether the contact `id` is between the ends of its curve, the ends
     /// included (always, on a circle or an ellipse). `false` for an entity
     /// that is not a contact.
@@ -573,11 +618,14 @@ impl Sketch {
     }
 
     /// Put a different constraint in slot `index` and make it active, an
-    /// equation: the limits of the old one go with it.
+    /// equation: the limits or the expression of the old one go with it.
     pub fn replace_constraint(&mut self, index: usize, c: Constraint) {
         self.constraints[index] = c;
         if let Some(range) = self.ranges.get_mut(index) {
             *range = None;
+        }
+        if let Some(expression) = self.expressions.get_mut(index) {
+            *expression = None;
         }
         self.states
             .resize(self.constraints.len(), ConstraintState::Active);
@@ -586,15 +634,21 @@ impl Sketch {
     }
 
     /// The driving value of dimensional constraint `index` (see
-    /// [`Constraint::value`]).
+    /// [`Constraint::value`]). Of one with an expression it is what that
+    /// comes to: with the values the variables are given, and as they stand
+    /// where they are not.
     pub fn constraint_value(&self, index: usize) -> Option<f64> {
-        self.constraints[index].value()
+        match self.constraint_expression(index) {
+            Some(_) => self.equations().value(index, &self.params),
+            None => self.constraints[index].value(),
+        }
     }
 
     /// Change the driving value of dimensional constraint `index` in place.
     /// The geometry is not touched until the next solve, which starts from
     /// where the sketch stands. Returns `false` for a constraint without a
-    /// scalar value.
+    /// scalar value, and for one whose value is an expression
+    /// ([`Sketch::set_constraint_expression`]).
     ///
     /// This does not change which parameters any constraint touches, so
     /// [`Sketch::topology_revision`] stays the same.
@@ -603,7 +657,7 @@ impl Sketch {
     /// new one: a jump too big to solve in one go is walked there instead
     /// (see [`Sketch::solve_with`]).
     pub fn set_constraint_value(&mut self, index: usize, value: f64) -> bool {
-        crate::jump::set_value(self, index, value)
+        self.constraint_expression(index).is_none() && crate::jump::set_value(self, index, value)
     }
 
     /// What dimensional constraint `index` measures in the current
@@ -648,17 +702,21 @@ impl Sketch {
 
         let dependents: Vec<usize> = (0..self.constraints.len())
             .filter(|&index| self.constraint_state(index) != ConstraintState::Removed)
-            .filter(|&index| {
-                self.constraints[index]
-                    .references()
-                    .iter()
-                    .any(|(entity, _)| gone.contains(entity))
-            })
+            .filter(|&index| self.references(index).iter().any(|(e, _)| gone.contains(e)))
             .collect();
         for &index in &dependents {
             self.set_state(index, ConstraintState::Removed);
         }
         dependents
+    }
+
+    /// Every entity constraint `index` refers to, with the kinds it may be of
+    /// ([`Constraint::references`]): also the variables of its expression.
+    fn references(&self, index: usize) -> Vec<(EntityId, &'static [EntityKind])> {
+        let mut references = self.constraints[index].references();
+        let variables = self.constraint_expression(index).map(Expr::variables);
+        references.extend(variables.into_iter().flatten().map(|v| (v, VARIABLE)));
+        references
     }
 
     /// Whether entity `id` has been removed.
@@ -714,7 +772,7 @@ impl Sketch {
             if self.constraint_state(constraint) == ConstraintState::Removed {
                 continue;
             }
-            let references = c.references();
+            let references = self.references(constraint);
             let known = |(e, _): &(EntityId, _)| *e < self.entities.len();
             if let (Constraint::CurveLength { from, to, .. }, true) =
                 (c, references.iter().all(known))
@@ -760,7 +818,8 @@ impl Sketch {
                     Some(_) => {}
                 }
             }
-            if !c.has_finite_values() {
+            let expression = self.constraint_expression(constraint);
+            if !expression.map_or(c.has_finite_values(), Expr::has_finite_values) {
                 errors.push(SketchError::NonFiniteValue { constraint });
             }
         }
@@ -783,7 +842,13 @@ impl Sketch {
 
     /// The same with other constraints in the slots.
     fn equations_of<'a>(&'a self, constraints: &'a [Constraint]) -> SketchEquations<'a> {
-        SketchEquations::with_states(&self.entities, constraints, &self.states, &self.ranges)
+        SketchEquations::with_states(
+            &self.entities,
+            constraints,
+            &self.states,
+            &self.ranges,
+            &self.expressions,
+        )
     }
 
     // ── DOF analysis ─────────────────────────────────────────────────────────
@@ -966,8 +1031,13 @@ impl Sketch {
                 state => state,
             })
             .collect();
-        let eqs =
-            SketchEquations::with_states(&self.entities, &self.constraints, &states, &self.ranges);
+        let eqs = SketchEquations::with_states(
+            &self.entities,
+            &self.constraints,
+            &states,
+            &self.ranges,
+            &self.expressions,
+        );
         let plans = system::Plans::new(&eqs, &self.params);
         solve_within(
             &eqs,
@@ -1097,20 +1167,45 @@ impl Sketch {
             t.drift_free_params(crate::conflict::NUDGE * size, crate::conflict::NUDGE_SEED);
             !solves(&mut t).0
         };
-        let groups = crate::conflict::conflicting_groups(&self.diagnose());
+        let mut groups = crate::conflict::conflicting_groups(&self.diagnose());
         // A limit joins what it is between: it can be what does not go.
-        let components = system::components(&self.equations().with_limits(), &self.params);
+        let eqs = self.equations().with_limits();
+        let mut components = system::components(&eqs, &self.params);
+        // So can what gives a dimension its value, and without it there would
+        // be none to disagree with.
+        for slots in groups.iter_mut().chain(&mut components) {
+            self.add_givers(slots, &eqs);
+        }
         crate::conflict::find_conflicts(&components, &groups, &fails)
+    }
+
+    /// Adds to the constraints `slots` those that give the variables their
+    /// values are worked out from theirs, and so on; ascending.
+    fn add_givers(&self, slots: &mut Vec<usize>, eqs: &SketchEquations) {
+        let mut next = 0;
+        while next < slots.len() {
+            let variables = self.constraint_expression(slots[next]).map(Expr::variables);
+            for v in variables.into_iter().flatten() {
+                if let Some(&(_, giver)) = eqs.given.get(&v) {
+                    if !slots.contains(&giver) {
+                        slots.push(giver);
+                    }
+                }
+            }
+            next += 1;
+        }
+        slots.sort_unstable();
     }
 
     /// The size of the drawing: the mean of its active length dimensions
     /// (distances, lengths, radii, diameters), else the extent of its
     /// parameters, else one.
     fn drawing_size(&self) -> f64 {
+        let eqs = self.equations();
         let sizes: Vec<f64> = (0..self.constraints.len())
             .filter(|&c| self.constraint_state(c) == ConstraintState::Active)
             .filter(|&c| self.constraints[c].has_length())
-            .filter_map(|c| self.constraints[c].value())
+            .filter_map(|c| eqs.value(c, &self.params))
             .map(f64::abs)
             .filter(|v| v.is_finite() && *v > 0.0)
             .collect();
@@ -1142,7 +1237,7 @@ impl Sketch {
                         let first = DVec2::new(p[0], p[1]);
                         control_points(p).all(|c| (c - first).length() < tiny)
                     }
-                    EntityKind::Point | EntityKind::Contact => false,
+                    EntityKind::Point | EntityKind::Contact | EntityKind::Variable => false,
                 }
             })
             .collect()
@@ -1154,7 +1249,8 @@ impl Sketch {
     }
 
     /// A witness configuration of the sketch (see [`Sketch::status`]): the
-    /// same geometric relations holding at a generic place, every
+    /// same geometric relations holding at a generic place, and what
+    /// dimensions have expressions say of each other, with every other
     /// dimension (and every `Fixed` target) set to what it measures there.
     /// `None` when the relations cannot be solved for there, or only by
     /// degenerate geometry (a line of no length, a circle of no radius).
@@ -1163,6 +1259,7 @@ impl Sketch {
         let limits: Vec<usize> = self.equations().limits().collect();
         let dimensions: Vec<usize> = (0..w.constraints.len())
             .filter(|&c| w.constraint_state(c) == ConstraintState::Active && !limits.contains(&c))
+            .filter(|&c| self.constraint_expression(c).is_none())
             .filter(|&c| {
                 w.constraints[c].value().is_some()
                     || matches!(w.constraints[c], Constraint::Fixed { .. })
@@ -1295,6 +1392,7 @@ impl Sketch {
             &self.constraints,
             &self.states,
             &self.ranges,
+            &self.expressions,
         );
         let mut result = solve_within(
             &eqs,
@@ -1418,8 +1516,9 @@ impl Sketch {
     /// ```
     ///
     /// `false`, changing nothing, for a constraint without a value
-    /// ([`Constraint::value`]), and for a range with nothing in it or an end
-    /// that is not a number.
+    /// ([`Constraint::value`]) or with an expression for it
+    /// ([`Sketch::set_constraint_expression`]), and for a range with nothing
+    /// in it or an end that is not a number.
     pub fn set_constraint_limits(&mut self, index: usize, limits: Option<(f64, f64)>) -> bool {
         let range = match limits {
             None => None,
@@ -1428,7 +1527,9 @@ impl Sketch {
                 None => return false,
             },
         };
-        if !(self.constraints.get(index)).is_some_and(|c| c.value().is_some()) {
+        if !(self.constraints.get(index)).is_some_and(|c| c.value().is_some())
+            || self.constraint_expression(index).is_some()
+        {
             return false;
         }
         if self.ranges.len() <= index {
@@ -1445,8 +1546,75 @@ impl Sketch {
         Some(self.ranges.get(index)?.as_ref()?.ends())
     }
 
+    /// Make the value of dimension `index` what `expression` comes to, or,
+    /// with `None`, a number again, the one it has come to.
+    ///
+    /// Where the variables in it are given a value
+    /// ([`Constraint::VariableValue`]) this is the same as typing the result
+    /// in, and follows them when they change: a solve after
+    /// [`Sketch::set_constraint_value`] of a variable takes every dimension
+    /// with it. Where one is not, the solve finds it, together with the
+    /// geometry: with the sides of a triangle given as `a`, `b` and
+    /// `12 − a − b`, the triangle is free to take any shape of that
+    /// circumference. A variable that nothing else says anything of stays
+    /// out of the way of the geometry and takes what it measures.
+    ///
+    /// The value of a variable can be an expression too, which is how one
+    /// follows others. They may depend on each other in a ring; then they are
+    /// solved for.
+    ///
+    /// ```
+    /// use rcad_gcs::constraint::Constraint::*;
+    /// use rcad_gcs::{Constraint, Expr, Sketch};
+    ///
+    /// // A triangle of circumference 12, one side of it twice another.
+    /// let mut sk = Sketch::new();
+    /// let corners = [(0.0, 0.0), (5.0, 0.0), (3.0, 3.0)].map(|(x, y)| sk.add_point(x, y));
+    /// let (a, b) = (sk.add_variable(0.0), sk.add_variable(0.0));
+    /// let lengths = [Expr::var(a), Expr::var(b), 12.0 - Expr::var(a) - Expr::var(b)];
+    /// for (k, length) in lengths.into_iter().enumerate() {
+    ///     let side = Constraint::point_distance(corners[k], corners[(k + 1) % 3], 4.0);
+    ///     let side = sk.add_constraint(side);
+    ///     assert!(sk.set_constraint_expression(side, Some(length)));
+    /// }
+    /// let twice = sk.add_constraint(VariableValue { variable: a, value: 0.0 });
+    /// assert!(sk.set_constraint_expression(twice, Some(2.0 * Expr::var(b))));
+    /// assert!(sk.solve().converged);
+    /// let sides = [0, 1, 2].map(|side| sk.measure(side).unwrap());
+    /// assert!((sides.iter().sum::<f64>() - 12.0).abs() < 1e-9);
+    /// assert!((sides[0] - 2.0 * sides[1]).abs() < 1e-9);
+    /// ```
+    ///
+    /// The plain functions of [`crate::solver`], which take a list of
+    /// constraints, know nothing of it.
+    ///
+    /// `false`, changing nothing, for a constraint without a value
+    /// ([`Constraint::value`]) and for one with limits
+    /// ([`Sketch::set_constraint_limits`]).
+    pub fn set_constraint_expression(&mut self, index: usize, expression: Option<Expr>) -> bool {
+        let value = (self.constraints.get(index)).and_then(|_| self.constraint_value(index));
+        let Some(value) = value.filter(|_| self.constraint_limits(index).is_none()) else {
+            return false;
+        };
+        self.constraints[index].set_value(value);
+        if self.expressions.len() <= index {
+            self.expressions.resize(index + 1, None);
+        }
+        self.expressions[index] = expression;
+        self.pending.retain(|&(slot, _)| slot != index);
+        self.revision += 1;
+        true
+    }
+
+    /// The expression that is the value of dimension `index`, if it has one
+    /// (see [`Sketch::set_constraint_expression`]).
+    pub fn constraint_expression(&self, index: usize) -> Option<&Expr> {
+        self.expressions.get(index)?.as_ref()
+    }
+
     /// The weight of each parameter: the weight of the entity that owns
-    /// it, for the drag's scaled coordinates.
+    /// it, for the drag's scaled coordinates; of an unknown variable next to
+    /// nothing (see [`crate::variables`]).
     fn param_weights(&self) -> Vec<f64> {
         let mut weights = vec![1.0_f64; self.params.len()];
         for (id, entity) in self.entities.iter().enumerate() {
@@ -1454,6 +1622,11 @@ impl Sketch {
             if weight != 1.0 {
                 weights[entity.params()].fill(weight);
             }
+        }
+        let eqs = self.equations();
+        let slots = (0..self.expressions.len()).filter(|&c| eqs.equation_count(c) > 0);
+        for (param, cost) in eqs.variable_costs(slots, &self.params) {
+            weights[param] *= cost;
         }
         weights
     }
@@ -1571,6 +1744,7 @@ impl Sketch {
             &self.constraints,
             &self.states,
             &self.ranges,
+            &self.expressions,
         );
         let revision = self.revision;
         let session = self.drag.as_mut().expect("the session was just checked");
@@ -1613,8 +1787,13 @@ impl Sketch {
         let mut ranges = self.ranges.clone();
         let mut iterations = frame.iterations;
         for _ in 0..drag::STOPS {
-            let eqs =
-                SketchEquations::with_states(&self.entities, &constraints, &self.states, &ranges);
+            let eqs = SketchEquations::with_states(
+                &self.entities,
+                &constraints,
+                &self.states,
+                &ranges,
+                &self.expressions,
+            );
             let passed = |limit: usize| {
                 let (was, is) = (
                     eqs.passed_by(limit, &start),
@@ -1633,8 +1812,13 @@ impl Sketch {
             }
             self.params.copy_from_slice(&start);
             self.drag = Some(session.clone());
-            let eqs =
-                SketchEquations::with_states(&self.entities, &constraints, &self.states, &ranges);
+            let eqs = SketchEquations::with_states(
+                &self.entities,
+                &constraints,
+                &self.states,
+                &ranges,
+                &self.expressions,
+            );
             let plans = system::Plans::new(&eqs, &self.params);
             frame = drag::frame_held(
                 &eqs,
@@ -1729,6 +1913,8 @@ impl WhatIf<'_> {
         let with = sk.equations_of(&constraints);
         // A candidate that puts an end of a tangency's line on its circle
         // changes that tangency's equation (see `SketchEquations::contact`).
+        // (One that gives a variable its value does not: that is put in to
+        // the same end as its equation beside the others.)
         let candidate = sk.constraints.len();
         let rewrites = (0..candidate).any(|i| self.spaces.eqs.contact(i) != with.contact(i));
         self.spaces.would_add(&with, &sk.fixed, candidate, rewrites)
@@ -1751,45 +1937,48 @@ impl Sketch {
     /// change of the driven value per unit change of that dimension's
     /// value with the others held, ascending. `None` when the driven
     /// dimension is not determined by the constraints (it can change with
-    /// no driving dimension changing) or has no single value. Read it at
+    /// no driving dimension changing) or has no single value. A dimension
+    /// with an expression for its value drives nothing; the variables in it
+    /// do, by the constraints that give them theirs. Read it at
     /// a solved sketch; each call factors the components it reaches.
     pub fn sensitivities(&self, driven: &Constraint) -> Option<Vec<(usize, f64)>> {
         if driven.equation_count() != 1 {
             return None;
         }
-        let residual = |c: &Constraint, value: f64| {
-            let mut c = c.clone();
-            c.set_value(value);
-            let one = [c];
-            let mut out = [0.0];
-            SketchEquations::new(&self.entities, &one).residuals(0, &self.params, &mut out);
-            out[0]
-        };
         // Linearized where the driven dimension holds.
         let mut at = driven.clone();
-        let value = self.measure_constraint(&at)?;
-        at.set_value(value);
-        let slope = crate::sensitivity::value_slope(value, &|v| residual(&at, v));
+        at.set_value(self.measure_constraint(&at)?);
+        let slope = at.value_slope(&self.params, &self.entities);
         let one = [at];
         let mut rows: Vec<system::SparseRow> = vec![Vec::new()];
         SketchEquations::new(&self.entities, &one).jacobian(0, &self.params, &mut rows);
-        let slope_of = |j: usize| {
-            if self.constraint_state(j) != ConstraintState::Active {
-                return None;
-            }
-            let c = &self.constraints[j];
-            let v = c.value()?;
-            Some(crate::sensitivity::value_slope(v, &|x| residual(c, x)))
-        };
-        crate::sensitivity::sensitivities(
-            &self.equations(),
+        let eqs = self.equations();
+        let slope_of = |j: usize| eqs.driven_slope(j, &self.params);
+        let mut by = crate::sensitivity::sensitivities(
+            &eqs,
             &self.params,
             &self.fixed,
             &NoGauge,
             &rows[0],
             slope,
             &slope_of,
-        )
+        )?;
+        // What has an expression for its value is driven by what gives that
+        // its variables.
+        let mut driving: BTreeMap<usize, f64> = BTreeMap::new();
+        while let Some((c, d)) = by.pop() {
+            let Some(e) = self.constraint_expression(c) else {
+                *driving.entry(c).or_default() += d;
+                continue;
+            };
+            // An unknown variable in it follows, it does not drive.
+            let given = |v: EntityId| eqs.given.get(&v).copied();
+            let worth = |v: EntityId| given(v).map_or(self.entity_params(v)[0], |(value, _)| value);
+            e.gradient(&worth, d, &mut |v, d| {
+                by.extend(given(v).map(|(_, giver)| (giver, d)));
+            });
+        }
+        Some(driving.into_iter().collect())
     }
 
     /// Dimensions that would define the sketch fully, as it stands: a list
@@ -1797,10 +1986,10 @@ impl Sketch {
     /// away every freedom left — empty when the sketch is fully defined.
     /// Nothing is added to the sketch.
     ///
-    /// Positions are measured from `datum`: by default the first point that
-    /// cannot move, else the first point, which is then suggested a
-    /// `Fixed` first (as a given datum is when it can move). Then, entity
-    /// by entity: a circle's or arc's radius, an ellipse's two, a line's
+    /// What unknown variables are worth comes first. Positions are measured
+    /// from `datum`: by default the first point that cannot move, else the
+    /// first point, which is then suggested a `Fixed` before the rest (as a
+    /// given datum is when it can move). Then, entity by entity: a circle's or arc's radius, an ellipse's two, a line's
     /// length, and the x and y distances of its points from the datum (a
     /// point, a line's two ends, a centre, the major end of an ellipse, an
     /// arc's ends, a contact). A candidate is taken when each of its
@@ -1839,22 +2028,12 @@ impl Sketch {
                     .map(|index| PointRef::Control { spline: e, index })
                     .collect(),
                 EntityKind::Contact => vec![PointRef::OnCurve(e)],
+                EntityKind::Variable => Vec::new(),
             }
         };
         let held = |p: PointRef, space: &crate::autodim::NullBasis| {
             p.stored(&self.entities)
                 .is_some_and(|(x, y)| !space.moves(x) && !space.moves(y))
-        };
-        let all: Vec<PointRef> = live.iter().flat_map(|&e| points_of(e)).collect();
-        let Some(datum) = datum
-            .or_else(|| all.iter().copied().find(|&p| held(p, &space)))
-            .or_else(|| {
-                all.iter()
-                    .copied()
-                    .find(|&p| p.stored(&self.entities).is_some())
-            })
-        else {
-            return out;
         };
         let mut offer = |c: Constraint, space: &mut crate::autodim::NullBasis| {
             let one = [c];
@@ -1873,6 +2052,26 @@ impl Sketch {
                 c.set_value(m);
             }
             c
+        };
+        for &e in &live {
+            if self.entities[e].kind == EntityKind::Variable {
+                let value = Constraint::VariableValue {
+                    variable: e,
+                    value: 0.0,
+                };
+                offer(measured(value), &mut space);
+            }
+        }
+        let all: Vec<PointRef> = live.iter().flat_map(|&e| points_of(e)).collect();
+        let Some(datum) = datum
+            .or_else(|| all.iter().copied().find(|&p| held(p, &space)))
+            .or_else(|| {
+                all.iter()
+                    .copied()
+                    .find(|&p| p.stored(&self.entities).is_some())
+            })
+        else {
+            return out;
         };
         if !held(datum, &space) {
             let at = self.point_coords(datum);
@@ -1918,7 +2117,10 @@ impl Sketch {
                         offer(measured(radius), &mut space);
                     }
                 }
-                EntityKind::Point | EntityKind::Contact | EntityKind::Spline => {}
+                EntityKind::Point
+                | EntityKind::Contact
+                | EntityKind::Spline
+                | EntityKind::Variable => {}
             }
             for p in points_of(e) {
                 if p == datum {
@@ -2070,6 +2272,16 @@ mod tests {
             sk.add_constraint(c);
         }
         assert_eq!(sk.drawing_size(), 100.0);
+        // Of one that is worked out, what it comes to now.
+        let v = sk.add_variable(100.0);
+        let given = sk.add_constraint(Constraint::VariableValue {
+            variable: v,
+            value: 100.0,
+        });
+        let length = sk.constraints.len() - 2;
+        assert!(sk.set_constraint_expression(length, Some(Expr::var(v))));
+        sk.set_constraint_value(given, 300.0);
+        assert_eq!(sk.drawing_size(), 300.0);
     }
 
     #[test]

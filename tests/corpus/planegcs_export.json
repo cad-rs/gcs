@@ -371904,8 +371904,1283 @@
       "expect": "solve",
       "family": "limit",
       "id": "limit-tangent-1"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            1
+          ],
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            0,
+            2
+          ],
+          "p2": [
+            1,
+            1
+          ]
+        },
+        {
+          "kind": "Horizontal",
+          "line": 0
+        },
+        {
+          "kind": "Vertical",
+          "line": 1
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            4,
+            3
+          ],
+          "x": 1.0,
+          "y": 1.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "VariableValue"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            6.0,
+            0.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            6.0,
+            -0.0,
+            6.0,
+            3.0
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "variable",
+          "params": [
+            6.0
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "variable",
+          "params": [
+            0.0
+          ]
+        },
+        {
+          "id": 4,
+          "kind": "circle",
+          "params": [
+            1.0,
+            1.0,
+            0.4
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "variable",
+      "id": "variable-given-w6-j0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            1
+          ],
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            0,
+            2
+          ],
+          "p2": [
+            1,
+            1
+          ]
+        },
+        {
+          "kind": "Horizontal",
+          "line": 0
+        },
+        {
+          "kind": "Vertical",
+          "line": 1
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "VariableValue"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            6.0,
+            0.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            6.0,
+            -0.0,
+            6.0,
+            3.0
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "variable",
+          "params": [
+            6.0
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "variable",
+          "params": [
+            3.0
+          ]
+        },
+        {
+          "id": 4,
+          "kind": "variable",
+          "params": [
+            0.0
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "variable",
+      "id": "variable-area-w6-j0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            1
+          ],
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "kind": "Horizontal",
+          "line": 0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "VariableValue"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            6.0,
+            0.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "point",
+          "params": [
+            3.5999999999999996,
+            3.5999999999999996
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "variable",
+          "params": [
+            6.0
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "variable",
+          "params": [
+            0.5
+          ]
+        },
+        {
+          "id": 4,
+          "kind": "variable",
+          "params": [
+            0.0
+          ]
+        },
+        {
+          "id": 5,
+          "kind": "variable",
+          "params": [
+            0.0
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "variable",
+      "id": "variable-round-w6-j0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            1
+          ],
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            0,
+            2
+          ],
+          "p2": [
+            1,
+            1
+          ]
+        },
+        {
+          "kind": "Horizontal",
+          "line": 0
+        },
+        {
+          "kind": "Vertical",
+          "line": 1
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            4,
+            3
+          ],
+          "x": 1.0,
+          "y": 1.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "VariableValue"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            6.1,
+            0.1
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            6.0,
+            -0.1,
+            5.9,
+            3.1
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "variable",
+          "params": [
+            6.0
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "variable",
+          "params": [
+            0.1
+          ]
+        },
+        {
+          "id": 4,
+          "kind": "circle",
+          "params": [
+            1.1,
+            1.0,
+            0.4
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "variable",
+      "id": "variable-given-w6-j10"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            1
+          ],
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            0,
+            2
+          ],
+          "p2": [
+            1,
+            1
+          ]
+        },
+        {
+          "kind": "Horizontal",
+          "line": 0
+        },
+        {
+          "kind": "Vertical",
+          "line": 1
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "VariableValue"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            6.1,
+            0.1
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            6.0,
+            -0.1,
+            5.9,
+            3.1
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "variable",
+          "params": [
+            6.1
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "variable",
+          "params": [
+            3.0
+          ]
+        },
+        {
+          "id": 4,
+          "kind": "variable",
+          "params": [
+            0.0
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "variable",
+      "id": "variable-area-w6-j10"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            1
+          ],
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "kind": "Horizontal",
+          "line": 0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "VariableValue"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            6.1,
+            0.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "point",
+          "params": [
+            3.4999999999999996,
+            3.6999999999999997
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "variable",
+          "params": [
+            6.0
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "variable",
+          "params": [
+            0.5
+          ]
+        },
+        {
+          "id": 4,
+          "kind": "variable",
+          "params": [
+            0.0
+          ]
+        },
+        {
+          "id": 5,
+          "kind": "variable",
+          "params": [
+            0.0
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "variable",
+      "id": "variable-round-w6-j10"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            1
+          ],
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            0,
+            2
+          ],
+          "p2": [
+            1,
+            1
+          ]
+        },
+        {
+          "kind": "Horizontal",
+          "line": 0
+        },
+        {
+          "kind": "Vertical",
+          "line": 1
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            4,
+            3
+          ],
+          "x": 1.0,
+          "y": 1.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "VariableValue"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            9.0,
+            0.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            9.0,
+            -0.0,
+            9.0,
+            4.5
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "variable",
+          "params": [
+            9.0
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "variable",
+          "params": [
+            0.0
+          ]
+        },
+        {
+          "id": 4,
+          "kind": "circle",
+          "params": [
+            1.0,
+            1.0,
+            0.4
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "variable",
+      "id": "variable-given-w9-j0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            1
+          ],
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            0,
+            2
+          ],
+          "p2": [
+            1,
+            1
+          ]
+        },
+        {
+          "kind": "Horizontal",
+          "line": 0
+        },
+        {
+          "kind": "Vertical",
+          "line": 1
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "VariableValue"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            9.0,
+            0.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            9.0,
+            -0.0,
+            9.0,
+            4.5
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "variable",
+          "params": [
+            9.0
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "variable",
+          "params": [
+            4.5
+          ]
+        },
+        {
+          "id": 4,
+          "kind": "variable",
+          "params": [
+            0.0
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "variable",
+      "id": "variable-area-w9-j0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            1
+          ],
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "kind": "Horizontal",
+          "line": 0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "VariableValue"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            9.0,
+            0.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "point",
+          "params": [
+            5.3999999999999995,
+            5.3999999999999995
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "variable",
+          "params": [
+            9.0
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "variable",
+          "params": [
+            0.5
+          ]
+        },
+        {
+          "id": 4,
+          "kind": "variable",
+          "params": [
+            0.0
+          ]
+        },
+        {
+          "id": 5,
+          "kind": "variable",
+          "params": [
+            0.0
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "variable",
+      "id": "variable-round-w9-j0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            1
+          ],
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            0,
+            2
+          ],
+          "p2": [
+            1,
+            1
+          ]
+        },
+        {
+          "kind": "Horizontal",
+          "line": 0
+        },
+        {
+          "kind": "Vertical",
+          "line": 1
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            4,
+            3
+          ],
+          "x": 1.0,
+          "y": 1.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "VariableValue"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            9.1,
+            0.1
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            9.0,
+            -0.1,
+            8.9,
+            4.6
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "variable",
+          "params": [
+            9.0
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "variable",
+          "params": [
+            0.1
+          ]
+        },
+        {
+          "id": 4,
+          "kind": "circle",
+          "params": [
+            1.1,
+            1.0,
+            0.4
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "variable",
+      "id": "variable-given-w9-j10"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            1
+          ],
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            0,
+            2
+          ],
+          "p2": [
+            1,
+            1
+          ]
+        },
+        {
+          "kind": "Horizontal",
+          "line": 0
+        },
+        {
+          "kind": "Vertical",
+          "line": 1
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "VariableValue"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            9.1,
+            0.1
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            9.0,
+            -0.1,
+            8.9,
+            4.6
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "variable",
+          "params": [
+            9.1
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "variable",
+          "params": [
+            4.5
+          ]
+        },
+        {
+          "id": 4,
+          "kind": "variable",
+          "params": [
+            0.0
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "variable",
+      "id": "variable-area-w9-j10"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            1
+          ],
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "kind": "Horizontal",
+          "line": 0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "VariableValue"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            9.1,
+            0.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "point",
+          "params": [
+            5.3,
+            5.499999999999999
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "variable",
+          "params": [
+            9.0
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "variable",
+          "params": [
+            0.5
+          ]
+        },
+        {
+          "id": 4,
+          "kind": "variable",
+          "params": [
+            0.0
+          ]
+        },
+        {
+          "id": 5,
+          "kind": "variable",
+          "params": [
+            0.0
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "variable",
+      "id": "variable-round-w9-j10"
+    },
+    {
+      "constraints": [],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "variable",
+          "params": [
+            3.0
+          ]
+        }
+      ],
+      "expect": "under",
+      "family": "under",
+      "id": "under-variable"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "VariableValue"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "VariableValue"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "variable",
+          "params": [
+            3.0
+          ]
+        }
+      ],
+      "expect": "redundant",
+      "family": "redundant",
+      "id": "redundant-variable-twice"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "VariableValue"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "VariableValue"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "variable",
+          "params": [
+            3.0
+          ]
+        }
+      ],
+      "expect": "conflict",
+      "family": "conflict",
+      "id": "conflict-variable-twice"
     }
   ],
-  "count": 472,
+  "count": 487,
   "generator": "rcad-gcs corpus planegcs export v1 (fixed-seed, deterministic)"
 }

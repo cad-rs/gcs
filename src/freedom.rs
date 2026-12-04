@@ -54,6 +54,8 @@ pub enum Measure {
     Start,
     /// Where on its ellipse an elliptical arc ends.
     End,
+    /// What a variable is worth.
+    Value,
 }
 
 /// One way a 2D entity can move (see the [module docs](self)).
@@ -605,13 +607,17 @@ pub(crate) fn frame_2d(kind: crate::EntityKind, p: &[f64]) -> Frame {
                 gauge: Vec::new(),
             }
         }
-        // Its one parameter is where it is on its curve; which way that
-        // goes is the curve's to say (see `Sketch::freedoms`).
-        Contact => Frame {
+        // A contact's one parameter is where it is on its curve; which way
+        // that goes is the curve's to say (see `Sketch::freedoms`).
+        Contact | Variable => Frame {
             reference: DVec3::ZERO,
             translations: Vec::new(),
             rotations: Vec::new(),
-            measures: Vec::new(),
+            measures: if kind == Variable {
+                vec![(Measure::Value, unit(n, 0))]
+            } else {
+                Vec::new()
+            },
             gauge: Vec::new(),
         },
     }

@@ -151,6 +151,32 @@ An assembly (`rigid3d::ConstraintSystem`) is edited the same way, with
 `measure` takes them, and a re-solve continues from the last result through
 `ConstraintSolver::solve_from`.
 
+### Variables
+
+A dimension can be worked out from variables instead of having a number:
+
+```rust
+use rcad_gcs::constraint::Constraint::VariableValue;
+use rcad_gcs::Expr;
+
+let w = sk.add_variable(40.0);
+let given = sk.add_constraint(VariableValue { variable: w, value: 40.0 });
+sk.set_constraint_expression(width, Some(Expr::var(w)));
+sk.set_constraint_expression(height, Some(Expr::var(w) / 2.0 - 1.0));
+
+sk.set_constraint_value(given, 55.0);     // drives both
+sk.solve();
+```
+
+What is given is worked out first and put in as if it had been typed, so a
+variable used all over a drawing costs what the numbers would. A variable that
+nothing gives is found with the geometry: with the sides of a triangle given
+as `a`, `b` and `12 - a - b` the triangle is free to take any shape of that
+circumference, and one that stands alone in one dimension is a reading of it.
+An expression is `+`, `-`, `*`, `/`, whole powers, roots and the trigonometric
+functions over numbers and variables, plain data that is stored with the
+sketch; names, units and formulas as text are the host's.
+
 ## Dragging
 
 An under-constrained sketch is dragged in a session: the cursor is a soft
@@ -366,7 +392,7 @@ tells which of each body's six coordinates can still move.
 
 ## Constraint catalog (summary)
 
-- **2D** (44): Coincident, Fixed, PointDistance, DistanceX, DistanceY,
+- **2D** (45): Coincident, Fixed, PointDistance, DistanceX, DistanceY,
   PointLineDistance, PointCircleDistance, CircleLineDistance,
   CircleCircleDistance, HorizontalPoints, VerticalPoints, LineLength,
   Horizontal, Vertical, LineAngle, Parallel, Perpendicular, Collinear,
@@ -380,7 +406,9 @@ tells which of each body's six coordinates can still move.
   splines or *contacts* (`Sketch::add_contact`): points that live on a line,
   a circle, an ellipse, an arc or a B-spline and slide along it, or between
   its ends with BetweenEnds. Any dimension can be a range instead of a value
-  (`Sketch::set_constraint_limits`).
+  (`Sketch::set_constraint_limits`), or have an expression of variables for it
+  (`Sketch::set_constraint_expression`); VariableValue is the dimension of a
+  variable.
 - **3D geometric** (43): point / line / plane / sphere / cylinder /
   circle / arc / spline incidence, distance / length / angle / radius
   families, tangency, symmetry, midpoint.

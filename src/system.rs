@@ -119,6 +119,21 @@ pub(crate) trait Equations: SharedAcrossThreads {
         &[]
     }
 
+    /// How far one unit of a step of a solve of the constraints `group` takes
+    /// each of the columns `columns`, from where `params` is. Of the steps
+    /// that meet the equations a solve takes the shortest, so a column with a
+    /// large scale is one that gives way to the others. `None` (the default)
+    /// when all are one. Only a family whose steps are additive may return
+    /// any.
+    fn step_scales(
+        &self,
+        _group: &[usize],
+        _columns: &[usize],
+        _params: &[f64],
+    ) -> Option<Vec<f64>> {
+        None
+    }
+
     /// The size of the geometry the constraints `group` act on, if every
     /// equation of the family is a length: a component smaller than one
     /// unit is then held to the tolerance in proportion to that size,
@@ -1465,6 +1480,38 @@ fn solve_one<E: Equations + ?Sized>(
     solved(result, space.storage())
 }
 
+/// A step space in which one unit of coordinate `k` is `scales[k]` of `space`
+/// (see [`Equations::step_scales`]).
+struct ScaledSpace<'a> {
+    space: &'a dyn StepSpace,
+    scales: &'a [f64],
+}
+
+impl StepSpace for ScaledSpace<'_> {
+    fn dim(&self) -> usize {
+        self.space.dim()
+    }
+
+    fn storage(&self) -> &[usize] {
+        self.space.storage()
+    }
+
+    fn coordinate(&self, at: usize) -> Option<usize> {
+        // Only what is not scaled is limited in how far it may go.
+        (self.space.coordinate(at)).filter(|&k| self.scales[k] == 1.0)
+    }
+
+    fn sizes(&self, free: &[usize], size: &dyn Fn(usize) -> f64, out: &mut [f64]) {
+        self.space.sizes(free, size, out);
+        out.iter_mut().zip(self.scales).for_each(|(v, s)| *v /= s);
+    }
+
+    fn apply(&self, params: &mut [f64], saved: &[f64], step: &[f64]) {
+        let step: Vec<f64> = step.iter().zip(self.scales).map(|(v, s)| v * s).collect();
+        self.space.apply(params, saved, &step);
+    }
+}
+
 /// The Newton solve of the constraints `group` over the columns of
 /// `space`, whose Jacobian is laid out as `layout` says; with `keep`, of only
 /// the equations it marks (one flag per equation of `group`).
@@ -1481,6 +1528,9 @@ fn newton_over<E: Equations + ?Sized>(
     options: &CoreOptions,
 ) -> SolveResult {
     let (assembly, pattern) = layout;
+    let scales = eqs.step_scales(group, &assembly.free, params);
+    let scaled = scales.as_ref().map(|scales| ScaledSpace { space, scales });
+    let space = scaled.as_ref().map_or(space, |scaled| scaled);
     // With `keep`, every equation of the constraints is evaluated and the
     // kept ones are passed on.
     let total = equation_total(eqs, group);
@@ -1510,7 +1560,12 @@ fn newton_over<E: Equations + ?Sized>(
         residuals,
         numerics::Jacobian::Analytic {
             pattern: pattern.clone(),
-            build: &mut |p, j| assembly.assemble(eqs, group, p, j, scratch),
+            build: &mut |p, j| {
+                assembly.assemble(eqs, group, p, j, scratch);
+                if let Some(scales) = &scales {
+                    numerics::scale_columns(j, scales);
+                }
+            },
         },
         Some(numerics::Magnitudes {
             columns: &mut columns,
@@ -1573,9 +1628,15 @@ fn debug_check_jacobian<E: Equations + ?Sized>(
     let mut j_fd = vec![vec![0.0_f64; free.len()]; n_eq];
     numerics::numerical_jacobian_into(params, free, n_eq, &mut eval, &mut j_fd);
 
-    // Rounding of the residuals, blown up by the division by the step.
+    // Rounding of the residuals, blown up by the division by the step: of
+    // the numbers they are computed from, and of what they come to, where one
+    // of those is a large constant.
     let mut size = vec![0.0_f64; n_eq];
     row_magnitudes(eqs, group, params, &mut size);
+    let residuals = eval_residuals(eqs, group, params);
+    size.iter_mut()
+        .zip(residuals)
+        .for_each(|(size, f)| *size += f.abs());
     let allowed = |row: usize, fd: f64| {
         1.0e-4 * (1.0 + fd.abs()) + 4.0 * f64::EPSILON * size[row] / (2.0 * numerics::FD_H)
     };

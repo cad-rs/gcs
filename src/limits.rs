@@ -116,7 +116,7 @@ fn ends(contact: EntityId, entities: &[Entity]) -> Option<(PointRef, PointRef)> 
         Line => Some((PointRef::LineStart(on), PointRef::LineEnd(on))),
         Arc | EllipseArc => Some((PointRef::ArcStart(on), PointRef::ArcEnd(on))),
         Spline => Some((PointRef::SplineStart(on), PointRef::SplineEnd(on))),
-        Circle | Ellipse | Point | Contact => None,
+        Circle | Ellipse | Point | Contact | Variable => None,
     }
 }
 

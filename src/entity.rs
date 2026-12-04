@@ -13,8 +13,9 @@
 //! | EllipseArc | as the ellipse, then `[5]`=start, `[6]`=end          |
 //! | Spline | `[2i]`=x, `[2i + 1]`=y of control point `i`; the rest is [`Entity::spline`] |
 //! | Contact | `[0]`=t, the place on its curve ([`Entity::on`])  |
+//! | Variable | `[0]`=what it is worth                           |
 //!
-//! All but points and contacts are **curves**: each has a point for every
+//! All but points, contacts and variables are **curves**: each has a point for every
 //! value of a parameter `t` — the fraction of the way from start to end of
 //! a line, the angle from +X (counter-clockwise, in radians) of a circle or
 //! an arc, what its knots are in for a spline. A
@@ -60,6 +61,9 @@ pub enum EntityKind {
     /// A point on a curve, which stores where on it: see
     /// [`crate::Sketch::add_contact`].
     Contact,
+    /// A number that the values of dimensions are worked out from, no
+    /// geometry itself: see [`crate::Sketch::add_variable`].
+    Variable,
 }
 
 impl EntityKind {
@@ -74,7 +78,7 @@ impl EntityKind {
             EntityKind::Circle => 3,
             EntityKind::Arc | EntityKind::Ellipse => 5,
             EntityKind::EllipseArc => 7,
-            EntityKind::Contact => 1,
+            EntityKind::Contact | EntityKind::Variable => 1,
         }
     }
 

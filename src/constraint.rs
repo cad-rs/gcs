@@ -279,6 +279,12 @@ pub enum Constraint {
     /// Two ellipses have equal minor radii. (1 equation)
     EqualMinorRadius(EntityId, EntityId),
 
+    // ── Variables ─────────────────────────────────────────────────────────────
+    /// A variable has this value: its dimension. (1 equation) Given an
+    /// expression instead ([`crate::Sketch::set_constraint_expression`]) it
+    /// makes the variable follow others.
+    VariableValue { variable: EntityId, value: f64 },
+
     // ── Curves at a point ─────────────────────────────────────────────────────
     /// Two curves run the same way at a point of each: their tangents there
     /// are parallel. (1 equation: the sine of the angle between them)
@@ -580,6 +586,7 @@ impl Constraint {
             | Constraint::Radius { .. }
             | Constraint::MajorRadius { .. }
             | Constraint::MinorRadius { .. }
+            | Constraint::VariableValue { .. }
             | Constraint::PointCircleDistance { .. }
             | Constraint::CircleLineDistance { .. } => {
                 let measured = self.measure(params, entities);
@@ -745,6 +752,7 @@ impl Constraint {
                 out[0].extend([(index(c1, 2), 1.0), (index(c2, 2), -1.0)]);
             }
             Constraint::MinorRadius { ellipse, .. } => out[0].push((index(ellipse, 4), 1.0)),
+            Constraint::VariableValue { variable, .. } => out[0].push((index(variable, 0), 1.0)),
             Constraint::EqualMinorRadius(e1, e2) => {
                 out[0].extend([(index(e1, 4), 1.0), (index(e2, 4), -1.0)]);
             }
@@ -838,6 +846,38 @@ impl Constraint {
             }
             // Parallel, tangent.
             _ => (0.0, -1.0),
+        }
+    }
+
+    /// The derivative of the residual over [`Constraint::value`]; zero for a
+    /// constraint that has none.
+    pub(crate) fn value_slope(&self, params: &[f64], entities: &[Entity]) -> f64 {
+        let direction = |line: &EntityId| line_direction(params, &entities[*line]);
+        match self {
+            Constraint::Diameter { .. } => -0.5,
+            Constraint::CircleCircleDistance {
+                external: false, ..
+            } => 1.0,
+            Constraint::LengthRatio { l2, .. } => -direction(l2).length,
+            Constraint::LineAngle { line, angle_rad } => {
+                let line = &entities[*line];
+                let d = pair(params, line, 2) - pair(params, line, 0);
+                DVec2::from_angle(*angle_rad).dot(d)
+            }
+            // sin(angle − θ) turns into its cosine.
+            Constraint::Angle { l1, l2, angle_rad } => {
+                let (a, b) = (direction(l1), direction(l2));
+                let (sin, cos) = angle_rad.sin_cos();
+                let c = cos * a.unit.dot(b.unit) + sin * a.unit.perp_dot(b.unit);
+                angular_length(&a, &b) * c
+            }
+            Constraint::AngleAt { a, b, angle_rad } => {
+                let [a, b] = [a, b].map(|p| curve::jet_at(*p, params, entities).d1);
+                let (sin, cos) = angle_rad.sin_cos();
+                curve::angular(a, b, cos, -sin).0
+            }
+            _ if self.value().is_some() => -1.0,
+            _ => 0.0,
         }
     }
 }
@@ -1024,6 +1064,7 @@ enum Operand {
 
 const LINE: &[EntityKind] = &[EntityKind::Line];
 const CONTACT: &[EntityKind] = &[EntityKind::Contact];
+pub(crate) const VARIABLE: &[EntityKind] = &[EntityKind::Variable];
 const LINE_OR_ARC: &[EntityKind] = &[EntityKind::Line, EntityKind::Arc];
 const CIRCULAR: &[EntityKind] = &[EntityKind::Circle, EntityKind::Arc];
 
@@ -1043,7 +1084,7 @@ impl Constraint {
     /// constant: a coincidence, fixed point or axis distance of stored
     /// points (not the derived ends of an arc or a contact), horizontal and
     /// vertical lines and pairs of such points, equal radii, concentric
-    /// circles, a radius or a diameter, a minor radius.
+    /// circles, a radius or a diameter, a minor radius, the value of a variable.
     pub(crate) fn alias(&self, row: usize, entities: &[Entity]) -> Option<Alias> {
         let x = |p: &PointRef| Some(p.stored(entities)?.0);
         let y = |p: &PointRef| Some(p.stored(entities)?.1);
@@ -1075,6 +1116,10 @@ impl Constraint {
                 value: *radius,
             }),
             Constraint::Concentric(c1, c2) => offset(p(c1, row), p(c2, row), 0.0),
+            Constraint::VariableValue { variable, value } => Some(Alias::Value {
+                param: p(variable, 0),
+                value: *value,
+            }),
             Constraint::Radius { circle, radius } => Some(Alias::Value {
                 param: p(circle, 2),
                 value: *radius,
@@ -1150,6 +1195,9 @@ impl Constraint {
                 [point(p1), point(p2), point(about), None]
             }
             Constraint::BetweenEnds(contact) => [of(contact, CONTACT), None, None, None],
+            Constraint::VariableValue { variable, .. } => {
+                [of(variable, VARIABLE), None, None, None]
+            }
             Constraint::LineLength { line: l, .. }
             | Constraint::LineAngle { line: l, .. }
             | Constraint::Horizontal(l)
@@ -1198,7 +1246,8 @@ impl Constraint {
     }
 
     /// The driving value of a dimensional constraint: the distance, length,
-    /// angle (radians), radius or diameter it asks for. `None` for
+    /// angle (radians), radius or diameter it asks for, or what a variable is
+    /// worth. `None` for
     /// constraints without a single scalar value (`Fixed` has two; the
     /// geometric relations have none).
     pub fn value(&self) -> Option<f64> {
@@ -1221,6 +1270,7 @@ impl Constraint {
             | Constraint::MajorRadius { radius, .. }
             | Constraint::MinorRadius { radius, .. } => Some(*radius),
             Constraint::Diameter { diameter, .. } => Some(*diameter),
+            Constraint::VariableValue { value, .. } => Some(*value),
             _ => None,
         }
     }
@@ -1248,6 +1298,7 @@ impl Constraint {
             | Constraint::MajorRadius { radius, .. }
             | Constraint::MinorRadius { radius, .. } => *radius = value,
             Constraint::Diameter { diameter, .. } => *diameter = value,
+            Constraint::VariableValue { value: own, .. } => *own = value,
             _ => return false,
         }
         true
@@ -1261,11 +1312,14 @@ impl Constraint {
         )
     }
 
-    /// Whether [`Constraint::value`] is a length, rather than an angle or a
-    /// ratio.
+    /// Whether [`Constraint::value`] is a length, rather than an angle, a
+    /// ratio or what a variable is worth, which can be anything.
     pub(crate) fn has_length(&self) -> bool {
-        let is_ratio = matches!(self, Constraint::LengthRatio { .. });
-        self.value().is_some() && !self.has_angle() && !is_ratio
+        let other = matches!(
+            self,
+            Constraint::LengthRatio { .. } | Constraint::VariableValue { .. }
+        );
+        self.value().is_some() && !self.has_angle() && !other
     }
 
     /// Whether every number the constraint carries is finite: its driving
@@ -1332,6 +1386,9 @@ impl Constraint {
             }
             Constraint::Radius { circle, .. } => Some(radius(circle)),
             Constraint::Diameter { circle, .. } => Some(2.0 * radius(circle)),
+            Constraint::VariableValue { variable, .. } => {
+                Some(params[entities[*variable].param(0)])
+            }
             _ => None,
         }
     }
@@ -1421,7 +1478,7 @@ mod tests {
         // Entity layout: points 0-2, lines 3-4, circles 5-6, arcs 7-8,
         // contacts 9-11 on line 3, circle 5 and arc 8, ellipse 12 and
         // elliptical arc 13 with contacts 14 and 15, lines 16 and 17,
-        // spline 18 with contact 19.
+        // spline 18 with contact 19, variable 20.
         let mut entities: Vec<Entity> = vec![
             Entity::new(EntityKind::Point, 0),   // params 0-1
             Entity::new(EntityKind::Point, 2),   // params 2-3
@@ -1443,13 +1500,14 @@ mod tests {
             Entity::new(EntityKind::Line, 51),   // params 51-54
             Entity::new(EntityKind::Spline, 55), // params 55-66
             Entity::contact(18, 67),
+            Entity::new(EntityKind::Variable, 68),
         ];
         entities[18].spline = Some(Box::new(crate::Spline {
             degree: 3,
             knots: vec![0.0, 0.0, 0.0, 0.0, 1.0, 2.5, 4.0, 4.0, 4.0, 4.0],
             weights: vec![1.0, 0.8, 1.5, 1.0, 2.0, 1.0],
         }));
-        let n_params = 68;
+        let n_params = 69;
 
         // Deterministic sample configurations (non-degenerate: no zero
         // lengths, no point-on-circle, no coincident points — the FD
@@ -1526,6 +1584,7 @@ mod tests {
                     4.0,
                     1.1,           // spline 18
                     0.6 + 1.3 * t, // contact 19, a piece on each time
+                    2.0 - 0.4 * t, // variable 20
                 ]
             })
             .collect();
@@ -1969,6 +2028,13 @@ mod tests {
                     length: -2.0,
                 },
             ),
+            (
+                "VariableValue",
+                Constraint::VariableValue {
+                    variable: 20,
+                    value: 1.5,
+                },
+            ),
             ("BetweenEnds-line", Constraint::BetweenEnds(9)),
             ("BetweenEnds-arc", Constraint::BetweenEnds(11)),
             ("BetweenEnds-ellipse-arc", Constraint::BetweenEnds(15)),
@@ -2023,6 +2089,20 @@ mod tests {
                     met.residuals(params, &entities, &mut out);
                     assert!(out[0].abs() < 1e-12, "{name}: {} at {measured}", out[0]);
                 }
+                // How the residual goes with the value.
+                let value = c.value().unwrap_or(0.0);
+                let slope = crate::sensitivity::value_slope(value, &|v| {
+                    let mut at = c.clone();
+                    let mut out = [0.0; 2];
+                    let has_value = at.set_value(v);
+                    at.residuals(params, &entities, &mut out[..c.equation_count()]);
+                    out[0] * f64::from(u8::from(has_value))
+                });
+                let analytic = c.value_slope(params, &entities);
+                assert!(
+                    (analytic - slope).abs() < 1e-7,
+                    "{name}: {analytic}, {slope}"
+                );
                 let mut analytic = vec![Vec::new(); n_eq];
                 c.jacobian(params, &entities, &mut analytic);
 

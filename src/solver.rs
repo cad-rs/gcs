@@ -6,7 +6,8 @@
 //! the decomposition and the per-component solve are the shared pipeline of
 //! the crate-internal `system` module over the Newton core of [`crate::numerics`].
 
-use std::collections::HashSet;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::OnceLock;
 
 use glam::DVec2;
@@ -15,10 +16,12 @@ use crate::constraint::{pair, Constraint};
 use crate::curve;
 use crate::edit::ConstraintState;
 use crate::entity::{Entity, EntityId, EntityKind, PointRef};
+use crate::expression::Expr;
 use crate::limits::{self, Range};
-use crate::numerics::CoreOptions;
+use crate::numerics::{CoreOptions, FailurePolicy};
 use crate::spline::control_points;
 use crate::system::{self, Equations, SparseRow};
+use crate::variables::{self, Given};
 
 pub use crate::numerics::{
     SolveOptions, SolveResult, SolveStatus, FD_H, MAX_ITER, PIVOT_TOL, RESIDUAL_TOL,
@@ -31,6 +34,10 @@ enum Role {
     /// Suppressed or removed.
     Off,
     Equation,
+    /// An equation with an expression for its value, all of it given.
+    Given,
+    /// One with an unknown variable in it.
+    Open,
     /// See [`crate::limits`].
     Limit,
 }
@@ -40,6 +47,12 @@ enum Role {
 pub(crate) struct SketchEquations<'a> {
     entities: &'a [Entity],
     constraints: &'a [Constraint],
+    /// The expression of each dimension slot that has one, with what is given
+    /// put in: a number, when that is all of it. None for a slot beyond the
+    /// end.
+    expressions: Vec<Option<Expr>>,
+    /// The variables that are given a value.
+    pub(crate) given: Given,
     /// The role of each constraint slot. Every evaluation of every constraint
     /// asks.
     roles: Vec<Role>,
@@ -61,18 +74,20 @@ pub(crate) struct SketchEquations<'a> {
 impl<'a> SketchEquations<'a> {
     /// Every constraint in the list is enforced.
     pub(crate) fn new(entities: &'a [Entity], constraints: &'a [Constraint]) -> Self {
-        Self::with_states(entities, constraints, &[], &[])
+        Self::with_states(entities, constraints, &[], &[], &[])
     }
 
     /// Only the constraints whose slot is [`ConstraintState::Active`] are
     /// enforced. A suppressed or removed one contributes no equation and
     /// keeps its index. A dimension that has a range in `ranges` is a limit
-    /// rather than an equation.
+    /// rather than an equation, and one that has an expression in
+    /// `expressions` has the value that comes to (see [`crate::variables`]).
     pub(crate) fn with_states(
         entities: &'a [Entity],
         constraints: &'a [Constraint],
         states: &'a [ConstraintState],
         ranges: &'a [Option<Range>],
+        expressions: &[Option<Expr>],
     ) -> Self {
         let role = |(index, c): (usize, &Constraint)| {
             let is_limit = matches!(c, Constraint::BetweenEnds(_))
@@ -83,14 +98,37 @@ impl<'a> SketchEquations<'a> {
                 _ => Role::Equation,
             }
         };
-        Self {
+        let mut eqs = Self {
             entities,
             constraints,
+            expressions: Vec::new(),
+            given: Given::new(),
             roles: constraints.iter().enumerate().map(role).collect(),
             ranges,
             limited: false,
             contacts: OnceLock::new(),
             strides: OnceLock::new(),
+        };
+        if expressions.iter().any(Option::is_some) {
+            eqs.put_in(expressions);
+        }
+        eqs
+    }
+
+    /// Takes the expressions, with the variables that are given put in.
+    fn put_in(&mut self, expressions: &[Option<Expr>]) {
+        let equation = |slot: usize| self.roles[slot] == Role::Equation;
+        self.given = variables::given(self.constraints, expressions, equation);
+        let worth = |v: EntityId| self.given.get(&v).map(|&(value, _)| value);
+        self.expressions = (expressions.iter())
+            .map(|e| e.as_ref().map(|e| e.with(&worth)))
+            .collect();
+        for (role, e) in self.roles.iter_mut().zip(&self.expressions) {
+            *role = match (*role, e) {
+                (Role::Equation, Some(Expr::Number(_))) => Role::Given,
+                (Role::Equation, Some(_)) => Role::Open,
+                (role, _) => role,
+            };
         }
     }
 
@@ -128,18 +166,83 @@ impl<'a> SketchEquations<'a> {
     fn is_active(&self, index: usize) -> bool {
         match self.roles[index] {
             Role::Off => false,
-            Role::Equation => true,
+            Role::Equation | Role::Given | Role::Open => true,
             Role::Limit => self.limited,
         }
     }
 
-    /// The entities constraint `index` acts on: those it refers to, and the
-    /// curve of every contact among them.
+    /// The expression of constraint `index`, with what is given put in.
+    fn expression(&self, index: usize) -> Option<&Expr> {
+        self.expressions.get(index)?.as_ref()
+    }
+
+    /// The value of dimension `index`, with the variables that are not given
+    /// as they are in `params`.
+    pub(crate) fn value(&self, index: usize, params: &[f64]) -> Option<f64> {
+        match self.expression(index) {
+            Some(e) => Some(e.value(&|v| variables::stored(v, params, self.entities))),
+            None => self.constraints[index].value(),
+        }
+    }
+
+    /// The derivative of the residual of constraint `index` over its value,
+    /// when it is an equation that has one.
+    pub(crate) fn driven_slope(&self, index: usize, params: &[f64]) -> Option<f64> {
+        let c = self.at(index, params);
+        (!matches!(self.roles[index], Role::Off | Role::Limit) && c.value().is_some())
+            .then(|| c.value_slope(params, self.entities))
+    }
+
+    /// The parameters of the unknown variables in the constraints `group`,
+    /// and what each costs to move ([`variables::cost`]).
+    pub(crate) fn variable_costs(
+        &self,
+        group: impl Iterator<Item = usize>,
+        params: &[f64],
+    ) -> BTreeMap<usize, f64> {
+        let mut slopes = BTreeMap::new();
+        for index in group {
+            self.by_variables(index, params, &mut |param, by| {
+                let slope: &mut f64 = slopes.entry(param).or_default();
+                *slope = slope.max(by.abs());
+            });
+        }
+        slopes
+            .values_mut()
+            .for_each(|slope| *slope = variables::cost(*slope));
+        slopes
+    }
+
+    /// The derivatives of equation `index` over the unknown variables its
+    /// value depends on, by their parameters.
+    fn by_variables(&self, index: usize, params: &[f64], out: &mut dyn FnMut(usize, f64)) {
+        if let Some(e) = self.expression(index) {
+            let slope = self.at(index, params).value_slope(params, self.entities);
+            let of = |v: EntityId| variables::stored(v, params, self.entities);
+            e.gradient(&of, slope, &mut |v, by| out(self.entities[v].param(0), by));
+        }
+    }
+
+    /// Constraint `index` with its value at `params` (see
+    /// [`SketchEquations::value`]).
+    fn at(&self, index: usize, params: &[f64]) -> Cow<'_, Constraint> {
+        let mut c = Cow::Borrowed(&self.constraints[index]);
+        if self.expression(index).is_some() {
+            let value = self.value(index, params);
+            c.to_mut().set_value(value.unwrap_or(f64::NAN));
+        }
+        c
+    }
+
+    /// The entities constraint `index` acts on: those it refers to, the
+    /// curve of every contact among them, and the unknown variables its
+    /// value depends on.
     pub(crate) fn acts_on(&self, index: usize) -> impl Iterator<Item = EntityId> + '_ {
         self.constraints[index]
             .entities()
             .flat_map(|e| [Some(e), self.entities[e].on])
             .flatten()
+            .chain(self.expression(index).map_or(Vec::new(), Expr::variables))
     }
 
     /// The end of its line at which tangency `index` touches its circle, when
@@ -293,13 +396,15 @@ impl Equations for SketchEquations<'_> {
         if !self.is_active(index) {
             return;
         }
-        if self.roles[index] == Role::Limit {
-            out[0] = self.passed_by(index, params);
-            return;
-        }
-        match self.at_contact(index, params) {
-            Some((residual, _)) => out[0] = residual,
-            None => self.constraints[index].residuals(params, self.entities, out),
+        match self.roles[index] {
+            Role::Limit => out[0] = self.passed_by(index, params),
+            Role::Given | Role::Open => {
+                self.at(index, params).residuals(params, self.entities, out);
+            }
+            _ => match self.at_contact(index, params) {
+                Some((residual, _)) => out[0] = residual,
+                None => self.constraints[index].residuals(params, self.entities, out),
+            },
         }
     }
 
@@ -339,7 +444,7 @@ impl Equations for SketchEquations<'_> {
         let way_round =
             |circle: EntityId, size: f64| over(radius(circle), radius(circle).abs() + size);
 
-        match self.constraints[index] {
+        match *self.at(index, params) {
             // Which side of the line the circle sits on, and which way
             // round the circle is.
             Constraint::Tangent { circle, line } => {
@@ -434,14 +539,19 @@ impl Equations for SketchEquations<'_> {
         if !self.is_active(index) {
             return;
         }
-        if self.roles[index] == Role::Limit {
-            let (c, range) = (&self.constraints[index], self.range(index));
-            out[0].extend(limits::jacobian(c, range, params, self.entities));
-            return;
-        }
-        match self.at_contact(index, params) {
-            Some((_, row)) => out[0].extend(row),
-            None => self.constraints[index].jacobian(params, self.entities, out),
+        match self.roles[index] {
+            Role::Limit => {
+                let (c, range) = (&self.constraints[index], self.range(index));
+                out[0].extend(limits::jacobian(c, range, params, self.entities));
+            }
+            Role::Given | Role::Open => {
+                self.at(index, params).jacobian(params, self.entities, out);
+                self.by_variables(index, params, &mut |param, by| out[0].push((param, by)));
+            }
+            _ => match self.at_contact(index, params) {
+                Some((_, row)) => out[0].extend(row),
+                None => self.constraints[index].jacobian(params, self.entities, out),
+            },
         }
     }
 
@@ -465,11 +575,20 @@ impl Equations for SketchEquations<'_> {
         })
     }
 
+    fn step_scales(&self, group: &[usize], columns: &[usize], params: &[f64]) -> Option<Vec<f64>> {
+        if self.expressions.is_empty() {
+            return None;
+        }
+        let costs = self.variable_costs(group.iter().copied(), params);
+        let scale = |column| costs.get(column).map_or(1.0, |cost| 1.0 / cost);
+        (!costs.is_empty()).then(|| columns.iter().map(scale).collect())
+    }
+
     fn alias(&self, index: usize, row: usize) -> Option<system::Alias> {
-        if self.roles[index] == Role::Equation {
-            self.constraints[index].alias(row, self.entities)
-        } else {
-            None
+        match self.roles[index] {
+            Role::Equation => self.constraints[index].alias(row, self.entities),
+            Role::Given => self.at(index, &[]).alias(row, self.entities),
+            _ => None,
         }
     }
 
@@ -513,6 +632,7 @@ impl Equations for SketchEquations<'_> {
                         let (x, y) = PointRef::OnCurve(id).point_coords(params, self.entities);
                         add(x, y, 0.0)
                     }
+                    EntityKind::Variable => size,
                 };
             }
             if size >= enough {
@@ -521,6 +641,57 @@ impl Equations for SketchEquations<'_> {
         }
         size.is_finite().then_some(size)
     }
+}
+
+/// Solves the components `plans` of `eqs`. Where one has unknown variables
+/// they start from what the geometry has (see [`crate::variables`]), and go
+/// back to what they were with it if that solve fails.
+fn solve_settled(
+    eqs: &SketchEquations,
+    params: &mut [f64],
+    fixed: &[bool],
+    plans: &system::Plans,
+    only: Option<&[usize]>,
+    options: &CoreOptions,
+) -> SolveResult {
+    let is_open = |ordinal: &usize| {
+        let mut slots = plans.components()[*ordinal].iter();
+        slots.any(|&c| eqs.roles[c] == Role::Open)
+    };
+    let selected = || (0..plans.components().len()).filter(|o| only.is_none_or(|s| s.contains(o)));
+    let open: Vec<usize> = if eqs.expressions.is_empty() {
+        Vec::new()
+    } else {
+        selected().filter(is_open).collect()
+    };
+    if open.is_empty() {
+        return system::solve_planned(eqs, params, fixed, plans, only, options);
+    }
+    let rest: Vec<usize> = selected().filter(|o| !open.contains(o)).collect();
+    let mut result = system::solve_planned(eqs, params, fixed, plans, Some(&rest), options);
+    for ordinal in open {
+        let slots = plans.components()[ordinal].iter();
+        let dimensions: Vec<(&Constraint, &Expr)> = slots
+            .filter(|&&c| eqs.roles[c] == Role::Open)
+            .filter_map(|&c| Some((&eqs.constraints[c], eqs.expression(c)?)))
+            .collect();
+        let were = variables::settle(&dimensions, params, fixed, eqs.entities, options);
+        let one = system::solve_planned(eqs, params, fixed, plans, Some(&[ordinal]), options);
+        if !one.converged && options.on_failure == FailurePolicy::Restore {
+            were.iter().for_each(|&(p, was)| params[p] = was);
+        }
+        add(&mut result, &one);
+    }
+    result.residual = system::residual_rms(eqs, params);
+    result
+}
+
+/// Adds to `result` that of one component more. The residual is for the caller
+/// to take when all are done.
+fn add(result: &mut SolveResult, one: &SolveResult) {
+    result.iterations += one.iterations;
+    result.converged &= one.converged;
+    result.status = result.status.max(one.status);
 }
 
 /// Solves the components `plans` of `eqs`, in which the limits are not, and
@@ -537,10 +708,10 @@ pub(crate) fn solve_within(
     options: &CoreOptions,
 ) -> SolveResult {
     if eqs.limits().next().is_none() {
-        return system::solve_planned(eqs, params, fixed, plans, only, options);
+        return solve_settled(eqs, params, fixed, plans, only, options);
     }
     let start = params.to_vec();
-    let mut result = system::solve_planned(eqs, params, fixed, plans, only, options);
+    let mut result = solve_settled(eqs, params, fixed, plans, only, options);
     let limited = eqs.clone().with_limits();
     let solved = only.map(|only| system::touched_params(eqs, &plans.merged(only), params));
     let counts = |limit: usize| {
@@ -561,19 +732,17 @@ pub(crate) fn solve_within(
             continue;
         }
         let solve = |params: &mut [f64]| {
-            system::solve_planned(&limited, params, fixed, &plans, Some(&[ordinal]), options)
+            solve_settled(&limited, params, fixed, &plans, Some(&[ordinal]), options)
         };
         let mut one = solve(params);
-        result.iterations += one.iterations;
         if !one.converged {
+            result.iterations += one.iterations;
             for p in system::touched_params(&limited, group, params) {
                 params[p] = start[p];
             }
             one = solve(params);
-            result.iterations += one.iterations;
         }
-        result.converged &= one.converged;
-        result.status = result.status.max(one.status);
+        add(&mut result, &one);
     }
     result.residual = system::residual_rms(&limited, params);
     result

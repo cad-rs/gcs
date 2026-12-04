@@ -207,7 +207,9 @@ change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
   has no derivative where the ellipse is a circle). An arc of exactly one
   whole turn has a length of zero. A contact is no handle for a drag.
 - **Limits (2D), beyond what there is:** one between two dimensions (this no
-  longer than that); limits in the 3D-geometric and rigid-pose families. Of 3200 random sets of ranges that can be kept 41 were not: a
+  longer than that: a variable for the difference, with a range, says it); a
+  range whose ends are expressions; limits in the 3D-geometric and rigid-pose
+  families. Of 3200 random sets of ranges that can be kept 41 were not: a
   solve from where the geometry stands can end between two limits that pull
   against each other.
 - **Splines (2D), beyond what there is:** a closed one that a contact can go
@@ -220,9 +222,10 @@ change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
 - **Rigid pose (`rigid3d`):** the host (rcad) currently models
   tangent / symmetric / lock / gear / cam above the solver. Evaluate moving
   the purely positional ones into the solver vocabulary.
-- **Expression-driven constraints:** bind a dimension to a named parameter /
-  expression so a host can drive the system (rcad does this at the document
-  layer; a solver-side hook would let other hosts reuse it).
+- **Variables and expressions, beyond the 2D sketch:** the 3D sketch and the
+  assemblies (an `Expr` knows nothing of dimensions; the angles of the 3D
+  sketch compare cosines, so what a value changes is another slope there). The
+  target of a `Fixed` cannot be an expression; two axis distances can.
 
 ## 4. API and engineering
 

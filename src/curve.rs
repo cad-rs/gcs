@@ -130,7 +130,7 @@ pub(crate) fn jet(e: &Entity, params: &[f64], t: f64) -> Jet {
             let [point, d1, d2, d3] = of;
             Jet { point, d1, d2, d3 }
         }
-        EntityKind::Point | EntityKind::Contact => Jet::default(),
+        EntityKind::Point | EntityKind::Contact | EntityKind::Variable => Jet::default(),
     }
 }
 
@@ -201,7 +201,7 @@ pub(crate) fn partials(e: &Entity, params: &[f64], t: f64) -> Vec<Partial> {
                 })
                 .collect()
         }
-        EntityKind::Point | EntityKind::Contact => Vec::new(),
+        EntityKind::Point | EntityKind::Contact | EntityKind::Variable => Vec::new(),
     }
 }
 
@@ -231,7 +231,7 @@ pub(crate) fn nearest(e: &Entity, params: &[f64], at: DVec2) -> f64 {
             let (start, end) = span(e);
             search(e, params, at, start, end).clamp(start, end)
         }
-        EntityKind::Point | EntityKind::Contact => 0.0,
+        EntityKind::Point | EntityKind::Contact | EntityKind::Variable => 0.0,
     };
     match e.kind.ends() {
         Some(start) if contains(e, params, t) => turn_after(p(start), t),
@@ -300,7 +300,7 @@ pub(crate) fn stride(e: &Entity) -> f64 {
             let (start, end) = span(e);
             0.5 * (end - start) / pieces(e) as f64
         }
-        EntityKind::Line | EntityKind::Point | EntityKind::Contact => f64::INFINITY,
+        _ => f64::INFINITY,
     }
 }
 
