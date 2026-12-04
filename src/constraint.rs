@@ -265,9 +265,6 @@ pub enum Constraint {
     Diameter { circle: EntityId, diameter: f64 },
 
     // ── Ellipses ──────────────────────────────────────────────────────────────
-    //
-    // What makes an ellipse: the rest — a point on it, a line or a curve
-    // tangent to it — is a contact and the relations below.
     /// The major radius of an ellipse, from its centre to its major end,
     /// equals a fixed value. (1 equation)
     MajorRadius { ellipse: EntityId, radius: f64 },
@@ -288,10 +285,10 @@ pub enum Constraint {
     ///
     /// `a` and `b` are points *on curves* — an end of a line, an end of an
     /// arc, an axis end of an ellipse, a contact ([`PointRef::OnCurve`]) —
-    /// and the curve is the one the point belongs to. The relation is between the directions alone:
-    /// that the two points are one, which is what makes the curves tangent,
-    /// is a [`Constraint::Coincident`] of its own. So a line leaving an arc
-    /// smoothly is
+    /// and the curve is the one the point belongs to. The relation is between
+    /// the directions alone: that the two points are one, which is what makes
+    /// the curves tangent, is a [`Constraint::Coincident`] of its own. So a
+    /// line leaving an arc smoothly is
     ///
     /// ```text
     /// Coincident(LineStart(line), ArcEnd(arc))
@@ -483,14 +480,8 @@ impl Constraint {
             }
 
             // ── Lines ────────────────────────────────────────────────────────
-            // An ellipse is stored from its centre to its major end as a
-            // line is from its start to its end.
-            Constraint::LineLength { line: of, length }
-            | Constraint::MajorRadius {
-                ellipse: of,
-                radius: length,
-            } => {
-                out[0] = (pair(of, 2) - pair(of, 0)).length() - length;
+            Constraint::LineLength { line, length } => {
+                out[0] = (pair(line, 2) - pair(line, 0)).length() - length;
             }
             Constraint::Horizontal(line) => out[0] = pair(line, 0).y - pair(line, 2).y,
             Constraint::Vertical(line) => out[0] = pair(line, 0).x - pair(line, 2).x,
@@ -498,7 +489,12 @@ impl Constraint {
                 let d = pair(line, 2) - pair(line, 0);
                 out[0] = -DVec2::from_angle(*angle_rad).perp_dot(d);
             }
-            Constraint::LengthRatio { l1, l2, ratio } => {
+            // An ellipse is stored from its centre to its major end as a
+            // line is from its start to its end.
+            Constraint::EqualLength(l1, l2)
+            | Constraint::EqualMajorRadius(l1, l2)
+            | Constraint::LengthRatio { l1, l2, .. } => {
+                let ratio = self.value().unwrap_or(1.0);
                 out[0] = direction(l1).length - ratio * direction(l2).length;
             }
             Constraint::Collinear(l1, l2) => {
@@ -522,41 +518,18 @@ impl Constraint {
                 let c = s * a.unit.dot(b.unit) - k * a.unit.perp_dot(b.unit);
                 out[0] = angular_length(&a, &b) * c;
             }
-            Constraint::EqualLength(l1, l2) | Constraint::EqualMajorRadius(l1, l2) => {
-                out[0] = direction(l1).length - direction(l2).length;
-            }
-            Constraint::PointOnLine { point, line }
-            | Constraint::PointLineDistance { point, line, .. } => {
+            Constraint::PointOnLine { point, line } => {
                 let start = pair(line, 0);
                 out[0] = line_distance(at(point) - start, pair(line, 2) - start).0;
-                if let Constraint::PointLineDistance { distance, .. } = self {
-                    out[0] -= distance;
-                }
             }
 
             // ── Circles ──────────────────────────────────────────────────────
-            Constraint::Radius { circle, radius: r } => out[0] = radius(circle) - r,
             Constraint::Diameter { circle, diameter } => out[0] = radius(circle) - diameter / 2.0,
             Constraint::EqualRadius(c1, c2) => out[0] = radius(c1) - radius(c2),
             Constraint::Concentric(c1, c2) => (pair(c1, 0) - pair(c2, 0)).write_to_slice(out),
-            Constraint::MinorRadius { ellipse, radius } => out[0] = minor(ellipse) - radius,
             Constraint::EqualMinorRadius(e1, e2) => out[0] = minor(e1) - minor(e2),
-            Constraint::PointOnCircle { point, circle }
-            | Constraint::PointCircleDistance { point, circle, .. } => {
+            Constraint::PointOnCircle { point, circle } => {
                 out[0] = (at(point) - pair(circle, 0)).length() - radius(circle);
-                if let Constraint::PointCircleDistance { distance, .. } = self {
-                    out[0] -= distance;
-                }
-            }
-            Constraint::CircleLineDistance {
-                circle,
-                line,
-                left,
-                distance,
-            } => {
-                let start = pair(line, 0);
-                let (to, ..) = line_distance(pair(circle, 0) - start, pair(line, 2) - start);
-                out[0] = side(*left) * to - radius(circle) - distance;
             }
             // The centre is the radius away from the line, on its right.
             Constraint::Tangent { circle, line } => {
@@ -565,24 +538,15 @@ impl Constraint {
                 out[0] = -left - radius(circle);
             }
             Constraint::CircleCircleTangent { c1, c2, external }
+            | Constraint::CircleCircleDistance {
+                c1, c2, external, ..
+            }
             | Constraint::ArcArcTangent {
                 a1: c1,
                 a2: c2,
                 external,
             } => {
-                let distance = (pair(c2, 0) - pair(c1, 0)).length();
-                out[0] = if *external {
-                    distance - (radius(c1) + radius(c2))
-                } else {
-                    distance - (radius(c1) - radius(c2)).abs()
-                };
-            }
-            Constraint::CircleCircleDistance {
-                c1,
-                c2,
-                external,
-                distance: gap,
-            } => {
+                let gap = self.value().unwrap_or(0.0);
                 let distance = (pair(c2, 0) - pair(c1, 0)).length();
                 out[0] = if *external {
                     distance - (radius(c1) + radius(c2)) - gap
@@ -601,12 +565,25 @@ impl Constraint {
                 out[0] = curve::angular(a, b, s, k).0;
             }
             Constraint::EqualCurvatureAt { a, b } => {
-                out[0] = curve::bend(*a, *b, params, entities);
+                out[0] = curve::bend(*a, *b, params, entities).0;
             }
             Constraint::BetweenEnds(_) => out[0] = limits::residual(self, None, params, entities),
             Constraint::CurveLength { from, to, length } => {
                 let together = *length == 0.0;
                 out[0] = curve::length(*from, *to, together, params, entities) - length;
+            }
+
+            // ── What is measured less what it is to be ────────────────────────
+            // (So are distances and lengths above. Those are the commonest,
+            // and going through `measure` costs a warm re-solve 2 to 5%.)
+            Constraint::PointLineDistance { .. }
+            | Constraint::Radius { .. }
+            | Constraint::MajorRadius { .. }
+            | Constraint::MinorRadius { .. }
+            | Constraint::PointCircleDistance { .. }
+            | Constraint::CircleLineDistance { .. } => {
+                let measured = self.measure(params, entities);
+                out[0] = measured.unwrap_or(0.0) - self.value().unwrap_or(0.0);
             }
         }
     }
@@ -643,21 +620,13 @@ impl Constraint {
                 push_point(&mut out[0], u, &moves(p1));
                 push_point(&mut out[0], -u, &moves(p2));
             }
-            Constraint::DistanceX { p1, p2, .. } => {
+            Constraint::DistanceX { p1, p2, .. } | Constraint::VerticalPoints(p1, p2) => {
                 push_point(&mut out[0], DVec2::X, &moves(p1));
                 push_point(&mut out[0], -DVec2::X, &moves(p2));
             }
-            Constraint::DistanceY { p1, p2, .. } => {
+            Constraint::DistanceY { p1, p2, .. } | Constraint::HorizontalPoints(p1, p2) => {
                 push_point(&mut out[0], DVec2::Y, &moves(p1));
                 push_point(&mut out[0], -DVec2::Y, &moves(p2));
-            }
-            Constraint::HorizontalPoints(p1, p2) => {
-                push_point(&mut out[0], DVec2::Y, &moves(p1));
-                push_point(&mut out[0], -DVec2::Y, &moves(p2));
-            }
-            Constraint::VerticalPoints(p1, p2) => {
-                push_point(&mut out[0], DVec2::X, &moves(p1));
-                push_point(&mut out[0], -DVec2::X, &moves(p2));
             }
             Constraint::Midpoint { point, line } => {
                 if let Some((_, middle)) = curve::arc_middle(&entities[*line], params) {
@@ -680,15 +649,10 @@ impl Constraint {
                 let l = d.length().max(SOLVER_NORM_TOL);
                 // The midpoint on the line: each point moves it by half.
                 let mid = (p1 + p2) * 0.5;
-                let (distance, by_mid, _, by_end) = line_distance(mid - start, d);
+                let (_, by_mid, by_start, by_end) = line_distance(mid - start, d);
                 push_point(&mut out[0], by_mid * 0.5, &moves1);
                 push_point(&mut out[0], by_mid * 0.5, &moves2);
-                let by_start = DVec2::new(d.y - mid.y + start.y, mid.x - start.x - d.x);
-                push(
-                    &mut out[0],
-                    index(line, 0),
-                    by_start / l + d * distance / (l * l),
-                );
+                push(&mut out[0], index(line, 0), by_start);
                 push(&mut out[0], index(line, 2), by_end);
                 // The segment p1–p2 perpendicular to it: r = s·d / |d|.
                 let s = p2 - p1;
@@ -708,13 +672,6 @@ impl Constraint {
                 push(&mut out[0], index(of, 0), -u);
                 push(&mut out[0], index(of, 2), u);
             }
-            Constraint::EqualLength(l1, l2) | Constraint::EqualMajorRadius(l1, l2) => {
-                let (a, b) = (direction(l1).unit, direction(l2).unit);
-                push(&mut out[0], index(l1, 0), -a);
-                push(&mut out[0], index(l1, 2), a);
-                push(&mut out[0], index(l2, 0), b);
-                push(&mut out[0], index(l2, 2), -b);
-            }
             Constraint::Horizontal(line) => {
                 out[0].extend([(index(line, 1), 1.0), (index(line, 3), -1.0)]);
             }
@@ -726,8 +683,11 @@ impl Constraint {
                 push(&mut out[0], index(line, 0), across);
                 push(&mut out[0], index(line, 2), -across);
             }
-            Constraint::LengthRatio { l1, l2, ratio } => {
-                let (a, b) = (direction(l1).unit, direction(l2).unit * *ratio);
+            Constraint::EqualLength(l1, l2)
+            | Constraint::EqualMajorRadius(l1, l2)
+            | Constraint::LengthRatio { l1, l2, .. } => {
+                let ratio = self.value().unwrap_or(1.0);
+                let (a, b) = (direction(l1).unit, direction(l2).unit * ratio);
                 push(&mut out[0], index(l1, 0), -a);
                 push(&mut out[0], index(l1, 2), a);
                 push(&mut out[0], index(l2, 0), b);
@@ -849,7 +809,12 @@ impl Constraint {
                 push_point(&mut out[0], by_b, &tangent_moves(b, params, entities));
             }
             Constraint::EqualCurvatureAt { a, b } => {
-                out[0].extend(curve::bend_moves(*a, *b, params, entities));
+                let (_, by) = curve::bend(*a, *b, params, entities);
+                for (p, (by_d1, by_d2)) in [a, b].into_iter().zip(by) {
+                    for of in curve::partials_at(*p, params, entities) {
+                        out[0].push((of.param, by_d1.dot(of.d1) + by_d2.dot(of.d2)));
+                    }
+                }
             }
             Constraint::BetweenEnds(_) => {
                 out[0].extend(limits::jacobian(self, None, params, entities));
@@ -886,7 +851,7 @@ impl From<EntityId> for PointRef {
 }
 
 /// The two parameters of `e` from `k` on.
-fn pair(params: &[f64], e: &Entity, k: usize) -> DVec2 {
+pub(crate) fn pair(params: &[f64], e: &Entity, k: usize) -> DVec2 {
     DVec2::new(params[e.param(k)], params[e.param(k + 1)])
 }
 
@@ -1077,8 +1042,8 @@ impl Constraint {
     /// parameter less another and a constant, or one parameter less a
     /// constant: a coincidence, fixed point or axis distance of stored
     /// points (not the derived ends of an arc or a contact), horizontal and
-    /// vertical lines and pairs of such points, equal radii, concentric circles, a radius or a
-    /// diameter, a minor radius.
+    /// vertical lines and pairs of such points, equal radii, concentric
+    /// circles, a radius or a diameter, a minor radius.
     pub(crate) fn alias(&self, row: usize, entities: &[Entity]) -> Option<Alias> {
         let x = |p: &PointRef| Some(p.stored(entities)?.0);
         let y = |p: &PointRef| Some(p.stored(entities)?.1);
@@ -1288,17 +1253,19 @@ impl Constraint {
         true
     }
 
+    /// Whether [`Constraint::value`] is an angle.
+    pub(crate) fn has_angle(&self) -> bool {
+        matches!(
+            self,
+            Constraint::Angle { .. } | Constraint::AngleAt { .. } | Constraint::LineAngle { .. }
+        )
+    }
+
     /// Whether [`Constraint::value`] is a length, rather than an angle or a
     /// ratio.
     pub(crate) fn has_length(&self) -> bool {
-        self.value().is_some()
-            && !matches!(
-                self,
-                Constraint::Angle { .. }
-                    | Constraint::AngleAt { .. }
-                    | Constraint::LineAngle { .. }
-                    | Constraint::LengthRatio { .. }
-            )
+        let is_ratio = matches!(self, Constraint::LengthRatio { .. });
+        self.value().is_some() && !self.has_angle() && !is_ratio
     }
 
     /// Whether every number the constraint carries is finite: its driving

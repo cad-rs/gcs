@@ -1,10 +1,10 @@
-//! Curves: how a 2D constraint sees a line, a circle, an ellipse or an arc
-//! at one point of it.
+//! Curves: how a 2D constraint sees a line, a circle, an ellipse, an arc or
+//! a spline at one point of it.
 //!
 //! A curve is an entity with a point `C(t)` for every value of a
 //! parameter `t`. What a constraint needs of it is the same for every
 //! kind: where it is at `t`, which way it runs there (`C'`) and how that
-//! turns along it (`C''`), and how the first two move when the curve's own
+//! turns along it (`C''`), and how the three move when the curve's own
 //! parameters do. A relation at a point — a point on a curve, two curves
 //! tangent or at an angle where they meet — is written once against that
 //! ([`crate::Constraint::TangentAt`] and its siblings), so a new kind of
@@ -22,8 +22,8 @@
 //! Neither a line nor an arc stops at its ends here: `t` outside them is a
 //! point of the line, the circle or the ellipse it is a piece of, which is
 //! how `PointOnLine` and `PointOnCircle` read them too. A spline goes on as
-//! the polynomials its first and last pieces are. [`contains`] tells whether
-//! a parameter is between the ends.
+//! the polynomials its first and last pieces are. [`past`] tells where a
+//! parameter is beside the ends.
 
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
@@ -245,7 +245,8 @@ fn turn_after(start: f64, t: f64) -> f64 {
     start + (t - start + ENDS).rem_euclid(TAU) - ENDS
 }
 
-/// The parameters the spline `e` starts and ends at.
+/// The parameters the spline `e` starts and ends at, and zero and one for
+/// any other curve.
 fn span(e: &Entity) -> (f64, f64) {
     e.spline.as_ref().map_or((0.0, 1.0), |spline| spline.ends())
 }
@@ -303,63 +304,41 @@ pub(crate) fn stride(e: &Entity) -> f64 {
     }
 }
 
-/// Whether the point of the curve `e` at `t` is between its ends, the ends
-/// included. A circle and an ellipse have none; an arc runs
-/// counter-clockwise from its start to its end, whichever of the two is the
-/// larger number.
-pub(crate) fn contains(e: &Entity, params: &[f64], t: f64) -> bool {
-    match e.kind {
-        EntityKind::Line => (-ENDS..=1.0 + ENDS).contains(&t),
-        EntityKind::Spline => {
+/// How far `t` is past the end of the curve `e`, or, negative, before its
+/// start; nothing between them, the ends included. A circle and an ellipse
+/// have none. An arc runs counter-clockwise from its start to its end,
+/// whichever of the two is the larger number, and what is not on it is past
+/// the one it is nearer to. Not a number where `t` is none, and for an entity
+/// that is no curve.
+pub(crate) fn past(e: &Entity, params: &[f64], t: f64) -> f64 {
+    match (e.kind, e.kind.ends()) {
+        (EntityKind::Line | EntityKind::Spline, _) => {
             let (start, end) = span(e);
-            let slack = ENDS * (end - start);
-            (start - slack..=end + slack).contains(&t)
+            t - t.max(start).min(end)
         }
-        EntityKind::Circle | EntityKind::Ellipse => t.is_finite(),
-        EntityKind::Arc | EntityKind::EllipseArc => {
-            let ends = e.param(e.kind.ends().unwrap_or(0));
-            let (start, end) = (params[ends], params[ends + 1]);
-            let sweep = if (end - start).abs() >= TAU {
-                TAU
+        (_, Some(ends)) => {
+            let (start, end) = (params[e.param(ends)], params[e.param(ends + 1)]);
+            let whole = (end - start).abs() >= TAU;
+            if whole || (t - start).rem_euclid(TAU) <= (end - start).rem_euclid(TAU) {
+                return 0.0 * t;
+            }
+            let (after, before) = ((t - end).rem_euclid(TAU), (start - t).rem_euclid(TAU));
+            if after <= before {
+                after
             } else {
-                (end - start).rem_euclid(TAU)
-            };
-            t.is_finite() && (t - start + ENDS).rem_euclid(TAU) <= sweep + 2.0 * ENDS
+                -before
+            }
         }
-        EntityKind::Point | EntityKind::Contact => false,
+        (EntityKind::Circle | EntityKind::Ellipse, _) => 0.0 * t,
+        _ => f64::NAN,
     }
 }
 
-/// Whether `t` is between the ends of the curve `e`, with no allowance for
-/// rounding: what a limit asks (see [`contains`] for what a host does).
-pub(crate) fn is_within(e: &Entity, params: &[f64], t: f64) -> bool {
-    match (e.kind, e.kind.ends()) {
-        (EntityKind::Line, _) => (0.0..=1.0).contains(&t),
-        (EntityKind::Spline, _) => {
-            let (start, end) = span(e);
-            (start..=end).contains(&t)
-        }
-        (_, Some(ends)) => {
-            let (start, end) = (params[e.param(ends)], params[e.param(ends + 1)]);
-            (end - start).abs() >= TAU
-                || (t - start).rem_euclid(TAU) <= (end - start).rem_euclid(TAU)
-        }
-        _ => true,
-    }
-}
-
-/// Of a `t` that is not between the ends of the curve `e`, whether it is past
-/// the end rather than before the start: on an arc, whichever is nearer.
-pub(crate) fn is_past_the_end(e: &Entity, params: &[f64], t: f64) -> bool {
-    match (e.kind, e.kind.ends()) {
-        (EntityKind::Line, _) => t > 1.0,
-        (EntityKind::Spline, _) => t > span(e).1,
-        (_, Some(ends)) => {
-            let (start, end) = (params[e.param(ends)], params[e.param(ends + 1)]);
-            (t - end).rem_euclid(TAU) <= (start - t).rem_euclid(TAU)
-        }
-        _ => false,
-    }
+/// Whether the point of the curve `e` at `t` is between its ends (see
+/// [`past`]), give or take a rounding.
+pub(crate) fn contains(e: &Entity, params: &[f64], t: f64) -> bool {
+    let (start, end) = span(e);
+    past(e, params, t).abs() <= ENDS * (end - start)
 }
 
 /// Where on its curve a point is.
@@ -472,83 +451,54 @@ pub(crate) fn partials_at(point: PointRef, params: &[f64], entities: &[Entity]) 
 /// across its own and the product of the two speeds, up to 113 ran out of
 /// iterations; with this, none, and 18 of 4000 came out with the spline
 /// leaving the other way.
-#[derive(Debug, Clone, Copy)]
-struct Bend {
-    /// The residual.
-    residual: f64,
-    /// Its gradient over `C'` and `C''` of either curve.
-    by: [(DVec2, DVec2); 2],
-}
-
-impl Bend {
-    /// `a` and `b`: `C'` and `C''` of either curve, and its stride. A tangent
-    /// of no length takes the relation with it, met and still.
-    fn between(a: (DVec2, DVec2, f64), b: (DVec2, DVec2, f64)) -> Self {
-        let way = if a.0.dot(b.0) < 0.0 { -1.0 } else { 1.0 };
-        let (a1, a2) = (a.0 * a.2, a.1 * a.2 * a.2);
-        let (b1, b2) = (b.0 * b.2 * way, b.1 * b.2 * b.2);
-        let (la, lb) = (a1.length(), b1.length());
-        if !(la > 0.0 && lb > 0.0) {
-            return Self {
-                residual: 0.0,
-                by: [(DVec2::ZERO, DVec2::ZERO); 2],
-            };
-        }
-        let (qa, qb) = (la * la, lb * lb);
-        let sum = a1 * la + b1 * lb;
-        let mean = sum / sum.length();
-        // The curvatures, and what they are measured in.
-        let (ka, kb) = (mean.perp_dot(a2) / qa, mean.perp_dot(b2) / qb);
-        let square = 0.5 * (qa + qb);
-        // The mean direction turns with either tangent; the length of one is
-        // in its curvature and in the square.
-        let turn = (b2.perp() / qb - a2.perp() / qa) * square;
-        let turn = (turn - mean * mean.dot(turn)) / sum.length();
-        let by_a1 = turn * la + a1 * (a1.dot(turn) / la + ka - kb - 2.0 * square * ka / qa);
-        let by_b1 = turn * lb + b1 * (b1.dot(turn) / lb + ka - kb + 2.0 * square * kb / qb);
-        let across = mean.perp() * square;
-        Self {
-            residual: (ka - kb) * square,
-            by: [
-                (by_a1 * a.2, across * (a.2 * a.2 / qa)),
-                (by_b1 * (b.2 * way), across * (-b.2 * b.2 / qb)),
-            ],
-        }
+///
+/// `a` and `b` are `C'` and `C''` of either curve, and its stride. Returns
+/// the residual and its gradient over each `C'` and `C''`; a tangent of no
+/// length takes the relation with it, met and still.
+fn bend_between(a: (DVec2, DVec2, f64), b: (DVec2, DVec2, f64)) -> (f64, [(DVec2, DVec2); 2]) {
+    let way = if a.0.dot(b.0) < 0.0 { -1.0 } else { 1.0 };
+    let (a1, a2) = (a.0 * a.2, a.1 * a.2 * a.2);
+    let (b1, b2) = (b.0 * b.2 * way, b.1 * b.2 * b.2);
+    let (la, lb) = (a1.length(), b1.length());
+    if !(la > 0.0 && lb > 0.0) {
+        return (0.0, [(DVec2::ZERO, DVec2::ZERO); 2]);
     }
-
-    fn at(a: PointRef, b: PointRef, params: &[f64], entities: &[Entity]) -> Self {
-        let [a, b] = [a, b].map(|p| {
-            let Jet { d1, d2, .. } = jet_at(p, params, entities);
-            let stride = curve_of(p, entities).map_or(1.0, |curve| stride(&entities[curve]));
-            // A line is as long as its parameter has it.
-            (d1, d2, if stride.is_finite() { stride } else { 1.0 })
-        });
-        Self::between(a, b)
-    }
+    let (qa, qb) = (la * la, lb * lb);
+    let sum = a1 * la + b1 * lb;
+    let mean = sum / sum.length();
+    // The curvatures, and what they are measured in.
+    let (ka, kb) = (mean.perp_dot(a2) / qa, mean.perp_dot(b2) / qb);
+    let square = 0.5 * (qa + qb);
+    // The mean direction turns with either tangent; the length of one is in
+    // its curvature and in the square.
+    let turn = (b2.perp() / qb - a2.perp() / qa) * square;
+    let turn = (turn - mean * mean.dot(turn)) / sum.length();
+    let by_a1 = turn * la + a1 * (a1.dot(turn) / la + ka - kb - 2.0 * square * ka / qa);
+    let by_b1 = turn * lb + b1 * (b1.dot(turn) / lb + ka - kb + 2.0 * square * kb / qb);
+    let across = mean.perp() * square;
+    (
+        (ka - kb) * square,
+        [
+            (by_a1 * a.2, across * (a.2 * a.2 / qa)),
+            (by_b1 * (b.2 * way), across * (-b.2 * b.2 / qb)),
+        ],
+    )
 }
 
-/// How much more the curve of `a` bends there than that of `b` (see
-/// [`Bend`]).
-pub(crate) fn bend(a: PointRef, b: PointRef, params: &[f64], entities: &[Entity]) -> f64 {
-    Bend::at(a, b, params, entities).residual
-}
-
-/// The derivatives of [`bend`] over the stored parameters it depends on.
-pub(crate) fn bend_moves(
+/// [`bend_between`] the curves of two points, there.
+pub(crate) fn bend(
     a: PointRef,
     b: PointRef,
     params: &[f64],
     entities: &[Entity],
-) -> Vec<(usize, f64)> {
-    let by = Bend::at(a, b, params, entities).by;
-    [a, b]
-        .into_iter()
-        .zip(by)
-        .flat_map(|(p, (by_d1, by_d2))| {
-            let partials = partials_at(p, params, entities).into_iter();
-            partials.map(move |of| (of.param, by_d1.dot(of.d1) + by_d2.dot(of.d2)))
-        })
-        .collect()
+) -> (f64, [(DVec2, DVec2); 2]) {
+    let [a, b] = [a, b].map(|p| {
+        let Jet { d1, d2, .. } = jet_at(p, params, entities);
+        let stride = curve_of(p, entities).map_or(1.0, |curve| stride(&entities[curve]));
+        // A line is as long as its parameter has it.
+        (d1, d2, if stride.is_finite() { stride } else { 1.0 })
+    });
+    bend_between(a, b)
 }
 
 /// The nodes and weights of ten-point Gauss–Legendre quadrature over
@@ -920,7 +870,7 @@ mod tests {
     #[test]
     fn a_bend_is_the_difference_of_two_curvatures() {
         let circle = |r: f64| (DVec2::Y * r, -DVec2::X * r, 1.0);
-        let of = |a, b| Bend::between(a, b).residual;
+        let of = |a, b| bend_between(a, b).0;
         // Two circles that touch from inside and run the same way; from
         // outside they run opposite ways, and bend away from each other.
         let mean = |a: f64, b: f64| 0.5 * (a * a + b * b);

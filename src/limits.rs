@@ -83,11 +83,7 @@ pub(crate) fn passed(
     if let Constraint::BetweenEnds(contact) = c {
         return past_an_end(*contact, params, entities);
     }
-    let is_angle = matches!(
-        c,
-        Constraint::Angle { .. } | Constraint::AngleAt { .. } | Constraint::LineAngle { .. }
-    );
-    let end = range?.passed(c.measure(params, entities)?, is_angle)?;
+    let end = range?.passed(c.measure(params, entities)?, c.has_angle())?;
     let mut held = c.clone();
     held.set_value(end);
     Some(held)
@@ -97,23 +93,17 @@ pub(crate) fn passed(
 /// length of curve between the two.
 fn past_an_end(contact: EntityId, params: &[f64], entities: &[Entity]) -> Option<Constraint> {
     let (start, end) = ends(contact, entities)?;
-    let (on, t) = (
-        &entities[entities[contact].on?],
-        params[entities[contact].param(0)],
-    );
-    if curve::is_within(on, params, t) {
+    let curve = &entities[entities[contact].on?];
+    let past = curve::past(curve, params, params[entities[contact].param(0)]);
+    let at = PointRef::OnCurve(contact);
+    if past == 0.0 {
         return None;
     }
-    let length = |from, to| Constraint::CurveLength {
+    let (from, to) = if past > 0.0 { (end, at) } else { (at, start) };
+    Some(Constraint::CurveLength {
         from,
         to,
         length: 0.0,
-    };
-    let at = PointRef::OnCurve(contact);
-    Some(if curve::is_past_the_end(on, params, t) {
-        length(end, at)
-    } else {
-        length(at, start)
     })
 }
 
@@ -152,36 +142,25 @@ pub(crate) fn jacobian(
     params: &[f64],
     entities: &[Entity],
 ) -> Vec<(usize, f64)> {
-    let mut rows = [Vec::new()];
+    let held = passed(c, range, params, entities);
+    let mut row = Vec::new();
     if let Constraint::BetweenEnds(contact) = c {
         let mut points = vec![PointRef::OnCurve(*contact)];
         points.extend(
             ends(*contact, entities)
                 .into_iter()
-                .flat_map(|(a, b)| [a, b]),
+                .flat_map(<[_; 2]>::from),
         );
         for p in points {
-            rows[0].extend(
-                curve::partials_at(p, params, entities)
-                    .iter()
-                    .map(|of| (of.param, 0.0)),
-            );
+            let partials = curve::partials_at(p, params, entities);
+            row.extend(partials.iter().map(|of| (of.param, 0.0)));
         }
-    } else {
-        c.jacobian(params, entities, &mut rows);
+    } else if held.is_none() {
+        c.jacobian(params, entities, std::slice::from_mut(&mut row));
+        row.iter_mut().for_each(|entry| entry.1 = 0.0);
     }
-    let [mut row] = rows;
-    row.sort_unstable_by_key(|&(param, _)| param);
-    row.dedup_by_key(|&mut (param, _)| param);
-    row.iter_mut().for_each(|entry| entry.1 = 0.0);
-    if let Some(held) = passed(c, range, params, entities) {
-        let mut rows = [Vec::new()];
-        held.jacobian(params, entities, &mut rows);
-        for (param, by) in &rows[0] {
-            if let Ok(at) = row.binary_search_by_key(param, |&(param, _)| param) {
-                row[at].1 += by;
-            }
-        }
+    if let Some(held) = held {
+        held.jacobian(params, entities, std::slice::from_mut(&mut row));
     }
     row
 }
