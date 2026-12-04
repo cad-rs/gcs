@@ -61,7 +61,11 @@
 //!   within the trust radius. A badly conditioned direction is cut first;
 //!   the well-conditioned ones keep their full share. The first radius
 //!   lets the configuration move `AMPLIFY` times what the handles are
-//!   asked to; a substep that is refused halves it.
+//!   asked to; a substep that is refused halves it. A step in which nothing
+//!   goes further than the handles do, as when the whole drawing slides, is
+//!   taken whole however much there is of it: forty rectangles in a row, all
+//!   their sizes given, otherwise stay a seventh of the way behind the
+//!   cursor.
 //! - **Never across a fold.** After each substep the handle map is taken
 //!   again and matched direction by direction to the one before. A
 //!   direction whose motion turned round — the motion that moves the
@@ -96,7 +100,7 @@ use std::cell::RefCell;
 use crate::branch;
 use crate::cholesky::Symbolic;
 use crate::entity::PointRef;
-use crate::numerics::{dot, CoreOptions, SolveStatus};
+use crate::numerics::{self, dot, CoreOptions, SolveStatus};
 use crate::system::{self, Equations, HandleMap, Plans};
 
 /// How many predictor–corrector pairs one frame may walk. A cursor that
@@ -167,6 +171,14 @@ const EDGE: f64 = 1.0e-2;
 /// largest pull gradient: a direction of mobility `1/AMPLIFY` or more
 /// takes its whole least-squares share, a less mobile one is damped.
 const AMPLIFY: f64 = 4.0;
+
+/// How far a step may take any one parameter, next to what the handles are
+/// asked to go, and still count as one that only carries the drawing along,
+/// which [`AMPLIFY`] does not limit: as far, give or take a rounding. (With
+/// `AMPLIFY` itself taken by the furthest parameter instead of the whole
+/// configuration, a drawing that slides keeps up just as well, but an arm of
+/// thirty links pulled round outside its reach falls twice as far behind.)
+const CARRY: f64 = 1.001;
 
 /// Two singular directions of the handle map, one at each end of a
 /// substep, are the same direction when their handle-space vectors
@@ -524,9 +536,12 @@ pub(crate) fn frame<E: Equations + ?Sized>(
         let pull = reach.along(&wanted);
         let edges = Edges::near(&reach, params, PROBE * scale, &map_at);
         let asked = wanted.iter().map(|e| e * e).sum::<f64>().sqrt();
-        let mut radius = reach
-            .length(&pull, 0.0)
-            .min(AMPLIFY * asked / reach.reference);
+        let whole = reach.damped(&pull, 0.0);
+        let furthest = numerics::largest(&reach.combined(&whole)) * reach.reference;
+        let mut radius = numerics::norm(&whole);
+        if furthest > CARRY * asked {
+            radius = radius.min(AMPLIFY * asked / reach.reference);
+        }
 
         let mut accepted: Option<(f64, Option<HandleMap>)> = None;
         let mut turned = false;
@@ -747,9 +762,8 @@ impl Reach {
         hi.exp()
     }
 
-    /// The parameter step of the shares `shares`, as `(parameter, delta)`
-    /// for the parameters that move.
-    fn motion(&self, shares: &[f64]) -> Vec<(usize, f64)> {
+    /// The step of the shares `shares`, in the scaled coordinates.
+    fn combined(&self, shares: &[f64]) -> Vec<f64> {
         let mut u = vec![0.0_f64; self.free.len()];
         for (d, &c) in self.directions.iter().zip(shares) {
             if c == 0.0 {
@@ -759,9 +773,15 @@ impl Reach {
                 *x += c * v;
             }
         }
+        u
+    }
+
+    /// The parameter step of the shares `shares`, as `(parameter, delta)`
+    /// for the parameters that move.
+    fn motion(&self, shares: &[f64]) -> Vec<(usize, f64)> {
         self.free
             .iter()
-            .zip(&u)
+            .zip(&self.combined(shares))
             .zip(&self.scales)
             .filter(|((_, &delta), _)| delta != 0.0 && delta.is_finite())
             .map(|((&p, &delta), &scale)| (p, delta * scale))

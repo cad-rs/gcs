@@ -1053,6 +1053,54 @@ fn a_tangency_keeps_its_side() {
     sk.end_drag(drag);
 }
 
+/// Rectangles joined in a row with all their sizes given: the whole can only
+/// slide, and does so as far as the cursor however much there is of it.
+#[test]
+fn a_drawing_that_only_slides_keeps_up() {
+    for n in [1, 10, 40] {
+        let mut sk = Sketch::new();
+        let mut corner = None;
+        let mut joint: Option<PointRef> = None;
+        for k in 0..n {
+            let x = 4.0 * f64::from(k);
+            let lines = [
+                (x, 0.0, x + 4.0, 0.0),
+                (x + 4.0, 0.0, x + 4.0, 3.0),
+                (x + 4.0, 3.0, x, 3.0),
+                (x, 3.0, x, 0.0),
+            ]
+            .map(|(x1, y1, x2, y2)| sk.add_line(x1, y1, x2, y2));
+            for i in 0..4 {
+                let next = PointRef::LineStart(lines[(i + 1) % 4]);
+                sk.add_constraint(Coincident(PointRef::LineEnd(lines[i]), next));
+                sk.add_constraint(if i % 2 == 0 {
+                    Horizontal(lines[i])
+                } else {
+                    Vertical(lines[i])
+                });
+            }
+            for (line, length) in [(lines[0], 4.0), (lines[1], 3.0)] {
+                sk.add_constraint(LineLength { line, length });
+            }
+            if let Some(joint) = joint {
+                sk.add_constraint(Coincident(joint, PointRef::LineStart(lines[0])));
+            }
+            joint = Some(PointRef::LineEnd(lines[0]));
+            corner = Some(PointRef::LineEnd(lines[1]));
+        }
+        let corner = corner.expect("there is one");
+        assert!(sk.solve().converged);
+        assert_eq!(sk.dof(), 2);
+        let at = sk.point_coords(corner);
+        let drag = sk.begin_drag(&[corner]);
+        for k in 1..=5 {
+            let cursor = at + DVec2::new(0.1, 0.04) * f64::from(k);
+            let frame = sk.drag_to(&drag, &[cursor.into()]);
+            assert!(frame.reached, "{n}, frame {k}: {frame:?}");
+        }
+    }
+}
+
 /// A circle of radius two by each relation that has its radius added to a
 /// distance or taken from one, to something that is held: the sketch, the
 /// circle, where its centre is, and the motion of it that leaves the circle

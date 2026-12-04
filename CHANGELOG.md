@@ -990,6 +990,14 @@ through them from a host's side.
   angle, which a reversed direction does not satisfy, and have no such
   pair.
 
+- **A drawing that only slides keeps up with the cursor.** One frame of a drag
+  let the whole configuration move four times what the handles were asked to,
+  and a drawing that slides moves as far at every point of it: of rectangles
+  joined in a row, all their sizes given and nothing held, ten stayed 1% of
+  the way behind and forty 13%, at eight substeps and 7.3 ms a frame. A step in
+  which nothing goes further than the handles do is now taken whole: both
+  arrive, the forty in 1.0 ms. Linkages pulled out of reach go as they did.
+
 - **The debug-build check of the Jacobians allows for the rounding of a large
   value.** It allowed for that of the parameters an equation is computed from,
   and not for that of the number it comes to: a dimension of ten million on
