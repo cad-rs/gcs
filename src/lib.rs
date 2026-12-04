@@ -58,6 +58,7 @@ mod curve;
 pub mod diagnosis;
 pub mod drag;
 pub mod edit;
+mod elimination;
 pub mod entity;
 pub mod expression;
 pub mod freedom;

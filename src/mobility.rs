@@ -18,7 +18,8 @@
 //! Performance: the Jacobian is sparse (each constraint touches only a few
 //! parameters), so the RREF uses a sparse row representation that skips zero
 //! entries. This reduces the per-component cost from O(n^3) to O(n * nnz)
-//! where nnz is the number of non-zero entries.
+//! where nnz is the number of non-zero entries. Of a large component the
+//! motions come from a sparse elimination in an order that keeps it sparse.
 
 use crate::constraint::Constraint;
 use crate::diagnosis::RANK_REL_TOL;
@@ -66,24 +67,31 @@ pub(crate) fn mobility_of<E: Equations + ?Sized>(
             continue;
         }
 
-        let jacobian = system::dense_jacobian(eqs, &group, params, &touched);
-
-        // Convert to sparse representation: each row stores only non-zero
-        // entries as (column, value) pairs.
-        let sparse: Vec<Vec<(usize, f64)>> = jacobian
-            .iter()
-            .map(|row| {
-                row.iter()
-                    .enumerate()
-                    .filter(|(_, &v)| v != 0.0)
-                    .map(|(col, &v)| (col, v))
-                    .collect()
-            })
-            .collect();
-
-        let support = null_space_support_sparse(&sparse, touched.len(), RANK_REL_TOL);
+        let mut sparse = system::sparse_jacobian(eqs, &group, params, &touched);
+        let n = touched.len();
+        let support = match system::eliminate(&sparse, n, None) {
+            Some(eliminated) => support_of(&eliminated.by.motions(), n, RANK_REL_TOL),
+            None => {
+                let nonzero = |row: &mut Vec<(usize, f64)>| row.retain(|&(_, v)| v != 0.0);
+                sparse.iter_mut().for_each(nonzero);
+                null_space_support_sparse(&sparse, n, RANK_REL_TOL)
+            }
+        };
         for (col, &param) in touched.iter().enumerate() {
             movable[param] = support[col];
+        }
+    }
+    movable
+}
+
+/// The columns that one of `motions` moves by more than `rel_tol` of what it
+/// moves most.
+fn support_of(motions: &[Vec<(usize, f64)>], n_cols: usize, rel_tol: f64) -> Vec<bool> {
+    let mut movable = vec![false; n_cols];
+    for motion in motions {
+        let most = motion.iter().fold(0.0_f64, |m, (_, v)| m.max(v.abs()));
+        for &(c, v) in motion {
+            movable[c] |= v.abs() > rel_tol * most;
         }
     }
     movable

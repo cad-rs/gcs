@@ -22,14 +22,16 @@
 //! Candidates that change more than rows — held columns that differ, a
 //! plane whose effective columns change because the candidate reaches a
 //! parameter of it the component did not, a component with nothing free —
-//! are diagnosed exactly on the components they touch instead. Either way the system itself is not
-//! touched. Like the diagnosis, the answer is at the current parameters:
-//! probe a solved system.
+//! are diagnosed exactly on the components they touch instead, and so are those
+//! on a large sparse component, where a diagnosis costs less than the row space.
+//! Either way the system itself is not touched. Like the diagnosis, the answer
+//! is at the current parameters: probe a solved system.
 
 use std::cell::OnceCell;
 use std::collections::HashMap;
 
-use crate::diagnosis::{CONSIST_TOL, PARTIAL_TOL, RANK_REL_TOL};
+use crate::diagnosis::{Diagnosis, CONSIST_TOL, PARTIAL_TOL, RANK_REL_TOL};
+use crate::elimination::MANY_COLUMNS;
 use crate::numerics::{self, dot, le, norm};
 use crate::system::{self, Component, ComponentDiagnosis, Equations, Gauge, RowSpace, SparseRow};
 
@@ -72,6 +74,8 @@ pub(crate) struct RowSpaces<E, G> {
     /// Per column, the component whose rows list it.
     component_of: Vec<usize>,
     parts: Vec<OnceCell<(ComponentDiagnosis, Option<RowSpace>)>>,
+    /// The diagnosis of each alone, and whether it took a sparse elimination.
+    alone: Vec<OnceCell<(Diagnosis, bool)>>,
     soft: Vec<SparseRow>,
     /// Per soft gauge direction, whether some component touches it.
     soft_touched: Vec<bool>,
@@ -115,6 +119,7 @@ impl<E: Equations, G: Gauge> RowSpaces<E, G> {
             })
             .collect();
         let parts = components.iter().map(|_| OnceCell::new()).collect();
+        let alone = components.iter().map(|_| OnceCell::new()).collect();
         Self {
             eqs,
             params,
@@ -123,9 +128,28 @@ impl<E: Equations, G: Gauge> RowSpaces<E, G> {
             components,
             component_of,
             parts,
+            alone,
             soft,
             soft_touched,
         }
+    }
+
+    fn is_large(&self, k: usize) -> bool {
+        let columns = self.component_of.iter().zip(&self.fixed);
+        let free = columns.filter(|(&c, &fixed)| c == k && !fixed).count();
+        free >= MANY_COLUMNS
+    }
+
+    /// The diagnosis of component `k`, and whether it took a sparse elimination.
+    fn alone(&self, k: usize) -> &(Diagnosis, bool) {
+        self.alone[k].get_or_init(|| {
+            let (group, params) = (&self.components[k], &self.params);
+            let mut sparse = false;
+            let look = |component: &Component, _: &[usize]| sparse = component.is_sparse();
+            let alone =
+                system::diagnose_of(&self.eqs, group, params, &self.fixed, &self.gauge, look);
+            (alone, sparse)
+        })
     }
 
     /// The diagnosis of component `k` and its row space, if it has one.
@@ -190,6 +214,11 @@ impl<E: Equations, G: Gauge> RowSpaces<E, G> {
         listed: &[usize],
     ) -> Option<Addition> {
         if fixed_with != self.fixed.as_slice() || merged.is_empty() {
+            return None;
+        }
+        // A row space is dense. That of a large sparse component costs more than
+        // hundreds of exact tests, and projecting on it as much as one.
+        if merged.iter().any(|&c| self.is_large(c) && self.alone(c).1) {
             return None;
         }
         let mut parts: Vec<&ComponentDiagnosis> = Vec::with_capacity(merged.len());
@@ -340,17 +369,15 @@ impl<E: Equations, G: Gauge> RowSpaces<E, G> {
         let pinned = if self.soft.is_empty() {
             0
         } else {
-            let mut raw: Vec<Vec<f64>> = Vec::new();
+            let mut raw: Vec<SparseRow> = Vec::new();
             for space in &spaces {
-                for row in &space.raw {
-                    let mut merged = vec![0.0; touched.len()];
-                    for (p, v) in space.touched.iter().zip(row) {
-                        merged[touched.binary_search(p).expect("merged from these")] = *v;
-                    }
-                    raw.push(merged);
-                }
+                // Ascending there and here.
+                let at = |p| touched.binary_search(p).expect("merged from these");
+                let to: Vec<usize> = space.touched.iter().map(at).collect();
+                let merged = |row: &SparseRow| row.iter().map(|&(c, v)| (to[c], v)).collect();
+                raw.extend(space.raw.iter().map(merged));
             }
-            raw.extend(system::dense_jacobian(
+            raw.extend(system::sparse_jacobian(
                 with,
                 &[candidate],
                 &self.params,
@@ -387,7 +414,13 @@ impl<E: Equations, G: Gauge> RowSpaces<E, G> {
             .collect();
         group.sort_unstable();
         let (params, gauge) = (&self.params, &self.gauge);
-        let before = system::diagnose_of(&self.eqs, &group, params, &self.fixed, gauge, |_, _| {});
+        let several;
+        let before = if let [one] = merged {
+            &self.alone(*one).0
+        } else {
+            several = system::diagnose_of(&self.eqs, &group, params, &self.fixed, gauge, |_, _| {});
+            &several
+        };
         group.push(candidate);
         let after = system::diagnose_of(with, &group, params, fixed_with, gauge, |_, _| {});
         let k = with.equation_count(candidate) as i64;

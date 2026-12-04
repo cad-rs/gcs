@@ -14,22 +14,16 @@ change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
 
 ## 1. Numerical core
 
-- **Sparse linear algebra.** `numerics.rs` accumulates `JᵀJ` over the
-  non-zero Jacobian entries, but stores it densely and solves
-  `(JᵀJ + λI)Δ = Jᵀ(−F)` by dense Gaussian elimination, i.e. O(n³) in the
-  free parameters of one connected component. A sparse Cholesky / QR with a
-  fill-reducing ordering would lift the practical size ceiling (see
-  `benches/BASELINE.md` for where it sits today). Going through the normal
-  equations also squares the condition number; a step whose normal
-  equations are ill-conditioned is therefore taken by a dense QR of `J`
-  instead, which a sparse QR would make affordable for large components
-  too. Only a drag's predictor factors sparsely so far (`src/cholesky.rs`:
-  `JᵀJ + λI` by Cholesky after a minimum-degree order). Where the dense
-  path costs most is a large under-determined component: its normal
-  matrix is singular up to `λ`, so every Newton step falls to the dense
-  QR — `solve()` of 210 points held in a grid by unit distances (420
-  columns), one point moved by 0.01, takes 135 ms, and a drag frame of it
-  about 300.
+- **Sparse linear algebra, beyond what there is.** From 128 columns in a
+  component on, steps come from conjugate gradients with a sparse Cholesky
+  factor (`src/sparse_step.rs`), and the diagnosis from a sparse elimination
+  (`src/elimination.rs`); both leave what fills in to the dense
+  factorisations, whose cost is cubic. Left: the order is minimum degree on
+  the columns one by one, with no blocks (the six columns of a body go
+  together) and no nested dissection, so what is closely knit in three
+  dimensions fills in (the truss of 780 parameters: 71 ms for a diagnosis);
+  neither order nor pattern is kept from one solve or query to the next; a
+  component that stalls on contradicting equations takes a hundred steps.
 - **Elimination of trivial equations, beyond what 2D solving does.** A 2D
   solve groups its parameters into classes by the equations that only
   alias one parameter to another or to a value, and iterates on the rest
@@ -150,10 +144,6 @@ change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
   `SpaceSketch`). A status per entity (`status()`) and a geometric
   description of the remaining freedom (`freedoms()`: translate along,
   rotate about, resize, with and without the rest held) are there. Left:
-  both take a dense null space of each component, so a large
-  under-constrained component is slow (a chain of 44 rectangles without
-  sizes, 792 parameters: about 1 s for `status()`, 0.26 s for
-  `freedoms()`); a sparse null space would fix that;
   the 3D sketch has no labelled corpus of freedoms beyond `tests/freedom.rs`;
   the conflicting cases of the assembly corpus are only checked against
   their status, not against labelled motions.
@@ -172,9 +162,9 @@ change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
 - **What-if.** `what_if().would_add()` agrees with the diagnosis on every
   candidate tried (2D corpus, an assembly sample, 3D fixtures). Left: it
   does not apply the witness of `status()` (a redundant answer may be
-  singular there) nor the removability test; a candidate on a large component pays a dense projection
-  (rank × columns) and the first question a full factorisation plus an
-  orthonormal basis.
+  singular there) nor the removability test; a candidate on a large component
+  pays for a diagnosis of it (8 to 30 ms of 500 bodies), where its rows could be
+  put through the elimination that is there already.
 - **Conflict localization.** `conflicts()` (all three families) gives
   minimal conflicting sets with a suggestion each, by a deletion filter of
   solves; a test whose solve stalls is tried again from a start nudged
@@ -217,9 +207,11 @@ change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
   out with the spline leaving its joint the other way, as `BranchFlip`.
 - **3D geometric (`space3d`):** torus and B-spline surface incidence, more
   plane/angle families, distance-to-surface.
-- **The diagnosis of large systems** is dense: `diagnose_assembly` of 200 bodies
-  takes 0.9 to 8 s, where their solve takes 6 to 20 ms. What it takes is a sparse
-  factorisation that tells the rank.
+- **Which constraint is named.** Of constraints that repeat each other, the one
+  that `redundant` or `conflicting` names is the choice of a pivot: in a component of
+  less than 128 columns by the largest rows first, in a larger one rather the last
+  added. One rule for both (the sparse elimination gets every test right at every
+  size) would name the last added everywhere, and change what small sketches say.
 - **Rigid pose (`rigid3d`):** symmetric mates, cams, two cylinders that touch
   crosswise, cones and tori as faces, a range for the gap of a mate. A ball joint has
   no coordinates, so a cone that it stays in cannot be said. A limit is on where a
@@ -331,8 +323,8 @@ change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
   3D-geometric family and assemblies rebuild all of it every solve; what
   depends on the dimension values is still recomputed every time (the
   offsets of the alias classes, the size of each component, the
-  diagnosis); and there is no symbolic factorisation to keep, the
-  factorisation being dense.
+  diagnosis); and the order and the pattern of a sparse factorisation are
+  worked out again by every solve and every query.
 - **The remaining allocations of an iteration.** Each step still allocates
   its normal matrix (one buffer) and a few vectors of length n (gradient,
   steps, trial residuals, saved parameters): 359 allocations in all on the

@@ -5,7 +5,8 @@
 //! the linearly independent constraint rows, so the complement is the set
 //! of dependent constraints. Each dependent row is then classified by
 //! whether its residual agrees with the least-squares step of the
-//! independent rows:
+//! independent rows. (Of a component of 128 columns or more, which rows those
+//! are comes from a sparse elimination instead; the rest is the same.)
 //!
 //! - **redundant** — dependent and consistent (adds no information; the
 //!   solve can proceed and the row can be removed without changing the
@@ -50,12 +51,13 @@ pub struct Diagnosis {
     /// True degrees of freedom: free parameters − Jacobian rank.
     pub dof: i64,
     /// Rank of the constraint Jacobian over the free parameters, from the
-    /// same rank-revealing QR that decides `dof` (`rank = free − dof`).
+    /// same factorisation that decides `dof` (`rank = free − dof`).
     /// Deterministic: column pivoting ties break by position.
     #[cfg_attr(feature = "serde", serde(default))]
     pub rank: usize,
     /// Constraints that are dependent but consistent — removable without
-    /// changing the solution.
+    /// changing the solution. Of several that repeat each other it names one,
+    /// in a large component rather the one added last.
     pub redundant: Vec<usize>,
     /// Constraints whose demands are inconsistent with the rest — no
     /// solution exists at this linearization.
@@ -65,7 +67,7 @@ pub struct Diagnosis {
     pub partially_redundant: Vec<usize>,
     /// Mutually-dependent constraint groups (sketch_singular v2): each
     /// group is the full support of one linear dependency among rows,
-    /// extracted from the pivoted QR's R factor — the flip-free answer
+    /// read off the factorisation — the flip-free answer
     /// to "which constraints are redundant together" (a single
     /// representative would depend on pivot tie-breaking).
     #[cfg_attr(feature = "serde", serde(default))]

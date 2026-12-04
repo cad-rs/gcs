@@ -81,21 +81,58 @@ pub(crate) fn sensitivities<E: Equations + ?Sized, G: Gauge>(
     let mut touched = system::touched_params(eqs, &group, params);
     touched.retain(|&p| !fixed[p]);
     // Rows and ∇m over the effective columns; rows equilibrated.
-    let (columns, mut rows) =
-        system::effective_jacobian(eqs, &group, params, fixed, gauge, &touched);
-    let scale: Vec<f64> = rows.iter_mut().map(|row| equilibrate(row)).collect();
-    let g: Vec<f64> = columns
-        .iter()
-        .map(|col| {
-            col.iter()
-                .map(|(p, w)| gradient.get(p).copied().unwrap_or(0.0) * w)
-                .sum()
-        })
-        .collect();
-    let g_norm = norm(&g);
-    if g_norm == 0.0 {
-        return Some(Vec::new());
+    let along = |columns: &[SparseRow]| -> Vec<f64> {
+        let one = |column: &SparseRow| {
+            let parts = column.iter();
+            (parts.map(|(p, w)| gradient.get(p).copied().unwrap_or(0.0) * w)).sum()
+        };
+        columns.iter().map(one).collect()
+    };
+    let large = system::eliminated_jacobian(eqs, &group, params, fixed, gauge, &touched);
+    let (scale, y) = if let Some((columns, eliminated)) = large {
+        let mut g = along(&columns);
+        let g_norm = norm(&g);
+        if g_norm == 0.0 {
+            return Some(Vec::new());
+        }
+        let y = eliminated.by.coefficients(&mut g);
+        if norm(&g) > DETERMINED_TOL * g_norm {
+            return None;
+        }
+        (eliminated.largest, y)
+    } else {
+        let (columns, mut rows) =
+            system::effective_jacobian(eqs, &group, params, fixed, gauge, &touched);
+        let scale = rows.iter_mut().map(|row| equilibrate(row)).collect();
+        let g = along(&columns);
+        if norm(&g) == 0.0 {
+            return Some(Vec::new());
+        }
+        (scale, coefficients(&rows, g)?)
+    };
+
+    // dm/dv_j = −Σ y · ∂r/∂v_j over the equations of every dimension.
+    let mut out = Vec::new();
+    let mut row = 0;
+    for &c in &group {
+        let count = eqs.equation_count(c);
+        let d: f64 = (0..count)
+            .filter(|k| scale[row + k] > 0.0)
+            .filter_map(|k| Some(-(y[row + k] / scale[row + k]) * slope_of(c, k)?))
+            .sum();
+        if d.abs() > 1.0e-12 {
+            out.push((c, d));
+        }
+        row += count;
     }
+    out.sort_unstable_by_key(|&(c, _)| c);
+    Some(out)
+}
+
+/// The smallest `y` with `Jᵀ·y = g`, the rows of `J` being `rows`; `None` when
+/// there is none.
+fn coefficients(rows: &[Vec<f64>], g: Vec<f64>) -> Option<Vec<f64>> {
+    let g_norm = norm(&g);
     // Jᵀ y = ∇m without forming normal equations (a near-singular row
     // squares badly): an orthonormal basis Q of the rows (pivoted
     // Gram–Schmidt, as the diagnosis's rank) says whether ∇m is in their
@@ -104,7 +141,7 @@ pub(crate) fn sensitivities<E: Equations + ?Sized, G: Gauge>(
     let max0 = rows.iter().map(|r| norm(r)).fold(0.0_f64, f64::max);
     let tol = crate::diagnosis::RANK_REL_TOL * max0;
     let mut q: Vec<Vec<f64>> = Vec::new();
-    let mut rest = rows.clone();
+    let mut rest = rows.to_vec();
     loop {
         let (best, length) = rest
             .iter()
@@ -173,23 +210,7 @@ pub(crate) fn sensitivities<E: Equations + ?Sized, G: Gauge>(
             *yi += tk * li;
         }
     }
-
-    // dm/dv_j = −Σ y · ∂r/∂v_j over the equations of every dimension.
-    let mut out = Vec::new();
-    let mut row = 0;
-    for &c in &group {
-        let count = eqs.equation_count(c);
-        let d: f64 = (0..count)
-            .filter(|k| scale[row + k] > 0.0)
-            .filter_map(|k| Some(-(y[row + k] / scale[row + k]) * slope_of(c, k)?))
-            .sum();
-        if d.abs() > 1.0e-12 {
-            out.push((c, d));
-        }
-        row += count;
-    }
-    out.sort_unstable_by_key(|&(c, _)| c);
-    Some(out)
+    Some(y)
 }
 
 /// The derivative of a residual with respect to the value it is driven

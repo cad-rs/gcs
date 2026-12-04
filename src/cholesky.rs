@@ -42,7 +42,7 @@ use crate::numerics::SparseJacobian;
 /// Step `k` eliminates column `order[k]`; `patterns[k]` is its neighbours
 /// at that point (columns, every one eliminated later), which is where its
 /// column of the factor has entries below the diagonal.
-fn minimum_degree(mut adjacent: Vec<Vec<usize>>) -> (Vec<usize>, Vec<Vec<usize>>) {
+pub(crate) fn minimum_degree(mut adjacent: Vec<Vec<usize>>) -> (Vec<usize>, Vec<Vec<usize>>) {
     let n = adjacent.len();
     // Entries go stale as degrees change; one is current while it holds
     // the degree its column has now.

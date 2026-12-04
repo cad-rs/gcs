@@ -73,7 +73,6 @@ impl NullBasis {
         fixed: &[bool],
         gauge: &G,
     ) -> Self {
-        let tol = crate::diagnosis::RANK_REL_TOL;
         let n_cols = eqs.column_count(params);
         let mut touched_any = vec![false; n_cols];
         let mut basis: Vec<Sparse> = Vec::new();
@@ -86,10 +85,11 @@ impl NullBasis {
             if touched.is_empty() {
                 continue;
             }
-            let (columns, j) =
-                system::effective_jacobian(eqs, &group, params, fixed, gauge, &touched);
-            for b in numerics::null_space_basis(&j, tol) {
-                basis.push(combination(&columns, &b));
+            let free = system::motions(eqs, &group, params, fixed, gauge, &touched);
+            for motion in &free.basis {
+                let (columns, by): (Vec<_>, Vec<_>) =
+                    motion.iter().map(|&(c, v)| (&free.columns[c], v)).unzip();
+                basis.push(combination(columns, &by));
             }
         }
         // Free parameters no constraint touches, over the effective columns

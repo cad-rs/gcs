@@ -342,7 +342,6 @@ pub(crate) fn motion_spaces<E: Equations + ?Sized, G: system::Gauge>(
     params_of: &dyn Fn(usize) -> std::ops::Range<usize>,
     own: bool,
 ) -> Vec<MotionSpace> {
-    use std::collections::HashMap;
     let tol = crate::diagnosis::RANK_REL_TOL;
     // Over the columns of the family (a rigid body stores seven numbers
     // and moves in six).
@@ -353,29 +352,35 @@ pub(crate) fn motion_spaces<E: Equations + ?Sized, G: system::Gauge>(
             owner[p] = e;
         }
     }
+    // The soft gauge directions of each entity.
     let soft = gauge.soft_directions(params, fixed);
+    let mut soft_of: Vec<Vec<&system::SparseRow>> = vec![Vec::new(); count];
+    for g in &soft {
+        let e = g.first().map_or(usize::MAX, |&(p, _)| owner[p]);
+        if e != usize::MAX && g.iter().all(|&(p, _)| owner[p] == e) {
+            soft_of[e].push(g);
+        }
+    }
     let mut spaces = vec![MotionSpace::default(); count];
-    // The part of `motion` (stored parameter → value, largest entry one)
-    // on entity `e`, its own soft gauge directions (unit vectors with
-    // disjoint supports) taken out; `None` when nothing of it is left.
-    let local = |e: usize, motion: &HashMap<usize, f64>| -> Option<Vec<f64>> {
+    // The part on entity `e` of a motion that is `moved` of its stored
+    // parameters (the largest of all it moves by one), its own soft gauge
+    // directions (unit vectors with disjoint supports) taken out; `None` when
+    // nothing of it is left.
+    let local = |e: usize, moved: &[(usize, f64)]| -> Option<Vec<f64>> {
         let range = params_of(e);
-        let mut v: Vec<f64> = range
-            .clone()
-            .map(|p| motion.get(&p).copied().unwrap_or(0.0))
-            .collect();
-        for g in soft
-            .iter()
-            .filter(|g| g.iter().all(|&(p, _)| owner[p] == e))
-        {
+        let mut v = vec![0.0_f64; range.len()];
+        moved.iter().for_each(|&(p, x)| v[p - range.start] = x);
+        for g in &soft_of[e] {
             let along: f64 = g.iter().map(|&(p, w)| v[p - range.start] * w).sum();
-            for &(p, w) in g {
+            for &(p, w) in g.iter() {
                 v[p - range.start] -= along * w;
             }
         }
         v.iter().any(|x| x.abs() > tol).then_some(v)
     };
     let mut touched_any = vec![false; n_cols];
+    // The motion of the stored parameters that is being looked at.
+    let mut moved = vec![0.0_f64; n_cols];
     for group in system::components(eqs, params) {
         let mut touched = system::touched_params(eqs, &group, params);
         for &p in &touched {
@@ -385,38 +390,35 @@ pub(crate) fn motion_spaces<E: Equations + ?Sized, G: system::Gauge>(
         if touched.is_empty() {
             continue;
         }
-        let (columns, j) = system::effective_jacobian(eqs, &group, params, fixed, gauge, &touched);
-        // A null vector over the effective columns `cols` as a motion of
-        // the stored parameters, largest entry one.
-        let to_motion = |b: &[f64], cols: &[usize]| -> HashMap<usize, f64> {
-            let mut motion: HashMap<usize, f64> = HashMap::new();
-            for (k, &coeff) in b.iter().enumerate() {
-                if coeff != 0.0 {
-                    for &(p, w) in &columns[cols[k]] {
-                        *motion.entry(p).or_insert(0.0) += coeff * w;
-                    }
+        let free = system::motions(eqs, &group, params, fixed, gauge, &touched);
+        let columns = &free.columns;
+        // A motion along the effective columns as one of the stored parameters,
+        // by entity, the largest entry one.
+        let mut to_motion = |along: &mut dyn Iterator<Item = (usize, f64)>| {
+            let mut motion: system::SparseRow = Vec::new();
+            for (c, by) in along {
+                for &(p, w) in &columns[c] {
+                    moved[p] += by * w;
+                    motion.push((p, 0.0));
                 }
             }
-            let scale = motion.values().fold(0.0_f64, |m, v| m.max(v.abs()));
+            motion.sort_unstable_by_key(|&(p, _)| p);
+            motion.dedup_by_key(|&mut (p, _)| p);
+            for (p, v) in &mut motion {
+                *v = std::mem::take(&mut moved[*p]);
+            }
+            let scale = motion.iter().fold(0.0_f64, |m, (_, v)| m.max(v.abs()));
             if scale > 0.0 {
-                for v in motion.values_mut() {
-                    *v /= scale;
-                }
+                motion.iter_mut().for_each(|(_, v)| *v /= scale);
             }
+            motion.retain(|&(p, _)| owner[p] != usize::MAX);
             motion
         };
-        let mut present: Vec<usize> = touched
-            .iter()
-            .map(|&p| owner[p])
-            .filter(|&e| e != usize::MAX)
-            .collect();
-        present.sort_unstable();
-        present.dedup();
-        let all: Vec<usize> = (0..columns.len()).collect();
-        for b in numerics::null_space_basis(&j, tol) {
-            let motion = to_motion(&b, &all);
-            for &e in &present {
-                if let Some(v) = local(e, &motion) {
+        for motion in &free.basis {
+            let motion = to_motion(&mut motion.iter().copied());
+            for moved in motion.chunk_by(|a, b| owner[a.0] == owner[b.0]) {
+                let e = owner[moved[0].0];
+                if let Some(v) = local(e, moved) {
                     let dim = params_of(e).len();
                     extend_basis(&mut spaces[e].follow, dim, v, tol);
                 }
@@ -425,20 +427,47 @@ pub(crate) fn motion_spaces<E: Equations + ?Sized, G: system::Gauge>(
         if !own {
             continue;
         }
-        for &e in &present {
-            let mine: Vec<usize> = (0..columns.len())
-                .filter(|&c| columns[c].iter().all(|&(p, _)| owner[p] == e))
-                .collect();
+        // Per entity, the columns that are its own, and the rows that have one.
+        let mut own_columns: Vec<Vec<usize>> = vec![Vec::new(); count];
+        let mut own_rows: Vec<Vec<usize>> = vec![Vec::new(); count];
+        let mut place: Vec<Option<(usize, usize)>> = vec![None; columns.len()];
+        for (c, column) in columns.iter().enumerate() {
+            let e = column.first().map_or(usize::MAX, |&(p, _)| owner[p]);
+            if e != usize::MAX && column.iter().all(|&(p, _)| owner[p] == e) {
+                place[c] = Some((e, own_columns[e].len()));
+                own_columns[e].push(c);
+            }
+        }
+        for (r, row) in free.rows.iter().enumerate() {
+            for &(e, _) in row.iter().filter_map(|&(c, _)| place[c].as_ref()) {
+                if own_rows[e].last() != Some(&r) {
+                    own_rows[e].push(r);
+                }
+            }
+        }
+        for (e, mine) in own_columns.iter().enumerate() {
             if mine.is_empty() {
                 continue;
             }
-            let j_mine: Vec<Vec<f64>> = j
-                .iter()
-                .map(|row| mine.iter().map(|&c| row[c]).collect())
-                .collect();
+            let restricted = |&r: &usize| {
+                let mut out = vec![0.0_f64; mine.len()];
+                for &(c, v) in &free.rows[r] {
+                    if let Some((_, at)) = place[c].filter(|&(of, _)| of == e) {
+                        out[at] = v;
+                    }
+                }
+                out
+            };
+            let mut rows: Vec<Vec<f64>> = own_rows[e].iter().map(restricted).collect();
+            if rows.is_empty() {
+                // Nothing holds it.
+                rows.push(vec![0.0; mine.len()]);
+            }
             let dim = params_of(e).len();
-            for b in numerics::null_space_basis(&j_mine, tol) {
-                if let Some(v) = local(e, &to_motion(&b, &mine)) {
+            for b in numerics::null_space_basis(&rows, tol) {
+                let along = mine.iter().copied().zip(b).filter(|(_, v)| *v != 0.0);
+                let motion = to_motion(&mut along.into_iter());
+                if let Some(v) = local(e, &motion) {
                     extend_basis(&mut spaces[e].own, dim, v, tol);
                 }
             }

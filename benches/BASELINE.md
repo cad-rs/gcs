@@ -852,9 +852,38 @@ of what is solved already.
 | the same, braced over every eight | 4.4 / 2.9 ms | 22 / 18 ms | 47 / 36 ms |
 | tower of redundant parallelograms | 5.0 / 3.2 ms | 40 / 17 ms | 120 / 32 ms |
 
-The crossing with the dense factorisations is between 20 and 25 bodies. The
-diagnosis is still dense: of 200 bodies 0.9 s for the chain of mates, 3.1 s for
-that of driven hinges, 8.3 s for the tower.
+The crossing with the dense factorisations is between 20 and 25 bodies. (The
+diagnosis was still dense then: of 200 bodies 0.9 s for the chain of mates, 3.1 s
+for that of driven hinges, 8.3 s for the tower.)
+
+## With a sparse elimination for the diagnosis (2026-12-05)
+
+From 128 columns in a component on, the rank, the dependent rows and the free motions
+come from `src/elimination.rs`; below that the dense factorisation works on whole
+columns. Criterion, median of three alternating rounds, against `0c26a0e`; the
+machine was busy, so only the sizes count.
+
+| Benchmark | before | after |
+|---|---:|---:|
+| `assembly/diagnose_star/20` (dense) | 4.9 ms | 3.2 ms |
+| `assembly/diagnose_star/40` | 36 ms | 2.0 ms |
+| `sketch/diagnose_chain/792` | 5.8 ms | 1.2 ms |
+| `space/diagnose_truss/240` | 26 ms | 4.1 ms |
+| `space/diagnose_truss/780` | 1.67 s | 71 ms |
+
+By hand, one call each, at the solved pose, in ms. Before, of 100 and of 200 bodies:
+`diagnose_assembly` 87 to 445 and 830 to 9500, `assembly_status` of 100 127 to 900.
+
+| Bodies | 100 | 500 | 1000 |
+|---|---:|---:|---:|
+| `diagnose_assembly`: chain of the old mates | 3.4 | 26 | 87 |
+| chain of hinges, each driven | 1.8 | 11 | 17 |
+| chain of hinges, free | 1.3 | 8.0 | 16 |
+| tower of redundant parallelograms | 4.4 | 33 | 96 |
+| `assembly_status`: the same four | 6.8 / 3.0 / 3.3 / 8.4 | 51 / 20 / 35 / 83 | 167 / 41 / 116 / 243 |
+| `assembly_freedoms` | 2.3 to 6.7 | 10 to 44 | 28 to 163 |
+| `would_add`, the first and each after | 3 to 8, 2 to 5 | 13 to 59, 8 to 31 | 40 to 270, 26 to 133 |
+| `assembly_sensitivities` | 1.6 to 5.5 | 8 to 33 | 20 to 166 |
 
 ## Not covered yet
 

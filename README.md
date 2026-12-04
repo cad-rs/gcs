@@ -36,7 +36,8 @@ Each family reduces to `F(x) = 0` over a parameter vector:
    those are singular or ill-conditioned (an under-constrained system,
    near-singular geometry), from a rank-truncated QR of `J`: the
    minimum-norm step (the rigid-pose family adds a small Tikhonov term,
-   `PoseSolveOptions::lm_lambda`);
+   `PoseSolveOptions::lm_lambda`); in a component of 128 unknowns or more it
+   is that step by conjugate gradients and a sparse Cholesky factor;
 5. the step is taken inside a trust radius (Powell's dogleg): whole while
    it fits, otherwise bent toward steepest descent; a step that does not
    lower the residual is discarded and the radius shrunk;
@@ -361,8 +362,8 @@ every active constraint is kept.
 
 ## Degrees of freedom and diagnosis
 
-`sk.diagnose()` runs a rank-revealing QR per connected component and
-reports:
+`sk.diagnose()` runs a rank-revealing factorisation per connected component
+(a sparse one where that is large) and reports:
 
 - `dof` — the true degrees of freedom (free parameters − Jacobian rank);
 - `redundant` / `conflicting` / `partially_redundant` constraint indices;

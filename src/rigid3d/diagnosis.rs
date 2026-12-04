@@ -6,7 +6,8 @@
 //! column-pivoted QR of its transpose, per BODY-CLUSTER of the constraint
 //! graph (constraints joining different bodies are trivially independent,
 //! so per-cluster QRs are equivalent to one global QR while scaling with
-//! the cluster sizes). Dependent rows are classified by whether their
+//! the cluster sizes; a large cluster is put through a sparse elimination
+//! that finds the same). Dependent rows are classified by whether their
 //! residual agrees with the least-squares step of the independent rows:
 //!
 //! - **redundant** — dependent and consistent (a duplicate or implied
