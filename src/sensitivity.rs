@@ -28,8 +28,8 @@ const DETERMINED_TOL: f64 = 1.0e-6;
 /// driving dimension of `eqs` at `params`: `driven_row` is the gradient of
 /// the driven dimension's residual over the stored parameters,
 /// `driven_slope` its derivative with respect to the driven value, and
-/// `slope_of(j)` the derivative of constraint `j`'s residual with respect
-/// to its value (`None` for a constraint without one). `None` when the
+/// `slope_of(j, row)` the derivative of residual `row` of constraint `j` with
+/// respect to its value (`None` for a constraint without one). `None` when the
 /// driven dimension is not determined; otherwise `(constraint, ∂m/∂v)`
 /// for every driving dimension it depends on, ascending.
 pub(crate) fn sensitivities<E: Equations + ?Sized, G: Gauge>(
@@ -39,7 +39,7 @@ pub(crate) fn sensitivities<E: Equations + ?Sized, G: Gauge>(
     gauge: &G,
     driven_row: &SparseRow,
     driven_slope: f64,
-    slope_of: &dyn Fn(usize) -> Option<f64>,
+    slope_of: &dyn Fn(usize, usize) -> Option<f64>,
 ) -> Option<Vec<(usize, f64)>> {
     if driven_slope == 0.0 || !driven_slope.is_finite() {
         return None;
@@ -174,20 +174,17 @@ pub(crate) fn sensitivities<E: Equations + ?Sized, G: Gauge>(
         }
     }
 
-    // dm/dv_j = −y_j · ∂r_j/∂v_j for every single-equation dimension.
+    // dm/dv_j = −Σ y · ∂r/∂v_j over the equations of every dimension.
     let mut out = Vec::new();
     let mut row = 0;
     for &c in &group {
         let count = eqs.equation_count(c);
-        if count == 1 {
-            if let Some(slope) = slope_of(c) {
-                if scale[row] > 0.0 {
-                    let d = -(y[row] / scale[row]) * slope;
-                    if d.abs() > 1.0e-12 {
-                        out.push((c, d));
-                    }
-                }
-            }
+        let d: f64 = (0..count)
+            .filter(|k| scale[row + k] > 0.0)
+            .filter_map(|k| Some(-(y[row + k] / scale[row + k]) * slope_of(c, k)?))
+            .sum();
+        if d.abs() > 1.0e-12 {
+            out.push((c, d));
         }
         row += count;
     }

@@ -222,6 +222,9 @@ change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
 - **Rigid pose (`rigid3d`):** the host (rcad) currently models
   tangent / symmetric / lock / gear / cam above the solver. Evaluate moving
   the purely positional ones into the solver vocabulary.
+- **Copies and groups, beyond what there is:** a group that can be scaled; a
+  copy of a contact; the 3D sketch. Testing one more constraint against a large
+  group (`what_if`) still factors all of it once.
 - **Variables and expressions, beyond the 2D sketch:** the 3D sketch and the
   assemblies (an `Expr` knows nothing of dimensions; the angles of the 3D
   sketch compare cosines, so what a value changes is another slope there). The

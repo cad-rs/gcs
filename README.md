@@ -177,6 +177,30 @@ An expression is `+`, `-`, `*`, `/`, whole powers, roots and the trigonometric
 functions over numbers and variables, plain data that is stored with the
 sketch; names, units and formulas as text are the host's.
 
+### Patterns, mirrors and groups
+
+A copy is an entity of its own that stays the image of another. One per
+instance makes a pattern:
+
+```rust
+use rcad_gcs::By;
+
+for k in 1..6 {
+    let by = By::Turn { about: centre, angle_rad: f64::from(k) * step };
+    let (hole, turned) = sk.add_copy(seed, by);
+}
+let (other_half, _) = sk.add_copy(half, By::Mirror(axis));
+let (next, _) = sk.add_copy(seed, By::Move { from, to, times: 1.0 });
+sk.add_rigid(&outline);                   // from here on it moves as a whole
+```
+
+Any of them can be dimensioned or dragged, and the others follow, the original
+too. The angle of a turn is a dimension, which can be an expression of a
+variable; a move is so many times the way between two points, the ends of a
+guide line, say, that has dimensions of its own. A rigid group keeps the shape
+it was drawn with and has the three freedoms of a body, however many entities
+it has: of two hundred lines, a frame of a drag takes 2 ms.
+
 ## Dragging
 
 An under-constrained sketch is dragged in a session: the cursor is a soft
@@ -392,7 +416,7 @@ tells which of each body's six coordinates can still move.
 
 ## Constraint catalog (summary)
 
-- **2D** (45): Coincident, Fixed, PointDistance, DistanceX, DistanceY,
+- **2D** (47): Coincident, Fixed, PointDistance, DistanceX, DistanceY,
   PointLineDistance, PointCircleDistance, CircleLineDistance,
   CircleCircleDistance, HorizontalPoints, VerticalPoints, LineLength,
   Horizontal, Vertical, LineAngle, Parallel, Perpendicular, Collinear,
@@ -408,7 +432,8 @@ tells which of each body's six coordinates can still move.
   its ends with BetweenEnds. Any dimension can be a range instead of a value
   (`Sketch::set_constraint_limits`), or have an expression of variables for it
   (`Sketch::set_constraint_expression`); VariableValue is the dimension of a
-  variable.
+  variable. Copy keeps an entity the mirrored, moved or turned image of
+  another, Rigid a group of them one body.
 - **3D geometric** (43): point / line / plane / sphere / cylinder /
   circle / arc / spline incidence, distance / length / angle / radius
   families, tangency, symmetry, midpoint.

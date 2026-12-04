@@ -373179,8 +373179,1541 @@
       "expect": "conflict",
       "family": "conflict",
       "id": "conflict-variable-twice"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "VariableValue"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            4,
+            3
+          ],
+          "x": -2.9999999999999982,
+          "y": -4.92820323027551
+        },
+        {
+          "circle": 4,
+          "kind": "Radius",
+          "value": 1.0
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "point",
+          "params": [
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "circle",
+          "params": [
+            9.0,
+            2.0,
+            1.0
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "variable",
+          "params": [
+            2.0943951023931953
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "circle",
+          "params": [
+            -2.9999999999999982,
+            8.92820323027551,
+            1.0
+          ]
+        },
+        {
+          "id": 4,
+          "kind": "circle",
+          "params": [
+            -3.0000000000000036,
+            -4.928203230275508,
+            1.0
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "copy",
+      "id": "copy-round-n3-j0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            1
+          ],
+          "x": 0.0,
+          "y": -1.0
+        },
+        {
+          "kind": "LineLength",
+          "line": 0,
+          "value": 6.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "LineAngle"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Copy"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Copy"
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            1,
+            1
+          ],
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            3,
+            2
+          ],
+          "x": 6.5,
+          "y": 3.2
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            0.0,
+            -1.0,
+            6.0,
+            -1.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            0.5,
+            2.0
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "line",
+          "params": [
+            3.0,
+            0.0,
+            3.5,
+            2.0
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "line",
+          "params": [
+            6.0,
+            0.0,
+            6.5,
+            2.0
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "copy",
+      "id": "copy-row-n3-j0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "VariableValue"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            9,
+            3
+          ],
+          "x": 6.656854249492381,
+          "y": -3.6568542494923806
+        },
+        {
+          "circle": 9,
+          "kind": "Radius",
+          "value": 1.0
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "point",
+          "params": [
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "circle",
+          "params": [
+            9.0,
+            2.0,
+            1.0
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "variable",
+          "params": [
+            0.7853981633974483
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "circle",
+          "params": [
+            6.656854249492381,
+            7.656854249492381,
+            1.0
+          ]
+        },
+        {
+          "id": 4,
+          "kind": "circle",
+          "params": [
+            1.0000000000000004,
+            10.0,
+            1.0
+          ]
+        },
+        {
+          "id": 5,
+          "kind": "circle",
+          "params": [
+            -4.65685424949238,
+            7.656854249492381,
+            1.0
+          ]
+        },
+        {
+          "id": 6,
+          "kind": "circle",
+          "params": [
+            -7.0,
+            2.000000000000001,
+            1.0
+          ]
+        },
+        {
+          "id": 7,
+          "kind": "circle",
+          "params": [
+            -4.6568542494923815,
+            -3.6568542494923797,
+            1.0
+          ]
+        },
+        {
+          "id": 8,
+          "kind": "circle",
+          "params": [
+            0.9999999999999986,
+            -6.0,
+            1.0
+          ]
+        },
+        {
+          "id": 9,
+          "kind": "circle",
+          "params": [
+            6.656854249492379,
+            -3.6568542494923815,
+            1.0
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "copy",
+      "id": "copy-round-n8-j0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            1
+          ],
+          "x": 0.0,
+          "y": -1.0
+        },
+        {
+          "kind": "LineLength",
+          "line": 0,
+          "value": 6.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "LineAngle"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Copy"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Copy"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Copy"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Copy"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Copy"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Copy"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Copy"
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            1,
+            1
+          ],
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            8,
+            2
+          ],
+          "x": 6.5,
+          "y": 3.2
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            0.0,
+            -1.0,
+            6.0,
+            -1.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            0.5,
+            2.0
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "line",
+          "params": [
+            0.8571428571428571,
+            0.0,
+            1.3571428571428572,
+            2.0
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "line",
+          "params": [
+            1.7142857142857142,
+            0.0,
+            2.2142857142857144,
+            2.0
+          ]
+        },
+        {
+          "id": 4,
+          "kind": "line",
+          "params": [
+            2.571428571428571,
+            0.0,
+            3.071428571428571,
+            2.0
+          ]
+        },
+        {
+          "id": 5,
+          "kind": "line",
+          "params": [
+            3.4285714285714284,
+            0.0,
+            3.9285714285714284,
+            2.0
+          ]
+        },
+        {
+          "id": 6,
+          "kind": "line",
+          "params": [
+            4.285714285714286,
+            0.0,
+            4.785714285714286,
+            2.0
+          ]
+        },
+        {
+          "id": 7,
+          "kind": "line",
+          "params": [
+            5.142857142857142,
+            0.0,
+            5.642857142857142,
+            2.0
+          ]
+        },
+        {
+          "id": 8,
+          "kind": "line",
+          "params": [
+            6.0,
+            0.0,
+            6.5,
+            2.0
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "copy",
+      "id": "copy-row-n8-j0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "PointOnLine"
+        },
+        {
+          "kind": "Horizontal",
+          "line": 1
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            1,
+            2
+          ],
+          "p2": [
+            2,
+            4
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "TangentAt"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Copy"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Copy"
+        },
+        {
+          "kind": "DistanceX",
+          "p1": [
+            1,
+            2
+          ],
+          "p2": [
+            3,
+            2
+          ],
+          "value": 6.0
+        },
+        {
+          "circle": 4,
+          "kind": "Radius",
+          "value": 1.0
+        },
+        {
+          "kind": "DistanceY",
+          "p1": [
+            4,
+            4
+          ],
+          "p2": [
+            4,
+            3
+          ],
+          "value": 0.479425538604203
+        },
+        {
+          "kind": "DistanceY",
+          "p1": [
+            3,
+            2
+          ],
+          "p2": [
+            0,
+            1
+          ],
+          "value": 0.2
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            0.0,
+            5.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            3.0,
+            0.0
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "arc",
+          "params": [
+            3.0,
+            1.0,
+            1.0,
+            -1.5707963267948966,
+            0.5
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            -3.0,
+            0.0
+          ]
+        },
+        {
+          "id": 4,
+          "kind": "arc",
+          "params": [
+            -3.0,
+            1.0,
+            1.0,
+            2.641592653589793,
+            4.71238898038469
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "copy",
+      "id": "copy-mirror-j0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Rigid"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Rigid"
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            1
+          ],
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "LineAngle"
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            0,
+            2
+          ],
+          "p2": [
+            3,
+            1
+          ]
+        },
+        {
+          "angle": 0.4,
+          "kind": "Angle",
+          "l1": 0,
+          "l2": 3
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            4.0,
+            1.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            4.0,
+            1.0,
+            2.0,
+            2.5
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "circle",
+          "params": [
+            2.0,
+            1.2,
+            0.3
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "line",
+          "params": [
+            4.0,
+            1.0,
+            7.0,
+            1.5
+          ]
+        },
+        {
+          "id": 4,
+          "kind": "arc",
+          "params": [
+            6.0,
+            2.0,
+            0.8,
+            0.4,
+            2.6
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "copy",
+      "id": "copy-rigid-j0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "VariableValue"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            4,
+            3
+          ],
+          "x": -3.099999999999998,
+          "y": -5.1014083110323964
+        },
+        {
+          "circle": 4,
+          "kind": "Radius",
+          "value": 1.1
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "point",
+          "params": [
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "circle",
+          "params": [
+            9.1,
+            2.0,
+            1.0
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "variable",
+          "params": [
+            2.0943951023931953
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "circle",
+          "params": [
+            -3.049999999999998,
+            9.014805770653954,
+            1.0
+          ]
+        },
+        {
+          "id": 4,
+          "kind": "circle",
+          "params": [
+            -3.0500000000000034,
+            -5.014805770653951,
+            1.0
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "copy",
+      "id": "copy-round-n3-j10"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            1
+          ],
+          "x": 0.0,
+          "y": -1.0
+        },
+        {
+          "kind": "LineLength",
+          "line": 0,
+          "value": 6.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "LineAngle"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Copy"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Copy"
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            1,
+            1
+          ],
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            3,
+            2
+          ],
+          "x": 6.5,
+          "y": 3.2
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            0.0,
+            -1.0,
+            6.1,
+            -1.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            0.5,
+            2.1
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "line",
+          "params": [
+            3.05,
+            0.0,
+            3.55,
+            2.1
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "line",
+          "params": [
+            6.1,
+            0.0,
+            6.6,
+            2.1
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "copy",
+      "id": "copy-row-n3-j10"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "VariableValue"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            9,
+            3
+          ],
+          "x": 6.79827560572969,
+          "y": -3.79827560572969
+        },
+        {
+          "circle": 9,
+          "kind": "Radius",
+          "value": 1.1
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "point",
+          "params": [
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "circle",
+          "params": [
+            9.1,
+            2.0,
+            1.0
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "variable",
+          "params": [
+            0.7853981633974483
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "circle",
+          "params": [
+            6.727564927611035,
+            7.727564927611035,
+            1.0
+          ]
+        },
+        {
+          "id": 4,
+          "kind": "circle",
+          "params": [
+            1.0000000000000004,
+            10.1,
+            1.0
+          ]
+        },
+        {
+          "id": 5,
+          "kind": "circle",
+          "params": [
+            -4.727564927611034,
+            7.727564927611035,
+            1.0
+          ]
+        },
+        {
+          "id": 6,
+          "kind": "circle",
+          "params": [
+            -7.1,
+            2.000000000000001,
+            1.0
+          ]
+        },
+        {
+          "id": 7,
+          "kind": "circle",
+          "params": [
+            -4.727564927611036,
+            -3.7275649276110343,
+            1.0
+          ]
+        },
+        {
+          "id": 8,
+          "kind": "circle",
+          "params": [
+            0.9999999999999986,
+            -6.1,
+            1.0
+          ]
+        },
+        {
+          "id": 9,
+          "kind": "circle",
+          "params": [
+            6.727564927611033,
+            -3.727564927611036,
+            1.0
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "copy",
+      "id": "copy-round-n8-j10"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            1
+          ],
+          "x": 0.0,
+          "y": -1.0
+        },
+        {
+          "kind": "LineLength",
+          "line": 0,
+          "value": 6.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "LineAngle"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Copy"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Copy"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Copy"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Copy"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Copy"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Copy"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Copy"
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            1,
+            1
+          ],
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            8,
+            2
+          ],
+          "x": 6.5,
+          "y": 3.2
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            0.0,
+            -1.0,
+            6.1,
+            -1.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            0.5,
+            2.1
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "line",
+          "params": [
+            0.8714285714285713,
+            0.0,
+            1.3714285714285714,
+            2.1
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "line",
+          "params": [
+            1.7428571428571427,
+            0.0,
+            2.242857142857143,
+            2.1
+          ]
+        },
+        {
+          "id": 4,
+          "kind": "line",
+          "params": [
+            2.614285714285714,
+            0.0,
+            3.114285714285714,
+            2.1
+          ]
+        },
+        {
+          "id": 5,
+          "kind": "line",
+          "params": [
+            3.4857142857142853,
+            0.0,
+            3.9857142857142853,
+            2.1
+          ]
+        },
+        {
+          "id": 6,
+          "kind": "line",
+          "params": [
+            4.357142857142857,
+            0.0,
+            4.857142857142857,
+            2.1
+          ]
+        },
+        {
+          "id": 7,
+          "kind": "line",
+          "params": [
+            5.228571428571428,
+            0.0,
+            5.728571428571428,
+            2.1
+          ]
+        },
+        {
+          "id": 8,
+          "kind": "line",
+          "params": [
+            6.1,
+            0.0,
+            6.6,
+            2.1
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "copy",
+      "id": "copy-row-n8-j10"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "PointOnLine"
+        },
+        {
+          "kind": "Horizontal",
+          "line": 1
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            1,
+            2
+          ],
+          "p2": [
+            2,
+            4
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "TangentAt"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Copy"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Copy"
+        },
+        {
+          "kind": "DistanceX",
+          "p1": [
+            1,
+            2
+          ],
+          "p2": [
+            3,
+            2
+          ],
+          "value": 6.0
+        },
+        {
+          "circle": 4,
+          "kind": "Radius",
+          "value": 1.0
+        },
+        {
+          "kind": "DistanceY",
+          "p1": [
+            4,
+            4
+          ],
+          "p2": [
+            4,
+            3
+          ],
+          "value": 0.479425538604203
+        },
+        {
+          "kind": "DistanceY",
+          "p1": [
+            3,
+            2
+          ],
+          "p2": [
+            0,
+            1
+          ],
+          "value": 0.2
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            0.0,
+            5.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            3.1,
+            0.1
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "arc",
+          "params": [
+            3.0,
+            1.1,
+            1.0,
+            -1.5707963267948966,
+            0.6
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            -3.1,
+            0.1
+          ]
+        },
+        {
+          "id": 4,
+          "kind": "arc",
+          "params": [
+            -3.0,
+            1.1,
+            1.0,
+            2.541592653589793,
+            4.71238898038469
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "copy",
+      "id": "copy-mirror-j10"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Rigid"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Rigid"
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            1
+          ],
+          "x": 0.1,
+          "y": 0.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "LineAngle"
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            0,
+            2
+          ],
+          "p2": [
+            3,
+            1
+          ]
+        },
+        {
+          "angle": 0.30000000000000004,
+          "kind": "Angle",
+          "l1": 0,
+          "l2": 3
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            4.0,
+            1.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            4.0,
+            1.0,
+            2.0,
+            2.5
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "circle",
+          "params": [
+            2.0,
+            1.2,
+            0.3
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "line",
+          "params": [
+            4.0,
+            1.0,
+            7.0,
+            1.5
+          ]
+        },
+        {
+          "id": 4,
+          "kind": "arc",
+          "params": [
+            6.0,
+            2.0,
+            0.8,
+            0.4,
+            2.6
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "copy",
+      "id": "copy-rigid-j10"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Rigid"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            3.0,
+            1.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            1.0,
+            2.0,
+            4.0,
+            4.0
+          ]
+        }
+      ],
+      "expect": "under",
+      "family": "under",
+      "id": "under-rigid"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Rigid"
+        },
+        {
+          "kind": "PointDistance",
+          "p1": [
+            0,
+            1
+          ],
+          "p2": [
+            1,
+            2
+          ],
+          "value": 5.656854249492381
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            3.0,
+            1.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            1.0,
+            2.0,
+            4.0,
+            4.0
+          ]
+        }
+      ],
+      "expect": "redundant",
+      "family": "redundant",
+      "id": "redundant-rigid-distance"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Rigid"
+        },
+        {
+          "kind": "PointDistance",
+          "p1": [
+            0,
+            1
+          ],
+          "p2": [
+            1,
+            2
+          ],
+          "value": 6.656854249492381
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            3.0,
+            1.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            1.0,
+            2.0,
+            4.0,
+            4.0
+          ]
+        }
+      ],
+      "expect": "conflict",
+      "family": "conflict",
+      "id": "conflict-rigid-distance"
     }
   ],
-  "count": 487,
+  "count": 502,
   "generator": "rcad-gcs corpus planegcs export v1 (fixed-seed, deterministic)"
 }

@@ -53,6 +53,7 @@ mod branch;
 mod cholesky;
 pub mod conflict;
 pub mod constraint;
+pub mod copies;
 mod curve;
 pub mod diagnosis;
 pub mod drag;
@@ -79,6 +80,7 @@ pub mod whatif;
 
 pub use conflict::Conflict;
 pub use constraint::Constraint;
+pub use copies::By;
 pub use diagnosis::Diagnosis;
 pub use drag::{Drag, DragFrame};
 pub use edit::{ConstraintState, SketchError};

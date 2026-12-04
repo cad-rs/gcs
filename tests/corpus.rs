@@ -24,7 +24,7 @@ use rcad_gcs::constraint::Constraint;
 use rcad_gcs::constraint::Constraint::*;
 use rcad_gcs::entity::PointRef;
 use rcad_gcs::sketch::Sketch;
-use rcad_gcs::{EntityKind, EntityStatus, Expr, Measure, Motion2};
+use rcad_gcs::{By, EntityKind, EntityStatus, Expr, Measure, Motion2};
 use serde_json::json;
 
 const CONTRACT_TOL: f64 = 1e-9;
@@ -2133,6 +2133,179 @@ fn push_variable_families(cases: &mut Vec<Case>) {
     }
 }
 
+fn push_copy_families(cases: &mut Vec<Case>) {
+    let mut push = pusher(cases);
+    let full = std::f64::consts::TAU;
+    for j in [0.0, 0.1] {
+        let tag = format!("j{}", j * 100.0);
+        for n in [3usize, 8] {
+            // round: holes round a centre, the last of them placed and sized,
+            // as far apart as a variable says.
+            let build = move || {
+                let mut sk = Sketch::new();
+                let centre = sk.add_point(1.0, 2.0);
+                sk.fix_entity(centre);
+                let about = PointRef::Point(centre);
+                let seed = sk.add_circle(9.0 + j, 2.0, 1.0);
+                let step = sk.add_variable(full / n as f64);
+                sk.add_constraint(VariableValue {
+                    variable: step,
+                    value: full / n as f64,
+                });
+                let mut last = seed;
+                for k in 1..n {
+                    let angle_rad = full * k as f64 / n as f64;
+                    let (hole, c) = sk.add_copy(seed, By::Turn { about, angle_rad });
+                    sk.set_constraint_expression(c, Some(Expr::var(step) * k as f64));
+                    last = hole;
+                }
+                let at = glam::DVec2::new(1.0, 2.0)
+                    + glam::DVec2::from_angle(-full / n as f64) * (8.0 + 2.0 * j);
+                let held = PointRef::Center(last);
+                sk.add_constraint(Constraint::fix_point(held, at.x, at.y));
+                sk.add_constraint(Radius {
+                    circle: last,
+                    radius: 1.0 + j,
+                });
+                sk
+            };
+            let id = format!("copy-round-n{n}-{tag}");
+            push(id, "copy", Expect::Solve, Box::new(build));
+            // row: lines as far apart as a part of a guide that has a length
+            // and a slope.
+            let build = move || {
+                let mut sk = Sketch::new();
+                let guide = sk.add_line(0.0, -1.0, 6.0 + j, -1.0);
+                let (from, to) = (PointRef::LineStart(guide), PointRef::LineEnd(guide));
+                sk.add_constraint(Constraint::fix_point(from, 0.0, -1.0));
+                sk.add_constraint(LineLength {
+                    line: guide,
+                    length: 6.0,
+                });
+                sk.add_constraint(LineAngle {
+                    line: guide,
+                    angle_rad: 0.2,
+                });
+                let seed = sk.add_line(0.0, 0.0, 0.5, 2.0 + j);
+                for k in 1..n {
+                    let times = k as f64 / (n - 1) as f64;
+                    sk.add_copy(seed, By::Move { from, to, times });
+                }
+                let end = PointRef::LineEnd(seed + n - 1);
+                let start = PointRef::LineStart(seed);
+                sk.add_constraint(Constraint::fix_point(start, 0.0, 0.0));
+                sk.add_constraint(Constraint::fix_point(end, 6.5, 3.2));
+                sk
+            };
+            let id = format!("copy-row-n{n}-{tag}");
+            push(id, "copy", Expect::Solve, Box::new(build));
+        }
+        // mirror: half a profile, a line into an arc, and the other half.
+        let build = move || {
+            let mut sk = Sketch::new();
+            let axis = sk.add_line(0.0, 0.0, 0.0, 5.0);
+            sk.fix_entity(axis);
+            let line = sk.add_line(0.0, 0.0, 3.0 + j, j);
+            let arc = sk.add_arc(3.0, 1.0 + j, 1.0, -0.5 * std::f64::consts::PI, 0.5 + j);
+            sk.add_constraint(PointOnLine {
+                point: PointRef::LineStart(line),
+                line: axis,
+            });
+            sk.add_constraint(Horizontal(line));
+            sk.add_constraint(Coincident(PointRef::LineEnd(line), PointRef::ArcStart(arc)));
+            sk.add_constraint(TangentAt {
+                a: PointRef::LineEnd(line),
+                b: PointRef::ArcStart(arc),
+            });
+            let [other, back] = [line, arc].map(|e| sk.add_copy(e, By::Mirror(axis)).0);
+            // The width is given across both, the radius on the other.
+            let ends = (PointRef::LineEnd(line), PointRef::LineEnd(other));
+            sk.add_constraint(Constraint::distance_x(ends.0, ends.1, 6.0));
+            sk.add_constraint(Radius {
+                circle: back,
+                radius: 1.0,
+            });
+            let (end, centre) = (PointRef::ArcStart(back), PointRef::Center(back));
+            sk.add_constraint(Constraint::distance_y(end, centre, 0.5_f64.sin()));
+            let low = (PointRef::LineEnd(other), PointRef::LineStart(axis));
+            sk.add_constraint(Constraint::distance_y(low.0, low.1, 0.2));
+            sk
+        };
+        push(
+            format!("copy-mirror-{tag}"),
+            "copy",
+            Expect::Solve,
+            Box::new(build),
+        );
+        // rigid: two groups, one on the other, each held by what a body is.
+        let build = move || {
+            let mut sk = Sketch::new();
+            let a = [
+                sk.add_line(0.0, 0.0, 4.0, 1.0),
+                sk.add_line(4.0, 1.0, 2.0, 2.5),
+                sk.add_circle(2.0, 1.2, 0.3),
+            ];
+            let b = [
+                sk.add_line(4.0, 1.0, 7.0, 1.5),
+                sk.add_arc(6.0, 2.0, 0.8, 0.4, 2.6),
+            ];
+            sk.add_rigid(&a);
+            sk.add_rigid(&b);
+            let start = PointRef::LineStart(a[0]);
+            sk.add_constraint(Constraint::fix_point(start, j, 0.0));
+            sk.add_constraint(LineAngle {
+                line: a[0],
+                angle_rad: 0.3 + j,
+            });
+            sk.add_constraint(Coincident(
+                PointRef::LineEnd(a[0]),
+                PointRef::LineStart(b[0]),
+            ));
+            sk.add_constraint(Angle {
+                l1: a[0],
+                l2: b[0],
+                angle_rad: 0.4 - j,
+            });
+            sk
+        };
+        push(
+            format!("copy-rigid-{tag}"),
+            "copy",
+            Expect::Solve,
+            Box::new(build),
+        );
+    }
+    for (id, family, expect, apart) in [
+        ("under-rigid", "under", Expect::Under, None),
+        (
+            "redundant-rigid-distance",
+            "redundant",
+            Expect::Redundant,
+            Some(0.0),
+        ),
+        (
+            "conflict-rigid-distance",
+            "conflict",
+            Expect::Conflict,
+            Some(1.0),
+        ),
+    ] {
+        let build = move || {
+            let mut sk = Sketch::new();
+            let a = sk.add_line(0.0, 0.0, 3.0, 1.0);
+            let b = sk.add_line(1.0, 2.0, 4.0, 4.0);
+            sk.add_rigid(&[a, b]);
+            if let Some(off) = apart {
+                let (p, q) = (PointRef::LineStart(a), PointRef::LineEnd(b));
+                let distance = 32.0_f64.sqrt() + off;
+                sk.add_constraint(Constraint::point_distance(p, q, distance));
+            }
+            sk
+        };
+        push(id.to_string(), family, expect, Box::new(build));
+    }
+}
+
 // ── the full corpus ─────────────────────────────────────────────────────────
 
 fn generate_all() -> Vec<Case> {
@@ -2145,6 +2318,7 @@ fn generate_all() -> Vec<Case> {
     push_spline_families(&mut cases);
     push_limit_families(&mut cases);
     push_variable_families(&mut cases);
+    push_copy_families(&mut cases);
     cases
 }
 
@@ -2668,6 +2842,7 @@ fn expected_entity_status(case: &Case, sk: &Sketch) -> Vec<Option<EntityStatus>>
     if id.starts_with("under-ellipse-turns-")
         || id.starts_with("under-arc-length-turns-")
         || id == "under-variable"
+        || id == "under-rigid"
     {
         return all(UnderDefined);
     }
@@ -2819,6 +2994,9 @@ fn expected_motions(case: &Case, sk: &Sketch) -> Vec<Vec<Moves>> {
         v[1] = vec![Along(0.8, 0.6)];
     } else if id.starts_with("redundant-level-angle-") {
         v[0] = vec![Along(1.0, 0.0), Along(0.0, 1.0)];
+    } else if id.contains("-rigid") && !id.starts_with("copy-") {
+        // As a body.
+        v.fill_with(|| vec![Along(1.0, 0.0), Along(0.0, 1.0), About(None)]);
     } else if id == "under-variable" {
         v[0] = vec![Resizes(Measure::Value)];
     } else if id == "under-contact-line" {
@@ -2831,7 +3009,7 @@ fn expected_motions(case: &Case, sk: &Sketch) -> Vec<Vec<Moves>> {
 /// Whether the entities of a case that can move only do so together: a
 /// contact and the point coincident with it, each of which the other holds.
 fn held_by_each_other(id: &str) -> bool {
-    id.starts_with("under-contact-")
+    id.starts_with("under-contact-") || id.contains("-rigid")
 }
 
 fn motion_matches(got: &Motion2, want: &Moves) -> bool {
@@ -2935,6 +3113,7 @@ fn expected_conflict(id: &str) -> Vec<usize> {
         || id.starts_with("conflict-on-and-off-line-")
         || id.starts_with("conflict-spline-end-control-")
         || id == "conflict-variable-twice"
+        || id == "conflict-rigid-distance"
     {
         // The two that disagree.
         vec![1, 0]
@@ -2991,7 +3170,7 @@ fn conflicts_match_the_labels() {
             assert_eq!(sk.conflicts(), Vec::new(), "{}", case.id);
         }
     }
-    assert_eq!(checked, 33);
+    assert_eq!(checked, 34);
 }
 
 /// Candidate constraints on the first few points, lines and circles of a
@@ -3295,7 +3474,8 @@ fn diagnosed_addition(
     with.add_constraint(c.clone());
     let after = with.diagnose();
     let grew = |now: &[usize], then: &[usize]| now.iter().any(|x| !then.contains(x));
-    let verdict = if after.rank as i64 - before.rank as i64 == c.equation_count() as i64 {
+    let verdict = if after.rank as i64 - before.rank as i64 == c.equation_count(&sk.entities) as i64
+    {
         Verdict::Independent
     } else if grew(&after.conflicting, &before.conflicting) {
         Verdict::Conflicting
@@ -3469,7 +3649,10 @@ fn auto_dimensions_define_every_case() {
                 case.id
             );
         }
-        let equations: usize = suggestions.iter().map(|c| c.equation_count()).sum();
+        let equations: usize = suggestions
+            .iter()
+            .map(|c| c.equation_count(&sk.entities))
+            .sum();
         assert_eq!(equations as i64, dof, "{}: {suggestions:?}", case.id);
         offered += suggestions.len();
         let mut defined = sk.clone();
@@ -3514,7 +3697,7 @@ fn sensitivities_match_finite_differences() {
         // Single-valued dimensions at their measured values.
         let driven: Vec<Constraint> = what_if_candidates(&sk)
             .into_iter()
-            .filter(|c| c.value().is_some() && c.equation_count() == 1)
+            .filter(|c| c.value().is_some() && c.equation_count(&sk.entities) == 1)
             .filter(|c| (c.value().unwrap() - sk.measure_constraint(c).unwrap()).abs() < 1e-12)
             .collect();
         let probe = sk.what_if();

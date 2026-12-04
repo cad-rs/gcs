@@ -2434,8 +2434,83 @@
       "expect": "conflict",
       "family": "conflict",
       "id": "conflict-variable-twice"
+    },
+    {
+      "expect": "solve",
+      "family": "copy",
+      "id": "copy-round-n3-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "copy",
+      "id": "copy-row-n3-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "copy",
+      "id": "copy-round-n8-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "copy",
+      "id": "copy-row-n8-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "copy",
+      "id": "copy-mirror-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "copy",
+      "id": "copy-rigid-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "copy",
+      "id": "copy-round-n3-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "copy",
+      "id": "copy-row-n3-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "copy",
+      "id": "copy-round-n8-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "copy",
+      "id": "copy-row-n8-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "copy",
+      "id": "copy-mirror-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "copy",
+      "id": "copy-rigid-j10"
+    },
+    {
+      "expect": "under",
+      "family": "under",
+      "id": "under-rigid"
+    },
+    {
+      "expect": "redundant",
+      "family": "redundant",
+      "id": "redundant-rigid-distance"
+    },
+    {
+      "expect": "conflict",
+      "family": "conflict",
+      "id": "conflict-rigid-distance"
     }
   ],
-  "count": 487,
+  "count": 502,
   "generator": "rcad-gcs corpus v1 (fixed-seed, deterministic)"
 }

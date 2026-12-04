@@ -653,8 +653,10 @@ impl SpaceSketch {
         let one = [at];
         let mut rows: Vec<system::SparseRow> = vec![Vec::new()];
         SpaceEquations::new(&self.entities, &one).jacobian(0, &self.params, &mut rows);
-        let slope_of = |j: usize| {
-            if self.constraint_state(j) != ConstraintState::Active {
+        let slope_of = |j: usize, _: usize| {
+            if self.constraint_state(j) != ConstraintState::Active
+                || self.constraints[j].equation_count() != 1
+            {
                 return None;
             }
             let c = &self.constraints[j];

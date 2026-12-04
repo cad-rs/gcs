@@ -369,6 +369,25 @@ sk.set_constraint_value(given, 55.0);   // 两个尺寸一起变
 - 表达式在某处没有值（除以零、负数开方）时求解失败，几何不动。
 - `crate::solver` 里那几个直接收约束列表的函数不认识表达式。
 
+### 3.25 阵列、镜像和刚性组
+
+```rust
+let (hole, c) = sk.add_copy(seed, By::Turn { about: centre, angle_rad: step });
+sk.set_constraint_expression(c, Some(Expr::var(v)));        // 角度是尺寸
+let (half, _) = sk.add_copy(profile, By::Mirror(axis));
+let (next, _) = sk.add_copy(seed, By::Move { from, to, times: 1.0 });
+let body = sk.add_rigid(&outline);
+```
+
+- 一个复制体是一个普通实体加一条 `Constraint::Copy`。个数、跳过哪几个由宿主循环决定；单个复制体可以单独停用或删除。已经画好的两个同类实体也能直接加这条约束。
+- 标注、拖拽、固定哪一个都行，其余的跟着走，包括原件。镜像线、旋转角、平移的两个点也可以是待求的。
+- `Move` 的平移量是 `times ×（to − from）`，通常取一条辅助线的两端；"总长分 n 份"就写 `times: k / n`。
+- 镜像的圆弧仍然逆时针走，所以它的起点是原弧终点的像。
+- 刚性组的形状取自调用时的草图，之后只能整体平移、转动；要改形状，删掉约束、改几何、再加一次。组里删掉一个实体，其余的仍是一组。
+- 旋转角不能直接设范围（它管着好几个方程）：绑到变量，给变量设范围。
+- 2D 的 `Constraint::equation_count()` 改成 `equation_count(&entities)`：复制约束的方程数取决于实体。
+- `SketchError` 多一个 `Misfit`：复制体和原件不是同一种曲线、一组里同一个实体出现两次，等等。
+
 ## 4. 这一版没有动的
 
 以下已知问题仍在，迁移时不要指望它们已经解决（都在 [CATCHUP_PLAN.md](CATCHUP_PLAN.md) 里排了阶段）：

@@ -274,8 +274,10 @@ pub fn sensitivities(
     let mut rows: Vec<system::SparseRow> = vec![Vec::new()];
     RigidEquations::new(&s).jacobian(0, &params, &mut rows);
     let row = &rows[0];
-    let slope_of = |j: usize| {
-        if system.constraint_state(j) != crate::edit::ConstraintState::Active {
+    let slope_of = |j: usize, _: usize| {
+        if system.constraint_state(j) != crate::edit::ConstraintState::Active
+            || system.constraints[j].equation_count() != 1
+        {
             return None;
         }
         let c = &system.constraints[j];

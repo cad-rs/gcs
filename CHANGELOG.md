@@ -48,14 +48,17 @@ through them from a host's side.
   EqualMinorRadius, PointLineDistance, PointCircleDistance,
   CircleLineDistance, CircleCircleDistance, HorizontalPoints, VerticalPoints,
   LineAngle, Collinear, EqualAngle, LengthRatio, BetweenEnds,
-  VariableValue}`, `Measure::{MajorRadius, MinorRadius, Start, End, Value}`,
-  `SketchError::{ContactWithoutCurve, DifferentCurves, SplineDefect}`,
+  VariableValue, Copy, Rigid}`, `Measure::{MajorRadius, MinorRadius, Start,
+  End, Value}`, `SketchError::{ContactWithoutCurve, DifferentCurves,
+  SplineDefect, Misfit}`,
   `Entity::on` (the curve of a contact) and `Entity::spline` (the degree,
   knots and weights of one): an exhaustive match has arms to add, a struct
   literal of `Entity` two fields (`Entity::new` is unchanged). A sketch stored
   without them reads back. `EntityKind::param_count` of a spline is zero;
   `Entity::param_count` knows how many it has. Every solve of a sketch that
   could be drawn before is bitwise what it was.
+- **`Constraint::equation_count` takes the entities** (2D): a copy has as many
+  equations as the entity has parameters.
 - **A dimension a solve cannot reach in one go is walked there**
   (`Sketch::solve`, `SpaceSketch::solve` and their `_with` forms). A solve
   that stalls, runs out of iterations or lands on another branch, and has
@@ -400,6 +403,20 @@ through them from a host's side.
   Added).
 ### Added
 
+- **Copies and rigid groups (2D).** `Constraint::Copy { of, is, by }` keeps an
+  entity the image of another of its kind under a mirror (a line), a move (so
+  many times the way from one point to another) or a turn about a point, whose
+  angle is the constraint's value and can be an expression;
+  `Sketch::add_copy(of, by)` draws the image and adds it. Patterns and mirrored
+  halves are made of those. Either of the two can be dimensioned, dragged or
+  held, and what the copy is made by can be what is found. All seven kinds of
+  curve, from a ten-thousandth to ten thousand across, come out on their image
+  and add no redundancy; an arc mirrored by its centre, radius and ends did.
+  `Constraint::Rigid { group, shape }`, by `Sketch::add_rigid(&[entities])`,
+  keeps a group the shape it has: three freedoms, and never its mirror image
+  (of 200 points held by distances to the first two and turned by 2.5 radians,
+  198 came out on the other side). An entity that is removed leaves its group.
+  (`tests/copies.rs`, 15 corpus cases.)
 - **Variables, and dimensions worked out from them (2D).**
   `Sketch::add_variable(value)` adds a number to a sketch,
   `Constraint::VariableValue { variable, value }` is its dimension, and

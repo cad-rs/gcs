@@ -7,6 +7,7 @@
 
 use glam::DVec2;
 
+use crate::copies::{By, Copied, Group};
 use crate::curve;
 use crate::entity::{Entity, EntityId, EntityKind, PointRef, CENTRED, ELLIPTICAL};
 use crate::limits;
@@ -285,6 +286,34 @@ pub enum Constraint {
     /// makes the variable follow others.
     VariableValue { variable: EntityId, value: f64 },
 
+    // ── Copies and groups ─────────────────────────────────────────────────────
+    /// The entity `is` is the image of the entity `of`, which is of the same
+    /// kind, under a mirror, a move or a turn (see [`crate::copies`]). (As many
+    /// equations as they have parameters) [`crate::Sketch::add_copy`] draws
+    /// the image and adds this. Either of the two can be what is dimensioned;
+    /// the other follows.
+    ///
+    /// The angle of a turn is its value: it can be driven
+    /// ([`crate::Sketch::set_constraint_value`]) and be an expression
+    /// ([`crate::Sketch::set_constraint_expression`]), which is how a pattern
+    /// round a centre is spaced.
+    Copy {
+        of: EntityId,
+        is: EntityId,
+        by: Box<By>,
+    },
+
+    /// The entities of a group only move as a whole: they slide and turn, and
+    /// keep the shape they were given. (Three equations less than they have
+    /// parameters, or two less when nothing in the shape tells a turn of it,
+    /// as in circles about one centre.) `shape` is the parameters of each in
+    /// turn, wherever the shape was drawn;
+    /// [`crate::Sketch::add_rigid`] takes it from the sketch.
+    Rigid {
+        group: Vec<EntityId>,
+        shape: Vec<f64>,
+    },
+
     // ── Curves at a point ─────────────────────────────────────────────────────
     /// Two curves run the same way at a point of each: their tangents there
     /// are parallel. (1 equation: the sine of the angle between them)
@@ -426,8 +455,12 @@ impl Constraint {
 
     /// Number of scalar equations this constraint contributes. One for a
     /// limit ([`Constraint::BetweenEnds`]), which is one while it is passed.
-    pub fn equation_count(&self) -> usize {
+    pub fn equation_count(&self, entities: &[Entity]) -> usize {
         match self {
+            Constraint::Copy { of, is, by } => Copied::new(*of, *is, by, entities).equation_count(),
+            Constraint::Rigid { group, shape } => {
+                Group::new(group, shape, entities).equation_count()
+            }
             Constraint::Coincident(..)
             | Constraint::Fixed { .. }
             | Constraint::Symmetric { .. }
@@ -443,7 +476,7 @@ impl Constraint {
 
     /// Evaluate the constraint residuals f(x) into `out`.
     ///
-    /// `out` must have length == `equation_count()`.
+    /// `out` must have length == `equation_count(entities)`.
     pub fn residuals(&self, params: &[f64], entities: &[Entity], out: &mut [f64]) {
         let at = |p: &PointRef| DVec2::from(p.point_coords(params, entities));
         // Two parameters of an entity from `k` on: an end of a line, a centre.
@@ -579,6 +612,13 @@ impl Constraint {
                 out[0] = curve::length(*from, *to, together, params, entities) - length;
             }
 
+            Constraint::Copy { of, is, by } => {
+                Copied::new(*of, *is, by, entities).residuals(params, out);
+            }
+            Constraint::Rigid { group, shape } => {
+                Group::new(group, shape, entities).residuals(params, out);
+            }
+
             // ── What is measured less what it is to be ────────────────────────
             // (So are distances and lengths above. Those are the commonest,
             // and going through `measure` costs a warm re-solve 2 to 5%.)
@@ -602,7 +642,7 @@ impl Constraint {
     /// `analytic_jacobian_matches_finite_difference` test (a variant added
     /// without derivatives fails CI).
     ///
-    /// `out` must have length == `equation_count()`; `out[r]` receives the
+    /// `out` must have length == `equation_count(entities)`; `out[r]` receives the
     /// `(absolute parameter index, ∂rᵣ/∂param)` pairs for equation row `r`.
     /// Rows are sparse — a constraint touches 1–8 parameters. Parameter
     /// indices held by the solver's fixed mask are filtered by the caller.
@@ -753,6 +793,12 @@ impl Constraint {
             }
             Constraint::MinorRadius { ellipse, .. } => out[0].push((index(ellipse, 4), 1.0)),
             Constraint::VariableValue { variable, .. } => out[0].push((index(variable, 0), 1.0)),
+            Constraint::Copy { of, is, by } => {
+                Copied::new(*of, *is, by, entities).jacobian(params, out);
+            }
+            Constraint::Rigid { group, shape } => {
+                Group::new(group, shape, entities).jacobian(params, out);
+            }
             Constraint::EqualMinorRadius(e1, e2) => {
                 out[0].extend([(index(e1, 4), 1.0), (index(e2, 4), -1.0)]);
             }
@@ -849,9 +895,9 @@ impl Constraint {
         }
     }
 
-    /// The derivative of the residual over [`Constraint::value`]; zero for a
-    /// constraint that has none.
-    pub(crate) fn value_slope(&self, params: &[f64], entities: &[Entity]) -> f64 {
+    /// The derivative of the residual of equation `row` over
+    /// [`Constraint::value`]; zero for a constraint that has none.
+    pub(crate) fn value_slope(&self, row: usize, params: &[f64], entities: &[Entity]) -> f64 {
         let direction = |line: &EntityId| line_direction(params, &entities[*line]);
         match self {
             Constraint::Diameter { .. } => -0.5,
@@ -876,6 +922,12 @@ impl Constraint {
                 let (sin, cos) = angle_rad.sin_cos();
                 curve::angular(a, b, cos, -sin).0
             }
+            Constraint::Copy { of, is, by } => match **by {
+                By::Turn { about, .. } => {
+                    Copied::new(*of, *is, by, entities).angle_slope(row, about, params)
+                }
+                _ => 0.0,
+            },
             _ if self.value().is_some() => -1.0,
             _ => 0.0,
         }
@@ -898,7 +950,11 @@ pub(crate) fn pair(params: &[f64], e: &Entity, k: usize) -> DVec2 {
 /// The parameters a point depends on, each with how the point moves with it.
 /// For a stored point they are its own two coordinates; a derived one (an
 /// arc's endpoint, a contact) moves with its curve and along it.
-fn point_moves(p: &PointRef, params: &[f64], entities: &[Entity]) -> Vec<(usize, DVec2)> {
+pub(crate) fn point_moves(
+    p: &PointRef,
+    params: &[f64],
+    entities: &[Entity],
+) -> Vec<(usize, DVec2)> {
     match p.stored(entities) {
         Some((x, y)) => vec![(x, DVec2::X), (y, DVec2::Y)],
         None => curve::partials_at(*p, params, entities)
@@ -1065,6 +1121,16 @@ enum Operand {
 const LINE: &[EntityKind] = &[EntityKind::Line];
 const CONTACT: &[EntityKind] = &[EntityKind::Contact];
 pub(crate) const VARIABLE: &[EntityKind] = &[EntityKind::Variable];
+/// What can be copied, and be in a group.
+pub(crate) const SHAPES: &[EntityKind] = &[
+    EntityKind::Point,
+    EntityKind::Line,
+    EntityKind::Circle,
+    EntityKind::Arc,
+    EntityKind::Ellipse,
+    EntityKind::EllipseArc,
+    EntityKind::Spline,
+];
 const LINE_OR_ARC: &[EntityKind] = &[EntityKind::Line, EntityKind::Arc];
 const CIRCULAR: &[EntityKind] = &[EntityKind::Circle, EntityKind::Arc];
 
@@ -1154,7 +1220,7 @@ impl Constraint {
     }
 
     /// The entities of [`Constraint::references`], without their kinds.
-    pub(crate) fn entities(&self) -> impl Iterator<Item = EntityId> {
+    pub(crate) fn entities(&self) -> impl Iterator<Item = EntityId> + '_ {
         self.operands().map(|operand| match operand {
             Operand::Point(p) => p.entity(),
             Operand::Entity(id, _) => id,
@@ -1162,7 +1228,7 @@ impl Constraint {
     }
 
     /// The points it refers to.
-    pub(crate) fn points(&self) -> impl Iterator<Item = PointRef> {
+    pub(crate) fn points(&self) -> impl Iterator<Item = PointRef> + '_ {
         self.operands().filter_map(|operand| match operand {
             Operand::Point(p) => Some(p),
             Operand::Entity(..) => None,
@@ -1172,7 +1238,7 @@ impl Constraint {
     /// What it is of: its points, then the entities it names beside them.
     /// (A list that takes no memory: the size of a component is worked out
     /// from it at every frame of a drag.)
-    fn operands(&self) -> impl Iterator<Item = Operand> {
+    fn operands(&self) -> impl Iterator<Item = Operand> + '_ {
         let point = |p: &PointRef| Some(Operand::Point(*p));
         let of = |id: &EntityId, kinds| Some(Operand::Entity(*id, kinds));
         let line = |id| of(id, LINE);
@@ -1198,6 +1264,15 @@ impl Constraint {
             Constraint::VariableValue { variable, .. } => {
                 [of(variable, VARIABLE), None, None, None]
             }
+            Constraint::Copy { of: from, is, by } => {
+                let (a, b) = match &**by {
+                    By::Mirror(l) => (line(l), None),
+                    By::Move { from, to, .. } => (point(from), point(to)),
+                    By::Turn { about, .. } => (point(about), None),
+                };
+                [a, b, of(from, SHAPES), of(is, SHAPES)]
+            }
+            Constraint::Rigid { .. } => [None; 4],
             Constraint::LineLength { line: l, .. }
             | Constraint::LineAngle { line: l, .. }
             | Constraint::Horizontal(l)
@@ -1242,7 +1317,12 @@ impl Constraint {
                 circle, line: l, ..
             } => [of(circle, CIRCULAR), line(l), None, None],
         };
-        operands.into_iter().flatten()
+        let group: &[EntityId] = match self {
+            Constraint::Rigid { group, .. } => group,
+            _ => &[],
+        };
+        let members = group.iter().map(|&id| Operand::Entity(id, SHAPES));
+        operands.into_iter().flatten().chain(members)
     }
 
     /// The driving value of a dimensional constraint: the distance, length,
@@ -1271,6 +1351,10 @@ impl Constraint {
             | Constraint::MinorRadius { radius, .. } => Some(*radius),
             Constraint::Diameter { diameter, .. } => Some(*diameter),
             Constraint::VariableValue { value, .. } => Some(*value),
+            Constraint::Copy { by, .. } => match **by {
+                By::Turn { angle_rad, .. } => Some(angle_rad),
+                _ => None,
+            },
             _ => None,
         }
     }
@@ -1299,6 +1383,10 @@ impl Constraint {
             | Constraint::MinorRadius { radius, .. } => *radius = value,
             Constraint::Diameter { diameter, .. } => *diameter = value,
             Constraint::VariableValue { value: own, .. } => *own = value,
+            Constraint::Copy { by, .. } => match &mut **by {
+                By::Turn { angle_rad, .. } => *angle_rad = value,
+                _ => return false,
+            },
             _ => return false,
         }
         true
@@ -1308,7 +1396,10 @@ impl Constraint {
     pub(crate) fn has_angle(&self) -> bool {
         matches!(
             self,
-            Constraint::Angle { .. } | Constraint::AngleAt { .. } | Constraint::LineAngle { .. }
+            Constraint::Angle { .. }
+                | Constraint::AngleAt { .. }
+                | Constraint::LineAngle { .. }
+                | Constraint::Copy { .. }
         )
     }
 
@@ -1322,11 +1413,43 @@ impl Constraint {
         self.value().is_some() && !self.has_angle() && !other
     }
 
+    /// What does not fit together in the entities it is on, if anything: each
+    /// of them is there, and of a kind it can be on.
+    pub(crate) fn misfit(&self, entities: &[Entity]) -> Option<&'static str> {
+        match self {
+            Constraint::Copy { of, is, .. } => {
+                let (a, b) = (&entities[*of], &entities[*is]);
+                let same = a.kind == b.kind && a.spline == b.spline;
+                match (of == is, same) {
+                    (true, _) => Some("makes an entity a copy of itself"),
+                    (_, false) => Some("has a copy that is another curve than its original"),
+                    _ => None,
+                }
+            }
+            Constraint::Rigid { group, shape } => {
+                let total: usize = group.iter().map(|&id| entities[id].param_count()).sum();
+                let twice = (1..group.len()).any(|k| group[..k].contains(&group[k]));
+                match (twice, total == shape.len()) {
+                    (true, _) => Some("has an entity twice in its group"),
+                    (_, false) => Some("has a shape of another group"),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
     /// Whether every number the constraint carries is finite: its driving
     /// value, or the target position of a `Fixed`.
     pub fn has_finite_values(&self) -> bool {
         match self {
             Constraint::Fixed { x, y, .. } => x.is_finite() && y.is_finite(),
+            Constraint::Rigid { shape, .. } => shape.iter().all(|v| v.is_finite()),
+            Constraint::Copy { by, .. } => match **by {
+                By::Mirror(_) => true,
+                By::Move { times, .. } => times.is_finite(),
+                By::Turn { angle_rad, .. } => angle_rad.is_finite(),
+            },
             other => other.value().is_none_or(f64::is_finite),
         }
     }
@@ -1389,6 +1512,12 @@ impl Constraint {
             Constraint::VariableValue { variable, .. } => {
                 Some(params[entities[*variable].param(0)])
             }
+            Constraint::Copy { of, is, by } => match **by {
+                By::Turn { about, .. } => {
+                    Some(Copied::new(*of, *is, by, entities).turned_by(about, params))
+                }
+                _ => None,
+            },
             _ => None,
         }
     }
@@ -1439,7 +1568,7 @@ mod tests {
                     Constraint::distance_x(a, b, 1.0),
                     Constraint::distance_y(a, b, 1.0),
                 ] {
-                    for row in 0..c.equation_count() {
+                    for row in 0..c.equation_count(&entities) {
                         assert!(c.alias(row, &entities).is_none(), "{c:?} row {row}");
                     }
                 }
@@ -2075,7 +2204,7 @@ mod tests {
 
         for params in &samples {
             for (name, c) in &variants {
-                let n_eq = c.equation_count();
+                let n_eq = c.equation_count(&entities);
                 // A dimension can be read, and holds at what it reads.
                 assert_eq!(
                     c.value().is_some(),
@@ -2095,10 +2224,10 @@ mod tests {
                     let mut at = c.clone();
                     let mut out = [0.0; 2];
                     let has_value = at.set_value(v);
-                    at.residuals(params, &entities, &mut out[..c.equation_count()]);
+                    at.residuals(params, &entities, &mut out[..c.equation_count(&entities)]);
                     out[0] * f64::from(u8::from(has_value))
                 });
-                let analytic = c.value_slope(params, &entities);
+                let analytic = c.value_slope(0, params, &entities);
                 assert!(
                     (analytic - slope).abs() < 1e-7,
                     "{name}: {analytic}, {slope}"

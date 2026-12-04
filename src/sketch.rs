@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use glam::DVec2;
 
-use crate::constraint::{Constraint, VARIABLE};
+use crate::constraint::{Constraint, SHAPES, VARIABLE};
+use crate::copies::By;
 use crate::curve;
 use crate::drag::{self, Drag, DragFrame};
 use crate::edit::{ConstraintState, SketchError};
@@ -459,6 +460,79 @@ impl Sketch {
         self.push_entity(EntityKind::Variable, &[value])
     }
 
+    /// Draw the image of the entity `of` under `by`, and keep it that
+    /// ([`Constraint::Copy`]). Returns the entity and the constraint.
+    ///
+    /// One of these per instance is a pattern:
+    ///
+    /// ```
+    /// use rcad_gcs::constraint::Constraint::*;
+    /// use rcad_gcs::{By, Constraint, Expr, PointRef, Sketch};
+    ///
+    /// // Six holes round a centre, as far apart as a variable says.
+    /// let mut sk = Sketch::new();
+    /// let centre = sk.add_point(0.0, 0.0);
+    /// sk.fix_entity(centre);
+    /// let seed = sk.add_circle(20.0, 0.0, 3.0);
+    /// let step = sk.add_variable(0.0);
+    /// let full = std::f64::consts::TAU;
+    /// sk.add_constraint(VariableValue { variable: step, value: full / 6.0 });
+    /// for k in 1..6 {
+    ///     let by = By::Turn {
+    ///         about: PointRef::Point(centre),
+    ///         angle_rad: f64::from(k) * full / 6.0,
+    ///     };
+    ///     let (_, turned) = sk.add_copy(seed, by);
+    ///     sk.set_constraint_expression(turned, Some(f64::from(k) * Expr::var(step)));
+    /// }
+    /// // The seed is all there is to place and to size.
+    /// assert_eq!(sk.dof(), 3);
+    /// sk.add_constraint(Radius { circle: seed, radius: 2.5 });
+    /// sk.add_constraint(Constraint::fix_point(PointRef::Center(seed), 18.0, 0.0));
+    /// assert!(sk.solve().converged);
+    /// // The fourth is across from it.
+    /// assert!((sk.entity_params(seed + 4)[0] + 18.0).abs() < 1e-9);
+    /// assert!((sk.entity_params(seed + 4)[2] - 2.5).abs() < 1e-9);
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// If `of` is no entity of this sketch, or a contact or a variable.
+    pub fn add_copy(&mut self, of: EntityId, by: By) -> (EntityId, usize) {
+        let e = &self.entities[of];
+        assert!(SHAPES.contains(&e.kind), "a {:?} has no copies", e.kind);
+        let (kind, spline) = (e.kind, e.spline.clone());
+        let image = by.image_of(e, &self.params, &self.entities);
+        let is = self.push_entity(kind, &image);
+        self.entities[is].spline = spline;
+        let by = Box::new(by);
+        (is, self.add_constraint(Constraint::Copy { of, is, by }))
+    }
+
+    /// Keep the entities `group` as they lie to each other: from here on they
+    /// move as one ([`Constraint::Rigid`]). Returns the constraint.
+    ///
+    /// The shape is what the sketch holds now, so it is for geometry that is
+    /// drawn as it is to be: an outline, a symbol, an import. A point of it
+    /// that is dragged, or held, takes the rest with it. To give it another
+    /// shape, remove the constraint, change the geometry and add it again.
+    ///
+    /// # Panics
+    ///
+    /// If one of them is no entity of this sketch, or a contact or a variable.
+    pub fn add_rigid(&mut self, group: &[EntityId]) -> usize {
+        let mut shape = Vec::new();
+        for &id in group {
+            let kind = self.entities[id].kind;
+            assert!(SHAPES.contains(&kind), "a {kind:?} is in no group");
+            shape.extend_from_slice(self.entity_params(id));
+        }
+        self.add_constraint(Constraint::Rigid {
+            group: group.to_vec(),
+            shape,
+        })
+    }
+
     /// Whether the contact `id` is between the ends of its curve, the ends
     /// included (always, on a circle or an ellipse). `false` for an entity
     /// that is not a contact.
@@ -680,7 +754,8 @@ impl Sketch {
     // ── Entity removal ───────────────────────────────────────────────────────
 
     /// Delete an entity together with every constraint that refers to it.
-    /// Returns the indices of the constraints removed with it.
+    /// Returns the indices of the constraints removed with it. A rigid group
+    /// ([`Constraint::Rigid`]) goes on without it, as long as any is left.
     ///
     /// The slot and the parameters of the entity stay in place (so other
     /// ids and parameter indices do not shift); the parameters are held and
@@ -699,6 +774,13 @@ impl Sketch {
             self.fixed[self.entities[e].params()].fill(true);
         }
         self.revision += 1;
+        for c in &mut self.constraints {
+            if let Constraint::Rigid { group, shape } = c {
+                if group.iter().any(|e| !gone.contains(e)) {
+                    leave_group(group, shape, &gone, &self.entities);
+                }
+            }
+        }
 
         let dependents: Vec<usize> = (0..self.constraints.len())
             .filter(|&index| self.constraint_state(index) != ConstraintState::Removed)
@@ -739,8 +821,9 @@ impl Sketch {
     /// panic: constraints referring to entities that do not exist, were
     /// removed, or are of the wrong kind, control points a spline does not
     /// have, a curve length between points of two curves, contacts on no
-    /// curve, splines that are none, and values or parameters that are not
-    /// finite. Removed constraints are not checked.
+    /// curve, splines that are none, copies of another kind than their
+    /// originals, groups with another shape, and values or parameters that are
+    /// not finite. Removed constraints are not checked.
     pub fn validate(&self) -> Result<(), Vec<SketchError>> {
         let mut errors = Vec::new();
         for (index, value) in self.params.iter().enumerate() {
@@ -785,6 +868,11 @@ impl Sketch {
                             curves: [a, b],
                         });
                     }
+                }
+            }
+            if references.iter().all(known) {
+                if let Some(defect) = c.misfit(&self.entities) {
+                    errors.push(SketchError::Misfit { constraint, defect });
                 }
             }
             for point in c.points() {
@@ -1516,7 +1604,8 @@ impl Sketch {
     /// ```
     ///
     /// `false`, changing nothing, for a constraint without a value
-    /// ([`Constraint::value`]) or with an expression for it
+    /// ([`Constraint::value`]) or of more than one equation (the turn of a
+    /// copy: make that a variable, and limit that), or with an expression for it
     /// ([`Sketch::set_constraint_expression`]), and for a range with nothing
     /// in it or an end that is not a number.
     pub fn set_constraint_limits(&mut self, index: usize, limits: Option<(f64, f64)>) -> bool {
@@ -1527,7 +1616,8 @@ impl Sketch {
                 None => return false,
             },
         };
-        if !(self.constraints.get(index)).is_some_and(|c| c.value().is_some())
+        let one = |c: &Constraint| c.value().is_some() && c.equation_count(&self.entities) == 1;
+        if !(self.constraints.get(index)).is_some_and(one)
             || self.constraint_expression(index).is_some()
         {
             return false;
@@ -1890,6 +1980,27 @@ impl Sketch {
     }
 }
 
+/// Takes the entities `gone` out of a rigid group, and what they have of its
+/// shape.
+fn leave_group(
+    group: &mut Vec<EntityId>,
+    shape: &mut Vec<f64>,
+    gone: &[EntityId],
+    entities: &[Entity],
+) {
+    let mut left = Vec::new();
+    let mut at = 0;
+    for id in group.iter() {
+        let next = (at + entities[*id].param_count()).min(shape.len());
+        if !gone.contains(id) {
+            left.extend_from_slice(&shape[at..next]);
+        }
+        at = next;
+    }
+    group.retain(|id| !gone.contains(id));
+    *shape = left;
+}
+
 /// A what-if probe of a [`Sketch`] as it stands (see [`crate::whatif`]):
 /// [`WhatIf::would_add`] tells what one more constraint would do without
 /// diagnosing the sketch again. Made by [`Sketch::what_if`]; it borrows the
@@ -1942,18 +2053,18 @@ impl Sketch {
     /// do, by the constraints that give them theirs. Read it at
     /// a solved sketch; each call factors the components it reaches.
     pub fn sensitivities(&self, driven: &Constraint) -> Option<Vec<(usize, f64)>> {
-        if driven.equation_count() != 1 {
+        if driven.equation_count(&self.entities) != 1 {
             return None;
         }
         // Linearized where the driven dimension holds.
         let mut at = driven.clone();
         at.set_value(self.measure_constraint(&at)?);
-        let slope = at.value_slope(&self.params, &self.entities);
+        let slope = at.value_slope(0, &self.params, &self.entities);
         let one = [at];
         let mut rows: Vec<system::SparseRow> = vec![Vec::new()];
         SketchEquations::new(&self.entities, &one).jacobian(0, &self.params, &mut rows);
         let eqs = self.equations();
-        let slope_of = |j: usize| eqs.driven_slope(j, &self.params);
+        let slope_of = |j: usize, row: usize| eqs.driven_slope(j, row, &self.params);
         let mut by = crate::sensitivity::sensitivities(
             &eqs,
             &self.params,

@@ -33,7 +33,10 @@ fn free_geometry_is_pinned_at_its_first_point_and_dimensioned_from_it() {
     let suggestions = sk.auto_dimensions(None);
     // Fixed point, then length + 4 end coordinates − 1 (the length fixes
     // one), radius + centre, radius + centre + the two ends' angles.
-    let equations: usize = suggestions.iter().map(|c| c.equation_count()).sum();
+    let equations: usize = suggestions
+        .iter()
+        .map(|c| c.equation_count(&sk.entities))
+        .sum();
     assert_eq!(equations as i64, sk.diagnose().dof);
     assert!(
         matches!(suggestions[0], Fixed { point: PointRef::Point(q), .. } if q == p),

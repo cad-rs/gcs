@@ -78,6 +78,15 @@ pub enum SketchError<K: 'static = EntityKind> {
         /// The curves the two points are on.
         curves: [usize; 2],
     },
+    /// A constraint on entities that do not fit it together, each of them
+    /// being of a kind it can be on. Only the 2D family has such
+    /// (`Copy`, `Rigid`).
+    Misfit {
+        /// Index of the constraint.
+        constraint: usize,
+        /// What is wrong.
+        defect: &'static str,
+    },
     /// A contact that is on no curve: the entity it names does not exist,
     /// has been removed, or is not one that has points along it. Only the
     /// 2D family has contacts.
@@ -148,6 +157,9 @@ impl<K: std::fmt::Debug> std::fmt::Display for SketchError<K> {
                 f,
                 "constraint {constraint} is between two points of one curve, and is given one of {a} and one of {b}"
             ),
+            SketchError::Misfit { constraint, defect } => {
+                write!(f, "constraint {constraint} {defect}")
+            }
             SketchError::ContactWithoutCurve { contact } => write!(
                 f,
                 "contact {contact} is on no curve (a line, a circle, an ellipse, an arc or a spline)"

@@ -494,7 +494,10 @@ fn what_is_held_of_a_spline_is_known_control_point_by_control_point() {
     for c in &suggested {
         sk.add_constraint(c.clone());
     }
-    let equations: usize = suggested.iter().map(|c| c.equation_count()).sum();
+    let equations: usize = suggested
+        .iter()
+        .map(|c| c.equation_count(&sk.entities))
+        .sum();
     assert_eq!((equations, sk.diagnose().dof), (16, 0));
     let status = sk.status();
     assert!(status

@@ -185,12 +185,12 @@ impl<'a> SketchEquations<'a> {
         }
     }
 
-    /// The derivative of the residual of constraint `index` over its value,
-    /// when it is an equation that has one.
-    pub(crate) fn driven_slope(&self, index: usize, params: &[f64]) -> Option<f64> {
+    /// The derivative of the residual of equation `row` of constraint `index`
+    /// over its value, when it is one that has a value.
+    pub(crate) fn driven_slope(&self, index: usize, row: usize, params: &[f64]) -> Option<f64> {
         let c = self.at(index, params);
         (!matches!(self.roles[index], Role::Off | Role::Limit) && c.value().is_some())
-            .then(|| c.value_slope(params, self.entities))
+            .then(|| c.value_slope(row, params, self.entities))
     }
 
     /// The parameters of the unknown variables in the constraints `group`,
@@ -202,7 +202,7 @@ impl<'a> SketchEquations<'a> {
     ) -> BTreeMap<usize, f64> {
         let mut slopes = BTreeMap::new();
         for index in group {
-            self.by_variables(index, params, &mut |param, by| {
+            self.by_variables(index, params, &mut |_, param, by| {
                 let slope: &mut f64 = slopes.entry(param).or_default();
                 *slope = slope.max(by.abs());
             });
@@ -213,13 +213,20 @@ impl<'a> SketchEquations<'a> {
         slopes
     }
 
-    /// The derivatives of equation `index` over the unknown variables its
-    /// value depends on, by their parameters.
-    fn by_variables(&self, index: usize, params: &[f64], out: &mut dyn FnMut(usize, f64)) {
-        if let Some(e) = self.expression(index) {
-            let slope = self.at(index, params).value_slope(params, self.entities);
-            let of = |v: EntityId| variables::stored(v, params, self.entities);
-            e.gradient(&of, slope, &mut |v, by| out(self.entities[v].param(0), by));
+    /// The derivatives of the equations of constraint `index` over the unknown
+    /// variables its value depends on: of which equation, over which
+    /// parameter.
+    fn by_variables(&self, index: usize, params: &[f64], out: &mut dyn FnMut(usize, usize, f64)) {
+        let Some(e) = self.expression(index) else {
+            return;
+        };
+        let c = self.at(index, params);
+        let of = |v: EntityId| variables::stored(v, params, self.entities);
+        for row in 0..c.equation_count(self.entities) {
+            let slope = c.value_slope(row, params, self.entities);
+            e.gradient(&of, slope, &mut |v, by| {
+                out(row, self.entities[v].param(0), by)
+            });
         }
     }
 
@@ -386,7 +393,7 @@ impl Equations for SketchEquations<'_> {
 
     fn equation_count(&self, index: usize) -> usize {
         if self.is_active(index) {
-            self.constraints[index].equation_count()
+            self.constraints[index].equation_count(self.entities)
         } else {
             0
         }
@@ -546,7 +553,9 @@ impl Equations for SketchEquations<'_> {
             }
             Role::Given | Role::Open => {
                 self.at(index, params).jacobian(params, self.entities, out);
-                self.by_variables(index, params, &mut |param, by| out[0].push((param, by)));
+                self.by_variables(index, params, &mut |row, param, by| {
+                    out[row].push((param, by));
+                });
             }
             _ => match self.at_contact(index, params) {
                 Some((_, row)) => out[0].extend(row),
