@@ -40,6 +40,11 @@ through them from a host's side.
 
 ### Changed
 
+- **`rigid3d::ConstraintKind::bodies` is an iterator**, and
+  `Constraint::component1` an `Option`: a `Drive` names a joint and no body.
+  `ConstraintSystem::bodies_of(index)` follows it to the bodies of that.
+  `ConstraintKind` and `ConstraintType` have `Joint` and `Drive`,
+  `AssemblyError` has `NoSuchCoordinate`.
 - **The 2D enums have new variants and `Entity` a new field.**
   `EntityKind::{Contact, Ellipse, EllipseArc, Spline, Variable, Offset}`, `PointRef::{OnCurve,
   MajorEnd, MinorEnd, Control, SplineStart, SplineEnd}`,
@@ -403,6 +408,18 @@ through them from a host's side.
   Added).
 ### Added
 
+- **Joints (rigid pose).** `ConstraintKind::Joint` holds a `Frame` on one body to
+  one on another as a `Joint` leaves it free: `Revolute`, `Prismatic`,
+  `Cylindrical`, `Ball`, `Planar`, `Universal`, `Screw { pitch }`. The Z axes run
+  the same way. Put together from `Parallel` and `Concentric`, which hold either
+  way round, about a third of the parts that started from any pose came out upside
+  down, and a solve said it had succeeded; now none does, in one iteration for
+  one joint from anywhere (two or three for the universal and the screw joint).
+  `ConstraintKind::Drive` gives a `Coordinate` of a joint
+  a value, `ConstraintSystem::joint_coordinate` reads it. A hinge driven by
+  `Angle`, which compares cosines, turned back at a half turn; a drive goes round
+  as often as it is asked to. A drive goes with its joint when that is removed, and
+  says nothing while it is suppressed. (`tests/joints.rs`, 23 corpus cases.)
 - **Offsets of lines, circles and arcs (2D).** `Constraint::Offset { of, is,
   distance, opposite }` keeps one at a distance from another, to the left of it
   where that is positive, and `Sketch::add_offset(&outline, distance)` draws a

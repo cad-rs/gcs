@@ -106,6 +106,34 @@ pub(crate) struct ResidualJacobian {
     pub(crate) j: Vec<Vec<f64>>,
 }
 
+impl ResidualJacobian {
+    /// Makes it `rows` rows of nothing over the columns of `bodies` bodies.
+    pub(crate) fn clear(&mut self, rows: usize, bodies: usize) {
+        self.r.clear();
+        self.r.resize(rows, 0.0);
+        self.j.resize_with(rows, Vec::new);
+        for row in self.j.iter_mut() {
+            row.clear();
+            row.resize(6 * bodies, 0.0);
+        }
+    }
+
+    /// Adds to a row what it changes by with a body's translation and with its
+    /// rotation.
+    pub(crate) fn add(&mut self, row: usize, body: usize, translation: DVec3, rotation: [f64; 3]) {
+        add_to(&mut self.j, row, body, translation, rotation);
+    }
+}
+
+/// [`ResidualJacobian::add`], where the residuals are in use.
+fn add_to(j: &mut [Vec<f64>], row: usize, body: usize, translation: DVec3, rotation: [f64; 3]) {
+    let columns = &mut j[row][6 * body..6 * (body + 1)];
+    let entries = translation.to_array().into_iter().chain(rotation);
+    for (column, v) in columns.iter_mut().zip(entries) {
+        *column += v;
+    }
+}
+
 impl ConstraintSolver {
     /// Create a new solver with default options.
     pub fn new() -> Self {
@@ -153,9 +181,8 @@ impl ConstraintSolver {
     /// Suppressed and removed constraints join nothing and are in no group.
     pub fn components(system: &ConstraintSystem) -> Vec<Vec<usize>> {
         let mut partition = crate::system::Partition::new(system.num_components);
-        for (index, c) in system.active_constraints() {
-            let (first, second) = c.kind.bodies();
-            partition.add(index, std::iter::once(first).chain(second));
+        for (index, _) in system.active_constraints() {
+            partition.add(index, system.bodies_of(index));
         }
         partition.groups()
     }
@@ -295,23 +322,10 @@ impl ConstraintSolver {
         rots: &[DQuat],
         rj: &mut ResidualJacobian,
     ) {
+        rj.clear(kind.dof_removed(), positions.len());
         let ResidualJacobian { r, j } = rj;
-        r.clear();
-        r.resize(kind.dof_removed(), 0.0);
-        j.resize_with(r.len(), Vec::new);
-        for row in j.iter_mut() {
-            row.clear();
-            row.resize(6 * positions.len(), 0.0);
-        }
-        // Adds to a row what it changes by with a body's translation and
-        // with its rotation.
-        let mut add = |row: usize, body: usize, translation: DVec3, rotation: [f64; 3]| {
-            let columns = &mut j[row][6 * body..6 * (body + 1)];
-            let entries = translation.to_array().into_iter().chain(rotation);
-            for (column, v) in columns.iter_mut().zip(entries) {
-                *column += v;
-            }
-        };
+        let mut add =
+            |row, body, translation, rotation| add_to(j, row, body, translation, rotation);
         const STILL: [f64; 3] = [0.0; 3];
         match *kind {
             ConstraintKind::Fixed {
@@ -489,14 +503,21 @@ impl ConstraintSolver {
                     add(3 + k, c2, DVec3::ZERO, by2.map(|v| v[k]));
                 }
             }
+            ConstraintKind::Joint { joint, .. } => {
+                if let Some(between) = kind.between() {
+                    between.hold(joint, positions, rots, rj);
+                }
+            }
+            // What it says is of the joint (see `RigidEquations`).
+            ConstraintKind::Drive { .. } => {}
         }
         // A mate of a body to itself does not change as the body moves, and
         // what its two ends add up to is rounding, which the diagnosis would
         // scale up to a row like any other. (Only the vector between two
         // points that should coincide turns with it.)
-        let (first, second) = kind.bodies();
-        if second == Some(first) && !matches!(kind, ConstraintKind::Coincident { .. }) {
-            j.iter_mut().for_each(|row| row.fill(0.0));
+        let mut bodies = kind.bodies();
+        if bodies.next() == bodies.next() && !matches!(kind, ConstraintKind::Coincident { .. }) {
+            rj.j.iter_mut().for_each(|row| row.fill(0.0));
         }
     }
 }
@@ -508,7 +529,7 @@ fn axes(rot: DQuat) -> [DVec3; 3] {
 
 /// What a vector `v` that a body carries moves by with its three rotation
 /// columns.
-fn turns(rot: DQuat, v: DVec3) -> [DVec3; 3] {
+pub(crate) fn turns(rot: DQuat, v: DVec3) -> [DVec3; 3] {
     axes(rot).map(|axis| axis.cross(v))
 }
 
@@ -524,7 +545,7 @@ fn turns(rot: DQuat, v: DVec3) -> [DVec3; 3] {
 /// rank two; the spare row then reads as a redundancy in the diagnosis.) The
 /// two forms have the same sum of squares, `sin²` of the angle between the
 /// directions.
-fn across(d1: DVec3, rot1: DQuat, d2: DVec3, rot2: DQuat) -> (f64, [f64; 3], [f64; 3]) {
+pub(crate) fn across(d1: DVec3, rot1: DQuat, d2: DVec3, rot2: DQuat) -> (f64, [f64; 3], [f64; 3]) {
     (
         d1.dot(d2),
         turns(rot1, d1).map(|v| v.dot(d2)),
@@ -552,7 +573,7 @@ fn l2_norm(v: &[f64]) -> f64 {
 }
 
 #[cfg(test)]
-fn apply_parameter_delta(pos: &mut [DVec3], rot: &mut [DQuat], col: usize, delta: f64) {
+pub(crate) fn apply_parameter_delta(pos: &mut [DVec3], rot: &mut [DQuat], col: usize, delta: f64) {
     let comp = col / 6;
     let dim = col % 6;
     match dim {
@@ -618,7 +639,7 @@ fn world_tangent_basis(rot: DQuat, local: DVec3) -> [DVec3; 2] {
 /// `to_scaled_axis`, which reports no rotation at all below about 2e-8 rad:
 /// an orientation error that small would read as zero, and the residual
 /// would jump at that threshold.
-fn rotation_vector(q: DQuat) -> DVec3 {
+pub(crate) fn rotation_vector(q: DQuat) -> DVec3 {
     let q = q.normalize();
     let sign = if q.w < 0.0 { -1.0 } else { 1.0 };
     let (v, w) = (DVec3::new(q.x, q.y, q.z) * sign, q.w * sign);
@@ -643,7 +664,7 @@ fn rotation_vector(q: DQuat) -> DVec3 {
 /// `A = I + ½[r]× + c(θ)[r]×²` with `θ = |r|` and
 /// `c = 1/θ² − cot(θ/2)/(2θ)`, which tends to `1/12` as `θ → 0`. It holds
 /// for `θ < 2π`; the residuals keep `θ ≤ π`.
-fn log_step(r: DVec3, epsilon: DVec3) -> DVec3 {
+pub(crate) fn log_step(r: DVec3, epsilon: DVec3) -> DVec3 {
     let theta_sq = r.length_squared();
     let c = if theta_sq < 1.0e-6 {
         // The series, where the closed form loses its digits to

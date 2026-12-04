@@ -2,6 +2,7 @@
 
 use glam::{DQuat, DVec3};
 
+use super::joint::{Between, Coordinate, Frame, Joint};
 use super::Point3;
 use crate::edit::ConstraintState;
 
@@ -33,6 +34,10 @@ pub enum ConstraintType {
     PointOnPlane,
     /// Lock the relative pose of two bodies (6 DOF removed)
     Lock,
+    /// A joint between two frames ([`Joint::dof_removed`])
+    Joint,
+    /// The value of a coordinate of a joint (1 DOF removed)
+    Drive,
 }
 
 /// What a constraint asks for, with exactly the data that takes.
@@ -123,6 +128,27 @@ pub enum ConstraintKind {
         translation: DVec3,
         rotation: DQuat,
     },
+    /// `frame2` on `body2` moves against `frame1` on `body1` as the joint
+    /// leaves it free to, and no other way: a hinge, a slide and the rest of
+    /// [`Joint`]. The Z axes of the two run the same way.
+    Joint {
+        body1: ComponentId,
+        frame1: Frame,
+        body2: ComponentId,
+        frame2: Frame,
+        joint: Joint,
+    },
+    /// A coordinate of a joint has a value: an angle in radians, any number of
+    /// turns further on the same, or a length.
+    ///
+    /// `joint` is the index of the joint in [`ConstraintSystem::constraints`].
+    /// A drive goes with it: it is removed with the joint, and not enforced
+    /// while that is not.
+    Drive {
+        joint: usize,
+        coordinate: Coordinate,
+        value: f64,
+    },
 }
 
 impl ConstraintKind {
@@ -138,14 +164,17 @@ impl ConstraintKind {
             ConstraintKind::Concentric { .. } => ConstraintType::Concentric,
             ConstraintKind::PointOnPlane { .. } => ConstraintType::PointOnPlane,
             ConstraintKind::Lock { .. } => ConstraintType::Lock,
+            ConstraintKind::Joint { .. } => ConstraintType::Joint,
+            ConstraintKind::Drive { .. } => ConstraintType::Drive,
         }
     }
 
-    /// The bodies the constraint acts on: the first, and the second if it
-    /// has one (`Fixed` acts on a single body).
-    pub fn bodies(&self) -> (ComponentId, Option<ComponentId>) {
-        match *self {
-            ConstraintKind::Fixed { body, .. } => (body, None),
+    /// The bodies the constraint names: one for `Fixed`, two for the rest,
+    /// and none for `Drive`, which names a joint
+    /// ([`ConstraintSystem::bodies_of`] has the bodies of that).
+    pub fn bodies(&self) -> impl Iterator<Item = ComponentId> {
+        let (first, second) = match *self {
+            ConstraintKind::Fixed { body, .. } => (Some(body), None),
             ConstraintKind::Coincident { body1, body2, .. }
             | ConstraintKind::Distance { body1, body2, .. }
             | ConstraintKind::Angle { body1, body2, .. }
@@ -153,11 +182,32 @@ impl ConstraintKind {
             | ConstraintKind::Perpendicular { body1, body2, .. }
             | ConstraintKind::Concentric { body1, body2, .. }
             | ConstraintKind::PointOnPlane { body1, body2, .. }
-            | ConstraintKind::Lock { body1, body2, .. } => (body1, Some(body2)),
+            | ConstraintKind::Lock { body1, body2, .. }
+            | ConstraintKind::Joint { body1, body2, .. } => (Some(body1), Some(body2)),
+            ConstraintKind::Drive { .. } => (None, None),
+        };
+        first.into_iter().chain(second)
+    }
+
+    /// The frames of a joint.
+    pub(crate) fn between(&self) -> Option<Between> {
+        match *self {
+            ConstraintKind::Joint {
+                body1,
+                frame1,
+                body2,
+                frame2,
+                ..
+            } => Some(Between {
+                bodies: [body1, body2],
+                frames: [frame1, frame2],
+            }),
+            _ => None,
         }
     }
 
-    /// The same constraint with every body id passed through `f`.
+    /// The same constraint with every body id passed through `f`. (A `Drive`
+    /// names a joint, and stays as it is.)
     pub fn map_bodies(mut self, mut f: impl FnMut(ComponentId) -> ComponentId) -> Self {
         match &mut self {
             ConstraintKind::Fixed { body, .. } => *body = f(*body),
@@ -168,10 +218,12 @@ impl ConstraintKind {
             | ConstraintKind::Perpendicular { body1, body2, .. }
             | ConstraintKind::Concentric { body1, body2, .. }
             | ConstraintKind::PointOnPlane { body1, body2, .. }
-            | ConstraintKind::Lock { body1, body2, .. } => {
+            | ConstraintKind::Lock { body1, body2, .. }
+            | ConstraintKind::Joint { body1, body2, .. } => {
                 *body1 = f(*body1);
                 *body2 = f(*body2);
             }
+            ConstraintKind::Drive { .. } => {}
         }
         self
     }
@@ -193,16 +245,19 @@ impl ConstraintKind {
             ConstraintKind::Concentric { .. } => 4,
             ConstraintKind::PointOnPlane { .. } => 1,
             ConstraintKind::Lock { .. } => 6,
+            ConstraintKind::Joint { joint, .. } => joint.dof_removed(),
+            ConstraintKind::Drive { .. } => 1,
         }
     }
 
     /// The driving value of a dimensional constraint: the distance of a
-    /// `Distance`, the angle (radians) of an `Angle`. `None` for the kinds
-    /// without a single scalar value.
+    /// `Distance`, the angle (radians) of an `Angle`, the value of a `Drive`.
+    /// `None` for the kinds without a single scalar value.
     pub fn value(&self) -> Option<f64> {
         match *self {
             ConstraintKind::Distance { distance, .. } => Some(distance),
             ConstraintKind::Angle { angle, .. } => Some(angle),
+            ConstraintKind::Drive { value, .. } => Some(value),
             _ => None,
         }
     }
@@ -214,14 +269,26 @@ impl ConstraintKind {
         match self {
             ConstraintKind::Distance { distance, .. } => *distance = value,
             ConstraintKind::Angle { angle, .. } => *angle = value,
+            ConstraintKind::Drive { value: own, .. } => *own = value,
             _ => return false,
         }
         true
     }
 
+    /// What the residual of a dimensional constraint changes by with its value.
+    pub(crate) fn value_slope(&self) -> Option<f64> {
+        match *self {
+            // The cosine less that of the value.
+            ConstraintKind::Angle { angle, .. } => Some(angle.sin()),
+            _ => self.value().map(|_| -1.0),
+        }
+    }
+
     /// What a dimensional constraint measures at the given poses: the value
     /// [`ConstraintKind::value`] would have to be for the constraint to
-    /// hold as the bodies stand. `None` for the kinds without a value.
+    /// hold as the bodies stand. `None` for the kinds without a value, and
+    /// for a `Drive`, whose joint is in the system
+    /// ([`ConstraintSystem::measure`] reads it).
     ///
     /// An angle is reported in `[0, π]`: the angle equation compares
     /// cosines, so that is all it distinguishes.
@@ -296,6 +363,13 @@ impl ConstraintKind {
                 rotation,
                 ..
             } => translation.is_finite() && rotation.is_finite(),
+            ConstraintKind::Joint {
+                frame1,
+                frame2,
+                joint,
+                ..
+            } => frame1.is_finite() && frame2.is_finite() && joint.is_finite(),
+            ConstraintKind::Drive { value, .. } => value.is_finite(),
         }
     }
 
@@ -314,7 +388,12 @@ impl ConstraintKind {
             | ConstraintKind::Concentric { dir1, dir2, .. } => direction(dir1) && direction(dir2),
             ConstraintKind::PointOnPlane { plane_normal, .. } => direction(plane_normal),
             ConstraintKind::Lock { rotation: q, .. } => rotation(q),
-            ConstraintKind::Coincident { .. } | ConstraintKind::Distance { .. } => true,
+            ConstraintKind::Joint { frame1, frame2, .. } => {
+                rotation(frame1.rotation) && rotation(frame2.rotation)
+            }
+            ConstraintKind::Coincident { .. }
+            | ConstraintKind::Distance { .. }
+            | ConstraintKind::Drive { .. } => true,
         }
     }
 }
@@ -537,19 +616,55 @@ impl Constraint {
         )
     }
 
+    /// Create a joint between a frame on the first component and one on the
+    /// second.
+    pub fn joint(
+        id: usize,
+        comp1: ComponentId,
+        frame1: Frame,
+        comp2: ComponentId,
+        frame2: Frame,
+        joint: Joint,
+    ) -> Self {
+        Self::new(
+            id,
+            ConstraintKind::Joint {
+                body1: comp1,
+                frame1,
+                body2: comp2,
+                frame2,
+                joint,
+            },
+        )
+    }
+
+    /// Give a coordinate of the joint at index `joint` a value.
+    pub fn drive(id: usize, joint: usize, coordinate: Coordinate, value: f64) -> Self {
+        Self::new(
+            id,
+            ConstraintKind::Drive {
+                joint,
+                coordinate,
+                value,
+            },
+        )
+    }
+
     /// The kind of the constraint, without its data.
     pub fn constraint_type(&self) -> ConstraintType {
         self.kind.constraint_type()
     }
 
-    /// The first (or only) component the constraint acts on.
-    pub fn component1(&self) -> ComponentId {
-        self.kind.bodies().0
+    /// The first (or only) component the constraint names (`None` for
+    /// `Drive`).
+    pub fn component1(&self) -> Option<ComponentId> {
+        self.kind.bodies().next()
     }
 
-    /// The second component the constraint acts on (`None` for `Fixed`).
+    /// The second component the constraint names (`None` for `Fixed` and
+    /// `Drive`).
     pub fn component2(&self) -> Option<ComponentId> {
-        self.kind.bodies().1
+        self.kind.bodies().nth(1)
     }
 
     /// Get the number of DOF removed by this constraint.
@@ -578,6 +693,9 @@ pub enum AssemblyError {
         constraint: usize,
         component: ComponentId,
     },
+    /// A drive names a constraint that is not there, has been removed or is
+    /// no joint, or a coordinate that joint does not have.
+    NoSuchCoordinate { constraint: usize, joint: usize },
     /// A point, direction, distance, angle or rotation is NaN or infinite.
     NonFiniteValue { constraint: usize },
     /// A direction or a rotation of zero length.
@@ -606,6 +724,10 @@ impl std::fmt::Display for AssemblyError {
             } => write!(
                 f,
                 "constraint {constraint} refers to component {component}, which has been removed"
+            ),
+            AssemblyError::NoSuchCoordinate { constraint, joint } => write!(
+                f,
+                "constraint {constraint} drives a coordinate that constraint {joint} does not have"
             ),
             AssemblyError::NonFiniteValue { constraint } => {
                 write!(f, "constraint {constraint} has a value that is not finite")
@@ -690,9 +812,50 @@ impl ConstraintSystem {
         self.states.get(index).copied().unwrap_or_default()
     }
 
-    /// Whether constraint `index` is enforced.
+    /// Whether constraint `index` is enforced: active itself, and, of a
+    /// drive, its joint as well.
     pub fn is_active(&self, index: usize) -> bool {
-        self.constraint_state(index) == ConstraintState::Active
+        let active = |index| self.constraint_state(index) == ConstraintState::Active;
+        let joint = self.constraints.get(index).and_then(Self::joint_named);
+        active(index) && joint.is_none_or(active)
+    }
+
+    /// The joint a constraint names, by its index.
+    fn joint_named(constraint: &Constraint) -> Option<usize> {
+        match constraint.kind {
+            ConstraintKind::Drive { joint, .. } => Some(joint),
+            _ => None,
+        }
+    }
+
+    /// The components constraint `index` acts on: those it names, and, of a
+    /// drive, those its joint is between.
+    pub fn bodies_of(&self, index: usize) -> impl Iterator<Item = ComponentId> {
+        let own = &self.constraints[index];
+        let joint = Self::joint_named(own).and_then(|joint| self.constraints.get(joint));
+        let joint = joint.map(|joint| joint.kind);
+        let of_joint = joint.into_iter().flat_map(|joint| joint.bodies());
+        own.kind.bodies().chain(of_joint)
+    }
+
+    /// Where a joint stands at the given poses: the coordinate of the joint at
+    /// `index`. `None` for a constraint that is no joint, and for a coordinate
+    /// that joint does not have.
+    pub fn joint_coordinate(
+        &self,
+        index: usize,
+        coordinate: Coordinate,
+        positions: &[Point3],
+        rotations: &[DQuat],
+    ) -> Option<f64> {
+        let joint = self.constraints.get(index)?.kind;
+        let ConstraintKind::Joint { joint: kind, .. } = joint else {
+            return None;
+        };
+        let between = joint
+            .between()
+            .filter(|_| kind.coordinates().contains(&coordinate))?;
+        Some(between.coordinate(coordinate, positions, rotations))
     }
 
     /// The enforced constraints, each with its index.
@@ -703,11 +866,17 @@ impl ConstraintSystem {
             .filter(|(index, _)| self.is_active(*index))
     }
 
-    /// Delete constraint `index`. Its slot stays (so other indices do not
-    /// shift) but it is never enforced again. Returns `false` if it was
-    /// already removed.
+    /// Delete constraint `index`, and with a joint what drives it. Its slot
+    /// stays (so other indices do not shift) but it is never enforced again.
+    /// Returns `false` if it was already removed.
     pub fn remove_constraint(&mut self, index: usize) -> bool {
-        self.set_state(index, ConstraintState::Removed)
+        let removed = self.set_state(index, ConstraintState::Removed);
+        for other in 0..self.constraints.len() {
+            if Self::joint_named(&self.constraints[other]) == Some(index) {
+                self.set_state(other, ConstraintState::Removed);
+            }
+        }
+        removed
     }
 
     /// Enforce constraint `index` (`true`) or keep it without enforcing it
@@ -757,9 +926,15 @@ impl ConstraintSystem {
     }
 
     /// What dimensional constraint `index` measures at the given poses,
-    /// whatever its state (see [`ConstraintKind::measure`]).
+    /// whatever its state (see [`ConstraintKind::measure`]); of a drive, the
+    /// coordinate of its joint.
     pub fn measure(&self, index: usize, positions: &[Point3], rotations: &[DQuat]) -> Option<f64> {
-        self.constraints[index].kind.measure(positions, rotations)
+        match self.constraints[index].kind {
+            ConstraintKind::Drive {
+                joint, coordinate, ..
+            } => self.joint_coordinate(joint, coordinate, positions, rotations),
+            kind => kind.measure(positions, rotations),
+        }
     }
 
     fn set_state(&mut self, index: usize, state: ConstraintState) -> bool {
@@ -794,10 +969,7 @@ impl ConstraintSystem {
 
         let dependents: Vec<usize> = (0..self.constraints.len())
             .filter(|&index| self.constraint_state(index) != ConstraintState::Removed)
-            .filter(|&index| {
-                let (first, second) = self.constraints[index].kind.bodies();
-                first == id || second == Some(id)
-            })
+            .filter(|&index| self.bodies_of(index).any(|body| body == id))
             .collect();
         for &index in &dependents {
             self.set_state(index, ConstraintState::Removed);
@@ -821,7 +993,7 @@ impl ConstraintSystem {
 
     /// Check the model for defects that would make a solve meaningless or
     /// panic: constraints referring to components that do not exist or
-    /// were removed, non-finite numbers, directions or rotations of zero
+    /// were removed, drives of what is no joint, non-finite numbers, directions or rotations of zero
     /// length, and constraints with one component on both sides. Removed
     /// constraints are not checked.
     pub fn validate(&self) -> Result<(), Vec<AssemblyError>> {
@@ -830,8 +1002,7 @@ impl ConstraintSystem {
             if self.constraint_state(constraint) == ConstraintState::Removed {
                 continue;
             }
-            let (first, second) = c.kind.bodies();
-            for component in std::iter::once(first).chain(second) {
+            for component in c.kind.bodies() {
                 if component >= self.num_components {
                     errors.push(AssemblyError::ComponentOutOfRange {
                         constraint,
@@ -844,11 +1015,30 @@ impl ConstraintSystem {
                     });
                 }
             }
-            if second == Some(first) {
-                errors.push(AssemblyError::SameComponent {
-                    constraint,
-                    component: first,
+            let mut bodies = c.kind.bodies();
+            if let (Some(first), Some(second)) = (bodies.next(), bodies.next()) {
+                if first == second {
+                    errors.push(AssemblyError::SameComponent {
+                        constraint,
+                        component: first,
+                    });
+                }
+            }
+            if let ConstraintKind::Drive {
+                joint, coordinate, ..
+            } = c.kind
+            {
+                let named = self
+                    .constraints
+                    .get(joint)
+                    .filter(|_| self.constraint_state(joint) != ConstraintState::Removed);
+                let has = named.is_some_and(|named| {
+                    matches!(named.kind, ConstraintKind::Joint { joint, .. }
+                        if joint.coordinates().contains(&coordinate))
                 });
+                if !has {
+                    errors.push(AssemblyError::NoSuchCoordinate { constraint, joint });
+                }
             }
             if !c.kind.has_finite_values() {
                 errors.push(AssemblyError::NonFiniteValue { constraint });
@@ -894,7 +1084,7 @@ mod tests {
         let c = Constraint::fixed(0, 1, DVec3::ZERO);
         assert_eq!(c.constraint_type(), ConstraintType::Fixed);
         assert_eq!(c.dof_removed(), 3);
-        assert_eq!((c.component1(), c.component2()), (1, None));
+        assert_eq!((c.component1(), c.component2()), (Some(1), None));
     }
 
     #[test]
@@ -915,7 +1105,7 @@ mod tests {
         let c = Constraint::coincident(0, 1, DVec3::ZERO, 2, DVec3::new(1.0, 0.0, 0.0));
         assert_eq!(c.constraint_type(), ConstraintType::Coincident);
         assert_eq!(c.dof_removed(), 3);
-        assert_eq!((c.component1(), c.component2()), (1, Some(2)));
+        assert_eq!((c.component1(), c.component2()), (Some(1), Some(2)));
     }
 
     #[test]
@@ -938,6 +1128,7 @@ mod tests {
     #[test]
     fn bodies_are_named_and_renumbered() {
         let d = DVec3::X;
+        let frame = Frame::new(d, DQuat::IDENTITY);
         let kinds = [
             Constraint::fixed(0, 3, d).kind,
             Constraint::fixed_with_orientation(0, 3, d, DQuat::IDENTITY).kind,
@@ -949,13 +1140,20 @@ mod tests {
             Constraint::concentric(0, 3, d, d, 5, d, d).kind,
             Constraint::point_on_plane(0, 3, d, d, 5, d).kind,
             Constraint::lock(0, 3, 5, d, DQuat::IDENTITY).kind,
+            Constraint::joint(0, 3, frame, 5, frame, Joint::Ball).kind,
+            Constraint::drive(0, 3, Coordinate::Angle, 1.0).kind,
         ];
         for kind in kinds {
-            let (first, second) = kind.bodies();
-            assert_eq!(first, 3, "{kind:?}");
-            assert!(second.is_none() || second == Some(5), "{kind:?}");
+            let named: Vec<ComponentId> = kind.bodies().collect();
+            let want: &[ComponentId] = match kind.constraint_type() {
+                ConstraintType::Fixed => &[3],
+                ConstraintType::Drive => &[],
+                _ => &[3, 5],
+            };
+            assert_eq!(named, want, "{kind:?}");
             let moved = kind.map_bodies(|body| body + 10);
-            assert_eq!(moved.bodies(), (13, second.map(|_| 15)), "{kind:?}");
+            let want: Vec<ComponentId> = want.iter().map(|body| body + 10).collect();
+            assert_eq!(moved.bodies().collect::<Vec<_>>(), want, "{kind:?}");
             assert_eq!(moved.constraint_type(), kind.constraint_type());
             assert_eq!(moved.dof_removed(), kind.dof_removed());
         }

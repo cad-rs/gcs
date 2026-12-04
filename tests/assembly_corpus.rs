@@ -14,7 +14,8 @@
 
 use glam::{DQuat, DVec3};
 use rcad_gcs::rigid3d::{
-    diagnose_assembly, Constraint, ConstraintSolver, ConstraintSystem, PoseSolveOptions,
+    diagnose_assembly, Constraint, ConstraintKind, ConstraintSolver, ConstraintSystem, Coordinate,
+    Frame, Joint, PoseSolveOptions,
 };
 use rcad_gcs::{EntityStatus, Motion3};
 use serde_json::json;
@@ -622,11 +623,87 @@ fn push_fault_families(cases: &mut Vec<Case>) {
     }
 }
 
+/// A joint between the ground and a body, on frames that lie anyhow, with a
+/// value for every coordinate it has.
+fn push_joint_families(cases: &mut Vec<Case>) {
+    use Coordinate::*;
+    let frames = |i: usize| {
+        let k = i as f64;
+        let z = DVec3::new(0.3 + k, -0.8, 1.1 - k);
+        [
+            Frame::from_axes(DVec3::new(1.0, 0.5 * k, -0.7), z, DVec3::X),
+            Frame::from_axes(DVec3::new(-0.4, 0.6, 0.9 + k), DVec3::new(1.0, k, 0.2), z),
+        ]
+    };
+    let grounded = move |i: usize, joint: Joint| {
+        let mut s = new_ground();
+        let body = s.add_component();
+        let [on_ground, on_body] = frames(i);
+        let joint = s.add_constraint(Constraint::joint(1, 0, on_ground, body, on_body, joint));
+        (s, joint)
+    };
+    let screw = Joint::Screw { pitch: 0.75 };
+    type Driven = (&'static str, Joint, &'static [(Coordinate, f64)]);
+    let driven: [Driven; 7] = [
+        ("revolute", Joint::Revolute, &[(Angle, 2.6)]),
+        ("prismatic", Joint::Prismatic, &[(Z, -1.4)]),
+        (
+            "cylindrical",
+            Joint::Cylindrical,
+            &[(Angle, -2.2), (Z, 0.8)],
+        ),
+        (
+            "planar",
+            Joint::Planar,
+            &[(X, 0.5), (Y, -0.9), (Angle, 1.9)],
+        ),
+        ("universal", Joint::Universal, &[(Angle, 0.7), (Bend, -0.6)]),
+        ("screw-turned", screw, &[(Angle, 1.1)]),
+        ("screw-pushed", screw, &[(Z, 0.2)]),
+    ];
+    for (name, joint, values) in driven {
+        for i in 0..3usize {
+            cases.push(Case {
+                id: format!("joint-{name}-{i}"),
+                family: "joint",
+                expect: Expect::Solve,
+                build: Box::new(move || {
+                    let (mut s, joint) = grounded(i, joint);
+                    for (k, &(coordinate, value)) in values.iter().enumerate() {
+                        let value = value + 0.2 * i as f64;
+                        s.add_constraint(Constraint::drive(2 + k, joint, coordinate, value));
+                    }
+                    s
+                }),
+            });
+        }
+    }
+    // One coordinate with two values, the same or not.
+    for (name, expect, off) in [
+        ("redundant", Expect::Redundant, 0.0),
+        ("conflict", Expect::Conflict, 0.5),
+    ] {
+        cases.push(Case {
+            id: format!("{name}-double-drive"),
+            family: name,
+            expect,
+            build: Box::new(move || {
+                let (mut s, joint) = grounded(0, Joint::Revolute);
+                for (id, value) in [(2, 1.2), (3, 1.2 + off)] {
+                    s.add_constraint(Constraint::drive(id, joint, Angle, value));
+                }
+                s
+            }),
+        });
+    }
+}
+
 // ── the full corpus ─────────────────────────────────────────────────────────
 
 fn generate_all() -> Vec<Case> {
     let mut cases = generate();
     push_fault_families(&mut cases);
+    push_joint_families(&mut cases);
     cases
 }
 
@@ -926,7 +1003,8 @@ fn expected_body_status(case: &Case, system: &ConstraintSystem) -> Vec<Option<En
     match (case.family, case.expect) {
         // The ground is fixed with its orientation; every other body is
         // pinned (pair, star), or held by exactly its six freedoms (chain).
-        ("pair" | "chain" | "star", Expect::Solve) => all(WellDefined),
+        // So is one with a value for every coordinate of its joint.
+        ("pair" | "chain" | "star" | "joint", Expect::Solve) => all(WellDefined),
         // The shaft keeps its spin about the axis.
         ("shaft", Expect::Under) => {
             let mut v = all(UnderDefined);
@@ -1225,6 +1303,9 @@ fn expected_conflict(id: &str) -> Vec<usize> {
         // The two mates between the bodies disagree whether or not body 0
         // is pinned (slot 0): both are relative.
         vec![2, 1]
+    } else if id == "conflict-double-drive" {
+        // The two, and the joint they are of: without that they say nothing.
+        vec![3, 2, 1]
     } else {
         panic!("{id}: no conflict label")
     }
@@ -1315,6 +1396,27 @@ fn what_if_candidates(system: &ConstraintSystem, pos: &[DVec3], rot: &[DQuat]) -
                 local(c, w),
                 rot[c].inverse() * (rot[b] * DVec3::Z),
             ));
+            // A hinge where the bodies are, and a slide they are off.
+            let at = |body: usize| {
+                let turned = rot[body].inverse() * DQuat::from_rotation_x(0.4);
+                Frame::new(local(body, w), turned)
+            };
+            let (here, there) = (at(b), at(c));
+            let off = Frame::new(there.origin + DVec3::X * 0.2, there.rotation);
+            out.push(Constraint::joint(id, b, here, c, there, Joint::Revolute));
+            out.push(Constraint::joint(id, b, here, c, off, Joint::Prismatic));
+        }
+    }
+    for (joint, c) in system.constraints.iter().enumerate() {
+        let ConstraintKind::Joint { joint: kind, .. } = c.kind else {
+            continue;
+        };
+        for &coordinate in kind.coordinates() {
+            let is = system.joint_coordinate(joint, coordinate, pos, rot);
+            let is = is.expect("a coordinate of the joint");
+            for off in [0.0, 0.3] {
+                out.push(Constraint::drive(id, joint, coordinate, is + off));
+            }
         }
     }
     out
@@ -1394,7 +1496,9 @@ fn sensitivities_are_given_exactly_for_determined_dimensions() {
         let (pos, rot) = (r.positions, r.rotations);
         let probe = rcad_gcs::rigid3d::assembly_what_if(&system, &pos, &rot);
         for c in what_if_candidates(&system, &pos, &rot) {
-            let Some(m) = c.kind.measure(&pos, &rot) else {
+            let mut with = system.clone();
+            let slot = with.add_constraint(c);
+            let Some(m) = with.measure(slot, &pos, &rot) else {
                 continue;
             };
             if (c.kind.value().unwrap() - m).abs() > 1e-12 {

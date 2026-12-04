@@ -12,7 +12,9 @@
 //! pins in full is grounded and is not solved for.
 //!
 //! Constraint set: Fixed (± orientation), Coincident, Distance, Angle,
-//! Parallel, Perpendicular, Concentric, PointOnPlane, Lock.
+//! Parallel, Perpendicular, Concentric, PointOnPlane, Lock; joints between two
+//! [`Frame`]s (revolute, prismatic, cylindrical, ball, planar, universal,
+//! screw), and Drive, the value of a joint's [`Coordinate`].
 //!
 //! This family is deliberately at the *constraint-system* level: a host
 //! (e.g. an assembly layer) resolves geometric references to body-local
@@ -22,6 +24,7 @@
 mod constraint;
 pub mod diagnosis;
 mod equations;
+mod joint;
 mod solver;
 
 pub use constraint::{
@@ -33,6 +36,7 @@ pub use diagnosis::{
     status as assembly_status, what_if as assembly_what_if, AssemblyDiagnosis, AssemblyWhatIf,
     CONSIST_TOL, PARTIAL_TOL, RANK_REL_TOL,
 };
+pub use joint::{Coordinate, Frame, Joint};
 #[allow(deprecated)]
 pub use solver::SolveOptions;
 pub use solver::{ConstraintSolver, PoseSolveOptions, PoseSolveResult};

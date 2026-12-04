@@ -1664,8 +1664,123 @@
       "expect": "redundant",
       "family": "redundant",
       "id": "redundant-angle90-perpendicular-1"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-revolute-0"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-revolute-1"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-revolute-2"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-prismatic-0"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-prismatic-1"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-prismatic-2"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-cylindrical-0"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-cylindrical-1"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-cylindrical-2"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-planar-0"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-planar-1"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-planar-2"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-universal-0"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-universal-1"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-universal-2"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-screw-turned-0"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-screw-turned-1"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-screw-turned-2"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-screw-pushed-0"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-screw-pushed-1"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-screw-pushed-2"
+    },
+    {
+      "expect": "redundant",
+      "family": "redundant",
+      "id": "redundant-double-drive"
+    },
+    {
+      "expect": "conflict",
+      "family": "conflict",
+      "id": "conflict-double-drive"
     }
   ],
-  "count": 333,
+  "count": 356,
   "generator": "rcad-gcs assembly corpus v1 (fixed-seed, deterministic)"
 }

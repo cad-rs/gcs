@@ -410,6 +410,27 @@ sk.set_constraint_value(given, 2.5);                     // 整条一起变
 - 画显示用的折线：宿主按原曲线求点和切向，再往左走 `距离`；和求解器用的是同一个定义。
 - 约束本身（不经过帮手函数）：`opposite: [起点, 终点]` 说哪一端正对着原来的端点。两个圆、圆和圆弧之间也能用。
 
+### 3.27 装配关节和驱动
+
+```rust
+use rcad_gcs::rigid3d::{Constraint, Coordinate, Frame, Joint};
+
+let on_base = Frame::from_axes(原点, z轴, x轴);          // 零件自己的坐标系里
+let on_arm = Frame::new(原点, 旋转四元数);
+let hinge = system.add_constraint(Constraint::joint(id, base, on_base, arm, on_arm, Joint::Revolute));
+let drive = system.add_constraint(Constraint::drive(id2, hinge, Coordinate::Angle, 0.5));
+system.set_constraint_value(drive, 3.5);
+let angle = system.joint_coordinate(hinge, Coordinate::Angle, &positions, &rotations);
+```
+
+- **正反由坐标架定**：除球铰和万向节外，两个架的 Z 轴同向。要面对面贴合，把其中一个架的 Z 轴取成朝里。从任何姿态开始都不会装反（`Parallel`、`Concentric` 不分正反，保留原样）。
+- 关节：`Revolute` 转动、`Prismatic` 移动、`Cylindrical` 圆柱、`Ball` 球、`Planar` 平面、`Universal` 万向、`Screw { pitch }` 螺旋（右旋为正，一圈走一个螺距）。完全固定用 `Lock`。
+- 坐标：`Angle` 绕第一个架的 Z 轴（万向节的第一根臂），`Bend` 万向节绕第二根臂，`X` / `Y` / `Z` 是第二个架的原点在第一个架里的坐标。各关节有哪些见 `Joint::coordinates()`，用错了 `validate()` 报 `NoSuchCoordinate`。
+- **万向节**的两根轴是十字轴的两臂，各自垂直于所在的轴线，不是轴线本身。
+- `Drive` 的角度按整圈取模，每次走近路：一次改动不到半圈，方向就是对的，转多少圈都行。超过半圈的改动请分几步。
+- `Drive` 按**槽位**引用关节（`add_constraint` 返回的编号，不是配合 id）。删关节时一起删；关节停用时驱动也不生效。停用的驱动就是从动的读数（`measure`）。
+- `ConstraintKind::bodies()` 现在是迭代器，`component1()` 返回 `Option`：`Drive` 自己不带零件。要它涉及的零件用 `system.bodies_of(槽位)`。
+
 ## 4. 这一版没有动的
 
 以下已知问题仍在，迁移时不要指望它们已经解决（都在 [CATCHUP_PLAN.md](CATCHUP_PLAN.md) 里排了阶段）：

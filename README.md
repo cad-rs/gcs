@@ -194,6 +194,23 @@ found. Where the outline goes on smoothly the offset does, at a corner its
 pieces go on until they meet, and a piece that there is nothing left of is told
 by `SolveStatus::BranchFlip`.
 
+### Joints
+
+```rust
+use rcad_gcs::rigid3d::{Constraint, Coordinate, Frame, Joint};
+
+let (on_base, on_arm) = (Frame::from_axes(p, z, x), Frame::from_axes(q, w, u));
+let hinge = assembly.add_constraint(Constraint::joint(1, base, on_base, arm, on_arm, Joint::Revolute));
+let drive = assembly.add_constraint(Constraint::drive(2, hinge, Coordinate::Angle, 0.0));
+assembly.set_constraint_value(drive, 3.5);     // on past a half turn
+```
+
+A joint is between a frame on either body, and is what is left free between the
+two. Their Z axes run the same way, so a part goes in the right way round from
+wherever it is, upside down included. Where it stands is read from its
+coordinates (`joint_coordinate`), and those are driven: an angle by any number of
+turns, the short way round each time.
+
 ### Patterns, mirrors and groups
 
 A copy is an entity of its own that stays the image of another. One per
@@ -455,8 +472,10 @@ tells which of each body's six coordinates can still move.
 - **3D geometric** (43): point / line / plane / sphere / cylinder /
   circle / arc / spline incidence, distance / length / angle / radius
   families, tangency, symmetry, midpoint.
-- **3D rigid pose** (9): Fixed (± orientation), Coincident, Distance,
-  Angle, Parallel, Perpendicular, Concentric, PointOnPlane, Lock.
+- **3D rigid pose** (11): Fixed (± orientation), Coincident, Distance,
+  Angle, Parallel, Perpendicular, Concentric, PointOnPlane, Lock; Joint
+  (revolute, prismatic, cylindrical, ball, planar, universal, screw) and Drive,
+  the value of a joint's coordinate.
 
 ## Using it from rcad
 

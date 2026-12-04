@@ -27,6 +27,7 @@ fn open<T>(slot: &Slot<T>) -> std::cell::RefMut<'_, T> {
 use glam::{DQuat, DVec3};
 
 use super::constraint::{ConstraintKind, ConstraintSystem};
+use super::joint::{Between, Coordinate};
 use super::solver::{ConstraintSolver, ResidualJacobian};
 use crate::numerics::StepSpace;
 use crate::system::{Equations, SparseRow};
@@ -82,10 +83,27 @@ pub(crate) struct RigidEquations<'a> {
     last: Vec<Slot<Evaluation>>,
 }
 
+/// What a constraint says of its own bodies, those renumbered to `0` / `1`.
+enum Relation {
+    Own(ConstraintKind),
+    /// A drive, with the frames of its joint.
+    Drive(Between, Coordinate, f64),
+}
+
+impl Relation {
+    fn evaluate(&self, positions: &[DVec3], rots: &[DQuat], out: &mut ResidualJacobian) {
+        match self {
+            Relation::Own(kind) => ConstraintSolver::evaluate(kind, positions, rots, out),
+            Relation::Drive(between, coordinate, value) => {
+                between.drive(*coordinate, *value, positions, rots, out);
+            }
+        }
+    }
+}
+
 /// One constraint over its own one or two bodies.
 struct Alone {
-    /// The constraint, its component indices renumbered to `0` / `1`.
-    kind: ConstraintKind,
+    relation: Relation,
     /// The constraint's bodies in the full system, ascending.
     bodies: [usize; 2],
     /// How many bodies there are (one or two).
@@ -110,15 +128,33 @@ impl<'a> RigidEquations<'a> {
         let alone = system
             .constraints
             .iter()
-            .map(|constraint| {
-                let (first, second) = constraint.kind.bodies();
-                let (bodies, count) = match second {
+            .enumerate()
+            .map(|(index, constraint)| {
+                let mut acts_on = system.bodies_of(index);
+                // (A drive of what is no joint acts on nothing.)
+                let first = acts_on.next().unwrap_or(0);
+                let (bodies, count) = match acts_on.next() {
                     Some(second) if second != first => ([first.min(second), first.max(second)], 2),
                     _ => ([first, first], 1),
                 };
                 let local_index = |body: usize| usize::from(count == 2 && body == bodies[1]);
+                let local = |kind: ConstraintKind| kind.map_bodies(local_index);
+                let relation = match constraint.kind {
+                    ConstraintKind::Drive {
+                        joint,
+                        coordinate,
+                        value,
+                    } => {
+                        let named = system.constraints.get(joint);
+                        match named.and_then(|joint| local(joint.kind).between()) {
+                            Some(between) => Relation::Drive(between, coordinate, value),
+                            None => Relation::Own(constraint.kind),
+                        }
+                    }
+                    kind => Relation::Own(local(kind)),
+                };
                 Alone {
-                    kind: constraint.kind.map_bodies(local_index),
+                    relation,
                     bodies,
                     count,
                 }
@@ -235,12 +271,8 @@ impl<'a> RigidEquations<'a> {
                 rotation(params, alone.bodies[0]),
                 rotation(params, alone.bodies[1]),
             ];
-            ConstraintSolver::evaluate(
-                &alone.kind,
-                &positions[..alone.count],
-                &rots[..alone.count],
-                &mut seen.rj,
-            );
+            let (positions, rots) = (&positions[..alone.count], &rots[..alone.count]);
+            alone.relation.evaluate(positions, rots, &mut seen.rj);
             seen.inputs = inputs;
             seen.filled = true;
         }
@@ -297,9 +329,9 @@ impl Equations for RigidEquations<'_> {
                 ..
             } => out.push(aligned(body1, dir1, body2, dir2)),
             // The rest hold on one connected set of poses: a fixed body, a
-            // coincidence, a distance, a point on a plane; and an angle
-            // between two directions in space has no sense to turn over,
-            // there being no third direction to measure it against.
+            // coincidence, a distance, a point on a plane, a joint; and an
+            // angle between two directions in space has no sense to turn
+            // over, there being no third direction to measure it against.
             _ => {}
         }
     }

@@ -219,9 +219,9 @@ change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
   out with the spline leaving its joint the other way, as `BranchFlip`.
 - **3D geometric (`space3d`):** torus and B-spline surface incidence, more
   plane/angle families, distance-to-surface.
-- **Rigid pose (`rigid3d`):** the host (rcad) currently models
-  tangent / symmetric / lock / gear / cam above the solver. Evaluate moving
-  the purely positional ones into the solver vocabulary.
+- **Rigid pose (`rigid3d`):** gears, racks and belts between joints, limits on
+  a joint's coordinates, tangent and symmetric mates. A ball joint has no
+  coordinates.
 - **Offsets (2D), beyond what there is:** the loops an offset has where its curve
   bends more than one over the distance are not cut off, an arc round a corner is
   the host's to add, and so is leaving out a piece that has vanished; an offset
