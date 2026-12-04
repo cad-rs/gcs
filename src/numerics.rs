@@ -1835,66 +1835,68 @@ pub(crate) fn householder_qr_column_pivoting(
     let n_rows = a.len();
     let n_cols = if n_rows == 0 { 0 } else { a[0].len() };
     let mut pivots: Vec<usize> = (0..n_cols).collect();
-
-    let col_norm_from = |a: &[Vec<f64>], j: usize, from: usize| -> f64 {
-        a[from..]
-            .iter()
-            .map(|row| row[j] * row[j])
-            .sum::<f64>()
-            .sqrt()
-    };
-
-    let max0 = (0..n_cols)
-        .map(|j| col_norm_from(a, j, 0))
-        .fold(0.0_f64, f64::max);
+    // The columns, each in one piece: they are what is worked on.
+    let mut columns: Vec<Vec<f64>> = (0..n_cols)
+        .map(|c| a.iter().map(|row| row[c]).collect())
+        .collect();
+    let norm_from =
+        |column: &[f64], from: usize| column[from..].iter().map(|v| v * v).sum::<f64>().sqrt();
+    // What remains of each; taken again when the column has changed.
+    let mut norms: Vec<f64> = columns.iter().map(|c| norm_from(c, 0)).collect();
+    let max0 = norms.iter().copied().fold(0.0_f64, f64::max);
     if !gt(max0, 0.0) {
         return (pivots, 0);
     }
 
     let mut rank = 0usize;
+    // The entries of the reflector that are not zero, with their rows.
+    let mut v: Vec<(usize, f64)> = Vec::with_capacity(n_rows);
     for k in 0..n_rows.min(n_cols) {
         // Pivot: the column with the largest remaining norm.
         let mut p = k;
-        let mut best = col_norm_from(a, k, k);
         for j in (k + 1)..n_cols {
-            let nj = col_norm_from(a, j, k);
-            if nj > best {
-                best = nj;
+            if norms[j] > norms[p] {
                 p = j;
             }
         }
-        if best <= rel_tol * max0 {
+        if norms[p] <= rel_tol * max0 {
             break;
         }
-
         // Whole columns: the rows above belong to the factor already.
-        a.iter_mut().for_each(|row| row.swap(k, p));
+        columns.swap(k, p);
+        norms.swap(k, p);
         pivots.swap(k, p);
 
         // Householder reflector H = I − 2 v vᵀ / vᵀv over rows k.., column k.
-        let sigma: f64 = a[k..].iter().map(|row| row[k] * row[k]).sum::<f64>().sqrt();
-        let alpha = if a[k][k] > 0.0 { -sigma } else { sigma };
-        let mut v: Vec<f64> = a[k..].iter().map(|row| row[k]).collect();
-        v[0] -= alpha;
-        let v_norm2: f64 = v.iter().map(|x| x * x).sum();
-        if v_norm2 > 0.0 {
-            for j in (k + 1)..n_cols {
-                let dot: f64 = a[k..]
-                    .iter()
-                    .zip(v.iter())
-                    .map(|(row, vi)| row[j] * vi)
-                    .sum();
+        let (done, rest) = columns.split_at_mut(k + 1);
+        let pivot = &mut done[k];
+        let alpha = if pivot[k] > 0.0 { -norms[k] } else { norms[k] };
+        pivot[k] -= alpha;
+        v.clear();
+        v.extend(
+            (k..)
+                .zip(&pivot[k..])
+                .filter(|(_, x)| **x != 0.0)
+                .map(|(i, x)| (i, *x)),
+        );
+        let v_norm2: f64 = v.iter().map(|(_, x)| x * x).sum();
+        for (column, norm) in rest.iter_mut().zip(&mut norms[k + 1..]) {
+            let dot: f64 = v.iter().map(|&(i, x)| column[i] * x).sum();
+            // Most of a sparse system has nothing in common with the pivot.
+            if dot != 0.0 {
                 let beta = 2.0 * dot / v_norm2;
-                for (row, vi) in a[k..].iter_mut().zip(v.iter()) {
-                    row[j] -= beta * vi;
-                }
+                v.iter().for_each(|&(i, x)| column[i] -= beta * x);
+            } else if column[k] == 0.0 {
+                continue;
             }
+            *norm = norm_from(column, k + 1);
         }
-        a[k][k] = alpha;
-        for row in a[(k + 1)..].iter_mut() {
-            row[k] = 0.0;
-        }
+        pivot[k] = alpha;
+        pivot[k + 1..].fill(0.0);
         rank += 1;
+    }
+    for (r, row) in a.iter_mut().enumerate() {
+        row.iter_mut().zip(&columns).for_each(|(x, c)| *x = c[r]);
     }
     (pivots, rank)
 }
