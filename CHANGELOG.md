@@ -1277,6 +1277,17 @@ through them from a host's side.
 
 ### Performance
 
+- **The steps of a large system are taken with its sparse Jacobian.** From 128
+  unknowns in a component on, the Gauss–Newton step comes from conjugate gradients
+  with a sparse Cholesky factor for their preconditioner, and no longer from a dense
+  factorisation, whose cost is cubic. It is the same step, the shortest one, of
+  mechanisms and of redundant loops as well, and the polishing at the end takes it
+  from the same factor. A chain of 500 bodies: 82 s → 19 ms; already solved, 14 s →
+  13 ms. 500 bodies of redundant loops take 40 ms, 1000 of either 39 to 120 ms.
+  The 3D truss of 780 parameters 365 → 8.8 ms, an assembly of 40 bodies 4.1 → 1.7
+  ms; what is smaller is as it was. Of 304 000 solves and queries of the test suite
+  73 solves came out different, all but two by 1e-10 or less and those by 2e-7
+  along what nothing holds, none with another status.
 - **Rows with a column to themselves are taken out of the dense
   factorisations.** An equation that has a parameter no other has is met by
   that parameter whatever the others do. The shortest step of an

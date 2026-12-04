@@ -23,6 +23,10 @@
 //! ([`FailurePolicy`]).
 
 use std::borrow::Cow;
+use std::cell::OnceCell;
+
+use crate::cholesky::Symbolic;
+use crate::sparse_step::{self, Steps};
 use std::cmp::Ordering;
 
 /// Result returned by every [`solve`][`crate::solver::solve`] entry point.
@@ -492,8 +496,25 @@ impl SparseJacobian {
     }
 
     /// The non-zero entries of every row, row by row.
-    fn rows(&self) -> impl Iterator<Item = impl Iterator<Item = (usize, f64)> + '_> + '_ {
+    pub(crate) fn rows(
+        &self,
+    ) -> impl Iterator<Item = impl Iterator<Item = (usize, f64)> + '_> + '_ {
         (0..self.n_rows()).map(|r| self.row(r))
+    }
+
+    /// `J·x`.
+    pub(crate) fn times(&self, x: &[f64]) -> Vec<f64> {
+        let along = |row| -> f64 { Iterator::map(row, |(col, v): (usize, f64)| v * x[col]).sum() };
+        self.rows().map(along).collect()
+    }
+
+    /// `Jᵀ·y`.
+    pub(crate) fn transposed(&self, y: &[f64]) -> Vec<f64> {
+        let mut x = vec![0.0_f64; self.n_cols];
+        for (row, yi) in self.rows().zip(y) {
+            row.for_each(|(col, v)| x[col] += v * yi);
+        }
+        x
     }
 
     /// `−Jᵀ·f`: the direction the squared residual falls fastest along.
@@ -917,6 +938,9 @@ where
         }
     };
 
+    // What the steps of a large system are taken with, once one is.
+    let symbolic = OnceCell::new();
+
     // The residual vector at the current iterate (weighted, once there are
     // weights). An accepted trial step hands its residuals over, so each
     // point is evaluated once.
@@ -975,7 +999,8 @@ where
             // it. (With weights, the model, its steps and the radius are in
             // the scaled coordinates.)
             let saved = save(params, storage);
-            let model = LinearModel::new(&j, &f, options);
+            let sparse = symbolic.get_or_init(|| sparse_step::analyse(&j));
+            let model = LinearModel::new(&j, &f, sparse.as_ref(), options);
             // The residuals of the trial step that was accepted, if one was.
             let mut accepted: Option<Vec<f64>> = None;
             for _ in 0..TRUST_ATTEMPTS {
@@ -1062,11 +1087,13 @@ where
         let scales = weighted.then(|| weigh_jacobian(&mut j, &weights));
         // Where most rows can be taken out, the shortest step is the cheaper
         // one, and there is one whether or not the system is singular.
-        let own = own_columns(&j).filter(|_| !options.polish_singular);
+        let sparse = symbolic.get_or_init(|| sparse_step::analyse(&j));
+        let sparse = sparse.as_ref().and_then(|sparse| Steps::new(sparse, &j));
+        let own = own_columns(&j).filter(|_| !options.polish_singular && sparse.is_none());
         // A singular system (rank-deficient or under-constrained) has no
         // such step otherwise and is not polished, unless the family asks for
         // the regularised one there (toward its minimum-norm correction).
-        let factors = if own.is_some() {
+        let factors = if own.is_some() || sparse.is_some() {
             None
         } else {
             let (normal, _) = j.normal_equations(&f_final);
@@ -1077,9 +1104,10 @@ where
             });
             LuFactors::factor(normal).or_else(|| regularised.and_then(LuFactors::factor))
         };
-        let correction = |f: &[f64]| match (&own, &factors) {
-            (Some(own), _) => step_without(&j, f, own),
-            (_, Some(factors)) => Some(factors.solve(&mut j.descent(f))),
+        let correction = |f: &[f64]| match (&sparse, &own, &factors) {
+            (Some(sparse), ..) => sparse.step(f),
+            (_, Some(own), _) => step_without(&j, f, own),
+            (.., Some(factors)) => Some(factors.solve(&mut j.descent(f))),
             _ => None,
         };
         let mut steps = 0;
@@ -1602,7 +1630,12 @@ struct LinearModel<'a> {
 }
 
 impl<'a> LinearModel<'a> {
-    fn new(j: &'a SparseJacobian, f: &'a [f64], options: &CoreOptions) -> Self {
+    fn new(
+        j: &'a SparseJacobian,
+        f: &'a [f64],
+        symbolic: Option<&Symbolic>,
+        options: &CoreOptions,
+    ) -> Self {
         let mut g = vec![0.0_f64; j.n_cols];
         for (row, fi) in j.rows().zip(f) {
             for (col, v) in row {
@@ -1622,7 +1655,9 @@ impl<'a> LinearModel<'a> {
             g.iter().map(|gk| -alpha * gk).collect()
         });
 
-        let solved = gauss_newton_step(j, f, options.lambda);
+        let solved = symbolic
+            .and_then(|symbolic| Steps::new(symbolic, j)?.step(f))
+            .or_else(|| gauss_newton_step(j, f, options.lambda));
         let non_finite = solved
             .as_ref()
             .is_some_and(|h| h.iter().any(|d| !d.is_finite()));

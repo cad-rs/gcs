@@ -828,6 +828,34 @@ freedoms) and a pattern of 200 holes round a centre.
 | pattern: one of the copies dragged, a frame | 66 ms | 0.44 ms |
 | pattern: `diagnose()` | 326 ms | 3.2 ms |
 
+## With sparse steps for large systems (2026-12-04)
+
+From 128 free columns in a component on the Gauss–Newton step is taken with a
+sparse factorisation (`src/sparse_step.rs`). Criterion, median of three
+alternating rounds, against `704d2a8`; what is not listed is within the noise.
+
+| Benchmark | before | after |
+|---|---:|---:|
+| `assembly/solve_chain/40` | 4.14 ms | 1.66 ms |
+| `space/solve_truss/240` | 7.59 ms | 2.21 ms |
+| `space/solve_truss/780` | 365 ms | 8.80 ms |
+
+By hand, median of three, from poses 0.02 off: how long one solve takes, and one
+of what is solved already.
+
+| Bodies | 100 | 500 | 1000 |
+|---|---:|---:|---:|
+| chain of the old mates, before | 72 / 18 ms | 82 / 14 s | |
+| the same, after | 3.3 / 2.6 ms | 19 / 13 ms | 39 / 30 ms |
+| chain of hinges, each driven | 4.2 / 3.2 ms | 23 / 18 ms | 51 / 36 ms |
+| chain of hinges, free | 3.4 / 3.1 ms | 17 / 13 ms | 40 / 27 ms |
+| the same, braced over every eight | 4.4 / 2.9 ms | 22 / 18 ms | 47 / 36 ms |
+| tower of redundant parallelograms | 5.0 / 3.2 ms | 40 / 17 ms | 120 / 32 ms |
+
+The crossing with the dense factorisations is between 20 and 25 bodies. The
+diagnosis is still dense: of 200 bodies 0.9 s for the chain of mates, 3.1 s for
+that of driven hinges, 8.3 s for the tower.
+
 ## Not covered yet
 
 - No automatic regression gate: nothing fails when these numbers get worse.

@@ -72,6 +72,7 @@ pub mod sensitivity;
 pub mod sketch;
 pub mod solver;
 pub mod space3d;
+mod sparse_step;
 mod spline;
 pub mod status;
 mod structure;

@@ -223,8 +223,7 @@ impl Symbolic {
 
     /// The entries of the factor below the diagonal: the fill the order
     /// left.
-    #[cfg(test)]
-    fn below_diagonal(&self) -> usize {
+    pub(crate) fn below_diagonal(&self) -> usize {
         self.l_rows.len()
     }
 }

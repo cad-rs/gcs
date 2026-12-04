@@ -56,8 +56,7 @@ change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
   side of their neighbours, and predicting its start from a linearisation
   at the start (tried) brought back the wrong configurations of the serial
   truss. The over-determined part is solved as one, which is all of an
-  assembly or a braced truss; a finer decomposition of it, or a sparse
-  factorisation, is what would help there. The first solve after a change
+  assembly or a braced truss, by sparse steps where it is large. The first solve after a change
   of structure pays for laying out every block (rectangle fields +15%).
 - **Small geometry outside 2D solving.** A 2D component is solved at any
   size: every 2D equation is a length, and a component smaller than one
@@ -218,6 +217,9 @@ change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
   out with the spline leaving its joint the other way, as `BranchFlip`.
 - **3D geometric (`space3d`):** torus and B-spline surface incidence, more
   plane/angle families, distance-to-surface.
+- **The diagnosis of large systems** is dense: `diagnose_assembly` of 200 bodies
+  takes 0.9 to 8 s, where their solve takes 6 to 20 ms. What it takes is a sparse
+  factorisation that tells the rank.
 - **Rigid pose (`rigid3d`):** symmetric mates, cams, two cylinders that touch
   crosswise, cones and tori as faces, a range for the gap of a mate. A ball joint has
   no coordinates, so a cone that it stays in cannot be said. A limit is on where a
