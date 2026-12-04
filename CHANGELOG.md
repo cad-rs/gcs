@@ -418,6 +418,15 @@ through them from a host's side.
   Added).
 ### Added
 
+- **Other starts for loops that do not close (rigid pose).**
+  `PoseSolveOptions::restarts` says how many times a cluster that does not converge
+  is started again: first from where the mates that form no loop are met, and then
+  from places further and further away, the same on every run. Joints without a loop
+  come together from any pose; a loop that is far from closed can stall. Of 1620
+  random linkages of 5 to 20 bodies with one to six loops, from the origin or with the
+  parts anywhere, 1414 are solved as before, 1507 with one restart, 1587 with five and
+  1610 with twenty. None unless asked for: the solution can be another than the
+  nearest, and an assembly that has none takes as many times as long to say so.
 - **Mates between faces (rigid pose).** `ConstraintKind::Mate { body1, face1, body2,
   face2, relation, flipped }` (`Constraint::mate`) lays a `Face` (`Plane`,
   `Cylinder`, `Sphere`; a radius of nothing is a line or a point) to another as a
@@ -1286,7 +1295,7 @@ through them from a host's side.
 
 ### Performance
 
-- **The steps of a large system are taken with its sparse Jacobian.** From 128
+- **The steps of a large system are taken with its sparse Jacobian.** From 64
   unknowns in a component on, the Gauss–Newton step comes from conjugate gradients
   with a sparse Cholesky factor for their preconditioner, and no longer from a dense
   factorisation, whose cost is cubic. It is the same step, the shortest one, of
@@ -1294,7 +1303,8 @@ through them from a host's side.
   from the same factor. A chain of 500 bodies: 82 s → 19 ms; already solved, 14 s →
   13 ms. 500 bodies of redundant loops take 40 ms, 1000 of either 39 to 120 ms.
   The 3D truss of 780 parameters 365 → 8.8 ms, an assembly of 40 bodies 4.1 → 1.7
-  ms; what is smaller is as it was. Of 304 000 solves and queries of the test suite
+  ms, a linkage of 20 bodies with four loops 71 → 8 ms; what is smaller is as it was.
+  Of 304 000 solves and queries of the test suite
   73 solves came out different, all but two by 1e-10 or less and those by 2e-7
   along what nothing holds, none with another status.
 - **The diagnosis is sparse.** What depends on what and what is free to move comes

@@ -15,7 +15,7 @@ change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
 ## 1. Numerical core
 
 - **Sparse linear algebra, beyond what there is.** The diagnosis is a sparse
-  elimination (`src/elimination.rs`), and from 128 columns in a component on
+  elimination (`src/elimination.rs`), and from 64 columns in a component on
   steps come from conjugate gradients with a sparse Cholesky factor
   (`src/sparse_step.rs`), which leave what fills in to the dense
   factorisations, whose cost is cubic. Left: the order is minimum degree on
@@ -118,7 +118,10 @@ change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
   `ArcArcTangent`) that also share a point. `TangentAt` at the shared point
   is the regular form of those; the older constraints are not turned into
   it on their own, as `Tangent` is.
-- **Hard starts.** The step control is a dogleg trust region, but the
+- **Hard starts.** (Assemblies have `PoseSolveOptions::restarts` for loops that
+  stall; sketches have nothing of the kind, a limit that is past after one is not
+  tried from elsewhere, and one in eight random linkages of 20 bodies with six
+  ball loops is not solved by five.) The step control is a dogleg trust region, but the
   radius is measured in the raw parameter vector, where a length and an
   angle weigh the same, and there is no homotopy/continuation path for
   starts far from any solution. A long serial chain from a large

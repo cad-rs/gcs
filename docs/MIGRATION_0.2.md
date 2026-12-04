@@ -10,7 +10,7 @@
 |---|---|---|
 | 读 `constraint.constraint_type`、`component1`、`point1`、`fixed_orientation` 等字段处报“no field” | 刚体 `rigid3d::Constraint` 改成了 `{ id, kind }`，`kind` 是带数据的 `ConstraintKind` 枚举 | 只需要类型和零部件时用 `constraint.constraint_type()`、`component1()`、`component2()`；需要数据时 `match constraint.kind { ConstraintKind::Distance { distance, .. } => … }`。**构造函数签名没有变**，`Constraint::coincident(…)` 等调用不用动 |
 | `ConstraintSystem { constraints, num_components }` 结构体字面量报缺字段 / 私有字段 | `ConstraintSystem` 多了记录编辑状态的私有字段 | 改用 `ConstraintSystem::with_components(n)` 再 `add_constraint` |
-| `rigid3d::SolveOptions { max_iterations, tolerance, damping, lm_lambda }` 报缺字段 | 多了 `on_failure` 字段；类型改名 `PoseSolveOptions`（旧名是弃用别名） | 写成 `PoseSolveOptions { tolerance: 1e-9, ..Default::default() }` |
+| `rigid3d::SolveOptions { max_iterations, tolerance, damping, lm_lambda }` 报缺字段 | 多了 `on_failure`、`restarts` 字段；类型改名 `PoseSolveOptions`（旧名是弃用别名） | 写成 `PoseSolveOptions { tolerance: 1e-9, ..Default::default() }` |
 | 手写 `PoseSolveResult { … }`、`SolveResult { … }`、`DofReport { … }`、`SpaceDofReport { … }` 字面量报缺字段 | 分别多了 `status`；`status`；`rank` 和 `structural_dof` | 补上字段。只读不建的代码不受影响 |
 | 闭包或 `()` 块以 `sk.add_constraint(…)` 结尾时报类型不匹配 | 三个容器的 `add_constraint` 现在返回约束下标 `usize` | 在调用后加分号 |
 | 用了 `numerics::newton_solve_with_jacobian` | 它的一个参数类型本来就是库内私有的，现在函数也改成私有 | 用 `newton_solve` / `newton_solve_with` |
@@ -478,11 +478,23 @@ system.set_constraint_value(c, 0.2);                          // 改间隙
 - 平面没有同轴，球没有角度：`validate()` 报 `NoSuchMate`。
 - 以前用 `Parallel`、`Perpendicular`、`PointOnPlane` 拼的写法仍然能用，但不分正反，建议换掉。
 
+### 3.29 首次装配：闭环换起点重试
+
+```rust
+let first = ConstraintSolver::with_options(PoseSolveOptions { restarts: 5, ..Default::default() });
+let r = first.solve(&system);                                 // 零件都还在原点
+```
+
+没有闭环的关节从任何位姿都能装上。有闭环、又离闭合很远时可能卡住；`restarts` 是卡住后换几个起点：先只满足不成环的那些配合，从那里再合环；还不行就挪到越来越远的地方重来。每次运行的起点相同，结果可重复。默认 0，和以前一样。
+
+- 用在首次装配、导入、零件乱放的场合。改尺寸、驱动关节时不要开：失败一次就可能跳到离当前很远的另一种装法上。
+- 真正矛盾的装配要多花大约 `2 × restarts` 次求解才报失败。
+- 随机机构（5–20 个零件、1–6 个闭环）：不重试解出 87%，1 次 93%，5 次 98%，20 次 99%。
+
 ## 4. 这一版没有动的
 
-以下已知问题仍在，迁移时不要指望它们已经解决（都在 [CATCHUP_PLAN.md](CATCHUP_PLAN.md) 里排了阶段）：
+以下已知问题仍在，迁移时不要指望它们已经解决（都在 [CATCHUP_PLAN.md](CATCHUP_PLAN.md) 或 [ROADMAP.md](../ROADMAP.md) 里）：
 
-- 2D 线–圆相切有符号、2D 角度分不清 `θ` 与 `θ+π`、刚体 `Angle` 在 0° / 180° 没有梯度（起始时两方向平行的角度约束解不动）。
-- 线性代数仍是稠密的，单个分量约 800 个自由参数时一次求解约 0.36 秒。
-- 没有拖拽求解，没有解分支选择。
-- 刚体求解热启动与冷启动耗时相同。
+- 刚体 `Angle` 在 0° / 180° 没有梯度（起始时两方向平行的角度约束解不动）；新写的用 `Mate` 的 `Relation::Angle`，没有这个问题。
+- 装配还不能拖拽零件，也没有逐步驱动的运动仿真。
+- 3D 草图和装配对很小的几何（远小于一个单位）用绝对容差；2D 没有这个问题。

@@ -290,6 +290,62 @@ impl<'a> RigidEquations<'a> {
         group.iter().any(geared)
     }
 
+    /// The bodies the constraints `group` are on that are not held, ascending.
+    pub(crate) fn free_bodies(&self, group: &[usize]) -> Vec<usize> {
+        let of = (group.iter()).flat_map(|&index| self.system.bodies_of(index));
+        let mut bodies: Vec<usize> = of.filter(|&b| !self.held[b]).collect();
+        bodies.sort_unstable();
+        bodies.dedup();
+        bodies
+    }
+
+    /// The constraints of `group` that join its bodies, and the ground, to each
+    /// other without a loop: all there are between the two of each pair that is
+    /// joined, those with the most equations first, and what is on one body
+    /// alone. What is on the bodies of several joints (a gear) is left out.
+    pub(crate) fn tree(&self, group: &[usize]) -> Vec<usize> {
+        // The ground is one, however many bodies are held.
+        let ground = self.held.len();
+        let mut pairs: Vec<([usize; 2], usize, Vec<usize>)> = Vec::new();
+        let mut tree = Vec::new();
+        for &index in group {
+            let of = self.system.bodies_of(index);
+            let mut of: Vec<usize> = of.map(|b| if self.held[b] { ground } else { b }).collect();
+            of.sort_unstable();
+            of.dedup();
+            let equations = self.equation_count(index);
+            match of[..] {
+                [_] => tree.push(index),
+                [a, b] => match pairs.iter_mut().find(|(pair, ..)| *pair == [a, b]) {
+                    Some((_, all, between)) => {
+                        *all += equations;
+                        between.push(index);
+                    }
+                    None => pairs.push(([a, b], equations, vec![index])),
+                },
+                _ => {}
+            }
+        }
+        pairs.sort_by_key(|&(_, equations, _)| std::cmp::Reverse(equations));
+        // The body that stands for all that one is joined to so far.
+        let mut joined: Vec<usize> = (0..=ground).collect();
+        let first = |joined: &[usize], mut b: usize| {
+            while joined[b] != b {
+                b = joined[b];
+            }
+            b
+        };
+        for ([a, b], _, between) in pairs {
+            let (a, b) = (first(&joined, a), first(&joined, b));
+            if a != b {
+                joined[a] = b;
+                tree.extend(between);
+            }
+        }
+        tree.sort_unstable();
+        tree
+    }
+
     /// Whether constraint `index` is enforced, and not left out here.
     fn is_in(&self, index: usize) -> bool {
         self.system.is_active(index)
@@ -739,5 +795,54 @@ mod tests {
         // Back at once, by more than a half turn.
         close(start(), 0.01);
         close(off(0.4, 2.0 * pitch), 0.1);
+    }
+}
+
+#[cfg(test)]
+mod tree_tests {
+    use super::*;
+    use crate::rigid3d::{Constraint, Frame, Joint};
+
+    /// The bodies 0 and 5 are held, and one ground. Of every loop the pair with
+    /// the fewest equations is left out; all there are between two bodies go
+    /// together; and a gear joins nobody.
+    #[test]
+    fn a_tree_has_all_that_forms_no_loop() {
+        let (o, x) = (DVec3::ZERO, DVec3::X);
+        let at = Frame::new(o, DQuat::IDENTITY);
+        let mut s = ConstraintSystem::with_components(6);
+        let mut add = |c: Constraint| s.add_constraint(c);
+        let ground = add(Constraint::fixed_with_orientation(0, 0, o, DQuat::IDENTITY));
+        add(Constraint::fixed_with_orientation(0, 5, x, DQuat::IDENTITY));
+        let hinge = |a, b| Constraint::joint(0, a, at, b, at, Joint::Revolute);
+        let one = add(hinge(0, 1));
+        let far = add(Constraint::distance(0, 2, o, 5, o, 1.0));
+        let two = add(hinge(1, 2));
+        // Three and two are one more than the hinge of three to four.
+        let point = add(Constraint::coincident(0, 2, o, 3, o));
+        let way = add(Constraint::parallel(0, 3, x, 2, x));
+        let ball = add(Constraint::coincident(0, 3, o, 4, o));
+        let last = add(hinge(4, 0));
+        let turn = add(Constraint::drive(0, two, Coordinate::Angle, 0.1));
+        let gear = add(Constraint::gear(0, one, two, [10, 20]));
+        let alone = add(Constraint::fixed(0, 3, x));
+        let eqs = RigidEquations::grounded(&s);
+        let group: Vec<usize> = (ground + 1..s.constraints.len()).collect();
+        let tree = eqs.tree(&group);
+        for (c, in_it) in [
+            (one, true),
+            (two, true),
+            (turn, true),
+            (point, true),
+            (way, true),
+            (last, true),
+            (alone, true),
+            (far, false),
+            (ball, false),
+            (gear, false),
+        ] {
+            assert_eq!(tree.contains(&c), in_it, "{c}");
+        }
+        assert_eq!(eqs.free_bodies(&group), [1, 2, 3, 4]);
     }
 }

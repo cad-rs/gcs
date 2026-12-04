@@ -21,7 +21,10 @@ use glam::{DQuat, DVec3, EulerRot};
 
 use super::constraint::{ConstraintKind, ConstraintSystem};
 use super::equations::{pack, unpack, RigidEquations, STORED_PER_BODY};
-use crate::numerics::{CoreOptions, FailurePolicy, ResidualNorm, SolveResult, SolveStatus};
+use crate::conflict::NUDGE_SEED;
+use crate::numerics::{
+    extent, uniform, CoreOptions, FailurePolicy, ResidualNorm, SolveResult, SolveStatus,
+};
 use crate::space3d::entity::least_aligned_axis;
 use crate::system;
 
@@ -71,6 +74,18 @@ pub struct PoseSolveOptions {
     /// started from (the default, as in the other families) or the last
     /// iterate.
     pub on_failure: FailurePolicy,
+    /// How many times a cluster that does not converge is started again from
+    /// elsewhere: none, unless asked for.
+    ///
+    /// Joints that form no loop come together from any pose. A loop that is far
+    /// from closed can stall on the way, in a place where every small step opens
+    /// it further, and then it takes another start: first the mates that form no
+    /// loop are met where the cluster started, and the rest from there; then from
+    /// places further and further away, the same on every run. So an assembly
+    /// whose parts lie anywhere is put together for the first time, and it can
+    /// come out as another of its solutions than the nearest. One that has no
+    /// solution takes that many times as long to say so.
+    pub restarts: usize,
 }
 
 impl Default for PoseSolveOptions {
@@ -81,6 +96,7 @@ impl Default for PoseSolveOptions {
             damping: 1.0,
             lm_lambda: 1e-10,
             on_failure: FailurePolicy::default(),
+            restarts: 0,
         }
     }
 }
@@ -132,6 +148,33 @@ fn add_to(j: &mut [Vec<f64>], row: usize, body: usize, translation: DVec3, rotat
     for (column, v) in columns.iter_mut().zip(entries) {
         *column += v;
     }
+}
+
+/// The poses of `bodies` in `params` as they are in `from`.
+fn copy_poses(params: &mut [f64], from: &[f64], bodies: &[usize]) {
+    for body in bodies {
+        let stored = body * STORED_PER_BODY..(body + 1) * STORED_PER_BODY;
+        params[stored.clone()].copy_from_slice(&from[stored]);
+    }
+}
+
+/// Moves `bodies` in `params` by up to `slide` along each axis, and turns them by
+/// up to `turn` about each; `next` gives numbers between zero and one.
+fn scatter(
+    params: &mut [f64],
+    bodies: &[usize],
+    slide: f64,
+    turn: f64,
+    next: &mut impl FnMut() -> f64,
+) {
+    let mut vector = |by: f64| by * DVec3::from_array(std::array::from_fn(|_| 2.0 * next() - 1.0));
+    let (mut positions, mut rotations) = unpack(params);
+    for &body in bodies {
+        positions[body] += vector(slide);
+        let turned = rotations[body] * DQuat::from_scaled_axis(vector(turn));
+        rotations[body] = turned.normalize();
+    }
+    copy_poses(params, &pack(&positions, &rotations), bodies);
 }
 
 /// Adds to the result of a solve that of one cluster more.
@@ -232,7 +275,8 @@ impl ConstraintSolver {
     /// tried again without the gear and then with it from there, where the
     /// teeth can be next to other gaps than at the start. Grounded bodies stay
     /// at their fixed pose either way. [`PoseSolveOptions::on_failure`] can ask for
-    /// the last iterate instead.
+    /// the last iterate instead, and [`PoseSolveOptions::restarts`] for other
+    /// starts.
     pub fn solve_components_from(
         &self,
         system: &ConstraintSystem,
@@ -261,22 +305,61 @@ impl ConstraintSolver {
         let solve = |eqs: &RigidEquations, params: &mut [f64], clusters: &[Vec<usize>]| {
             system::solve_components(eqs, params, &fixed, clusters, None, &options, |_, _| {})
         };
-        let (geared, plain): (Vec<_>, Vec<_>) =
-            clusters.into_iter().partition(|group| eqs.is_geared(group));
+        let on_its_own = |group: &Vec<usize>| self.options.restarts > 0 || eqs.is_geared(group);
+        let (alone, plain): (Vec<_>, Vec<_>) = clusters.into_iter().partition(on_its_own);
         let mut result = solve(&eqs, &mut params, &plain);
-        for cluster in geared {
-            // With the teeth in the gaps they are nearest to; if that cannot
-            // be, in those they are next to when all the rest is in place.
-            let cluster = [cluster];
-            let mut again = params.clone();
-            let mut one = solve(&eqs, &mut params, &cluster);
-            if !one.converged {
-                let ungeared = RigidEquations::grounded(system).without_gears();
-                let placed = solve(&ungeared, &mut again, &cluster);
-                let mut other = solve(&RigidEquations::grounded(system), &mut again, &cluster);
+        // One of those alone, with the teeth in the gaps they are nearest to; if
+        // that cannot be, in those they are next to when all the rest is in place.
+        let anew = || RigidEquations::grounded(system);
+        let solve_one = |eqs: &RigidEquations, params: &mut Vec<f64>, cluster: &Vec<usize>| {
+            let geared = eqs.is_geared(cluster);
+            let cluster = std::slice::from_ref(cluster);
+            let again = geared.then(|| params.clone());
+            let mut one = solve(eqs, params, cluster);
+            if let Some(mut again) = again.filter(|_| !one.converged) {
+                let placed = solve(&anew().without_gears(), &mut again, cluster);
+                let mut other = solve(&anew(), &mut again, cluster);
                 if placed.converged && other.converged {
                     other.iterations += placed.iterations;
-                    (params, one) = (again, other);
+                    (*params, one) = (again, other);
+                }
+            }
+            one
+        };
+        for cluster in alone {
+            let mut one = solve_one(&eqs, &mut params, &cluster);
+            if !one.converged && self.options.restarts > 0 {
+                let tree = [eqs.tree(&cluster)];
+                let bodies = eqs.free_bodies(&cluster);
+                let mut from = params.clone();
+                copy_poses(&mut from, &start, &bodies);
+                let mut next = uniform(NUDGE_SEED);
+                // How large it is with what forms no loop met.
+                let mut size = 0.0_f64;
+                for tried in 0..self.options.restarts {
+                    // Where it was, and then further from there each time, up to
+                    // anywhere.
+                    let mut there = from.clone();
+                    let turn = tried.min(3) as f64;
+                    if turn > 0.0 {
+                        scatter(&mut there, &bodies, 0.3 * turn * size, turn, &mut next);
+                    }
+                    let met = solve(&anew(), &mut there, &tree);
+                    one.iterations += met.iterations;
+                    if !met.converged {
+                        continue;
+                    }
+                    let at = bodies.iter().map(|&b| STORED_PER_BODY * b);
+                    let at: Vec<f64> = at.flat_map(|b| there[b..b + 3].to_vec()).collect();
+                    size = size.max(extent(&at));
+                    let other = solve_one(&anew(), &mut there, &cluster);
+                    one.iterations += other.iterations;
+                    if other.converged {
+                        (one.converged, one.status) = (true, other.status);
+                        one.residual = other.residual;
+                        params = there;
+                        break;
+                    }
                 }
             }
             add(&mut result, &one);
@@ -301,10 +384,7 @@ impl ConstraintSolver {
                 let mut one = solve(&limited(), &mut params, &cluster);
                 if !one.converged {
                     result.iterations += one.iterations;
-                    for body in bodies {
-                        let stored = body * STORED_PER_BODY..(body + 1) * STORED_PER_BODY;
-                        params[stored.clone()].copy_from_slice(&start[stored]);
-                    }
+                    copy_poses(&mut params, &start, &bodies);
                     one = solve(&limited(), &mut params, &cluster);
                 }
                 add(&mut result, &one);

@@ -36,7 +36,7 @@ Each family reduces to `F(x) = 0` over a parameter vector:
    those are singular or ill-conditioned (an under-constrained system,
    near-singular geometry), from a rank-truncated QR of `J`: the
    minimum-norm step (the rigid-pose family adds a small Tikhonov term,
-   `PoseSolveOptions::lm_lambda`); in a component of 128 unknowns or more it
+   `PoseSolveOptions::lm_lambda`); in a component of 64 unknowns or more it
    is that step by conjugate gradients and a sparse Cholesky factor;
 5. the step is taken inside a trust radius (Powell's dogleg): whole while
    it fits, otherwise bent toward steepest descent; a step that does not
@@ -67,19 +67,18 @@ let result = sk.solve_with(&options);
 The rigid-pose family follows the same contract: `PoseSolveResult::status`
 says why a solve ended, the bodies of a cluster that did not converge are
 handed back where they started, and `PoseSolveOptions::on_failure` chooses
-otherwise.
+otherwise. Joints that form no loop come together from any pose; for loops that
+are far from closed `PoseSolveOptions::restarts` tries other starts.
 
-Known scaling limit: the linear algebra is dense. The normal equations are
-solved by Gaussian elimination, cubic in the number of unknowns of one
-connected component that are left after the elimination: on the reference
-machine a 3D truss of 240 parameters solves in about 7.8 ms and one of 780
-in about 0.37 s, while a 2D chain of 44 rectangles (792 parameters, 88 left
-after the elimination) solves in about 0.8 ms (see
-[benches/BASELINE.md](benches/BASELINE.md)). A 2D sketch of distances and
-angles keeps all its unknowns and scales like the truss. Independent
-components do not compound — 200 separate rectangles (3600 parameters)
-solve in about 3.5 ms. A sparse factorisation is the next planned core
-upgrade.
+How it scales: the steps and the diagnosis of a large component are sparse, so
+they cost about as much per constraint as those of a small one. On the reference
+machine a chain of 500 bodies solves in about 20 ms and is diagnosed in 10 to 30,
+a 3D truss of 780 parameters solves in about 9 ms, and a 2D chain of 44 rectangles
+(792 parameters, 88 left after the elimination) in about 0.7 (see
+[benches/BASELINE.md](benches/BASELINE.md)). What is closely knit in three
+dimensions fills in and costs more: the diagnosis of that truss takes 70 ms.
+Independent components do not compound — 200 separate rectangles (3600 parameters)
+solve in about 4 ms.
 
 ## Quick start
 
