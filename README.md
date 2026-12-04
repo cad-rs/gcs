@@ -211,6 +211,15 @@ wherever it is, upside down included. Where it stands is read from its
 coordinates (`joint_coordinate`), and those are driven: an angle by any number of
 turns, the short way round each time.
 
+```rust
+assembly.add_constraint(Constraint::gear(3, pinion, wheel, [20, 40]));   // two hinges, by their teeth
+assembly.add_constraint(Constraint::rack(4, pinion, slide, 62.8));       // so far along for a turn
+```
+
+Gears are given by their teeth, since a pose has angles within a turn and no
+count of them: the solve keeps the teeth that are in mesh where it starts, and
+follows the angles from there, however far they go and whichever side is driven.
+
 ### Patterns, mirrors and groups
 
 A copy is an entity of its own that stays the image of another. One per
@@ -472,10 +481,10 @@ tells which of each body's six coordinates can still move.
 - **3D geometric** (43): point / line / plane / sphere / cylinder /
   circle / arc / spline incidence, distance / length / angle / radius
   families, tangency, symmetry, midpoint.
-- **3D rigid pose** (11): Fixed (± orientation), Coincident, Distance,
+- **3D rigid pose** (13): Fixed (± orientation), Coincident, Distance,
   Angle, Parallel, Perpendicular, Concentric, PointOnPlane, Lock; Joint
-  (revolute, prismatic, cylindrical, ball, planar, universal, screw) and Drive,
-  the value of a joint's coordinate.
+  (revolute, prismatic, cylindrical, ball, planar, universal, screw), Drive, the
+  value of a joint's coordinate, and Gear and Rack between two joints.
 
 ## Using it from rcad
 

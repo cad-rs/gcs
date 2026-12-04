@@ -27,7 +27,7 @@ fn open<T>(slot: &Slot<T>) -> std::cell::RefMut<'_, T> {
 use glam::{DQuat, DVec3};
 
 use super::constraint::{ConstraintKind, ConstraintSystem};
-use super::joint::{Between, Coordinate};
+use super::joint::{Between, Coordinate, Couple, Engaged, FOLLOWED};
 use super::solver::{ConstraintSolver, ResidualJacobian};
 use crate::numerics::StepSpace;
 use crate::system::{Equations, SparseRow};
@@ -81,32 +81,57 @@ pub(crate) struct RigidEquations<'a> {
     /// no constraint, so with feature `rayon` they can be solved on
     /// different threads.
     last: Vec<Slot<Evaluation>>,
+    /// The rotations of the bodies that gears and racks are between, and how
+    /// far one step may take them ([`FOLLOWED`]).
+    followed: Vec<(usize, f64)>,
+    /// Whether gears and racks are left out.
+    ungeared: bool,
 }
 
-/// What a constraint says of its own bodies, those renumbered to `0` / `1`.
+/// How many bodies a constraint acts on at most: two joints' worth.
+const MOST_BODIES: usize = 4;
+
+/// What a constraint says of its own bodies, those renumbered from `0` on.
 enum Relation {
     Own(ConstraintKind),
     /// A drive, with the frames of its joint.
-    Drive(Between, Coordinate, f64),
+    Drive(Box<(Between, Coordinate, f64)>),
+    /// A gear or a rack, with those of both.
+    Couple(Box<Couple>),
+}
+
+/// Where the angles of a gear are, at the last evaluation and at the first, and
+/// the bodies at that: a solve that starts again starts there.
+struct Meshed {
+    last: Option<Engaged>,
+    first: Option<(Engaged, Vec<[f64; STORED_PER_BODY]>)>,
 }
 
 impl Relation {
-    fn evaluate(&self, positions: &[DVec3], rots: &[DQuat], out: &mut ResidualJacobian) {
-        match self {
-            Relation::Own(kind) => ConstraintSolver::evaluate(kind, positions, rots, out),
-            Relation::Drive(between, coordinate, value) => {
-                between.drive(*coordinate, *value, positions, rots, out);
-            }
+    /// That of a constraint which names joints, when it has those; `local`
+    /// renumbers its bodies.
+    fn of(system: &ConstraintSystem, index: usize, local: &dyn Fn(usize) -> usize) -> Option<Self> {
+        let kind = &system.constraints[index].kind;
+        kind.joints().next()?;
+        let mut of = system.coordinates_of(index)?;
+        for (joint, _) in &mut of {
+            joint.bodies = joint.bodies.map(local);
         }
+        Some(match (kind, of[..].first()) {
+            (ConstraintKind::Drive { value, .. }, Some(&(joint, coordinate))) => {
+                Relation::Drive(Box::new((joint, coordinate, *value)))
+            }
+            _ => Relation::Couple(Box::new(kind.couple(&of)?)),
+        })
     }
 }
 
-/// One constraint over its own one or two bodies.
+/// One constraint over its own bodies.
 struct Alone {
     relation: Relation,
     /// The constraint's bodies in the full system, ascending.
-    bodies: [usize; 2],
-    /// How many bodies there are (one or two).
+    bodies: [usize; MOST_BODIES],
+    /// How many bodies there are.
     count: usize,
 }
 
@@ -115,7 +140,9 @@ struct Evaluation {
     /// Whether anything has been evaluated yet.
     filled: bool,
     /// The stored parameters of the constraint's bodies it was evaluated at.
-    inputs: [f64; 2 * STORED_PER_BODY],
+    inputs: [[f64; STORED_PER_BODY]; MOST_BODIES],
+    /// Of a gear or a rack.
+    meshed: Meshed,
     /// Residuals, and the Jacobian over the columns of the constraint's
     /// bodies.
     rj: ResidualJacobian,
@@ -125,34 +152,25 @@ impl<'a> RigidEquations<'a> {
     /// Every body is an unknown and every constraint an equation — the
     /// view the diagnosis takes.
     pub(crate) fn new(system: &'a ConstraintSystem) -> Self {
-        let alone = system
+        let alone: Vec<Alone> = system
             .constraints
             .iter()
             .enumerate()
             .map(|(index, constraint)| {
-                let mut acts_on = system.bodies_of(index);
-                // (A drive of what is no joint acts on nothing.)
-                let first = acts_on.next().unwrap_or(0);
-                let (bodies, count) = match acts_on.next() {
-                    Some(second) if second != first => ([first.min(second), first.max(second)], 2),
-                    _ => ([first, first], 1),
-                };
-                let local_index = |body: usize| usize::from(count == 2 && body == bodies[1]);
-                let local = |kind: ConstraintKind| kind.map_bodies(local_index);
-                let relation = match constraint.kind {
-                    ConstraintKind::Drive {
-                        joint,
-                        coordinate,
-                        value,
-                    } => {
-                        let named = system.constraints.get(joint);
-                        match named.and_then(|joint| local(joint.kind).between()) {
-                            Some(between) => Relation::Drive(between, coordinate, value),
-                            None => Relation::Own(constraint.kind),
-                        }
+                let (mut bodies, mut count) = ([0; MOST_BODIES], 0);
+                for body in system.bodies_of(index) {
+                    if !bodies[..count].contains(&body) {
+                        bodies[count] = body;
+                        count += 1;
+                        bodies[..count].sort_unstable();
                     }
-                    kind => Relation::Own(local(kind)),
-                };
+                }
+                // (A drive of what is no joint acts on nothing.)
+                let count = count.max(1);
+                let local = |body: usize| bodies[..count].iter().position(|b| *b == body);
+                let local = |body: usize| local(body).unwrap_or(0);
+                let relation = Relation::of(system, index, &local)
+                    .unwrap_or_else(|| Relation::Own(constraint.kind.map_bodies(local)));
                 Alone {
                     relation,
                     bodies,
@@ -164,17 +182,32 @@ impl<'a> RigidEquations<'a> {
             .map(|_| {
                 Slot::new(Evaluation {
                     filled: false,
-                    inputs: [0.0; 2 * STORED_PER_BODY],
+                    inputs: [[0.0; STORED_PER_BODY]; MOST_BODIES],
+                    meshed: Meshed {
+                        last: None,
+                        first: None,
+                    },
                     rj: ResidualJacobian::default(),
                 })
             })
             .collect();
+        let geared = |alone: &&Alone| matches!(alone.relation, Relation::Couple(_));
+        // (By the numbers of the quaternion that turn with them.)
+        let columns = |body: usize| (3..6).map(move |d| (body * STORED_PER_BODY + d, FOLLOWED));
+        let mut followed: Vec<(usize, f64)> = (alone.iter().filter(geared))
+            .flat_map(|alone| alone.bodies[..alone.count].iter().copied())
+            .flat_map(columns)
+            .collect();
+        followed.sort_unstable_by_key(|&(column, _)| column);
+        followed.dedup_by_key(|&mut (column, _)| column);
         Self {
             system,
             held: vec![false; system.num_components],
             definition: vec![false; system.constraints.len()],
             alone,
             last,
+            followed,
+            ungeared: false,
         }
     }
 
@@ -205,6 +238,23 @@ impl<'a> RigidEquations<'a> {
             }
         }
         equations
+    }
+
+    /// The same without gears and racks.
+    pub(crate) fn without_gears(mut self) -> Self {
+        self.ungeared = true;
+        self
+    }
+
+    /// Whether there is a gear or a rack among the constraints `group`.
+    pub(crate) fn is_geared(&self, group: &[usize]) -> bool {
+        let geared = |&index: &usize| matches!(self.alone[index].relation, Relation::Couple(_));
+        group.iter().any(geared)
+    }
+
+    /// Whether constraint `index` is enforced, and not left out here.
+    fn is_in(&self, index: usize) -> bool {
+        self.system.is_active(index) && !(self.ungeared && self.is_geared(&[index]))
     }
 
     /// Place the grounded bodies that the constraints `group` define at
@@ -253,27 +303,45 @@ impl<'a> RigidEquations<'a> {
         read: impl FnOnce(&ResidualJacobian, &Alone) -> R,
     ) -> R {
         let alone = &self.alone[index];
-        let mut inputs = [0.0_f64; 2 * STORED_PER_BODY];
-        for (k, &body) in alone.bodies[..alone.count].iter().enumerate() {
-            inputs[k * STORED_PER_BODY..(k + 1) * STORED_PER_BODY]
-                .copy_from_slice(&params[body * STORED_PER_BODY..(body + 1) * STORED_PER_BODY]);
-        }
+        let count = alone.count;
+        let stored = |body: usize| &params[body * STORED_PER_BODY..(body + 1) * STORED_PER_BODY];
 
         let mut seen = open(&self.last[index]);
         let seen = &mut *seen;
         // Bitwise comparison: the same poses give the same numbers.
-        if !seen.filled || seen.inputs.map(f64::to_bits) != inputs.map(f64::to_bits) {
-            let positions = [
-                position(params, alone.bodies[0]),
-                position(params, alone.bodies[1]),
-            ];
-            let rots = [
-                rotation(params, alone.bodies[0]),
-                rotation(params, alone.bodies[1]),
-            ];
-            let (positions, rots) = (&positions[..alone.count], &rots[..alone.count]);
-            alone.relation.evaluate(positions, rots, &mut seen.rj);
-            seen.inputs = inputs;
+        let mut same = seen.filled;
+        for (was, &body) in seen.inputs.iter_mut().zip(&alone.bodies[..count]) {
+            let is = stored(body);
+            same &= was.iter().zip(is).all(|(a, b)| a.to_bits() == b.to_bits());
+            was.copy_from_slice(is);
+        }
+        if !same {
+            let mut positions = [DVec3::ZERO; MOST_BODIES];
+            let mut rots = [DQuat::IDENTITY; MOST_BODIES];
+            for (k, &body) in alone.bodies[..count].iter().enumerate() {
+                (positions[k], rots[k]) = (position(params, body), rotation(params, body));
+            }
+            let (positions, rots) = (&positions[..count], &rots[..count]);
+            match &alone.relation {
+                Relation::Own(kind) => {
+                    ConstraintSolver::evaluate(kind, positions, rots, &mut seen.rj);
+                }
+                Relation::Drive(drive) => {
+                    let (between, coordinate, value) = **drive;
+                    between.drive(coordinate, value, positions, rots, &mut seen.rj);
+                }
+                Relation::Couple(couple) => {
+                    let inputs = &seen.inputs[..count];
+                    let Meshed { last, first } = &mut seen.meshed;
+                    if let Some((engaged, _)) = first.as_ref().filter(|(_, at)| at == inputs) {
+                        *last = Some(*engaged);
+                    }
+                    couple.hold(last, positions, rots, &mut seen.rj);
+                    if let (None, Some(engaged)) = (&first, *last) {
+                        *first = Some((engaged, inputs.to_vec()));
+                    }
+                }
+            }
             seen.filled = true;
         }
         read(&seen.rj, alone)
@@ -287,7 +355,7 @@ impl Equations for RigidEquations<'_> {
 
     /// A suppressed or removed constraint has no equation.
     fn equation_count(&self, index: usize) -> usize {
-        if self.system.is_active(index) {
+        if self.is_in(index) {
             self.system.constraints[index].equation_count()
         } else {
             0
@@ -295,7 +363,7 @@ impl Equations for RigidEquations<'_> {
     }
 
     fn residuals(&self, index: usize, params: &[f64], out: &mut [f64]) {
-        if self.definition[index] || !self.system.is_active(index) {
+        if self.definition[index] || !self.is_in(index) {
             out.fill(0.0);
             return;
         }
@@ -303,7 +371,7 @@ impl Equations for RigidEquations<'_> {
     }
 
     fn branch_witnesses(&self, index: usize, params: &[f64], out: &mut Vec<f64>) {
-        if self.definition[index] || !self.system.is_active(index) {
+        if self.definition[index] || !self.is_in(index) {
             return;
         }
         // A mate that holds "either way round" has two branches a body can
@@ -337,7 +405,7 @@ impl Equations for RigidEquations<'_> {
     }
 
     fn jacobian(&self, index: usize, params: &[f64], out: &mut [SparseRow]) {
-        if self.definition[index] || !self.system.is_active(index) {
+        if self.definition[index] || !self.is_in(index) {
             return;
         }
         self.with_evaluation(index, params, |rj, alone| {
@@ -360,6 +428,10 @@ impl Equations for RigidEquations<'_> {
 
     fn step_space(&self, free: &[usize]) -> Box<dyn StepSpace + '_> {
         Box::new(PoseSpace::new(free))
+    }
+
+    fn step_limits(&self) -> &[(usize, f64)] {
+        &self.followed
     }
 
     /// Orientation columns step by a rotation of the stored quaternion. (The
@@ -429,6 +501,11 @@ impl StepSpace for PoseSpace {
 
     fn storage(&self) -> &[usize] {
         &self.storage
+    }
+
+    fn coordinate(&self, at: usize) -> Option<usize> {
+        let slots = &self.slots[at / STORED_PER_BODY];
+        slots.get(at % STORED_PER_BODY).copied().flatten()
     }
 
     fn apply(&self, params: &mut [f64], saved: &[f64], step: &[f64]) {
@@ -574,5 +651,40 @@ mod tests {
         let groups: Vec<&[usize]> = clusters.iter().map(Vec::as_slice).collect();
         assert!(groups.len() >= 8, "{} clusters", groups.len());
         assert_paths_agree(&eqs, &params, &system.held_columns(), &groups);
+    }
+
+    /// A gear stays in the mesh it was in first, however far it is off it and
+    /// however far round, and is back in it where it was then.
+    #[test]
+    fn a_gear_keeps_its_mesh_and_counts_its_turns() {
+        use crate::rigid3d::{Constraint, Frame, Joint};
+        let mut system = ConstraintSystem::with_components(3);
+        let frame = Frame::new(DVec3::ZERO, DQuat::IDENTITY);
+        for body in [1, 2] {
+            system.add_constraint(Constraint::joint(0, 0, frame, body, frame, Joint::Revolute));
+        }
+        let gear = system.add_constraint(Constraint::gear(0, 0, 1, [10, 40]));
+        let eqs = RigidEquations::new(&system);
+        let off = |first: f64, second: f64| {
+            let turned = [0.0, first, second].map(DQuat::from_rotation_z);
+            let mut out = [0.0];
+            eqs.residuals(gear, &pack(&[DVec3::ZERO; 3], &turned), &mut out);
+            out[0]
+        };
+        let close = |is: f64, want: f64| assert!((is - want).abs() < 1e-12, "{is} not {want}");
+        let pitch = std::f64::consts::TAU / 40.0;
+        // Two teeth on from where both are at nothing, and a little.
+        let start = || off(0.0, 2.0 * pitch + 0.01);
+        close(start(), 0.01);
+        close(off(0.0, 2.7 * pitch), 0.7 * pitch);
+        close(off(0.0, 4.0 * pitch), 2.0 * pitch);
+        // Three times round, two radians at a time.
+        for k in 0..=10 {
+            let turned = 2.0 * f64::from(k);
+            close(off(turned, 2.0 * pitch - 0.25 * turned), 0.0);
+        }
+        // Back at once, by more than a half turn.
+        close(start(), 0.01);
+        close(off(0.4, 2.0 * pitch), 0.1);
     }
 }

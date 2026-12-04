@@ -548,7 +548,8 @@ pub(crate) trait StepSpace {
     fn storage(&self) -> &[usize];
 
     /// The coordinate that the stored parameter `storage()[at]` moves with,
-    /// one for one; `None` on a manifold, where no single one does.
+    /// one for one, or, of an orientation, the turn that it is the component
+    /// of; `None` where there is none.
     fn coordinate(&self, _at: usize) -> Option<usize> {
         None
     }

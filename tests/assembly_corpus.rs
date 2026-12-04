@@ -678,6 +678,73 @@ fn push_joint_families(cases: &mut Vec<Case>) {
             });
         }
     }
+    // Two gears and a pinion on a rack, the first turned. (Few teeth, so that
+    // a drift leaves them in the same gaps.)
+    let geared = move |i: usize, off: Option<f64>| {
+        let mut s = new_ground();
+        let [pinion, wheel] = [0, 1].map(|k| {
+            let body = s.add_component();
+            // (Driven both, they start in the mesh that they are to be in: it
+            // is looked at there.)
+            let plain = Frame::new(DVec3::X * 3.0 * k as f64, DQuat::IDENTITY);
+            let [on_ground, on_body] = match off {
+                Some(_) => [plain, Frame::new(DVec3::Z, DQuat::IDENTITY)],
+                None => frames(i + k),
+            };
+            let hinge = Constraint::joint(1 + k, 0, on_ground, body, on_body, Joint::Revolute);
+            s.add_constraint(hinge)
+        });
+        s.add_constraint(Constraint::new(
+            3,
+            ConstraintKind::Gear {
+                joint1: pinion,
+                joint2: wheel,
+                teeth: [9, 14],
+                internal: i % 2 == 1,
+                phase: 0.1,
+            },
+        ));
+        s.add_constraint(Constraint::drive(4, pinion, Angle, 0.3));
+        if let Some(off) = off {
+            let way = if i % 2 == 1 { 1.0 } else { -1.0 };
+            let turned = way * 0.3 * 9.0 / 14.0 + 0.1;
+            s.add_constraint(Constraint::drive(5, wheel, Angle, turned + off));
+        }
+        (s, pinion)
+    };
+    for i in 0..3usize {
+        cases.push(Case {
+            id: format!("joint-gear-{i}"),
+            family: "joint",
+            expect: Expect::Solve,
+            build: Box::new(move || geared(i, None).0),
+        });
+        cases.push(Case {
+            id: format!("joint-rack-{i}"),
+            family: "joint",
+            expect: Expect::Solve,
+            build: Box::new(move || {
+                let (mut s, pinion) = geared(i, None);
+                let body = s.add_component();
+                let [on_ground, on_body] = frames(i + 2);
+                let slide = Constraint::joint(5, 0, on_ground, body, on_body, Joint::Prismatic);
+                let slide = s.add_constraint(slide);
+                s.add_constraint(Constraint::rack(6, pinion, slide, 4.0 - 3.0 * i as f64));
+                s
+            }),
+        });
+    }
+    for (name, expect, off) in [
+        ("redundant", Expect::Redundant, 0.0),
+        ("conflict", Expect::Conflict, 0.1),
+    ] {
+        cases.push(Case {
+            id: format!("{name}-geared-drives"),
+            family: name,
+            expect,
+            build: Box::new(move || geared(0, Some(off)).0),
+        });
+    }
     // One coordinate with two values, the same or not.
     for (name, expect, off) in [
         ("redundant", Expect::Redundant, 0.0),
@@ -1306,6 +1373,9 @@ fn expected_conflict(id: &str) -> Vec<usize> {
     } else if id == "conflict-double-drive" {
         // The two, and the joint they are of: without that they say nothing.
         vec![3, 2, 1]
+    } else if id == "conflict-geared-drives" {
+        // Both drives, the gear between them and the joints they are of.
+        vec![5, 4, 3, 2, 1]
     } else {
         panic!("{id}: no conflict label")
     }

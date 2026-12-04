@@ -429,7 +429,18 @@ let angle = system.joint_coordinate(hinge, Coordinate::Angle, &positions, &rotat
 - **万向节**的两根轴是十字轴的两臂，各自垂直于所在的轴线，不是轴线本身。
 - `Drive` 的角度按整圈取模，每次走近路：一次改动不到半圈，方向就是对的，转多少圈都行。超过半圈的改动请分几步。
 - `Drive` 按**槽位**引用关节（`add_constraint` 返回的编号，不是配合 id）。删关节时一起删；关节停用时驱动也不生效。停用的驱动就是从动的读数（`measure`）。
-- `ConstraintKind::bodies()` 现在是迭代器，`component1()` 返回 `Option`：`Drive` 自己不带零件。要它涉及的零件用 `system.bodies_of(槽位)`。
+- 齿轮和齿条：
+
+  ```rust
+  system.add_constraint(Constraint::gear(id, 小齿轮关节, 大齿轮关节, [20, 40]));
+  system.add_constraint(Constraint::rack(id, 小齿轮关节, 滑块关节, 每圈行程));
+  ```
+
+  - 两个关节都按各自坐标架的 Z 轴算转角，通常都装在同一个零件（机架或行星架）上。外啮合反向，`internal: true`（齿圈）同向；`phase` 是第一个在 0 时第二个的角。完整写法用 `ConstraintKind::Gear { .. }`。
+  - **给齿数，不给比值。** 位姿里没有圈数，只给比值的减速齿轮转过第一圈就会错。带传动没有齿，用两个直径的整数比代替。
+  - 一次求解守着开始时最近的那个齿，转角跟着迭代走，从哪一边带动、转多少圈都对。守着起始的齿无解时（比如两个齿轮都被驱动到另一个齿上），先不带齿轮解到位，再从那里啮合。
+  - 按槽位引用关节，和 `Drive` 一样随关节删除、停用。
+- `ConstraintKind::bodies()` 现在是迭代器，`component1()` 返回 `Option`：`Drive`、`Gear`、`Rack` 自己不带零件。要它涉及的零件用 `system.bodies_of(槽位)`。
 
 ## 4. 这一版没有动的
 

@@ -41,10 +41,10 @@ through them from a host's side.
 ### Changed
 
 - **`rigid3d::ConstraintKind::bodies` is an iterator**, and
-  `Constraint::component1` an `Option`: a `Drive` names a joint and no body.
-  `ConstraintSystem::bodies_of(index)` follows it to the bodies of that.
-  `ConstraintKind` and `ConstraintType` have `Joint` and `Drive`,
-  `AssemblyError` has `NoSuchCoordinate`.
+  `Constraint::component1` an `Option`: a `Drive`, a `Gear` and a `Rack` name
+  joints and no body. `ConstraintSystem::bodies_of(index)` follows them to the
+  bodies of those. `ConstraintKind` and `ConstraintType` have `Joint`, `Drive`,
+  `Gear` and `Rack`, `AssemblyError` has `NoSuchCoordinate` and `NoTeeth`.
 - **The 2D enums have new variants and `Entity` a new field.**
   `EntityKind::{Contact, Ellipse, EllipseArc, Spline, Variable, Offset}`, `PointRef::{OnCurve,
   MajorEnd, MinorEnd, Control, SplineStart, SplineEnd}`,
@@ -408,6 +408,17 @@ through them from a host's side.
   Added).
 ### Added
 
+- **Gears and racks (rigid pose).** `ConstraintKind::Gear { joint1, joint2, teeth,
+  internal, phase }` turns two joints together by their teeth, and
+  `ConstraintKind::Rack { pinion, slide, travel, phase }` slides one as another
+  turns (`Constraint::gear`, `Constraint::rack`). A pose has no count of turns, and
+  by a ratio alone a wheel with more teeth than its pinion is wrong from the first
+  turn on: the mesh is the one that is nearest where a solve starts, and the angles
+  are followed through its steps, so that it is right for any number of turns and
+  whichever of the two is driven, also where one step takes the other round more
+  than once. Where the teeth do not go together so, the rest is put in place first
+  and the gear after. They go with their joints as a drive does.
+  `AssemblyError::NoTeeth` goes with them. (`tests/gears.rs`, 8 corpus cases.)
 - **Joints (rigid pose).** `ConstraintKind::Joint` holds a `Frame` on one body to
   one on another as a `Joint` leaves it free: `Revolute`, `Prismatic`,
   `Cylindrical`, `Ball`, `Planar`, `Universal`, `Screw { pitch }`. The Z axes run

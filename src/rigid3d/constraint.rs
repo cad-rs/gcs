@@ -1,8 +1,10 @@
 //! Constraint definitions for the rigid-pose solver family.
 
+use std::f64::consts::TAU;
+
 use glam::{DQuat, DVec3};
 
-use super::joint::{Between, Coordinate, Frame, Joint};
+use super::joint::{Between, Coordinate, Couple, Frame, Joint};
 use super::Point3;
 use crate::edit::ConstraintState;
 
@@ -38,6 +40,10 @@ pub enum ConstraintType {
     Joint,
     /// The value of a coordinate of a joint (1 DOF removed)
     Drive,
+    /// Two angles that go together by their teeth (1 DOF removed)
+    Gear,
+    /// An angle and a slide that go together (1 DOF removed)
+    Rack,
 }
 
 /// What a constraint asks for, with exactly the data that takes.
@@ -149,6 +155,37 @@ pub enum ConstraintKind {
         coordinate: Coordinate,
         value: f64,
     },
+    /// Two joints that turn together, as gears with so many teeth do: the
+    /// second turns `teeth[0] / teeth[1]` times as far as the first, the other
+    /// way round, or the same way if one is `internal`, a ring around the
+    /// other. Both about the Z axes of their joints, of any kind that has an
+    /// [`Coordinate::Angle`], and most often both against one body that
+    /// carries them.
+    ///
+    /// The second is at `phase` where the first is at nothing, or any whole
+    /// tooth from there. Which one it is is in no pose: a solve stays with the
+    /// mesh that is nearest where it starts, however far it turns the two, and
+    /// takes another only where there is no solution with that.
+    ///
+    /// `joint1` and `joint2` are indices in [`ConstraintSystem::constraints`],
+    /// and the gear goes with the joints as a `Drive` does.
+    Gear {
+        joint1: usize,
+        joint2: usize,
+        teeth: [u32; 2],
+        internal: bool,
+        phase: f64,
+    },
+    /// A pinion and a rack: where the joint `slide` is along Z goes with the
+    /// turn of the joint `pinion`, `travel` further for a whole turn, and is
+    /// `phase` where that is at nothing, or any number of turns from there (as
+    /// for `Gear`).
+    Rack {
+        pinion: usize,
+        slide: usize,
+        travel: f64,
+        phase: f64,
+    },
 }
 
 impl ConstraintKind {
@@ -166,12 +203,14 @@ impl ConstraintKind {
             ConstraintKind::Lock { .. } => ConstraintType::Lock,
             ConstraintKind::Joint { .. } => ConstraintType::Joint,
             ConstraintKind::Drive { .. } => ConstraintType::Drive,
+            ConstraintKind::Gear { .. } => ConstraintType::Gear,
+            ConstraintKind::Rack { .. } => ConstraintType::Rack,
         }
     }
 
     /// The bodies the constraint names: one for `Fixed`, two for the rest,
-    /// and none for `Drive`, which names a joint
-    /// ([`ConstraintSystem::bodies_of`] has the bodies of that).
+    /// and none for `Drive`, `Gear` and `Rack`, which name joints
+    /// ([`ConstraintSystem::bodies_of`] has the bodies of those).
     pub fn bodies(&self) -> impl Iterator<Item = ComponentId> {
         let (first, second) = match *self {
             ConstraintKind::Fixed { body, .. } => (Some(body), None),
@@ -184,7 +223,9 @@ impl ConstraintKind {
             | ConstraintKind::PointOnPlane { body1, body2, .. }
             | ConstraintKind::Lock { body1, body2, .. }
             | ConstraintKind::Joint { body1, body2, .. } => (Some(body1), Some(body2)),
-            ConstraintKind::Drive { .. } => (None, None),
+            ConstraintKind::Drive { .. }
+            | ConstraintKind::Gear { .. }
+            | ConstraintKind::Rack { .. } => (None, None),
         };
         first.into_iter().chain(second)
     }
@@ -206,8 +247,50 @@ impl ConstraintKind {
         }
     }
 
-    /// The same constraint with every body id passed through `f`. (A `Drive`
-    /// names a joint, and stays as it is.)
+    /// The joints it names, each with the coordinate it is about.
+    pub(crate) fn joints(&self) -> impl Iterator<Item = (usize, Coordinate)> {
+        use Coordinate::{Angle, Z};
+        let named = match *self {
+            ConstraintKind::Drive {
+                joint, coordinate, ..
+            } => [Some((joint, coordinate)), None],
+            ConstraintKind::Gear { joint1, joint2, .. } => {
+                [Some((joint1, Angle)), Some((joint2, Angle))]
+            }
+            ConstraintKind::Rack { pinion, slide, .. } => [Some((pinion, Angle)), Some((slide, Z))],
+            _ => [None, None],
+        };
+        named.into_iter().flatten()
+    }
+
+    /// How the two coordinates a gear or a rack is about go together.
+    pub(crate) fn couple(&self, of: &[(Between, Coordinate)]) -> Option<Couple> {
+        let &[one, two] = of else { return None };
+        let (ratio, phase, period) = match *self {
+            ConstraintKind::Gear {
+                teeth,
+                internal,
+                phase,
+                ..
+            } => {
+                let [first, second] = teeth.map(f64::from);
+                let way = if internal { 1.0 } else { -1.0 };
+                (way * first / second, phase, TAU / second)
+            }
+            ConstraintKind::Rack { travel, phase, .. } => (travel / TAU, phase, travel.abs()),
+            _ => return None,
+        };
+        Some(Couple {
+            one,
+            two,
+            ratio,
+            phase,
+            period,
+        })
+    }
+
+    /// The same constraint with every body id passed through `f`. (One that
+    /// names joints stays as it is.)
     pub fn map_bodies(mut self, mut f: impl FnMut(ComponentId) -> ComponentId) -> Self {
         match &mut self {
             ConstraintKind::Fixed { body, .. } => *body = f(*body),
@@ -223,7 +306,9 @@ impl ConstraintKind {
                 *body1 = f(*body1);
                 *body2 = f(*body2);
             }
-            ConstraintKind::Drive { .. } => {}
+            ConstraintKind::Drive { .. }
+            | ConstraintKind::Gear { .. }
+            | ConstraintKind::Rack { .. } => {}
         }
         self
     }
@@ -246,7 +331,9 @@ impl ConstraintKind {
             ConstraintKind::PointOnPlane { .. } => 1,
             ConstraintKind::Lock { .. } => 6,
             ConstraintKind::Joint { joint, .. } => joint.dof_removed(),
-            ConstraintKind::Drive { .. } => 1,
+            ConstraintKind::Drive { .. }
+            | ConstraintKind::Gear { .. }
+            | ConstraintKind::Rack { .. } => 1,
         }
     }
 
@@ -370,6 +457,8 @@ impl ConstraintKind {
                 ..
             } => frame1.is_finite() && frame2.is_finite() && joint.is_finite(),
             ConstraintKind::Drive { value, .. } => value.is_finite(),
+            ConstraintKind::Gear { phase, .. } => phase.is_finite(),
+            ConstraintKind::Rack { travel, phase, .. } => travel.is_finite() && phase.is_finite(),
         }
     }
 
@@ -393,7 +482,9 @@ impl ConstraintKind {
             }
             ConstraintKind::Coincident { .. }
             | ConstraintKind::Distance { .. }
-            | ConstraintKind::Drive { .. } => true,
+            | ConstraintKind::Drive { .. }
+            | ConstraintKind::Gear { .. }
+            | ConstraintKind::Rack { .. } => true,
         }
     }
 }
@@ -650,19 +741,49 @@ impl Constraint {
         )
     }
 
+    /// Gear the joints at two indices to each other, with so many teeth: an
+    /// external pair, at a phase of nothing ([`ConstraintKind::Gear`] has the
+    /// rest).
+    pub fn gear(id: usize, joint1: usize, joint2: usize, teeth: [u32; 2]) -> Self {
+        Self::new(
+            id,
+            ConstraintKind::Gear {
+                joint1,
+                joint2,
+                teeth,
+                internal: false,
+                phase: 0.0,
+            },
+        )
+    }
+
+    /// Let the joint at index `slide` go `travel` along for each turn of the
+    /// one at `pinion`.
+    pub fn rack(id: usize, pinion: usize, slide: usize, travel: f64) -> Self {
+        Self::new(
+            id,
+            ConstraintKind::Rack {
+                pinion,
+                slide,
+                travel,
+                phase: 0.0,
+            },
+        )
+    }
+
     /// The kind of the constraint, without its data.
     pub fn constraint_type(&self) -> ConstraintType {
         self.kind.constraint_type()
     }
 
-    /// The first (or only) component the constraint names (`None` for
-    /// `Drive`).
+    /// The first (or only) component the constraint names (`None` for one
+    /// that names joints).
     pub fn component1(&self) -> Option<ComponentId> {
         self.kind.bodies().next()
     }
 
-    /// The second component the constraint names (`None` for `Fixed` and
-    /// `Drive`).
+    /// The second component the constraint names (`None` for `Fixed` and for
+    /// one that names joints).
     pub fn component2(&self) -> Option<ComponentId> {
         self.kind.bodies().nth(1)
     }
@@ -693,9 +814,11 @@ pub enum AssemblyError {
         constraint: usize,
         component: ComponentId,
     },
-    /// A drive names a constraint that is not there, has been removed or is
-    /// no joint, or a coordinate that joint does not have.
+    /// A drive, a gear or a rack names a constraint that is not there, has
+    /// been removed or is no joint, or one without the coordinate it is about.
     NoSuchCoordinate { constraint: usize, joint: usize },
+    /// A gear without teeth.
+    NoTeeth { constraint: usize },
     /// A point, direction, distance, angle or rotation is NaN or infinite.
     NonFiniteValue { constraint: usize },
     /// A direction or a rotation of zero length.
@@ -727,8 +850,11 @@ impl std::fmt::Display for AssemblyError {
             ),
             AssemblyError::NoSuchCoordinate { constraint, joint } => write!(
                 f,
-                "constraint {constraint} drives a coordinate that constraint {joint} does not have"
+                "constraint {constraint} is about a coordinate that constraint {joint} does not have"
             ),
+            AssemblyError::NoTeeth { constraint } => {
+                write!(f, "constraint {constraint} is a gear without teeth")
+            }
             AssemblyError::NonFiniteValue { constraint } => {
                 write!(f, "constraint {constraint} has a value that is not finite")
             }
@@ -812,30 +938,45 @@ impl ConstraintSystem {
         self.states.get(index).copied().unwrap_or_default()
     }
 
-    /// Whether constraint `index` is enforced: active itself, and, of a
-    /// drive, its joint as well.
+    /// Whether constraint `index` is enforced: active itself, and so is every
+    /// joint it names.
     pub fn is_active(&self, index: usize) -> bool {
         let active = |index| self.constraint_state(index) == ConstraintState::Active;
-        let joint = self.constraints.get(index).and_then(Self::joint_named);
-        active(index) && joint.is_none_or(active)
+        active(index)
+            && self.constraints[index]
+                .kind
+                .joints()
+                .all(|(joint, _)| active(joint))
     }
 
-    /// The joint a constraint names, by its index.
-    fn joint_named(constraint: &Constraint) -> Option<usize> {
-        match constraint.kind {
-            ConstraintKind::Drive { joint, .. } => Some(joint),
-            _ => None,
-        }
+    /// The components constraint `index` acts on: those it names, and those
+    /// that the joints it names are between. One can be there twice.
+    pub fn bodies_of(&self, index: usize) -> impl Iterator<Item = ComponentId> + '_ {
+        let own = &self.constraints[index].kind;
+        let joints = own
+            .joints()
+            .filter_map(|(joint, _)| self.constraints.get(joint));
+        own.bodies()
+            .chain(joints.flat_map(|joint| joint.kind.bodies()))
     }
 
-    /// The components constraint `index` acts on: those it names, and, of a
-    /// drive, those its joint is between.
-    pub fn bodies_of(&self, index: usize) -> impl Iterator<Item = ComponentId> {
-        let own = &self.constraints[index];
-        let joint = Self::joint_named(own).and_then(|joint| self.constraints.get(joint));
-        let joint = joint.map(|joint| joint.kind);
-        let of_joint = joint.into_iter().flat_map(|joint| joint.bodies());
-        own.kind.bodies().chain(of_joint)
+    /// The joint at `index`, if it is one and has this coordinate.
+    fn joint_with(&self, index: usize, coordinate: Coordinate) -> Option<Between> {
+        let kind = self.constraints.get(index)?.kind;
+        let ConstraintKind::Joint { joint, .. } = kind else {
+            return None;
+        };
+        kind.between()
+            .filter(|_| joint.coordinates().contains(&coordinate))
+    }
+
+    /// The joints that a drive, a gear or a rack names, with the coordinates it
+    /// is about: `None` unless all of them have those.
+    pub(crate) fn coordinates_of(&self, index: usize) -> Option<Vec<(Between, Coordinate)>> {
+        let named = self.constraints[index].kind.joints();
+        named
+            .map(|(joint, what)| Some((self.joint_with(joint, what)?, what)))
+            .collect()
     }
 
     /// Where a joint stands at the given poses: the coordinate of the joint at
@@ -848,13 +989,7 @@ impl ConstraintSystem {
         positions: &[Point3],
         rotations: &[DQuat],
     ) -> Option<f64> {
-        let joint = self.constraints.get(index)?.kind;
-        let ConstraintKind::Joint { joint: kind, .. } = joint else {
-            return None;
-        };
-        let between = joint
-            .between()
-            .filter(|_| kind.coordinates().contains(&coordinate))?;
+        let between = self.joint_with(index, coordinate)?;
         Some(between.coordinate(coordinate, positions, rotations))
     }
 
@@ -866,13 +1001,14 @@ impl ConstraintSystem {
             .filter(|(index, _)| self.is_active(*index))
     }
 
-    /// Delete constraint `index`, and with a joint what drives it. Its slot
+    /// Delete constraint `index`, and with a joint what names it. Its slot
     /// stays (so other indices do not shift) but it is never enforced again.
     /// Returns `false` if it was already removed.
     pub fn remove_constraint(&mut self, index: usize) -> bool {
         let removed = self.set_state(index, ConstraintState::Removed);
         for other in 0..self.constraints.len() {
-            if Self::joint_named(&self.constraints[other]) == Some(index) {
+            let mut named = self.constraints[other].kind.joints();
+            if named.any(|(joint, _)| joint == index) {
                 self.set_state(other, ConstraintState::Removed);
             }
         }
@@ -993,7 +1129,7 @@ impl ConstraintSystem {
 
     /// Check the model for defects that would make a solve meaningless or
     /// panic: constraints referring to components that do not exist or
-    /// were removed, drives of what is no joint, non-finite numbers, directions or rotations of zero
+    /// were removed, drives and gears of what is no joint, non-finite numbers, directions or rotations of zero
     /// length, and constraints with one component on both sides. Removed
     /// constraints are not checked.
     pub fn validate(&self) -> Result<(), Vec<AssemblyError>> {
@@ -1024,21 +1160,14 @@ impl ConstraintSystem {
                     });
                 }
             }
-            if let ConstraintKind::Drive {
-                joint, coordinate, ..
-            } = c.kind
-            {
-                let named = self
-                    .constraints
-                    .get(joint)
-                    .filter(|_| self.constraint_state(joint) != ConstraintState::Removed);
-                let has = named.is_some_and(|named| {
-                    matches!(named.kind, ConstraintKind::Joint { joint, .. }
-                        if joint.coordinates().contains(&coordinate))
-                });
-                if !has {
+            for (joint, coordinate) in c.kind.joints() {
+                let gone = self.constraint_state(joint) == ConstraintState::Removed;
+                if gone || self.joint_with(joint, coordinate).is_none() {
                     errors.push(AssemblyError::NoSuchCoordinate { constraint, joint });
                 }
+            }
+            if matches!(c.kind, ConstraintKind::Gear { teeth, .. } if teeth.contains(&0)) {
+                errors.push(AssemblyError::NoTeeth { constraint });
             }
             if !c.kind.has_finite_values() {
                 errors.push(AssemblyError::NonFiniteValue { constraint });

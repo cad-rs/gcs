@@ -274,6 +274,72 @@ impl Placed {
 /// which way round to turn is a rounding's to say.
 const OPPOSITE: f64 = 1.0e-7;
 
+/// Two coordinates that go together: the second is `ratio` times the first, and
+/// `phase`, give or take a whole number of times `period`.
+///
+/// An angle is read within a turn, and a turn more of the one is some part of a
+/// turn of the other: which tooth is in which gap is not in the poses. So it is
+/// taken from where a solve starts, the mesh that is nearest there, and the
+/// angles are followed from one evaluation to the next, the short way
+/// ([`Engaged`]). A solve takes steps short enough for that ([`FOLLOWED`]).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Couple {
+    pub(crate) one: (Between, Coordinate),
+    pub(crate) two: (Between, Coordinate),
+    pub(crate) ratio: f64,
+    pub(crate) phase: f64,
+    pub(crate) period: f64,
+}
+
+/// How far one step of a solve may turn a body that is geared to another about
+/// each of its axes. Two bodies that turn against each other by that much about
+/// all three have turned by less than a half turn.
+pub(crate) const FOLLOWED: f64 = 0.5;
+
+/// Where the two coordinates of a [`Couple`] were last, and how many periods
+/// they are apart.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Engaged {
+    at: [f64; 2],
+    periods: f64,
+}
+
+impl Couple {
+    /// The equation that they go together. `engaged` is what it was the last
+    /// time, nothing the first.
+    pub(crate) fn hold(
+        &self,
+        engaged: &mut Option<Engaged>,
+        positions: &[DVec3],
+        rots: &[DQuat],
+        out: &mut ResidualJacobian,
+    ) {
+        out.clear(1, positions.len());
+        let both = [self.one, self.two];
+        let read = both.map(|(of, what)| of.placed(positions, rots).coordinate(what));
+        let mut at = read.map(|is| is.value);
+        if let Some(last) = engaged {
+            for ((at, was), (_, what)) in at.iter_mut().zip(last.at).zip(both) {
+                *at = was + what.from(was, *at);
+            }
+        }
+        let off = at[1] - self.ratio * at[0] - self.phase;
+        let periods = match engaged {
+            Some(last) => last.periods,
+            None if self.period == 0.0 => 0.0,
+            None => (off / self.period).round(),
+        };
+        *engaged = Some(Engaged { at, periods });
+        for ((of, _), (is, by)) in both
+            .into_iter()
+            .zip(read.into_iter().zip([-self.ratio, 1.0]))
+        {
+            of.add(0, is, by, out);
+        }
+        out.r[0] = off - periods * self.period;
+    }
+}
+
 impl Between {
     fn placed(&self, positions: &[DVec3], rots: &[DQuat]) -> Placed {
         let each = |k: usize| {
@@ -395,8 +461,13 @@ impl Between {
 
     fn push(&self, row: usize, moving: Moving, out: &mut ResidualJacobian) {
         out.r[row] = moving.value;
+        self.add(row, moving, 1.0, out);
+    }
+
+    /// Adds `by` times what `moving` changes by.
+    fn add(&self, row: usize, moving: Moving, by: f64, out: &mut ResidualJacobian) {
         for (body, (translation, rotation)) in self.bodies.into_iter().zip(moving.by) {
-            out.add(row, body, translation, rotation);
+            out.add(row, body, translation * by, rotation.map(|v| v * by));
         }
     }
 }

@@ -1771,6 +1771,46 @@
       "id": "joint-screw-pushed-2"
     },
     {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-gear-0"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-rack-0"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-gear-1"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-rack-1"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-gear-2"
+    },
+    {
+      "expect": "solve",
+      "family": "joint",
+      "id": "joint-rack-2"
+    },
+    {
+      "expect": "redundant",
+      "family": "redundant",
+      "id": "redundant-geared-drives"
+    },
+    {
+      "expect": "conflict",
+      "family": "conflict",
+      "id": "conflict-geared-drives"
+    },
+    {
       "expect": "redundant",
       "family": "redundant",
       "id": "redundant-double-drive"
@@ -1781,6 +1821,6 @@
       "id": "conflict-double-drive"
     }
   ],
-  "count": 356,
+  "count": 364,
   "generator": "rcad-gcs assembly corpus v1 (fixed-seed, deterministic)"
 }

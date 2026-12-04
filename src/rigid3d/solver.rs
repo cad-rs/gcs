@@ -221,8 +221,10 @@ impl ConstraintSolver {
     ///
     /// A sub-cluster that does not converge gets the poses it started from
     /// back, so a failed solve does not scatter the parts; the ones that
-    /// did converge keep their solution. Grounded bodies stay at their
-    /// fixed pose either way. [`PoseSolveOptions::on_failure`] can ask for
+    /// did converge keep their solution. One with a gear in it that fails is
+    /// tried again without the gear and then with it from there, where the
+    /// teeth can be next to other gaps than at the start. Grounded bodies stay
+    /// at their fixed pose either way. [`PoseSolveOptions::on_failure`] can ask for
     /// the last iterate instead.
     pub fn solve_components_from(
         &self,
@@ -247,15 +249,32 @@ impl ConstraintSolver {
 
         let fixed = system.held_columns();
         let signature = crate::branch::of_system(&eqs, &params);
-        let mut result = system::solve_components(
-            &eqs,
-            &mut params,
-            &fixed,
-            &clusters,
-            None,
-            &self.core_options(),
-            |_, _| {},
-        );
+        let options = self.core_options();
+        let solve = |eqs: &RigidEquations, params: &mut [f64], clusters: &[Vec<usize>]| {
+            system::solve_components(eqs, params, &fixed, clusters, None, &options, |_, _| {})
+        };
+        let (geared, plain): (Vec<_>, Vec<_>) =
+            clusters.into_iter().partition(|group| eqs.is_geared(group));
+        let mut result = solve(&eqs, &mut params, &plain);
+        for cluster in geared {
+            // With the teeth in the gaps they are nearest to; if that cannot
+            // be, in those they are next to when all the rest is in place.
+            let cluster = [cluster];
+            let mut again = params.clone();
+            let mut one = solve(&eqs, &mut params, &cluster);
+            if !one.converged {
+                let ungeared = RigidEquations::grounded(system).without_gears();
+                let placed = solve(&ungeared, &mut again, &cluster);
+                let mut other = solve(&RigidEquations::grounded(system), &mut again, &cluster);
+                if placed.converged && other.converged {
+                    other.iterations += placed.iterations;
+                    (params, one) = (again, other);
+                }
+            }
+            result.iterations += one.iterations;
+            result.converged &= one.converged;
+            result.status = result.status.max(one.status);
+        }
         // Assembled the other way round: a mate that holds either way
         // round — parallel directions, an axis in a bore — came out half a
         // turn from the side it was on (see [`crate::branch`]). The poses
@@ -508,8 +527,10 @@ impl ConstraintSolver {
                     between.hold(joint, positions, rots, rj);
                 }
             }
-            // What it says is of the joint (see `RigidEquations`).
-            ConstraintKind::Drive { .. } => {}
+            // What they say is of the joints (see `RigidEquations`).
+            ConstraintKind::Drive { .. }
+            | ConstraintKind::Gear { .. }
+            | ConstraintKind::Rack { .. } => {}
         }
         // A mate of a body to itself does not change as the body moves, and
         // what its two ends add up to is rounding, which the diagnosis would
