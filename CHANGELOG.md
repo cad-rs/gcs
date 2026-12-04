@@ -970,6 +970,24 @@ through them from a host's side.
   angle, which a reversed direction does not satisfy, and have no such
   pair.
 
+- **A circle is not dragged inside out, and a solve that turns one inside
+  out says so.** Where a radius is added to a distance or taken from one —
+  a tangency or a gap to a line, to a point or to another circle — the
+  equation holds on through a radius of nothing, and the circle comes out
+  on the other side of what it touches with a negative one. The branch guard
+  watched only the side of a `Tangent`, and that only while the radius was
+  positive: a circle dragged across its tangent line crossed it in 504 of
+  504 drags with nothing said, and so it was with every one of those
+  relations. Their witnesses now have the sign of each radius: the drag
+  stops where the circle is a point and reports `SolveStatus::BranchFlip`,
+  and a solve (2D, and the 3D tangencies of spheres, cylinders and circles)
+  keeps its solution and reports the same. A drag ends elsewhere than it did
+  only where a circle went through a radius of nothing; a solve finds what
+  it found. A sketch stored with a negative radius is held to that in the
+  same way: driving the radius with a dimension brings it back. Of 3D circles
+  tangent on the inside, which is inside the other is now watched, as of
+  spheres and cylinders.
+
 - **`conflicts()` no longer panics on a sketch with collapsed geometry**
   (`Sketch::conflicts`, `SpaceSketch::conflicts`). A test solve that
   left any entity collapsed — a line of no length, a circle of no radius

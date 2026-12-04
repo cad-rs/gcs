@@ -87,12 +87,13 @@ pub enum SolveStatus {
     /// it stopped at the edge of the one it started on.
     ///
     /// A drag refuses to turn the geometry inside out — a rectangle
-    /// through zero width, a tangency to the other side of its line — so
-    /// a frame whose cursor asks for that shortens its step and, when
-    /// even the shortest step would cross, puts back the last
-    /// configuration on this side of it and says so here. The geometry is
-    /// then a solution of the constraints and `converged` is `true`; what
-    /// this status says is that the cursor was not followed all the way.
+    /// through zero width, a circle through a radius of nothing to the
+    /// other side of what it touches — so a frame whose cursor asks for
+    /// that shortens its step and, when even the shortest step would
+    /// cross, puts back the last configuration on this side of it and says
+    /// so here. The geometry is then a solution of the constraints and
+    /// `converged` is `true`; what this status says is that the cursor was
+    /// not followed all the way.
     /// A solve reports it when a dimension change came out on another
     /// branch, and keeps the solution it found (see
     /// `Sketch::set_constraint_priority` for how levels are reported, and

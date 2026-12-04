@@ -4,12 +4,13 @@
 //! solution it found and says where it ended up, which is what a host
 //! needs to offer an undo or to subdivide the change into smaller ones.
 
+use glam::{DVec2, DVec3};
 use rcad_gcs::constraint::Constraint;
 use rcad_gcs::constraint::Constraint::*;
-use rcad_gcs::entity::PointRef;
+use rcad_gcs::entity::{EntityId, PointRef};
 use rcad_gcs::space3d::constraint::SpaceConstraint;
 use rcad_gcs::space3d::entity::SpacePointRef;
-use rcad_gcs::space3d::SpaceSketch;
+use rcad_gcs::space3d::{SpaceFrame3, SpaceSketch};
 use rcad_gcs::{Sketch, SolveStatus};
 
 /// A rectangle with horizontal and vertical sides, its width driven by a
@@ -103,66 +104,215 @@ fn a_dimension_change_that_keeps_its_side_is_silent() {
     }
 }
 
-/// In 3D: two spheres tangent on the inside, the smaller one inside the
-/// larger. Driving the radii past each other turns that round — the
-/// residual `|r1 − r2|` holds either way — and the solve says so.
+/// In 3D: two spheres, or two circles in one plane, tangent on the inside,
+/// the smaller one inside the larger. Driving the radii past each other
+/// turns that round — the residual `|r1 − r2|` holds either way — and the
+/// solve says so.
 #[test]
-fn spheres_that_swap_which_is_inside_say_so() {
-    let mut sk = SpaceSketch::new();
-    let big = sk.add_sphere(0.0, 0.0, 0.0, 5.0);
-    let small = sk.add_sphere(3.0, 0.0, 0.0, 2.0);
-    sk.add_constraint(SpaceConstraint::Fixed {
-        point: SpacePointRef::SphereCenter(big),
-        x: 0.0,
-        y: 0.0,
-        z: 0.0,
-    });
-    sk.add_constraint(SpaceConstraint::PointDistanceAlongDir {
-        p1: SpacePointRef::SphereCenter(big),
-        p2: SpacePointRef::SphereCenter(small),
-        dx: 0.0,
-        dy: 1.0,
-        dz: 0.0,
-        distance: 0.0,
-    });
-    sk.add_constraint(SpaceConstraint::PointDistanceAlongDir {
-        p1: SpacePointRef::SphereCenter(big),
-        p2: SpacePointRef::SphereCenter(small),
-        dx: 0.0,
-        dy: 0.0,
-        dz: 1.0,
-        distance: 0.0,
-    });
-    sk.add_constraint(SpaceConstraint::SphereTangent {
-        s1: big,
-        s2: small,
-        external: false,
-    });
-    let big_radius = sk.add_constraint(SpaceConstraint::SphereRadius {
-        sphere: big,
-        radius: 5.0,
-    });
-    sk.add_constraint(SpaceConstraint::SphereRadius {
-        sphere: small,
-        radius: 2.0,
-    });
-    let first = sk.solve();
-    assert!(first.converged, "the fixture: {:?}", first.status);
-    assert_eq!(first.status, SolveStatus::Converged);
+fn spheres_and_circles_that_swap_which_is_inside_say_so() {
+    let frame = SpaceFrame3::sanitized(DVec3::Z, DVec3::X, 0.0, std::f64::consts::TAU);
+    for spheres in [true, false] {
+        let mut sk = SpaceSketch::new();
+        let mut add = |x: f64, r: f64| {
+            if spheres {
+                let e = sk.add_sphere(x, 0.0, 0.0, r);
+                (e, SpacePointRef::SphereCenter(e))
+            } else {
+                let e = sk.add_circle(x, 0.0, 0.0, r, frame);
+                (e, SpacePointRef::CircleCenter(e))
+            }
+        };
+        let ((big, p1), (small, p2)) = (add(0.0, 5.0), add(3.0, 2.0));
+        sk.add_constraint(SpaceConstraint::Fixed {
+            point: p1,
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+        });
+        for (dy, dz) in [(1.0, 0.0), (0.0, 1.0)] {
+            sk.add_constraint(SpaceConstraint::PointDistanceAlongDir {
+                p1,
+                p2,
+                dx: 0.0,
+                dy,
+                dz,
+                distance: 0.0,
+            });
+        }
+        let radius = |e, radius| {
+            if spheres {
+                SpaceConstraint::SphereRadius { sphere: e, radius }
+            } else {
+                SpaceConstraint::CircleRadius { circle: e, radius }
+            }
+        };
+        sk.add_constraint(if spheres {
+            SpaceConstraint::SphereTangent {
+                s1: big,
+                s2: small,
+                external: false,
+            }
+        } else {
+            SpaceConstraint::CircleCircleTangent {
+                c1: big,
+                c2: small,
+                external: false,
+            }
+        });
+        let big_radius = sk.add_constraint(radius(big, 5.0));
+        sk.add_constraint(radius(small, 2.0));
+        let first = sk.solve();
+        assert!(first.converged, "the fixture: {:?}", first.status);
+        assert_eq!(first.status, SolveStatus::Converged);
 
-    // The big sphere becomes the small one.
-    assert!(sk.set_constraint_value(big_radius, 1.0));
-    let result = sk.solve();
-    assert!(
-        result.converged,
-        "it is still a solution: {:?} {:.3e}",
-        result.status, result.residual
-    );
-    assert_eq!(
-        result.status,
-        SolveStatus::BranchFlip,
-        "which sphere is inside turned round without a word"
-    );
+        // The big one becomes the small one.
+        assert!(sk.set_constraint_value(big_radius, 1.0));
+        let result = sk.solve();
+        assert!(
+            result.converged,
+            "it is still a solution: {:?} {:.3e}",
+            result.status, result.residual
+        );
+        assert_eq!(
+            result.status,
+            SolveStatus::BranchFlip,
+            "which is inside turned round without a word, spheres {spheres}"
+        );
+    }
+}
+
+/// A circle of radius two that touches a held line through the origin, at
+/// the angle `turn`, drawn on the side it is to be on (or, `wrong`, the
+/// other), and what holds its centre that far off the line.
+fn tangency(turn: f64, wrong: bool) -> (Sketch, EntityId, Constraint) {
+    let mut sk = Sketch::new();
+    let along = DVec2::from_angle(turn);
+    let line = sk.add_line(-9.0 * along.x, -9.0 * along.y, 7.0 * along.x, 7.0 * along.y);
+    sk.fix_entity(line);
+    // The centre of a tangency is on its line's right.
+    let right = if wrong { -2.0 } else { 2.0 };
+    let centre = along - along.perp() * right;
+    let circle = sk.add_circle(centre.x, centre.y, 2.0);
+    sk.add_constraint(Tangent { circle, line });
+    let height = PointLineDistance {
+        point: PointRef::Center(circle),
+        line,
+        distance: -right,
+    };
+    (sk, circle, height)
+}
+
+/// A circle driven through what it touches has a negative radius on the
+/// other side: a solution, and not the circle that was drawn. One driven to
+/// a point is on neither, whichever way its radius is rounded.
+#[test]
+fn a_circle_driven_inside_out_says_so() {
+    for k in 0..40 {
+        let turn = 0.17 * k as f64;
+        for (right, status) in [
+            (5.0, SolveStatus::Converged),
+            (0.3, SolveStatus::Converged),
+            (0.0, SolveStatus::Converged),
+            (-0.3, SolveStatus::BranchFlip),
+            (-5.0, SolveStatus::BranchFlip),
+        ] {
+            let (mut sk, circle, height) = tangency(turn, false);
+            let height = sk.add_constraint(height);
+            assert_eq!(sk.solve().status, SolveStatus::Converged, "the fixture");
+            assert!(sk.set_constraint_value(height, -right));
+            let result = sk.solve_selected(None);
+            let radius = sk.entity_params(circle)[2];
+            assert!((radius - right).abs() < 1e-9, "{turn}, {right}: {radius}");
+            assert_eq!(result.status, status, "{turn}, {right}: {radius:e}");
+        }
+    }
+}
+
+/// A circle drawn on the wrong side of its line gets to the other side, or
+/// its radius to the other side of nothing, whichever is free to; both are
+/// said.
+#[test]
+fn a_tangency_drawn_on_the_wrong_side_says_how_it_was_met() {
+    for centre_held in [true, false] {
+        let (mut sk, circle, height) = tangency(0.4, true);
+        let drawn = sk.entity_params(circle).to_vec();
+        sk.add_constraint(if centre_held {
+            height
+        } else {
+            Radius {
+                circle,
+                radius: 2.0,
+            }
+        });
+        let result = sk.solve();
+        assert_eq!(result.status, SolveStatus::BranchFlip, "{centre_held}");
+        let met = sk.entity_params(circle);
+        let moved = (met[0] - drawn[0]).hypot(met[1] - drawn[1]);
+        let (want_moved, want_radius) = if centre_held { (0.0, -2.0) } else { (4.0, 2.0) };
+        assert!((moved - want_moved).abs() < 1e-9, "{centre_held}: {met:?}");
+        assert!(
+            (met[2] - want_radius).abs() < 1e-9,
+            "{centre_held}: {met:?}"
+        );
+    }
+}
+
+/// The same in 3D, of two that touch on the outside or the inside, the one
+/// of radius three held and the other's centre driven from where its radius
+/// is two.
+#[test]
+fn a_sphere_a_cylinder_and_a_circle_driven_inside_out_say_so() {
+    use SolveStatus::{BranchFlip, Converged};
+    let frame = SpaceFrame3::sanitized(DVec3::Z, DVec3::X, 0.0, std::f64::consts::TAU);
+    for (external, start, stops) in [
+        (true, 5.0, [(4.0, 1.0, Converged), (2.0, -1.0, BranchFlip)]),
+        (false, 1.0, [(1.5, 1.5, Converged), (4.0, -1.0, BranchFlip)]),
+    ] {
+        for kind in ["sphere", "cylinder", "circle"] {
+            for (to, want, status) in stops {
+                let mut sk = SpaceSketch::new();
+                let add = |sk: &mut SpaceSketch, x: f64, r: f64| match kind {
+                    "sphere" => sk.add_sphere(x, 0.0, 0.0, r),
+                    "cylinder" => sk.add_cylinder(x, 0.0, 0.0, 0.0, 0.0, 1.0, r),
+                    _ => sk.add_circle(x, 0.0, 0.0, r, frame),
+                };
+                let (one, other) = (add(&mut sk, 0.0, 3.0), add(&mut sk, start, 2.0));
+                sk.fix_entity(one);
+                sk.add_constraint(match kind {
+                    "sphere" => SpaceConstraint::SphereTangent {
+                        s1: one,
+                        s2: other,
+                        external,
+                    },
+                    "cylinder" => SpaceConstraint::CylinderTangent {
+                        c1: one,
+                        c2: other,
+                        external,
+                    },
+                    _ => SpaceConstraint::CircleCircleTangent {
+                        c1: one,
+                        c2: other,
+                        external,
+                    },
+                });
+                assert_eq!(sk.solve().iterations, 0, "the fixture");
+                // All but its radius, the last of its parameters, is held
+                // where it is put.
+                let first = sk.entities[other].param(0);
+                let radius = first + sk.entities[other].param_count() - 1;
+                (first..radius).for_each(|param| sk.fix_param(param));
+                let mut params = sk.params_snapshot();
+                params[first] = to;
+                sk.set_params(params);
+                let result = sk.solve();
+                let what = format!("{kind}, external {external}, {to}");
+                let found = sk.params_snapshot()[radius];
+                assert!(result.converged, "{what}: {:?}", result.status);
+                assert!((found - want).abs() < 1e-9, "{what}: {found}");
+                assert_eq!(result.status, status, "{what}");
+            }
+        }
+    }
 }
 
 /// In an assembly: a `Parallel` mate holds either way round, so a body

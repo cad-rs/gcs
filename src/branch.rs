@@ -4,9 +4,11 @@
 //! The solution set of a constraint system is rarely one connected piece.
 //! A tangency can be met on either side of its line, an angle's line can
 //! run along the angle or against it, a rectangle held by horizontal and
-//! vertical sides has a mirrored twin on the far side of zero width. Which of those the
-//! geometry is on cannot be read from the residuals — they are zero on
-//! all of them — so it is read from the geometry itself: each constraint
+//! vertical sides has a mirrored twin on the far side of zero width, a
+//! circle that touches something shrinks to a point and comes out on the
+//! other side of it with a negative radius. Which of those the geometry is
+//! on cannot be read from the residuals — they are zero on all of them —
+//! so it is read from the geometry itself: each constraint
 //! that has a side to be on contributes a signed, scale-free quantity
 //! (`Equations::branch_witnesses`), and the signs of those quantities are
 //! the signature of the configuration.

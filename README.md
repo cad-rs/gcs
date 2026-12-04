@@ -203,10 +203,11 @@ component).
 A drag will not turn the geometry inside out. Every constraint that has a
 side to be on — which side of its line a circle is tangent, whether an
 angle's line runs along the angle or against it, which way round a
-horizontal line runs — contributes a sign,
-and a drag holds the configuration to the signs it started with: a step
-that would cross over is shortened, and when even the shortest step would,
-the frame puts back the last configuration on this side and reports
+horizontal line runs, whether the radius of a circle that touches something
+is positive — contributes a sign, and a drag holds the configuration to the
+signs it started with: a step that would cross over is shortened, and when
+even the shortest step would, the frame puts back the last configuration on
+this side and reports
 `SolveStatus::BranchFlip`. The constraints are satisfied either way, so
 such a frame still counts as converged. A solve reports the same status
 when a dimension change comes out mirrored, and keeps the solution it

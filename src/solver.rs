@@ -313,6 +313,7 @@ impl Equations for SketchEquations<'_> {
         // is "no side" and holds nothing.
         let pair = |id: EntityId, k: usize| pair(params, &self.entities[id], k);
         let direction = |line: EntityId| (pair(line, 2) - pair(line, 0)).normalize_or_zero();
+        let length = |line: EntityId| (pair(line, 2) - pair(line, 0)).length();
         let tangent = |point: PointRef| {
             curve::jet_at(point, params, self.entities)
                 .d1
@@ -330,37 +331,48 @@ impl Equations for SketchEquations<'_> {
                 0.0
             }
         };
+        // The sign of a radius. Where a radius is added to a distance, or
+        // taken from one, the equation holds on through a radius of nothing:
+        // the circle comes out with a negative one, on the other side of
+        // what it touches. `size` is a length beside it, next to which a
+        // circle that has shrunk to a point has no sign but a rounding's.
+        let way_round =
+            |circle: EntityId, size: f64| over(radius(circle), radius(circle).abs() + size);
 
         match self.constraints[index] {
-            // Which side of the line the circle sits on: the signed
-            // distance from its centre to the line over its radius, which
-            // a satisfied tangency makes ±1.
-            Constraint::Tangent { circle, line } => out.push(over(
-                direction(line).perp_dot(pair(circle, 0) - pair(line, 0)),
-                radius(circle),
-            )),
-            // An internal tangency has the smaller circle inside the
-            // larger one; which is which can turn over, and the residual
-            // `|r1 − r2|` holds either way. An external one has no sides.
-            Constraint::CircleCircleTangent {
-                c1,
-                c2,
-                external: false,
+            // Which side of the line the circle sits on, and which way
+            // round the circle is.
+            Constraint::Tangent { circle, line } => {
+                let off = direction(line).perp_dot(pair(circle, 0) - pair(line, 0));
+                out.push(over(off, length(line)));
+                out.push(way_round(circle, length(line)));
             }
+            Constraint::CircleLineDistance { circle, line, .. } => {
+                out.push(way_round(circle, length(line)));
+            }
+            Constraint::PointCircleDistance { point, circle, .. } => {
+                let away = (at(point) - pair(circle, 0)).length();
+                out.push(way_round(circle, away));
+            }
+            Constraint::CircleCircleTangent { c1, c2, external }
             | Constraint::CircleCircleDistance {
-                c1,
-                c2,
-                external: false,
-                ..
+                c1, c2, external, ..
             }
             | Constraint::ArcArcTangent {
                 a1: c1,
                 a2: c2,
-                external: false,
-            } => out.push(over(
-                radius(c1) - radius(c2),
-                radius(c1).abs() + radius(c2).abs(),
-            )),
+                external,
+            } => {
+                out.push(way_round(c1, radius(c2).abs()));
+                out.push(way_round(c2, radius(c1).abs()));
+                // On the inside the smaller circle is in the larger one;
+                // which is which can turn over, and the residual
+                // `|r1 − r2|` holds either way.
+                if !external {
+                    let both = radius(c1).abs() + radius(c2).abs();
+                    out.push(over(radius(c1) - radius(c2), both));
+                }
+            }
             // Whether the second line runs along the angle or against it:
             // the residual `sin(angle − θ)` holds at `θ` and at `θ + π`
             // alike, and `cos(angle − θ)` is +1 at the one and −1 at the
@@ -411,10 +423,9 @@ impl Equations for SketchEquations<'_> {
             // The rest hold on one connected set of configurations:
             // distances, lengths, radii, coincidences, points on lines
             // and circles, equal lengths and radii, midpoints, concentric
-            // centres, a point symmetric about another, external
-            // tangencies. (An arc's sweep direction is a property of the
-            // entity rather than of a constraint, and no 2D constraint
-            // holds it; it is not watched.)
+            // centres, a point symmetric about another. (An arc's sweep
+            // direction is a property of the entity rather than of a
+            // constraint, and no 2D constraint holds it; it is not watched.)
             _ => {}
         }
     }

@@ -31,6 +31,7 @@
 //! cargo test --release --all-features --test drag -- --ignored --nocapture
 //! ```
 
+use glam::DVec2;
 use rcad_gcs::constraint::Constraint;
 use rcad_gcs::constraint::Constraint::*;
 use rcad_gcs::entity::{EntityId, PointRef};
@@ -1025,12 +1026,13 @@ fn a_drag_stops_at_the_edge_of_its_branch() {
 #[test]
 fn a_tangency_keeps_its_side() {
     let mut sk = Sketch::new();
-    let rail = sk.add_line(0.0, 0.0, 10.0, 0.0);
+    // The circle is above the rail, on the right of the way it runs.
+    let rail = sk.add_line(10.0, 0.0, 0.0, 0.0);
     let circle = sk.add_circle(5.0, 2.0, 2.0);
-    sk.add_constraint(Constraint::fix_point(PointRef::LineStart(rail), 0.0, 0.0));
-    sk.add_constraint(Constraint::fix_point(PointRef::LineEnd(rail), 10.0, 0.0));
+    sk.add_constraint(Constraint::fix_point(PointRef::LineStart(rail), 10.0, 0.0));
+    sk.add_constraint(Constraint::fix_point(PointRef::LineEnd(rail), 0.0, 0.0));
     sk.add_constraint(Tangent { circle, line: rail });
-    assert!(sk.solve().converged, "the fixture");
+    assert_eq!(sk.solve().iterations, 0, "the fixture");
     let centre = sk.center(circle);
     let drag = sk.begin_drag(&[centre]);
     let mut refused = 0;
@@ -1049,6 +1051,131 @@ fn a_tangency_keeps_its_side() {
     }
     assert!(refused > 0, "the drag crossed the rail without a word");
     sk.end_drag(drag);
+}
+
+/// A circle of radius two by each relation that has its radius added to a
+/// distance or taken from one, to something that is held: the sketch, the
+/// circle, where its centre is, and the motion of it that leaves the circle
+/// no radius. The drawing is turned by `turn` about the origin.
+fn shrinking_circles(turn: f64) -> Vec<(&'static str, Sketch, EntityId, DVec2, DVec2)> {
+    let (along, up) = (DVec2::from_angle(turn), DVec2::from_angle(turn).perp());
+    let case =
+        |name, height: f64, way: f64, relation: &dyn Fn(&mut Sketch, EntityId) -> Constraint| {
+            let mut sk = Sketch::new();
+            let circle = sk.add_circle(up.x * height, up.y * height, 2.0);
+            let relation = relation(&mut sk, circle);
+            sk.add_constraint(relation);
+            (name, sk, circle, up * height, up * way)
+        };
+    let line = |sk: &mut Sketch| {
+        // Up is on its left.
+        let (a, b) = (along * -10.0, along * 10.0);
+        let line = sk.add_line(a.x, a.y, b.x, b.y);
+        sk.fix_entity(line);
+        line
+    };
+    let disc = |sk: &mut Sketch| {
+        let disc = sk.add_circle(0.0, 0.0, 3.0);
+        sk.fix_entity(disc);
+        disc
+    };
+    vec![
+        case("tangent to a line", -2.0, 2.0, &|sk, circle| Tangent {
+            circle,
+            line: line(sk),
+        }),
+        case("a gap from a line", 2.5, -2.0, &|sk, circle| {
+            CircleLineDistance {
+                circle,
+                line: line(sk),
+                left: true,
+                distance: 0.5,
+            }
+        }),
+        case("a gap from a point", 2.5, -2.0, &|sk, circle| {
+            let point = sk.add_point(0.0, 0.0);
+            sk.fix_entity(point);
+            PointCircleDistance {
+                point: PointRef::Point(point),
+                circle,
+                distance: 0.5,
+            }
+        }),
+        case("tangent outside", 5.0, -2.0, &|sk, c2| {
+            CircleCircleTangent {
+                c1: disc(sk),
+                c2,
+                external: true,
+            }
+        }),
+        case("tangent inside", 1.0, 2.0, &|sk, c1| CircleCircleTangent {
+            c1,
+            c2: disc(sk),
+            external: false,
+        }),
+        case("a gap outside", 5.5, -2.0, &|sk, c1| CircleCircleDistance {
+            c1,
+            c2: disc(sk),
+            external: true,
+            distance: 0.5,
+        }),
+        case("a gap inside", 0.7, 2.0, &|sk, c2| CircleCircleDistance {
+            c1: disc(sk),
+            c2,
+            external: false,
+            distance: 0.3,
+        }),
+    ]
+}
+
+/// A circle shrinks as its centre comes nearer to what it touches, and the
+/// equation holds on through a radius of nothing: it would come out on the
+/// other side with a negative one.
+#[test]
+fn a_circle_is_not_dragged_inside_out() {
+    for turn in [0.0, 0.4, 2.0] {
+        for steps in [5, 16] {
+            for (name, mut sk, circle, at, way) in shrinking_circles(turn) {
+                assert_eq!(sk.solve().iterations, 0, "{name}: the fixture");
+                let radius = |sk: &Sketch| sk.entity_params(circle)[2];
+                let drag = sk.begin_drag(&[sk.center(circle)]);
+                let mut refused = false;
+                for i in 1..=steps {
+                    let cursor = at + way * (1.7 * i as f64 / steps as f64);
+                    let frame = sk.drag_to(&drag, &[cursor.into()]);
+                    assert!(frame.residual <= 1e-9, "{name}: {:.3e}", frame.residual);
+                    assert!(radius(&sk) > -1e-7, "{name}, {turn}: {}", radius(&sk));
+                    refused |= frame.status == SolveStatus::BranchFlip;
+                }
+                assert!(refused, "{name}, {turn}: it crossed without a word");
+                assert!(radius(&sk) < 0.1, "{name}, {turn}: {}", radius(&sk));
+                // Two frames' walk at most, as small as it is.
+                sk.drag_to(&drag, &[at.into()]);
+                let frame = sk.drag_to(&drag, &[at.into()]);
+                assert!(frame.reached, "{name}, {turn}: it did not come back");
+                assert!((radius(&sk) - 2.0).abs() < 1e-6, "{name}, {turn}");
+            }
+        }
+    }
+}
+
+/// Up to a radius of nothing is as far as it goes, and it goes that far: a
+/// circle that is a point is not on the wrong side by a rounding.
+#[test]
+fn a_circle_is_dragged_to_a_point() {
+    for k in 0..40 {
+        let turn = 0.17 * k as f64;
+        for (name, mut sk, circle, at, way) in shrinking_circles(turn) {
+            let drag = sk.begin_drag(&[sk.center(circle)]);
+            for i in 1..=8 {
+                let cursor = at + way * (i as f64 / 8.0);
+                let frame = sk.drag_to(&drag, &[cursor.into()]);
+                assert_eq!(frame.status, SolveStatus::Converged, "{name}, {turn}, {i}");
+                assert!(frame.reached, "{name}, {turn}, {i}");
+            }
+            assert!(sk.entity_params(circle)[2].abs() < 1e-8, "{name}, {turn}");
+        }
+    }
 }
 
 // ── Out of reach (P5.5) ──────────────────────────────────────────────────

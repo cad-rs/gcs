@@ -126,30 +126,33 @@ impl Equations for SpaceEquations<'_> {
                 0.0
             }
         };
+        // Of two round things that touch: the sign of either radius (the
+        // equation holds on through a radius of nothing, out to a negative
+        // one), and on the inside which of them is in the other, which it
+        // holds for either way.
+        let mut touching = |r1: f64, r2: f64, external: bool| {
+            let both = r1.abs() + r2.abs();
+            out.extend([over(r1, both), over(r2, both)]);
+            if !external {
+                out.push(over(r1 - r2, both));
+            }
+        };
 
         match self.constraints[index] {
-            // Which of the two spheres (or cylinders) is inside the other:
-            // an internal tangency holds either way round. An external one
-            // has no sides.
-            SpaceConstraint::SphereTangent {
-                s1,
-                s2,
-                external: false,
-            } if self.entities[s1].kind == SpaceEntityKind::Sphere
-                && self.entities[s2].kind == SpaceEntityKind::Sphere =>
+            SpaceConstraint::SphereTangent { s1, s2, external }
+                if self.entities[s1].kind == SpaceEntityKind::Sphere
+                    && self.entities[s2].kind == SpaceEntityKind::Sphere =>
             {
-                let (r1, r2) = (radius_of(s1, 3), radius_of(s2, 3));
-                out.push(over(r1 - r2, r1.abs() + r2.abs()));
+                touching(radius_of(s1, 3), radius_of(s2, 3), external);
             }
-            SpaceConstraint::CylinderTangent {
-                c1,
-                c2,
-                external: false,
-            } if self.entities[c1].kind == SpaceEntityKind::Cylinder
-                && self.entities[c2].kind == SpaceEntityKind::Cylinder =>
+            SpaceConstraint::CircleCircleTangent { c1, c2, external } => {
+                touching(radius_of(c1, 3), radius_of(c2, 3), external);
+            }
+            SpaceConstraint::CylinderTangent { c1, c2, external }
+                if self.entities[c1].kind == SpaceEntityKind::Cylinder
+                    && self.entities[c2].kind == SpaceEntityKind::Cylinder =>
             {
-                let (r1, r2) = (radius_of(c1, 6), radius_of(c2, 6));
-                out.push(over(r1 - r2, r1.abs() + r2.abs()));
+                touching(radius_of(c1, 6), radius_of(c2, 6), external);
             }
             // Which side of the plane the sphere sits on: the signed
             // distance from its centre to the plane over its radius, which
@@ -188,8 +191,8 @@ impl Equations for SpaceEquations<'_> {
             }
             // The rest hold on one connected set: distances, lengths,
             // radii, coincidences, points on lines, planes, spheres,
-            // cylinders and circles, equal lengths and radii, external
-            // tangencies, lines in or parallel to a plane, and the three
+            // cylinders and circles, lines touching circles, equal lengths
+            // and radii, lines in or parallel to a plane, and the three
             // angles — an angle between two directions in space has no
             // sense to turn over, since there is no third direction to
             // measure it against.
