@@ -14,9 +14,11 @@ use crate::entity::{Entity, EntityId, EntityKind, PointRef, CENTRED};
 use crate::expression::Expr;
 use crate::limits::Range;
 use crate::numerics::CoreOptions;
+use crate::offset::{self, OFFSET};
 use crate::solver::{solve_within, SketchEquations, SolveOptions, SolveResult};
 use crate::spline::{control_points, Spline};
 use crate::system::{self, Equations as _, NoGauge};
+use crate::variables;
 
 /// Detailed DOF analysis result.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -531,6 +533,113 @@ impl Sketch {
             group: group.to_vec(),
             shape,
         })
+    }
+
+    /// Draw the outline `outline` again at a distance from it, and keep it
+    /// there. Returns the offset of each of its entities in turn, with the
+    /// constraint that makes it that ([`Constraint::Offset`]).
+    ///
+    /// The entities are lines and arcs, one after the other as they meet, or
+    /// one by itself (a circle, say). The outline is closed if the last meets
+    /// the first. It runs from the first to the second, whichever way each of
+    /// them is drawn, and one by itself as that is: a line from start to end,
+    /// a circle and an arc counter-clockwise. A positive distance is to the
+    /// left of it, which is inside an outline that runs counter-clockwise.
+    ///
+    /// The distance is an expression ([`Sketch::set_constraint_expression`]),
+    /// so that one variable moves all of it. A number is a number in each of
+    /// the constraints.
+    ///
+    /// Where the outline goes on smoothly, as it is drawn now or as a tangency
+    /// between the two says, the offset ends opposite it, and smoothly too; at
+    /// a corner the pieces go on to where they meet, and are
+    /// [`Constraint::Coincident`] there. What an arc about
+    /// the corner would fill, or what is left when a piece has vanished, is
+    /// another outline: the host's to draw.
+    ///
+    /// ```
+    /// use rcad_gcs::constraint::Constraint::*;
+    /// use rcad_gcs::{Expr, PointRef, Sketch};
+    ///
+    /// // A wall round a square, as thick as a variable says.
+    /// let mut sk = Sketch::new();
+    /// let at = [(0.0, 0.0), (8.0, 0.0), (8.0, 8.0), (0.0, 8.0)];
+    /// let sides = [0, 1, 2, 3].map(|k| {
+    ///     let (p, q) = (at[k], at[(k + 1) % 4]);
+    ///     sk.add_line(p.0, p.1, q.0, q.1)
+    /// });
+    /// sides.iter().for_each(|&side| sk.fix_entity(side));
+    /// let wall = sk.add_variable(1.0);
+    /// let given = sk.add_constraint(VariableValue { variable: wall, value: 1.0 });
+    /// let outside = sk.add_offset(&sides, -Expr::var(wall));
+    /// assert_eq!(sk.dof(), 0);
+    /// sk.set_constraint_value(given, 1.5);
+    /// assert!(sk.solve().converged);
+    /// let corner = sk.point_coords(PointRef::LineEnd(outside[1].0));
+    /// assert!((corner.x - 9.5).abs() < 1e-9 && (corner.y - 9.5).abs() < 1e-9);
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// If one of them is no entity of this sketch, or not a line, a circle or
+    /// an arc.
+    pub fn add_offset(
+        &mut self,
+        outline: &[EntityId],
+        distance: impl Into<Expr>,
+    ) -> Vec<(EntityId, usize)> {
+        for &id in outline {
+            let kind = self.entities[id].kind;
+            assert!(OFFSET.contains(&kind), "a {kind:?} has no offset");
+        }
+        let left = distance.into();
+        // The variables that are given a value may not have it yet.
+        let on = |c| self.constraint_state(c) == ConstraintState::Active;
+        let given = variables::given(&self.constraints, &self.expressions, on);
+        let worth = left.value(&|v| match given.get(&v) {
+            Some(&(value, _)) => value,
+            None => variables::stored(v, &self.params, &self.entities),
+        });
+        let held = (self.constraints.iter().enumerate()).filter(|&(c, _)| on(c));
+        let held: Vec<&Constraint> = held.map(|(_, c)| c).collect();
+        let pieces = offset::outline(outline, &held, &self.params, &self.entities);
+        let n = outline.len();
+        let mut drawn = Vec::with_capacity(n);
+        for (k, (&of, piece)) in outline.iter().zip(&pieces).enumerate() {
+            // Opposite where it starts and ends, but for the corners.
+            let opposite = [!pieces[(k + n - 1) % n].corner, !piece.corner];
+            let (by, distance, opposite) = if piece.forward {
+                (left.clone(), worth, opposite)
+            } else {
+                (-left.clone(), -worth, [opposite[1], opposite[0]])
+            };
+            let e = &self.entities[of];
+            let is = self.push_entity(e.kind, &offset::offset_of(e, &self.params, distance));
+            let constraint = self.add_constraint(Constraint::Offset {
+                of,
+                is,
+                distance,
+                opposite,
+            });
+            if !matches!(left, Expr::Number(_)) {
+                self.set_constraint_expression(constraint, Some(by));
+            }
+            drawn.push((is, constraint));
+        }
+        for (k, piece) in pieces.iter().enumerate() {
+            let next = (k + 1) % n;
+            if !piece.corner {
+                continue;
+            }
+            let (a, b) = (drawn[k].0, drawn[next].0);
+            let ends = [piece.forward, !pieces[next].forward];
+            let [p, q] = [(a, ends[0]), (b, ends[1])]
+                .map(|(id, last)| offset::end(id, &self.entities[id], last));
+            let (ea, eb) = (&self.entities[a], &self.entities[b]);
+            offset::meet(ea, eb, ends, &mut self.params);
+            self.add_constraint(Constraint::Coincident(p, q));
+        }
+        drawn
     }
 
     /// Whether the contact `id` is between the ends of its curve, the ends

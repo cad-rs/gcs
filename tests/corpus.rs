@@ -2306,6 +2306,144 @@ fn push_copy_families(cases: &mut Vec<Case>) {
     }
 }
 
+fn push_offset_families(cases: &mut Vec<Case>) {
+    let mut push = pusher(cases);
+    // A box and what is a wall inside of it.
+    let walled = |j: f64, round: f64| {
+        move || {
+            let mut sk = Sketch::new();
+            let (w, h, r) = (10.0, 6.0, round);
+            let sides = [
+                sk.add_line(r, 0.0, w - r + j, j),
+                sk.add_line(w, r, w + j, h - r),
+                sk.add_line(w - r, h + j, r, h),
+                sk.add_line(0.0, h - r, j, r),
+            ];
+            let mut outline = Vec::new();
+            for k in 0..4 {
+                let next = PointRef::LineStart(sides[(k + 1) % 4]);
+                let end = PointRef::LineEnd(sides[k]);
+                outline.push(sides[k]);
+                if round == 0.0 {
+                    sk.add_constraint(Coincident(end, next));
+                    continue;
+                }
+                let at = [(w - r, r), (w - r, h - r), (r, h - r), (r, r)][k];
+                let turn = 0.5 * std::f64::consts::PI;
+                let start = (k as f64 - 1.0) * turn;
+                let arc = sk.add_arc(at.0, at.1, r, start, start + turn);
+                for (p, q) in [
+                    (end, PointRef::ArcStart(arc)),
+                    (PointRef::ArcEnd(arc), next),
+                ] {
+                    sk.add_constraint(Coincident(p, q));
+                    sk.add_constraint(TangentAt { a: p, b: q });
+                }
+                if k > 0 {
+                    sk.add_constraint(EqualRadius(outline[1], arc));
+                }
+                outline.push(arc);
+            }
+            for (k, side) in sides.into_iter().enumerate() {
+                sk.add_constraint([Horizontal(side), Vertical(side)][k % 2].clone());
+            }
+            let is = sk.add_offset(&outline, 1.0);
+            let start = PointRef::LineStart(sides[0]);
+            sk.add_constraint(Constraint::fix_point(start, r, 0.0));
+            // Across the inside, and round the corners of it.
+            let per_side = outline.len() / 4;
+            let inner = |k: usize| is[k * per_side].0;
+            for (k, across) in [(1, w - 2.0), (2, h - 2.0)] {
+                sk.add_constraint(PointLineDistance {
+                    point: PointRef::LineStart(inner(k + 1)),
+                    line: inner(k - 1),
+                    distance: if k == 1 { h - 2.0 } else { across + w - h },
+                });
+            }
+            if round > 0.0 {
+                sk.add_constraint(Radius {
+                    circle: is[1].0,
+                    radius: r - 1.0,
+                });
+            }
+            sk
+        }
+    };
+    for j in [0.0, 0.1] {
+        let tag = format!("j{}", j * 100.0);
+        push(
+            format!("offset-sharp-{tag}"),
+            "offset",
+            Expect::Solve,
+            Box::new(walled(j, 0.0)),
+        );
+        push(
+            format!("offset-round-{tag}"),
+            "offset",
+            Expect::Solve,
+            Box::new(walled(j, 2.0)),
+        );
+        // An arc between two lines, at corners, and what is outside of it.
+        let build = move || {
+            let mut sk = Sketch::new();
+            let a = sk.add_line(-6.0, 1.0, -3.0, 4.0);
+            let arc = sk.add_arc(0.0, 0.0, 5.0, 0.9, 2.2 + j);
+            let b = sk.add_line(3.0, 4.0, 6.0, 1.0 - j);
+            let joints = [
+                (PointRef::LineEnd(a), PointRef::ArcEnd(arc)),
+                (PointRef::ArcStart(arc), PointRef::LineStart(b)),
+            ];
+            for (p, q) in joints {
+                sk.add_constraint(Coincident(p, q));
+            }
+            let fixed = [
+                (PointRef::LineStart(a), (-6.0, 1.0)),
+                (PointRef::LineEnd(a), (-3.0, 4.0)),
+                (PointRef::LineStart(b), (3.0, 4.0)),
+                (PointRef::LineEnd(b), (6.0, 1.0)),
+            ];
+            let by = sk.add_variable(1.0);
+            let is = sk.add_offset(&[a, arc, b], Expr::var(by));
+            for (p, (x, y)) in fixed {
+                sk.add_constraint(Constraint::fix_point(p, x, y));
+            }
+            sk.add_constraint(Radius {
+                circle: is[1].0,
+                radius: 6.0,
+            });
+            sk.add_constraint(VariableValue {
+                variable: by,
+                value: 1.0,
+            });
+            sk
+        };
+        push(
+            format!("offset-corners-{tag}"),
+            "offset",
+            Expect::Solve,
+            Box::new(build),
+        );
+    }
+    // Both radii and what is between them.
+    for (id, family, expect, off) in [
+        ("redundant-offset", "redundant", Expect::Redundant, 0.0),
+        ("conflict-offset", "conflict", Expect::Conflict, 0.5),
+    ] {
+        let build = move || {
+            let mut sk = Sketch::new();
+            let circle = sk.add_circle(1.0, 2.0, 5.0);
+            let is = sk.add_offset(&[circle], 1.0)[0].0;
+            let centre = PointRef::Center(circle);
+            for (circle, radius) in [(circle, 5.0), (is, 4.0 + off)] {
+                sk.add_constraint(Radius { circle, radius });
+            }
+            sk.add_constraint(Constraint::fix_point(centre, 1.0, 2.0));
+            sk
+        };
+        push(id.to_string(), family, expect, Box::new(build));
+    }
+}
+
 // ── the full corpus ─────────────────────────────────────────────────────────
 
 fn generate_all() -> Vec<Case> {
@@ -2319,6 +2457,7 @@ fn generate_all() -> Vec<Case> {
     push_limit_families(&mut cases);
     push_variable_families(&mut cases);
     push_copy_families(&mut cases);
+    push_offset_families(&mut cases);
     cases
 }
 
@@ -3138,6 +3277,9 @@ fn expected_conflict(id: &str) -> Vec<usize> {
     } else if id.starts_with("conflict-arc-length-sweep-") {
         // Radius, length and sweep; where the centre is held does not matter.
         vec![3, 2, 1]
+    } else if id == "conflict-offset" {
+        // Both radii and the distance.
+        vec![2, 1, 0]
     } else {
         panic!("{id}: no conflict label")
     }
@@ -3170,7 +3312,7 @@ fn conflicts_match_the_labels() {
             assert_eq!(sk.conflicts(), Vec::new(), "{}", case.id);
         }
     }
-    assert_eq!(checked, 34);
+    assert_eq!(checked, 35);
 }
 
 /// Candidate constraints on the first few points, lines and circles of a

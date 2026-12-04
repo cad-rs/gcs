@@ -11,6 +11,7 @@ use crate::copies::{By, Copied, Group};
 use crate::curve;
 use crate::entity::{Entity, EntityId, EntityKind, PointRef, CENTRED, ELLIPTICAL};
 use crate::limits;
+use crate::offset::{Offset, OFFSET};
 use crate::solver::SOLVER_NORM_TOL;
 use crate::system::Alias;
 
@@ -314,6 +315,32 @@ pub enum Constraint {
         shape: Vec<f64>,
     },
 
+    /// A line is at a distance from another, or a circle or an arc from
+    /// another of those, all along it: parallel and the distance to the side,
+    /// or about the same centre and that much smaller. (2 equations for a
+    /// line, 3 for a circle, and one for each end that is `opposite`)
+    ///
+    /// The distance is signed, like that of a
+    /// [`Constraint::PointLineDistance`]: positive to the left of the
+    /// original, seen the way it runs, and a circle and an arc run
+    /// counter-clockwise, so that a positive one is inside.
+    ///
+    /// `opposite` says of the start and of the end whether it is straight
+    /// across from that of the original. An end that is not is free to be
+    /// where the offset meets its neighbour.
+    /// [`crate::Sketch::add_offset`] knows which is which along an outline.
+    ///
+    /// Further in than a piece of an outline is long, there is nothing left of
+    /// its offset: the equations go on to hold with a line that runs
+    /// backwards and an arc of a negative radius, and the solve says
+    /// [`crate::SolveStatus::BranchFlip`].
+    Offset {
+        of: EntityId,
+        is: EntityId,
+        distance: f64,
+        opposite: [bool; 2],
+    },
+
     // ── Curves at a point ─────────────────────────────────────────────────────
     /// Two curves run the same way at a point of each: their tangents there
     /// are parallel. (1 equation: the sine of the angle between them)
@@ -461,6 +488,9 @@ impl Constraint {
             Constraint::Rigid { group, shape } => {
                 Group::new(group, shape, entities).equation_count()
             }
+            Constraint::Offset {
+                of, is, opposite, ..
+            } => Offset::new(*of, *is, *opposite, entities).equation_count(),
             Constraint::Coincident(..)
             | Constraint::Fixed { .. }
             | Constraint::Symmetric { .. }
@@ -618,6 +648,12 @@ impl Constraint {
             Constraint::Rigid { group, shape } => {
                 Group::new(group, shape, entities).residuals(params, out);
             }
+            Constraint::Offset {
+                of,
+                is,
+                distance,
+                opposite,
+            } => Offset::new(*of, *is, *opposite, entities).residuals(*distance, params, out),
 
             // ── What is measured less what it is to be ────────────────────────
             // (So are distances and lengths above. Those are the commonest,
@@ -799,6 +835,9 @@ impl Constraint {
             Constraint::Rigid { group, shape } => {
                 Group::new(group, shape, entities).jacobian(params, out);
             }
+            Constraint::Offset {
+                of, is, opposite, ..
+            } => Offset::new(*of, *is, *opposite, entities).jacobian(params, out),
             Constraint::EqualMinorRadius(e1, e2) => {
                 out[0].extend([(index(e1, 4), 1.0), (index(e2, 4), -1.0)]);
             }
@@ -928,6 +967,9 @@ impl Constraint {
                 }
                 _ => 0.0,
             },
+            Constraint::Offset {
+                of, is, opposite, ..
+            } => Offset::new(*of, *is, *opposite, entities).distance_slope(row),
             _ if self.value().is_some() => -1.0,
             _ => 0.0,
         }
@@ -1047,7 +1089,7 @@ fn side(left: bool) -> f64 {
 /// How far a point at `u` from the start of a line along `d` is from the
 /// line, positive on its left, and the gradients of that over the point, the
 /// line's start and its end.
-fn line_distance(u: DVec2, d: DVec2) -> (f64, DVec2, DVec2, DVec2) {
+pub(crate) fn line_distance(u: DVec2, d: DVec2) -> (f64, DVec2, DVec2, DVec2) {
     let l = d.length().max(SOLVER_NORM_TOL);
     let distance = d.perp_dot(u) / l;
     let by_length = d * distance / (l * l);
@@ -1060,7 +1102,7 @@ fn line_distance(u: DVec2, d: DVec2) -> (f64, DVec2, DVec2, DVec2) {
 }
 
 /// Adds the entries of the two parameters from `first` on.
-fn push(row: &mut Vec<(usize, f64)>, first: usize, by: DVec2) {
+pub(crate) fn push(row: &mut Vec<(usize, f64)>, first: usize, by: DVec2) {
     row.extend([(first, by.x), (first + 1, by.y)]);
 }
 
@@ -1150,7 +1192,8 @@ impl Constraint {
     /// constant: a coincidence, fixed point or axis distance of stored
     /// points (not the derived ends of an arc or a contact), horizontal and
     /// vertical lines and pairs of such points, equal radii, concentric
-    /// circles, a radius or a diameter, a minor radius, the value of a variable.
+    /// circles, a radius or a diameter, a minor radius, the value of a
+    /// variable, the offset of a circle.
     pub(crate) fn alias(&self, row: usize, entities: &[Entity]) -> Option<Alias> {
         let x = |p: &PointRef| Some(p.stored(entities)?.0);
         let y = |p: &PointRef| Some(p.stored(entities)?.1);
@@ -1182,6 +1225,12 @@ impl Constraint {
                 value: *radius,
             }),
             Constraint::Concentric(c1, c2) => offset(p(c1, row), p(c2, row), 0.0),
+            Constraint::Offset {
+                of,
+                is,
+                distance,
+                opposite,
+            } => Offset::new(*of, *is, *opposite, entities).alias(row, *distance),
             Constraint::VariableValue { variable, value } => Some(Alias::Value {
                 param: p(variable, 0),
                 value: *value,
@@ -1272,6 +1321,9 @@ impl Constraint {
                 };
                 [a, b, of(from, SHAPES), of(is, SHAPES)]
             }
+            Constraint::Offset { of: from, is, .. } => {
+                [of(from, OFFSET), of(is, OFFSET), None, None]
+            }
             Constraint::Rigid { .. } => [None; 4],
             Constraint::LineLength { line: l, .. }
             | Constraint::LineAngle { line: l, .. }
@@ -1338,7 +1390,8 @@ impl Constraint {
             | Constraint::PointLineDistance { distance, .. }
             | Constraint::CircleLineDistance { distance, .. }
             | Constraint::PointCircleDistance { distance, .. }
-            | Constraint::CircleCircleDistance { distance, .. } => Some(*distance),
+            | Constraint::CircleCircleDistance { distance, .. }
+            | Constraint::Offset { distance, .. } => Some(*distance),
             Constraint::LengthRatio { ratio, .. } => Some(*ratio),
             Constraint::LineLength { length, .. } | Constraint::CurveLength { length, .. } => {
                 Some(*length)
@@ -1370,7 +1423,8 @@ impl Constraint {
             | Constraint::PointLineDistance { distance, .. }
             | Constraint::CircleLineDistance { distance, .. }
             | Constraint::PointCircleDistance { distance, .. }
-            | Constraint::CircleCircleDistance { distance, .. } => *distance = value,
+            | Constraint::CircleCircleDistance { distance, .. }
+            | Constraint::Offset { distance, .. } => *distance = value,
             Constraint::LengthRatio { ratio, .. } => *ratio = value,
             Constraint::LineLength { length, .. } | Constraint::CurveLength { length, .. } => {
                 *length = value
@@ -1423,6 +1477,16 @@ impl Constraint {
                 match (of == is, same) {
                     (true, _) => Some("makes an entity a copy of itself"),
                     (_, false) => Some("has a copy that is another curve than its original"),
+                    _ => None,
+                }
+            }
+            Constraint::Offset { of, is, .. } => {
+                let line = |id: &EntityId| entities[*id].kind == EntityKind::Line;
+                match (of == is, line(of) == line(is)) {
+                    (true, _) => Some("makes an entity an offset of itself"),
+                    (_, false) => Some(
+                        "has a line for the offset of a circle, or a circle for that of a line",
+                    ),
                     _ => None,
                 }
             }
@@ -1512,6 +1576,9 @@ impl Constraint {
             Constraint::VariableValue { variable, .. } => {
                 Some(params[entities[*variable].param(0)])
             }
+            Constraint::Offset {
+                of, is, opposite, ..
+            } => Some(Offset::new(*of, *is, *opposite, entities).measure(params)),
             Constraint::Copy { of, is, by } => match **by {
                 By::Turn { about, .. } => {
                     Some(Copied::new(*of, *is, by, entities).turned_by(about, params))

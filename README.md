@@ -177,6 +177,20 @@ An expression is `+`, `-`, `*`, `/`, whole powers, roots and the trigonometric
 functions over numbers and variables, plain data that is stored with the
 sketch; names, units and formulas as text are the host's.
 
+### Offsets
+
+```rust
+let wall = sk.add_variable(2.0);
+let inside = sk.add_offset(&outline, Expr::var(wall));   // an entity and a constraint each
+```
+
+An outline of lines and arcs, or one of them by itself, is drawn again at a
+distance: to the left of it, the way it runs, where that is positive. The
+pieces are lines and arcs like any other, and either side can be dimensioned or
+dragged, or the distance left to be found. Where the outline goes on smoothly
+the offset does, at a corner its pieces go on until they meet, and a piece that
+there is nothing left of is told by `SolveStatus::BranchFlip`.
+
 ### Patterns, mirrors and groups
 
 A copy is an entity of its own that stays the image of another. One per
@@ -416,7 +430,7 @@ tells which of each body's six coordinates can still move.
 
 ## Constraint catalog (summary)
 
-- **2D** (47): Coincident, Fixed, PointDistance, DistanceX, DistanceY,
+- **2D** (48): Coincident, Fixed, PointDistance, DistanceX, DistanceY,
   PointLineDistance, PointCircleDistance, CircleLineDistance,
   CircleCircleDistance, HorizontalPoints, VerticalPoints, LineLength,
   Horizontal, Vertical, LineAngle, Parallel, Perpendicular, Collinear,
@@ -433,7 +447,8 @@ tells which of each body's six coordinates can still move.
   (`Sketch::set_constraint_limits`), or have an expression of variables for it
   (`Sketch::set_constraint_expression`); VariableValue is the dimension of a
   variable. Copy keeps an entity the mirrored, moved or turned image of
-  another, Rigid a group of them one body.
+  another, Rigid a group of them one body. Offset keeps a line, a circle or an
+  arc at a distance from another.
 - **3D geometric** (43): point / line / plane / sphere / cylinder /
   circle / arc / spline incidence, distance / length / angle / radius
   families, tangency, symmetry, midpoint.

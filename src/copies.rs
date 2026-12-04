@@ -90,7 +90,7 @@ impl Layout {
 }
 
 /// `angle` at the turn nearest to nothing.
-fn wrapped(angle: f64) -> f64 {
+pub(crate) fn wrapped(angle: f64) -> f64 {
     (angle + PI).rem_euclid(TAU) - PI
 }
 
@@ -553,7 +553,7 @@ impl<'a> Group<'a> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::constraint::Constraint;
     use crate::numerics::uniform;
@@ -613,7 +613,7 @@ mod tests {
 
     /// The derivatives are those of the residuals, and no equation is left
     /// without any.
-    fn check(c: &Constraint, sk: &Sketch) {
+    pub(crate) fn check(c: &Constraint, sk: &Sketch) {
         let (params, entities) = (sk.params_snapshot(), &sk.entities);
         let n = c.equation_count(entities);
         let at = |c: &Constraint, params: &[f64]| {

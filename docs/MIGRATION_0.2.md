@@ -388,6 +388,22 @@ let body = sk.add_rigid(&outline);
 - 2D 的 `Constraint::equation_count()` 改成 `equation_count(&entities)`：复制约束的方程数取决于实体。
 - `SketchError` 多一个 `Misfit`：复制体和原件不是同一种曲线、一组里同一个实体出现两次，等等。
 
+### 3.26 偏移（直线、圆、圆弧）
+
+```rust
+let wall = sk.add_variable(2.0);
+let given = sk.add_constraint(VariableValue { variable: wall, value: 2.0 });
+let inside = sk.add_offset(&outline, Expr::var(wall));   // 每段一个（实体，约束）
+sk.set_constraint_value(given, 2.5);                     // 整条一起变
+```
+
+- 轮廓是首尾相接的直线和圆弧，各段怎么画的方向不限；从第一段走到第二段就是轮廓的走向。单独一段按它自己的走向：直线从起点到终点，圆和圆弧逆时针。
+- 距离带符号，**沿走向左正右负**，和 `PointLineDistance` 一致。逆时针的轮廓，正的在里面。
+- 每段一条 `Constraint::Offset`，距离绑到同一个表达式。传一个数也行，那就是每条约束各有一个数，可以分别改。变量可以不给值，由别处的尺寸求出。
+- 圆滑处（画出来就是，或者有相切约束），偏移的端点和原来的端点正对着；尖角处各段延长到相交，加一条 `Coincident`。判断在调用时做一次，之后把圆滑处改成尖角要重新偏移。
+- 某一段被偏移吃掉（内偏超过圆角半径、超过边长），求解报 `BranchFlip`，方程仍然满足。去掉那一段、重新连接，是宿主的事；外偏时尖角处补圆弧也是。
+- 约束本身（不经过帮手函数）：`opposite: [起点, 终点]` 说哪一端正对着原来的端点。两个圆、圆和圆弧之间也能用。
+
 ## 4. 这一版没有动的
 
 以下已知问题仍在，迁移时不要指望它们已经解决（都在 [CATCHUP_PLAN.md](CATCHUP_PLAN.md) 里排了阶段）：

@@ -19,6 +19,7 @@ use crate::entity::{Entity, EntityId, EntityKind, PointRef};
 use crate::expression::Expr;
 use crate::limits::{self, Range};
 use crate::numerics::{CoreOptions, FailurePolicy};
+use crate::offset::Offset;
 use crate::spline::control_points;
 use crate::system::{self, Equations, SparseRow};
 use crate::variables::{self, Given};
@@ -506,6 +507,9 @@ impl Equations for SketchEquations<'_> {
                 let (c, d) = (direction(l3), direction(l4));
                 out.push(a.dot(b) * c.dot(d) + a.perp_dot(b) * c.perp_dot(d));
             }
+            Constraint::Offset {
+                of, is, opposite, ..
+            } => Offset::new(of, is, opposite, self.entities).witnesses(params, out),
             // Parallel: the same way round or opposite. Perpendicular:
             // which of the two quarter turns.
             Constraint::Parallel(a, b) | Constraint::Collinear(a, b) => {

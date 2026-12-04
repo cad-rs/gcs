@@ -2509,8 +2509,48 @@
       "expect": "conflict",
       "family": "conflict",
       "id": "conflict-rigid-distance"
+    },
+    {
+      "expect": "solve",
+      "family": "offset",
+      "id": "offset-sharp-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "offset",
+      "id": "offset-round-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "offset",
+      "id": "offset-corners-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "offset",
+      "id": "offset-sharp-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "offset",
+      "id": "offset-round-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "offset",
+      "id": "offset-corners-j10"
+    },
+    {
+      "expect": "redundant",
+      "family": "redundant",
+      "id": "redundant-offset"
+    },
+    {
+      "expect": "conflict",
+      "family": "conflict",
+      "id": "conflict-offset"
     }
   ],
-  "count": 502,
+  "count": 510,
   "generator": "rcad-gcs corpus v1 (fixed-seed, deterministic)"
 }

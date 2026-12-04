@@ -48,7 +48,7 @@ through them from a host's side.
   EqualMinorRadius, PointLineDistance, PointCircleDistance,
   CircleLineDistance, CircleCircleDistance, HorizontalPoints, VerticalPoints,
   LineAngle, Collinear, EqualAngle, LengthRatio, BetweenEnds,
-  VariableValue, Copy, Rigid}`, `Measure::{MajorRadius, MinorRadius, Start,
+  VariableValue, Copy, Rigid, Offset}`, `Measure::{MajorRadius, MinorRadius, Start,
   End, Value}`, `SketchError::{ContactWithoutCurve, DifferentCurves,
   SplineDefect, Misfit}`,
   `Entity::on` (the curve of a contact) and `Entity::spline` (the degree,
@@ -403,6 +403,19 @@ through them from a host's side.
   Added).
 ### Added
 
+- **Offsets of lines, circles and arcs (2D).** `Constraint::Offset { of, is,
+  distance, opposite }` keeps one at a distance from another, to the left of it
+  where that is positive, and `Sketch::add_offset(&outline, distance)` draws a
+  whole outline at one, with a constraint for each piece; the distance is an
+  expression, so one variable moves all of it. Where the outline goes on
+  smoothly (as it is drawn, or as a tangency says) the ends are said to be
+  opposite, and at a corner to meet. Put together from `Parallel`, `Concentric`
+  and distances, an outline with round corners had a freedom and a redundancy
+  too many at each joint, took 60 to 700 iterations to another distance and came
+  out on the wrong side when that changed sign; now there are none, it is one
+  iteration a piece, and 0.03 ms for a rounded rectangle. What is left of a
+  piece that the offset goes in further than is `SolveStatus::BranchFlip`.
+  (`tests/offset.rs`, 8 corpus cases.)
 - **Copies and rigid groups (2D).** `Constraint::Copy { of, is, by }` keeps an
   entity the image of another of its kind under a mirror (a line), a move (so
   many times the way from one point to another) or a turn about a point, whose

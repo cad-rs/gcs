@@ -66,6 +66,7 @@ mod jump;
 mod limits;
 pub mod mobility;
 pub mod numerics;
+mod offset;
 pub mod rigid3d;
 pub mod sensitivity;
 pub mod sketch;

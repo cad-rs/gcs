@@ -374712,8 +374712,1676 @@
       "expect": "conflict",
       "family": "conflict",
       "id": "conflict-rigid-distance"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Coincident",
+          "p1": [
+            0,
+            2
+          ],
+          "p2": [
+            1,
+            1
+          ]
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            1,
+            2
+          ],
+          "p2": [
+            2,
+            1
+          ]
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            2,
+            2
+          ],
+          "p2": [
+            3,
+            1
+          ]
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            3,
+            2
+          ],
+          "p2": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "Horizontal",
+          "line": 0
+        },
+        {
+          "kind": "Vertical",
+          "line": 1
+        },
+        {
+          "kind": "Horizontal",
+          "line": 2
+        },
+        {
+          "kind": "Vertical",
+          "line": 3
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Offset"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Offset"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Offset"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Offset"
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            4,
+            2
+          ],
+          "p2": [
+            5,
+            1
+          ]
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            5,
+            2
+          ],
+          "p2": [
+            6,
+            1
+          ]
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            6,
+            2
+          ],
+          "p2": [
+            7,
+            1
+          ]
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            7,
+            2
+          ],
+          "p2": [
+            4,
+            1
+          ]
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            1
+          ],
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "PointLineDistance"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "PointLineDistance"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            10.0,
+            0.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            10.0,
+            0.0,
+            10.0,
+            6.0
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "line",
+          "params": [
+            10.0,
+            6.0,
+            0.0,
+            6.0
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "line",
+          "params": [
+            0.0,
+            6.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "id": 4,
+          "kind": "line",
+          "params": [
+            1.0,
+            1.0,
+            9.0,
+            1.0
+          ]
+        },
+        {
+          "id": 5,
+          "kind": "line",
+          "params": [
+            9.0,
+            1.0,
+            9.0,
+            5.0
+          ]
+        },
+        {
+          "id": 6,
+          "kind": "line",
+          "params": [
+            9.0,
+            5.0,
+            1.0,
+            5.0
+          ]
+        },
+        {
+          "id": 7,
+          "kind": "line",
+          "params": [
+            1.0,
+            5.0,
+            1.0,
+            1.0
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "offset",
+      "id": "offset-sharp-j0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Coincident",
+          "p1": [
+            0,
+            2
+          ],
+          "p2": [
+            4,
+            4
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "TangentAt"
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            4,
+            5
+          ],
+          "p2": [
+            1,
+            1
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "TangentAt"
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            1,
+            2
+          ],
+          "p2": [
+            5,
+            4
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "TangentAt"
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            5,
+            5
+          ],
+          "p2": [
+            2,
+            1
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "TangentAt"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "EqualRadius"
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            2,
+            2
+          ],
+          "p2": [
+            6,
+            4
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "TangentAt"
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            6,
+            5
+          ],
+          "p2": [
+            3,
+            1
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "TangentAt"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "EqualRadius"
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            3,
+            2
+          ],
+          "p2": [
+            7,
+            4
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "TangentAt"
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            7,
+            5
+          ],
+          "p2": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "TangentAt"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "EqualRadius"
+        },
+        {
+          "kind": "Horizontal",
+          "line": 0
+        },
+        {
+          "kind": "Vertical",
+          "line": 1
+        },
+        {
+          "kind": "Horizontal",
+          "line": 2
+        },
+        {
+          "kind": "Vertical",
+          "line": 3
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Offset"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Offset"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Offset"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Offset"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Offset"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Offset"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Offset"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Offset"
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            1
+          ],
+          "x": 2.0,
+          "y": 0.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "PointLineDistance"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "PointLineDistance"
+        },
+        {
+          "circle": 9,
+          "kind": "Radius",
+          "value": 1.0
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            2.0,
+            0.0,
+            8.0,
+            0.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            10.0,
+            2.0,
+            10.0,
+            4.0
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "line",
+          "params": [
+            8.0,
+            6.0,
+            2.0,
+            6.0
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "line",
+          "params": [
+            0.0,
+            4.0,
+            0.0,
+            2.0
+          ]
+        },
+        {
+          "id": 4,
+          "kind": "arc",
+          "params": [
+            8.0,
+            2.0,
+            2.0,
+            -1.5707963267948966,
+            0.0
+          ]
+        },
+        {
+          "id": 5,
+          "kind": "arc",
+          "params": [
+            8.0,
+            4.0,
+            2.0,
+            0.0,
+            1.5707963267948966
+          ]
+        },
+        {
+          "id": 6,
+          "kind": "arc",
+          "params": [
+            2.0,
+            4.0,
+            2.0,
+            1.5707963267948966,
+            3.141592653589793
+          ]
+        },
+        {
+          "id": 7,
+          "kind": "arc",
+          "params": [
+            2.0,
+            2.0,
+            2.0,
+            3.141592653589793,
+            4.71238898038469
+          ]
+        },
+        {
+          "id": 8,
+          "kind": "line",
+          "params": [
+            2.0,
+            1.0,
+            8.0,
+            1.0
+          ]
+        },
+        {
+          "id": 9,
+          "kind": "arc",
+          "params": [
+            8.0,
+            2.0,
+            1.0,
+            -1.5707963267948966,
+            0.0
+          ]
+        },
+        {
+          "id": 10,
+          "kind": "line",
+          "params": [
+            9.0,
+            2.0,
+            9.0,
+            4.0
+          ]
+        },
+        {
+          "id": 11,
+          "kind": "arc",
+          "params": [
+            8.0,
+            4.0,
+            1.0,
+            0.0,
+            1.5707963267948966
+          ]
+        },
+        {
+          "id": 12,
+          "kind": "line",
+          "params": [
+            8.0,
+            5.0,
+            2.0,
+            5.0
+          ]
+        },
+        {
+          "id": 13,
+          "kind": "arc",
+          "params": [
+            2.0,
+            4.0,
+            1.0,
+            1.5707963267948966,
+            3.141592653589793
+          ]
+        },
+        {
+          "id": 14,
+          "kind": "line",
+          "params": [
+            1.0,
+            4.0,
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "id": 15,
+          "kind": "arc",
+          "params": [
+            2.0,
+            2.0,
+            1.0,
+            3.141592653589793,
+            4.71238898038469
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "offset",
+      "id": "offset-round-j0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Coincident",
+          "p1": [
+            0,
+            2
+          ],
+          "p2": [
+            1,
+            5
+          ]
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            1,
+            4
+          ],
+          "p2": [
+            2,
+            1
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            4,
+            2
+          ],
+          "p2": [
+            5,
+            5
+          ]
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            5,
+            4
+          ],
+          "p2": [
+            6,
+            1
+          ]
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            1
+          ],
+          "x": -6.0,
+          "y": 1.0
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            2
+          ],
+          "x": -3.0,
+          "y": 4.0
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            2,
+            1
+          ],
+          "x": 3.0,
+          "y": 4.0
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            2,
+            2
+          ],
+          "x": 6.0,
+          "y": 1.0
+        },
+        {
+          "circle": 5,
+          "kind": "Radius",
+          "value": 6.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "VariableValue"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            -6.0,
+            1.0,
+            -3.0,
+            4.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "arc",
+          "params": [
+            0.0,
+            0.0,
+            5.0,
+            0.9,
+            2.2
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "line",
+          "params": [
+            3.0,
+            4.0,
+            6.0,
+            1.0
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "variable",
+          "params": [
+            1.0
+          ]
+        },
+        {
+          "id": 4,
+          "kind": "line",
+          "params": [
+            -6.707106781186548,
+            1.7071067811865475,
+            -3.6591537433318764,
+            4.755059819041219
+          ]
+        },
+        {
+          "id": 5,
+          "kind": "arc",
+          "params": [
+            0.0,
+            0.0,
+            6.0,
+            0.9149137177800509,
+            2.2266789358097423
+          ]
+        },
+        {
+          "id": 6,
+          "kind": "line",
+          "params": [
+            3.6591537433318764,
+            4.755059819041219,
+            6.707106781186548,
+            1.7071067811865475
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "offset",
+      "id": "offset-corners-j0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Coincident",
+          "p1": [
+            0,
+            2
+          ],
+          "p2": [
+            1,
+            1
+          ]
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            1,
+            2
+          ],
+          "p2": [
+            2,
+            1
+          ]
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            2,
+            2
+          ],
+          "p2": [
+            3,
+            1
+          ]
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            3,
+            2
+          ],
+          "p2": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "Horizontal",
+          "line": 0
+        },
+        {
+          "kind": "Vertical",
+          "line": 1
+        },
+        {
+          "kind": "Horizontal",
+          "line": 2
+        },
+        {
+          "kind": "Vertical",
+          "line": 3
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Offset"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Offset"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Offset"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Offset"
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            4,
+            2
+          ],
+          "p2": [
+            5,
+            1
+          ]
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            5,
+            2
+          ],
+          "p2": [
+            6,
+            1
+          ]
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            6,
+            2
+          ],
+          "p2": [
+            7,
+            1
+          ]
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            7,
+            2
+          ],
+          "p2": [
+            4,
+            1
+          ]
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            1
+          ],
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "PointLineDistance"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "PointLineDistance"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            10.1,
+            0.1
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            10.0,
+            0.0,
+            10.1,
+            6.0
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "line",
+          "params": [
+            10.0,
+            6.1,
+            0.0,
+            6.0
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "line",
+          "params": [
+            0.0,
+            6.0,
+            0.1,
+            0.0
+          ]
+        },
+        {
+          "id": 4,
+          "kind": "line",
+          "params": [
+            1.0832926345243319,
+            1.0107746832500597,
+            9.018016725886783,
+            1.0893363079170144
+          ]
+        },
+        {
+          "id": 5,
+          "kind": "line",
+          "params": [
+            9.018016725886783,
+            1.0893363079170144,
+            9.08470773873212,
+            5.090797078637257
+          ]
+        },
+        {
+          "id": 6,
+          "kind": "line",
+          "params": [
+            9.08470773873212,
+            5.090797078637257,
+            1.0166369397343775,
+            5.010116370647281
+          ]
+        },
+        {
+          "id": 7,
+          "kind": "line",
+          "params": [
+            1.0166369397343775,
+            5.010116370647281,
+            1.0832926345243319,
+            1.0107746832500597
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "offset",
+      "id": "offset-sharp-j10"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Coincident",
+          "p1": [
+            0,
+            2
+          ],
+          "p2": [
+            4,
+            4
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "TangentAt"
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            4,
+            5
+          ],
+          "p2": [
+            1,
+            1
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "TangentAt"
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            1,
+            2
+          ],
+          "p2": [
+            5,
+            4
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "TangentAt"
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            5,
+            5
+          ],
+          "p2": [
+            2,
+            1
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "TangentAt"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "EqualRadius"
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            2,
+            2
+          ],
+          "p2": [
+            6,
+            4
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "TangentAt"
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            6,
+            5
+          ],
+          "p2": [
+            3,
+            1
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "TangentAt"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "EqualRadius"
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            3,
+            2
+          ],
+          "p2": [
+            7,
+            4
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "TangentAt"
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            7,
+            5
+          ],
+          "p2": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "TangentAt"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "EqualRadius"
+        },
+        {
+          "kind": "Horizontal",
+          "line": 0
+        },
+        {
+          "kind": "Vertical",
+          "line": 1
+        },
+        {
+          "kind": "Horizontal",
+          "line": 2
+        },
+        {
+          "kind": "Vertical",
+          "line": 3
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Offset"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Offset"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Offset"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Offset"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Offset"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Offset"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Offset"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Offset"
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            1
+          ],
+          "x": 2.0,
+          "y": 0.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "PointLineDistance"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "PointLineDistance"
+        },
+        {
+          "circle": 9,
+          "kind": "Radius",
+          "value": 1.0
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            2.0,
+            0.0,
+            8.1,
+            0.1
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "line",
+          "params": [
+            10.0,
+            2.0,
+            10.1,
+            4.0
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "line",
+          "params": [
+            8.0,
+            6.1,
+            2.0,
+            6.0
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "line",
+          "params": [
+            0.0,
+            4.0,
+            0.1,
+            2.0
+          ]
+        },
+        {
+          "id": 4,
+          "kind": "arc",
+          "params": [
+            8.0,
+            2.0,
+            2.0,
+            -1.5707963267948966,
+            0.0
+          ]
+        },
+        {
+          "id": 5,
+          "kind": "arc",
+          "params": [
+            8.0,
+            4.0,
+            2.0,
+            0.0,
+            1.5707963267948966
+          ]
+        },
+        {
+          "id": 6,
+          "kind": "arc",
+          "params": [
+            2.0,
+            4.0,
+            2.0,
+            1.5707963267948966,
+            3.141592653589793
+          ]
+        },
+        {
+          "id": 7,
+          "kind": "arc",
+          "params": [
+            2.0,
+            2.0,
+            2.0,
+            3.141592653589793,
+            4.71238898038469
+          ]
+        },
+        {
+          "id": 8,
+          "kind": "line",
+          "params": [
+            1.9836087597606988,
+            0.9998656545973652,
+            8.083608759760699,
+            1.0998656545973653
+          ]
+        },
+        {
+          "id": 9,
+          "kind": "arc",
+          "params": [
+            8.0,
+            2.0,
+            1.0,
+            -1.5707963267948966,
+            0.0
+          ]
+        },
+        {
+          "id": 10,
+          "kind": "line",
+          "params": [
+            9.001247661122155,
+            2.049937616943892,
+            9.101247661122155,
+            4.049937616943892
+          ]
+        },
+        {
+          "id": 11,
+          "kind": "arc",
+          "params": [
+            8.0,
+            4.0,
+            1.0,
+            0.0,
+            1.5707963267948966
+          ]
+        },
+        {
+          "id": 12,
+          "kind": "line",
+          "params": [
+            8.016664352333994,
+            5.1001388599604,
+            2.016664352333993,
+            5.0001388599604
+          ]
+        },
+        {
+          "id": 13,
+          "kind": "arc",
+          "params": [
+            2.0,
+            4.0,
+            1.0,
+            1.5707963267948966,
+            3.141592653589793
+          ]
+        },
+        {
+          "id": 14,
+          "kind": "line",
+          "params": [
+            0.9987523388778446,
+            4.049937616943892,
+            1.0987523388778446,
+            2.0499376169438923
+          ]
+        },
+        {
+          "id": 15,
+          "kind": "arc",
+          "params": [
+            2.0,
+            2.0,
+            1.0,
+            3.141592653589793,
+            4.71238898038469
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "offset",
+      "id": "offset-round-j10"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Coincident",
+          "p1": [
+            0,
+            2
+          ],
+          "p2": [
+            1,
+            5
+          ]
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            1,
+            4
+          ],
+          "p2": [
+            2,
+            1
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Expression"
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            4,
+            2
+          ],
+          "p2": [
+            5,
+            5
+          ]
+        },
+        {
+          "kind": "Coincident",
+          "p1": [
+            5,
+            4
+          ],
+          "p2": [
+            6,
+            1
+          ]
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            1
+          ],
+          "x": -6.0,
+          "y": 1.0
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            2
+          ],
+          "x": -3.0,
+          "y": 4.0
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            2,
+            1
+          ],
+          "x": 3.0,
+          "y": 4.0
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            2,
+            2
+          ],
+          "x": 6.0,
+          "y": 1.0
+        },
+        {
+          "circle": 5,
+          "kind": "Radius",
+          "value": 6.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "VariableValue"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            -6.0,
+            1.0,
+            -3.0,
+            4.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "arc",
+          "params": [
+            0.0,
+            0.0,
+            5.0,
+            0.9,
+            2.3000000000000003
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "line",
+          "params": [
+            3.0,
+            4.0,
+            6.0,
+            0.9
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "variable",
+          "params": [
+            1.0
+          ]
+        },
+        {
+          "id": 4,
+          "kind": "line",
+          "params": [
+            -6.707106781186548,
+            1.7071067811865475,
+            -3.6591537433318764,
+            4.755059819041219
+          ]
+        },
+        {
+          "id": 5,
+          "kind": "arc",
+          "params": [
+            0.0,
+            0.0,
+            6.0,
+            0.9134784487396944,
+            2.2266789358097423
+          ]
+        },
+        {
+          "id": 6,
+          "kind": "line",
+          "params": [
+            3.6659747622093954,
+            4.749803053058492,
+            6.718602141766591,
+            1.5954214275160556
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "offset",
+      "id": "offset-corners-j10"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Offset"
+        },
+        {
+          "circle": 0,
+          "kind": "Radius",
+          "value": 5.0
+        },
+        {
+          "circle": 1,
+          "kind": "Radius",
+          "value": 4.0
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            3
+          ],
+          "x": 1.0,
+          "y": 2.0
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "circle",
+          "params": [
+            1.0,
+            2.0,
+            5.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "circle",
+          "params": [
+            1.0,
+            2.0,
+            4.0
+          ]
+        }
+      ],
+      "expect": "redundant",
+      "family": "redundant",
+      "id": "redundant-offset"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Offset"
+        },
+        {
+          "circle": 0,
+          "kind": "Radius",
+          "value": 5.0
+        },
+        {
+          "circle": 1,
+          "kind": "Radius",
+          "value": 4.5
+        },
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            3
+          ],
+          "x": 1.0,
+          "y": 2.0
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "circle",
+          "params": [
+            1.0,
+            2.0,
+            5.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "circle",
+          "params": [
+            1.0,
+            2.0,
+            4.0
+          ]
+        }
+      ],
+      "expect": "conflict",
+      "family": "conflict",
+      "id": "conflict-offset"
     }
   ],
-  "count": 502,
+  "count": 510,
   "generator": "rcad-gcs corpus planegcs export v1 (fixed-seed, deterministic)"
 }
