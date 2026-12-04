@@ -997,6 +997,8 @@ through them from a host's side.
   the way behind and forty 13%, at eight substeps and 7.3 ms a frame. A step in
   which nothing goes further than the handles do is now taken whole: both
   arrive, the forty in 1.0 ms. Linkages pulled out of reach go as they did.
+  A body taken by a point off its middle turns as well as slides, and is not cut
+  short either.
 
 - **The debug-build check of the Jacobians allows for the rounding of a large
   value.** It allowed for that of the parameters an equation is computed from,
@@ -1183,6 +1185,22 @@ through them from a host's side.
   half the value).
 
 ### Performance
+
+- **Rows with a column to themselves are taken out of the dense
+  factorisations.** An equation that has a parameter no other has is met by
+  that parameter whatever the others do. The shortest step of an
+  under-constrained system, the diagnosis, and the motions behind `status()`
+  and `freedoms()` are now worked out on what is left when those are out, and
+  of geometry that is drawn one after the other, or of a rigid group, that is
+  next to nothing. Nor are the normal equations of a system with fewer
+  equations than unknowns factored any more, to find them singular. A rigid
+  group of 200 lines: a dimension changed 1005 → 1 ms, a frame of a drag 4355 →
+  2 ms, `diagnose()` 400 → 7 ms, `status()` 1583 → 12 ms. Sketches there were:
+  `diagnose()` of a chain of 198 entities 8.1 → 0.33 ms and of 792 783 → 6.6 ms, a
+  frame of a drag over braced rectangles (642 parameters) 5.2 → 1.4 ms, the
+  rest as it was. Of 257 000 solves and queries of the test suite some ten came
+  out different, by 1e-10, and two diagnoses name another constraint of the
+  same redundant group.
 
 - **2D solves, the diagnosis and `status()` are faster.** Against the state
   before the review of 2026-12-03: warm 2D re-solves 15–25%, cold ones 7–12%,

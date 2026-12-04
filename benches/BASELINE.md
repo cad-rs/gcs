@@ -801,6 +801,33 @@ each constraint is worked out once per solve instead of at every evaluation
 (about 3%), and a constraint's points and entities are listed without
 allocating, which took a drag frame from 10% slower back to where it was.
 
+## With the rows that have a column to themselves taken out (2026-12-04)
+
+A row that has a column no other row has is met by it whatever the others do.
+The shortest step of an under-constrained component (`min_norm_step`), the
+factor of the diagnosis (`Component`) and the null space behind the motions are
+worked out on the rest (`numerics::own_columns`, `numerics::peel`). Criterion,
+median of five alternating rounds, against `e602591`; what is not listed is
+within 5% either way.
+
+| Benchmark | before | after |
+|---|---:|---:|
+| `sketch/diagnose_chain/54` | 0.202 ms | 0.048 ms |
+| `sketch/diagnose_chain/198` | 8.10 ms | 0.333 ms |
+| `sketch/diagnose_chain/792` | 783 ms | 6.6 ms |
+| `sketch/drag_frame/braced/642` | 5.20 ms | 1.43 ms |
+
+By hand, medians of five: a rigid group of 200 lines (800 parameters, three
+freedoms) and a pattern of 200 holes round a centre.
+
+| | before | after |
+|---|---:|---:|
+| group: a dimension changed | 1005 ms | 1.1 ms |
+| group: a frame of a drag | 4355 ms | 2.1 ms |
+| group: `diagnose()` / `status()` | 400 / 1583 ms | 7.0 / 11.4 ms |
+| pattern: one of the copies dragged, a frame | 66 ms | 0.44 ms |
+| pattern: `diagnose()` | 326 ms | 3.2 ms |
+
 ## Not covered yet
 
 - No automatic regression gate: nothing fails when these numbers get worse.

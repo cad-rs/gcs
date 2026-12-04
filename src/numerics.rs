@@ -1059,25 +1059,34 @@ where
     if residual > 0.0 && residual < tolerance && options.polish_steps > 0 {
         differentiate(params, &mut eval_residuals, &mut j);
         let scales = weighted.then(|| weigh_jacobian(&mut j, &weights));
+        // Where most rows can be taken out, the shortest step is the cheaper
+        // one, and there is one whether or not the system is singular.
+        let own = own_columns(&j).filter(|_| !options.polish_singular);
         // A singular system (rank-deficient or under-constrained) has no
-        // such step and is not polished, unless the family asks for the
-        // regularised one there (toward its minimum-norm correction).
-        let (normal, _) = j.normal_equations(&f_final);
-        let regularised = options.polish_singular.then(|| {
-            let mut normal = normal.clone();
-            normal.add_diagonal(options.lambda);
-            normal
-        });
-        let factors = LuFactors::factor(normal).or_else(|| regularised.and_then(LuFactors::factor));
+        // such step otherwise and is not polished, unless the family asks for
+        // the regularised one there (toward its minimum-norm correction).
+        let factors = if own.is_some() {
+            None
+        } else {
+            let (normal, _) = j.normal_equations(&f_final);
+            let regularised = options.polish_singular.then(|| {
+                let mut normal = normal.clone();
+                normal.add_diagonal(options.lambda);
+                normal
+            });
+            LuFactors::factor(normal).or_else(|| regularised.and_then(LuFactors::factor))
+        };
+        let correction = |f: &[f64]| match (&own, &factors) {
+            (Some(own), _) => step_without(&j, f, own),
+            (_, Some(factors)) => Some(factors.solve(&mut j.descent(f))),
+            _ => None,
+        };
         let mut steps = 0;
-        while let Some(factors) = &factors {
-            if residual == 0.0 || steps == options.polish_steps {
+        while residual > 0.0 && steps < options.polish_steps {
+            let Some(delta) = correction(&f_final).filter(|d| d.iter().all(|v| v.is_finite()))
+            else {
                 break;
-            }
-            let delta = factors.solve(&mut j.descent(&f_final));
-            if delta.iter().any(|d| !d.is_finite()) {
-                break;
-            }
+            };
             let saved = save(params, storage);
             space.apply(params, &saved, &unscaled(&delta, &scales));
             let mut f_polish = eval_vec(&mut eval_residuals, params, n_eq);
@@ -1201,11 +1210,24 @@ pub(crate) const STEP_RCOND: f64 = 1e-12;
 /// needle-thin triangle).
 pub(crate) const QR_TRIGGER: f64 = 1e-8;
 
+/// Whether `j` has fewer rows with an entry than columns, so that `JᵀJ` is
+/// singular.
+fn has_fewer_rows_than_columns(j: &SparseJacobian) -> bool {
+    (0..j.n_rows())
+        .filter(|&r| !j.row_cols(r).is_empty())
+        .count()
+        < j.n_cols
+}
+
 /// The Gauss–Newton step `h` of `J·h ≈ −f`: from the normal equations
 /// `(JᵀJ + λI)·h = −Jᵀf` while they are well conditioned (the fast path),
 /// otherwise from a rank-truncated QR of `J` (see [`QR_TRIGGER`]). `λ` is
 /// zero except for the rigid-pose family.
 fn gauss_newton_step(j: &SparseJacobian, f: &[f64], lambda: f64) -> Option<Vec<f64>> {
+    if lambda == 0.0 && has_fewer_rows_than_columns(j) {
+        // The normal equations are singular, whatever the numbers are.
+        return min_norm_step(j, f);
+    }
     let (mut a, mut b) = j.normal_equations(f);
     a.add_diagonal(lambda);
     match LuFactors::factor(a) {
@@ -1252,6 +1274,9 @@ pub(crate) fn min_norm_step(j: &SparseJacobian, f: &[f64]) -> Option<Vec<f64>> {
     if f.iter().any(|v| !v.is_finite()) || j.vals.iter().any(|v| !v.is_finite()) {
         return Some(vec![f64::NAN; n]);
     }
+    if let Some(step) = own_columns(j).and_then(|own| step_without(j, f, &own)) {
+        return Some(step);
+    }
     // Only the rows with an entry. A row of zeros moves no solution,
     // whatever its residual, and the cost of the QR is in its rows: a 2D
     // component solved over alias classes lays out the rows its classes
@@ -1269,7 +1294,19 @@ pub(crate) fn min_norm_step(j: &SparseJacobian, f: &[f64]) -> Option<Vec<f64>> {
             cols[c][i] += v;
         }
     }
-    let mut b: Vec<f64> = rows.iter().map(|&r| -f[r]).collect();
+    min_norm_dense(cols, rows.iter().map(|&r| -f[r]).collect())
+}
+
+/// [`min_norm_step`] of the dense `rows` over `n` columns.
+fn min_norm_of(rows: &[Vec<f64>], n: usize, f: &[f64]) -> Option<Vec<f64>> {
+    let cols = (0..n).map(|c| rows.iter().map(|row| row[c]).collect());
+    min_norm_dense(cols.collect(), f.iter().map(|v| -v).collect())
+}
+
+/// The minimum-norm least-squares solution of `J·h = b`, given the columns of
+/// `J`: see [`min_norm_step`].
+fn min_norm_dense(mut cols: Vec<Vec<f64>>, mut b: Vec<f64>) -> Option<Vec<f64>> {
+    let (m, n) = (b.len(), cols.len());
     let mut perm: Vec<usize> = (0..n).collect();
     // Remaining column norms, downdated as rows are eliminated and taken
     // afresh where the downdate has cancelled too far (as LAPACK does).
@@ -1369,6 +1406,180 @@ pub(crate) fn min_norm_step(j: &SparseJacobian, f: &[f64]) -> Option<Vec<f64>> {
     }
     Some(h)
 }
+
+/// How many rows with a column to themselves make it worth to take them out:
+/// of a [`min_norm_step`], when they are also half of the columns, and of a
+/// factorisation of cubic cost ([`peel`]).
+const MANY_OWN: usize = 32;
+
+/// How small the entry of a row in a column of its own may be next to its
+/// largest, for the row to be met by that column.
+const OWN_MIN: f64 = 0.1;
+
+/// The rows that can be taken out of `rows` one after the other, each having a
+/// column that none of those left has (see [`OWN_MIN`]), as `(row, column)` in
+/// that order; none when they are few.
+///
+/// Whatever the rows say together, such a row takes no part in: no combination
+/// of them that is zero has it in it, and a motion the others allow is one of
+/// the whole, with that column going as the row asks. So what depends on what
+/// is found in the rest, and that is often little: of a rigid group of two
+/// hundred lines, or of geometry that is drawn one after the other, nothing.
+pub(crate) fn peel(rows: &[Vec<f64>]) -> Vec<(usize, usize)> {
+    let n = rows.first().map_or(0, Vec::len);
+    let entries = |r: usize| (0..n).filter(move |&c| rows[r][c] != 0.0);
+    // Per column, how many rows left have it, and those rows folded into one
+    // number: the row itself when it is one.
+    let (mut count, mut which) = (vec![0usize; n], vec![0usize; n]);
+    for r in 0..rows.len() {
+        for c in entries(r) {
+            count[c] += 1;
+            which[c] ^= r;
+        }
+    }
+    let mut queue: Vec<usize> = (0..n).filter(|&c| count[c] == 1).collect();
+    let mut out = Vec::new();
+    let mut next = 0;
+    while let Some(&column) = queue.get(next) {
+        next += 1;
+        let r = which[column];
+        if count[column] != 1 || rows[r][column].abs() < OWN_MIN * largest(&rows[r]) {
+            continue;
+        }
+        out.push((r, column));
+        for c in entries(r) {
+            count[c] -= 1;
+            which[c] ^= r;
+            if count[c] == 1 {
+                queue.push(c);
+            }
+        }
+    }
+    if out.len() < MANY_OWN {
+        out.clear();
+    }
+    out
+}
+
+/// The rows that have a column no other row has, each with the one of those
+/// its entry is largest in, as `(row, column, entry)`, in order; `None` when
+/// they are too few to be worth it ([`MANY_OWN`]).
+fn own_columns(j: &SparseJacobian) -> Option<Vec<(usize, usize, f64)>> {
+    if j.n_rows() < MANY_OWN {
+        return None;
+    }
+    let mut rows_of = vec![0usize; j.n_cols];
+    for (&c, &v) in j.cols.iter().zip(&j.vals) {
+        rows_of[c] += usize::from(v != 0.0);
+    }
+    let own: Vec<(usize, usize, f64)> = (0..j.n_rows())
+        .filter_map(|r| {
+            let largest = largest(j.row_values(r));
+            let own = j.row(r).filter(|&(c, v)| v != 0.0 && rows_of[c] == 1);
+            let (c, v) = own.max_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))?;
+            (v.abs() >= OWN_MIN * largest).then_some((r, c, v))
+        })
+        .collect();
+    (own.len() >= MANY_OWN && 2 * own.len() >= j.n_cols).then_some(own)
+}
+
+/// [`min_norm_step`] of a system in which the rows `own` each have a column to
+/// themselves ([`own_columns`]).
+///
+/// Such a row is met by its own column whatever the others do, so it asks
+/// nothing of them: with `h` the other columns, its own is `e + D·h`. What is
+/// left is to meet the other rows, `A·h = b`, by the `h` for which
+/// `|h|² + |e + D·h|²` is least. That is a minimum-norm step again, in the
+/// coordinates `y` of `h = h₀ + L⁻ᵀ·y`, where `L·Lᵀ = I + DᵀD` and `h₀` is
+/// the least there is without the other rows. A rigid group of two hundred
+/// lines has eight hundred columns, and four of them are left.
+fn step_without(j: &SparseJacobian, f: &[f64], own: &[(usize, usize, f64)]) -> Option<Vec<f64>> {
+    const OWN: usize = usize::MAX;
+    let mut place = vec![0usize; j.n_cols];
+    own.iter().for_each(|&(_, c, _)| place[c] = OWN);
+    let others: Vec<usize> = (0..j.n_cols).filter(|&c| place[c] != OWN).collect();
+    others.iter().enumerate().for_each(|(k, &c)| place[c] = k);
+    let n = others.len();
+
+    // The own columns as e + D·h, and I + DᵀD with −Dᵀe.
+    let mut metric = vec![vec![0.0_f64; n]; n];
+    (0..n).for_each(|k| metric[k][k] = 1.0);
+    let mut h = vec![0.0_f64; n];
+    let follow: Vec<(usize, f64, SparseEntries)> = own
+        .iter()
+        .map(|&(r, column, v)| {
+            let e = -f[r] / v;
+            let d: SparseEntries = j
+                .row(r)
+                .filter(|&(c, _)| place[c] != OWN)
+                .map(|(c, entry)| (place[c], -entry / v))
+                .collect();
+            for &(a, da) in &d {
+                h[a] -= da * e;
+                for &(b, db) in &d {
+                    metric[a][b] += da * db;
+                }
+            }
+            (column, e, d)
+        })
+        .collect();
+    // L, in place: the lower triangle.
+    for k in 0..n {
+        for i in 0..k {
+            let s = dot(&metric[k][..i], &metric[i][..i]);
+            metric[k][i] = (metric[k][i] - s) / metric[i][i];
+        }
+        let s = metric[k][k] - dot(&metric[k][..k], &metric[k][..k]);
+        if !gt(s, 0.0) {
+            return None;
+        }
+        metric[k][k] = s.sqrt();
+    }
+    // x = L⁻¹·x, and x = L⁻ᵀ·x.
+    let forward = |x: &mut [f64]| {
+        for k in 0..n {
+            x[k] = (x[k] - dot(&metric[k][..k], &x[..k])) / metric[k][k];
+        }
+    };
+    let back = |x: &mut [f64]| {
+        for k in (0..n).rev() {
+            x[k] /= metric[k][k];
+            let xk = x[k];
+            x[..k]
+                .iter_mut()
+                .zip(&metric[k])
+                .for_each(|(v, l)| *v -= l * xk);
+        }
+    };
+    forward(&mut h);
+    back(&mut h);
+
+    // The other rows in those coordinates.
+    let mut is_own = vec![false; j.n_rows()];
+    own.iter().for_each(|&(r, ..)| is_own[r] = true);
+    let (mut rows, mut rest) = (Vec::new(), Vec::new());
+    for r in (0..j.n_rows()).filter(|&r| !is_own[r] && j.row(r).next().is_some()) {
+        let mut row = vec![0.0_f64; n];
+        let entries = j.row(r).filter(|&(c, _)| place[c] != OWN);
+        entries.for_each(|(c, v)| row[place[c]] += v);
+        rest.push(f[r] + dot(&row, &h));
+        forward(&mut row);
+        rows.push(row);
+    }
+    if let Some(mut y) = min_norm_of(&rows, n, &rest) {
+        back(&mut y);
+        h.iter_mut().zip(y).for_each(|(h, y)| *h += y);
+    }
+    let mut step = vec![0.0_f64; j.n_cols];
+    others.iter().zip(&h).for_each(|(&c, &v)| step[c] = v);
+    for (column, e, d) in follow {
+        step[column] = e + d.iter().map(|&(k, v)| v * h[k]).sum::<f64>();
+    }
+    Some(step)
+}
+
+/// Entries of a sparse row, by their place.
+type SparseEntries = Vec<(usize, f64)>;
 
 /// The linear model `f + J·h` of the residuals around one iterate, with the
 /// two steps a dogleg is drawn between.
@@ -1715,6 +1926,41 @@ pub(crate) fn null_space_support(j: &[Vec<f64>], rel_tol: f64) -> Vec<bool> {
     movable
 }
 
+/// [`null_space_basis`] of `j` from that of the rows left when `peeled` are
+/// taken out ([`peel`]), over the columns left.
+fn null_space_around(j: &[Vec<f64>], peeled: &[(usize, usize)], rel_tol: f64) -> Vec<Vec<f64>> {
+    let n = j[0].len();
+    let (mut rows, mut columns) = (vec![true; j.len()], vec![true; n]);
+    for &(r, c) in peeled {
+        (rows[r], columns[c]) = (false, false);
+    }
+    let columns: Vec<usize> = (0..n).filter(|&c| columns[c]).collect();
+    let rest: Vec<Vec<f64>> = (j.iter().zip(rows))
+        .filter(|(_, left)| *left)
+        .map(|(row, _)| columns.iter().map(|&c| row[c]).collect())
+        .collect();
+    let basis = if rest.is_empty() {
+        let unit = |k: usize| {
+            (0..columns.len())
+                .map(|c| f64::from(u8::from(c == k)))
+                .collect()
+        };
+        (0..columns.len()).map(unit).collect()
+    } else {
+        null_space_basis(&rest, rel_tol)
+    };
+    let extended = basis.into_iter().map(|b| {
+        let mut v = vec![0.0_f64; n];
+        columns.iter().zip(b).for_each(|(&c, x)| v[c] = x);
+        // The last taken out has only columns of the rest beside its own.
+        for &(r, c) in peeled.iter().rev() {
+            v[c] = -dot(&j[r], &v) / j[r][c];
+        }
+        v
+    });
+    extended.collect()
+}
+
 /// A basis of the null space of `j` (rows of equal length), from the same
 /// reduced row echelon form as [`null_space_support`]: one vector per free
 /// column, 1 there and the negated RREF entry at every pivot column.
@@ -1724,6 +1970,10 @@ pub(crate) fn null_space_basis(j: &[Vec<f64>], rel_tol: f64) -> Vec<Vec<f64>> {
     let n_cols = j.first().map_or(0, |row| row.len());
     if n_cols == 0 {
         return Vec::new();
+    }
+    let peeled = peel(j);
+    if !peeled.is_empty() {
+        return null_space_around(j, &peeled, rel_tol);
     }
     // Row equilibration: a distance row in mm and an angle row in radians
     // then contribute comparable pivot norms.
@@ -2312,6 +2562,86 @@ mod tests {
         let mut b: Vec<f64> = f.iter().map(|v| -v).collect();
         let direct = gaussian_elimination(&mut j.clone(), &mut b).expect("regular");
         assert!(close(&h, &direct, 1e-13), "{h:?} vs {direct:?}");
+    }
+
+    /// Taking out the rows with a column to themselves changes nothing but
+    /// the work, whatever the others are: free, determined, dependent or in
+    /// contradiction.
+    #[test]
+    fn min_norm_step_is_the_same_without_the_rows_that_have_a_column() {
+        let mut next = uniform(3);
+        for case in 0..60 {
+            // The last columns are shared; each of the first is of one row.
+            let (own, shared, others) = (MANY_OWN + case % 3, 5, case % 7);
+            let n = own + shared;
+            let mut rows: Vec<Vec<f64>> = (0..own + others)
+                .map(|r| {
+                    let mut row = vec![0.0; n];
+                    for c in 0..shared {
+                        if next() < 0.7 {
+                            row[own + c] = 2.0 * next() - 1.0;
+                        }
+                    }
+                    if r < own {
+                        row[r] = if next() < 0.5 { 1.0 } else { -1.5 };
+                    }
+                    row
+                })
+                .collect();
+            if others > 1 && case % 2 == 0 {
+                rows[own + 1] = rows[own].clone();
+            }
+            let f: Vec<f64> = rows.iter().map(|_| next() - 0.5).collect();
+            let j = sparse(&rows, n);
+            let taken = own_columns(&j).expect("they are many");
+            assert!(taken.len() >= own, "{case}: {}", taken.len());
+            let without = step_without(&j, &f, &taken).expect("a step");
+            let whole = min_norm_of(&rows, n, &f).expect("a step");
+            for (a, b) in without.iter().zip(&whole) {
+                assert!((a - b).abs() < 1e-11, "{case}: {a}, {b}");
+            }
+        }
+    }
+
+    /// A long chain of rows, each on what the one before it was on and on a
+    /// column more, with a few in a ring at its end: the motions found with the
+    /// chain taken out are motions of the whole, and all there are.
+    #[test]
+    fn a_null_space_is_the_same_around_the_rows_taken_out() {
+        let mut next = uniform(8);
+        for ring in [0, 4, 6] {
+            let (chain, n) = (2 * MANY_OWN, 2 * MANY_OWN + 6);
+            let mut rows = vec![vec![0.0_f64; n]; chain + ring];
+            for (r, row) in rows.iter_mut().enumerate() {
+                let on: Vec<usize> = if r < chain {
+                    (r.max(3) - 3..=r + 3).collect()
+                } else {
+                    (chain..n).collect()
+                };
+                on.into_iter().for_each(|c| row[c] = next() - 0.5);
+                if r < chain {
+                    row[r] = 1.0;
+                    row[..r].fill(0.0);
+                }
+            }
+            let peeled = peel(&rows);
+            assert!(peeled.len() >= chain, "{ring}: {}", peeled.len());
+            let basis = null_space_basis(&rows, 1e-9);
+            let rank = {
+                let mut columns: Vec<Vec<f64>> = (0..n)
+                    .map(|c| rows.iter().map(|row| row[c]).collect())
+                    .collect();
+                householder_qr_column_pivoting(&mut columns, 1e-9).1
+            };
+            assert_eq!(basis.len(), n - rank, "{ring}");
+            assert_eq!(orthonormal(basis.clone()).len(), basis.len(), "{ring}");
+            for v in &basis {
+                let size = largest(v);
+                for row in &rows {
+                    assert!(dot(row, v).abs() < 1e-10 * size, "{ring}");
+                }
+            }
+        }
     }
 
     #[test]

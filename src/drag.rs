@@ -174,11 +174,13 @@ const AMPLIFY: f64 = 4.0;
 
 /// How far a step may take any one parameter, next to what the handles are
 /// asked to go, and still count as one that only carries the drawing along,
-/// which [`AMPLIFY`] does not limit: as far, give or take a rounding. (With
+/// which [`AMPLIFY`] does not limit. A body that slides goes as far as its
+/// handle at every point; one that is taken by a point off its middle turns
+/// as well, and goes up to one and a half times as far at its end. (With
 /// `AMPLIFY` itself taken by the furthest parameter instead of the whole
-/// configuration, a drawing that slides keeps up just as well, but an arm of
-/// thirty links pulled round outside its reach falls twice as far behind.)
-const CARRY: f64 = 1.001;
+/// configuration, these keep up just as well, but an arm of thirty links
+/// pulled round outside its reach falls twice as far behind.)
+const CARRY: f64 = 1.6;
 
 /// Two singular directions of the handle map, one at each end of a
 /// substep, are the same direction when their handle-space vectors

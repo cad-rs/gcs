@@ -1751,7 +1751,7 @@ where
     let mut soft_free = 0usize;
     let mut d = Diagnosis::default();
     for group in &components_of(eqs, indices, params) {
-        let component = Component::of(eqs, group, params, fixed, gauge);
+        let component = Component::of(eqs, group, params, fixed, gauge, false);
         let part = component.diagnose(&soft, &mut soft_seen);
         look(&component, group);
         d.rank += component.rank;
@@ -1808,21 +1808,27 @@ pub(crate) struct Component {
     /// every component, a contradiction of 0.2% on a triangle 1e-6 across
     /// read as partially redundant.
     unit: f64,
-    /// What [`householder_qr_column_pivoting`] leaves of the rows, taken as
-    /// columns, and the row at each of its positions: the independent ones
-    /// first, `rank` of them.
+    /// What [`householder_qr_column_pivoting`] leaves of the rows that can
+    /// depend on each other, taken as columns, and the row at each of its
+    /// positions: the independent ones first, `independent` of them.
     factor: Vec<Vec<f64>>,
     pivots: Vec<usize>,
+    independent: usize,
+    /// The rank of all the rows. Those left out of the factor
+    /// ([`numerics::peel`]) are independent, and nothing depends on them.
     pub(crate) rank: usize,
 }
 
 impl Component {
+    /// With `whole`, every row is in the factor, which is what a
+    /// [`RowSpace`] is made from.
     pub(crate) fn of<E, G>(
         eqs: &E,
         group: &[usize],
         params: &[f64],
         fixed: &[bool],
         gauge: &G,
+        whole: bool,
     ) -> Self
     where
         E: Equations + ?Sized,
@@ -1844,10 +1850,19 @@ impl Component {
             }
         }
         let n_cols = rows.first().map_or(0, Vec::len);
+        let peeled = if whole {
+            Vec::new()
+        } else {
+            numerics::peel(&rows)
+        };
+        let mut left = vec![true; rows.len()];
+        peeled.iter().for_each(|&(r, _)| left[r] = false);
+        let left: Vec<usize> = (0..rows.len()).filter(|&r| left[r]).collect();
         let mut factor: Vec<Vec<f64>> = (0..n_cols)
-            .map(|c| rows.iter().map(|row| row[c]).collect())
+            .map(|c| left.iter().map(|&r| rows[r][c]).collect())
             .collect();
-        let (pivots, rank) = householder_qr_column_pivoting(&mut factor, RANK_REL_TOL);
+        let (places, independent) = householder_qr_column_pivoting(&mut factor, RANK_REL_TOL);
+        let pivots = places.into_iter().map(|at| left[at]).collect();
         let owner = group
             .iter()
             .flat_map(|&c| std::iter::repeat_n(c, eqs.equation_count(c)))
@@ -1862,25 +1877,26 @@ impl Component {
             unit: equation_unit(eqs, group, params),
             factor,
             pivots,
-            rank,
+            independent,
+            rank: peeled.len() + independent,
         }
     }
 
-    /// The independent rows, in the order of the factor.
+    /// The independent rows of the factor, in its order.
     fn independent(&self) -> &[usize] {
-        &self.pivots[..self.rank]
+        &self.pivots[..self.independent]
     }
 
     /// Per dependent row, in the order of the equations: the row, and the
     /// coefficients `y` over the independent ones that make it, read off the
     /// factor.
     fn dependent(&self) -> Vec<(usize, Vec<f64>)> {
-        let mut places: Vec<usize> = (self.rank..self.pivots.len()).collect();
+        let mut places: Vec<usize> = (self.independent..self.pivots.len()).collect();
         places.sort_unstable_by_key(|&at| self.pivots[at]);
         places
             .into_iter()
             .map(|at| {
-                let y = numerics::pivoted_coefficients(&self.factor, self.rank, at);
+                let y = numerics::pivoted_coefficients(&self.factor, self.independent, at);
                 (self.pivots[at], y)
             })
             .collect()
@@ -1903,7 +1919,7 @@ impl Component {
     /// The size of the smallest pivot of the independent rows next to the
     /// largest row: how well they are conditioned.
     fn smallest_pivot(&self) -> f64 {
-        let smallest = (0..self.rank)
+        let smallest = (0..self.independent)
             .map(|k| self.factor[k][k].abs())
             .fold(f64::INFINITY, f64::min);
         smallest / self.largest_row()
@@ -2011,7 +2027,7 @@ impl Component {
         }
         // The error of a coefficient is that of its combination over the
         // smallest pivot of the rows combined.
-        let known = self.rank == 0 || le(error, 0.1 * NOT_SPANNED * self.smallest_pivot());
+        let known = self.independent == 0 || le(error, 0.1 * NOT_SPANNED * self.smallest_pivot());
         Some(Spare {
             group: group.to_vec(),
             rank: self.rank,
@@ -2020,8 +2036,8 @@ impl Component {
         })
     }
 
-    /// What it takes to test one more constraint against the component
-    /// without factoring it again; `None` when it has no row space (nothing
+    /// What it takes to test one more constraint against the component, every
+    /// row of which is in the factor, without factoring it again; `None` when it has no row space (nothing
     /// in it can move, or no equation asks for a motion).
     pub(crate) fn into_row_space(self) -> Option<RowSpace> {
         if self.rank == 0 {
@@ -2029,6 +2045,7 @@ impl Component {
         }
         // The shortest step that takes the independent rows to zero.
         let f: Vec<f64> = self.independent().iter().map(|&row| self.f[row]).collect();
+        debug_assert_eq!(self.independent, self.rank, "rows are left out");
         let weights = numerics::pivoted_weights(&self.factor, self.rank, &f);
         let mut z = vec![0.0_f64; self.factor.len()];
         for (&row, w) in self.independent().iter().zip(weights) {

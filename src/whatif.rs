@@ -132,7 +132,14 @@ impl<E: Equations, G: Gauge> RowSpaces<E, G> {
     fn part(&self, k: usize) -> &(ComponentDiagnosis, Option<RowSpace>) {
         self.parts[k].get_or_init(|| {
             let group = &self.components[k];
-            let component = Component::of(&self.eqs, group, &self.params, &self.fixed, &self.gauge);
+            let component = Component::of(
+                &self.eqs,
+                group,
+                &self.params,
+                &self.fixed,
+                &self.gauge,
+                true,
+            );
             let mut seen = vec![false; self.soft.len()];
             let diagnosis = component.diagnose(&self.soft, &mut seen);
             (diagnosis, component.into_row_space())
