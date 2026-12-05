@@ -10,10 +10,13 @@ homepage = "https://github.com/cad-rs/gcs"
 documentation = "https://docs.rs/gcs"
 keywords = ["geometry", "constraint-solver", "cad", "sketch", "newton-raphson"]
 categories = ["mathematics", "science"]
-# Library crate: ship the sources, the test corpus and the license texts.
+# Library crate: ship the sources, the tests with their corpus manifests and
+# the license texts; not the planegcs export of the corpus (6.5 MB, written by
+# an ignored test, read by nothing here).
 include = [
     "src/**/*",
-    "tests/**/*",
+    "tests/*.rs",
+    "tests/*/manifest.json",
     "benches/**/*",
     "examples/**/*",
     "README.md",
