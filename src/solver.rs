@@ -370,13 +370,12 @@ impl<'a> SketchEquations<'a> {
 /// The tangency of `line` to `circle` at a point `at` of it, its end
 /// (`at_end`) or its start, as an equation that is regular at its root:
 /// `ρ·θ`, where `ρ` is the distance from the centre to `at` and `θ` the
-/// angle from the tangent the circle has there to the line, in (−π, π]. "The
-/// tangent" is the one of the tangency's sign: the direction that puts the
-/// centre on the line's right, at a distance `+ρ` (the side the distance
-/// equation of [`Constraint::Tangent`] asks for: its residual is
-/// `(C − P) × d / |d| − r`), so the reversed line is not a root. The radius
-/// does not enter: the constraint that put `at` on the circle holds it to
-/// the radius.
+/// angle from the tangent the circle has there to the line, taken modulo a
+/// half turn, in (−π/2, π/2]: the line along the tangent either way is a
+/// root, as the distance equation of [`Constraint::Tangent`] has the circle
+/// on either side of the line (its residual is `|(C − P) × d| / |d| − r`).
+/// Which side it is on is held by the branch witness. The radius does not
+/// enter: the constraint that put `at` on the circle holds it to the radius.
 ///
 /// Turning the line about `at` changes the residual by `ρ` per radian,
 /// where the distance equation changed by nothing at first order.
@@ -392,10 +391,17 @@ fn tangent_at(
     let w = pair(params, circle, 0) - if at_end { end } else { start };
     let rho = w.length().max(SOLVER_NORM_TOL);
     let d_sq = d.length_squared().max(SOLVER_NORM_TOL * SOLVER_NORM_TOL);
-    // The tangent of the tangency's sign: w turned a quarter turn
-    // counter-clockwise, which makes `w × d = +ρ·|d|` along it.
+    // A tangent: w turned a quarter turn counter-clockwise, which makes
+    // `w × d = +ρ·|d|` along it; the line reversed is as much a root.
     let t = w.perp();
-    let theta = t.perp_dot(d).atan2(t.dot(d));
+    let turn = t.perp_dot(d).atan2(t.dot(d));
+    let theta = if turn > std::f64::consts::FRAC_PI_2 {
+        turn - std::f64::consts::PI
+    } else if turn <= -std::f64::consts::FRAC_PI_2 {
+        turn + std::f64::consts::PI
+    } else {
+        turn
+    };
     let residual = rho * theta;
     // θ = φ(d) − φ(w) − π/2: ∂φ(d)/∂d = d⊥/|d|², ∂φ(w)/∂w = w⊥/|w|². A line
     // of no length has no direction: θ reads as nothing, and still, as the

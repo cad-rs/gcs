@@ -141,11 +141,11 @@ fn a_line_leaving_an_arc_tangentially_solves_exactly() {
     }
 }
 
-/// The equation solved at the contact point has one root, on the side the
-/// tangency's sign asks for: a line drawn the other way round is turned
-/// to that side, not left reversed (the radius at the contact point is
-/// perpendicular to the reversed line too, so "perpendicular" alone would
-/// have taken it).
+/// The equation solved at the contact point has the line along the tangent
+/// either way round as a root, as the distance equation has the circle on
+/// either side: a line drawn running to the left from the top of the circle,
+/// the circle on its left, stays so. (It used to be turned round about the
+/// contact point, to have the circle on its right.)
 #[test]
 fn a_tangency_at_a_point_keeps_its_side() {
     let (r, len) = (2.0, 5.0);
@@ -165,14 +165,18 @@ fn a_tangency_at_a_point_keeps_its_side() {
         sk.point_coords(PointRef::LineStart(line)),
         sk.point_coords(PointRef::LineEnd(line)),
     );
-    // The centre on the line's right, as `(centre − start) × (end − start)
-    // > 0` has it: the sign of the tangency's distance equation.
+    assert_eq!(result.status, gcs::SolveStatus::Converged);
+    // The centre on the line's left, as `(centre − start) × (end − start)
+    // < 0` has it, and the line along the circle's tangent at its start.
     let (d, w) = ((end.x - start.x, end.y - start.y), (-start.x, -start.y));
     let side = w.0 * d.1 - w.1 * d.0;
     assert!(
-        side > 0.0,
-        "the line runs with the centre on its left: {start:?} to {end:?}"
+        side < 0.0,
+        "the line was turned round: {start:?} to {end:?}"
     );
+    let along = (w.0 * d.0 + w.1 * d.1) / (r * len);
+    assert!(along.abs() < 1e-9, "not tangent: {start:?} to {end:?}");
+    assert!(end.x < start.x, "{start:?} to {end:?}");
 }
 
 /// The same with the line's start put on the circle through a point it is

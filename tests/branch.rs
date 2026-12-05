@@ -182,15 +182,14 @@ fn spheres_and_circles_that_swap_which_is_inside_say_so() {
 }
 
 /// A circle of radius two that touches a held line through the origin, at
-/// the angle `turn`, drawn on the side it is to be on (or, `wrong`, the
-/// other), and what holds its centre that far off the line.
-fn tangency(turn: f64, wrong: bool) -> (Sketch, EntityId, Constraint) {
+/// the angle `turn`, drawn on the line's right (or, `left`, its left), and
+/// what holds its centre that far off the line.
+fn tangency(turn: f64, left: bool) -> (Sketch, EntityId, Constraint) {
     let mut sk = Sketch::new();
     let along = DVec2::from_angle(turn);
     let line = sk.add_line(-9.0 * along.x, -9.0 * along.y, 7.0 * along.x, 7.0 * along.y);
     sk.fix_entity(line);
-    // The centre of a tangency is on its line's right.
-    let right = if wrong { -2.0 } else { 2.0 };
+    let right = if left { -2.0 } else { 2.0 };
     let centre = along - along.perp() * right;
     let circle = sk.add_circle(centre.x, centre.y, 2.0);
     sk.add_constraint(Tangent { circle, line });
@@ -202,11 +201,11 @@ fn tangency(turn: f64, wrong: bool) -> (Sketch, EntityId, Constraint) {
     (sk, circle, height)
 }
 
-/// A circle driven through what it touches has a negative radius on the
-/// other side: a solution, and not the circle that was drawn. One driven to
-/// a point is no circle: the solve fails, and the circle stays as it was.
+/// A circle driven through the line it touches comes out touching it from
+/// the other side: a solution, and not the circle that was drawn. One driven
+/// to a point is no circle: the solve fails, and the circle stays as it was.
 #[test]
-fn a_circle_driven_inside_out_says_so() {
+fn a_circle_driven_through_its_line_says_so() {
     for k in 0..40 {
         let turn = 0.17 * k as f64;
         for (right, status) in [
@@ -225,7 +224,7 @@ fn a_circle_driven_inside_out_says_so() {
             let want = if status == SolveStatus::Stalled {
                 2.0
             } else {
-                right
+                f64::abs(right)
             };
             assert!((radius - want).abs() < 1e-9, "{turn}, {right}: {radius}");
             assert_eq!(result.status, status, "{turn}, {right}: {radius:e}");
@@ -233,32 +232,42 @@ fn a_circle_driven_inside_out_says_so() {
     }
 }
 
-/// A circle drawn on the wrong side of its line gets to the other side, or
-/// its radius to the other side of nothing, whichever is free to; both are
-/// said.
+/// A circle drawn on either side of its line is tangent on that side, its
+/// centre or its radius held. (The tangency used to have the circle on the
+/// line's right only: one drawn on the left was moved across, or had its
+/// radius turned negative, whichever was free to.)
 #[test]
-fn a_tangency_drawn_on_the_wrong_side_says_how_it_was_met() {
-    for centre_held in [true, false] {
-        let (mut sk, circle, height) = tangency(0.4, true);
-        let drawn = sk.entity_params(circle).to_vec();
-        sk.add_constraint(if centre_held {
-            height
-        } else {
-            Radius {
-                circle,
-                radius: 2.0,
-            }
-        });
-        let result = sk.solve();
-        assert_eq!(result.status, SolveStatus::BranchFlip, "{centre_held}");
-        let met = sk.entity_params(circle);
-        let moved = (met[0] - drawn[0]).hypot(met[1] - drawn[1]);
-        let (want_moved, want_radius) = if centre_held { (0.0, -2.0) } else { (4.0, 2.0) };
-        assert!((moved - want_moved).abs() < 1e-9, "{centre_held}: {met:?}");
-        assert!(
-            (met[2] - want_radius).abs() < 1e-9,
-            "{centre_held}: {met:?}"
-        );
+fn a_tangency_is_met_on_the_side_it_is_drawn_on() {
+    for left in [false, true] {
+        for centre_held in [true, false] {
+            let (mut sk, circle, height) = tangency(0.4, left);
+            // The centre half a unit further off the line than the tangency
+            // has it, so that the solve has something to do.
+            let away = -DVec2::from_angle(0.4).perp() * if left { -0.5 } else { 0.5 };
+            let mut params = sk.params_snapshot();
+            params[sk.entities[circle].param(0)] += away.x;
+            params[sk.entities[circle].param(1)] += away.y;
+            sk.set_params(params);
+            let drawn = sk.entity_params(circle).to_vec();
+            sk.add_constraint(if centre_held {
+                height
+            } else {
+                Radius {
+                    circle,
+                    radius: 2.0,
+                }
+            });
+            let result = sk.solve();
+            assert_eq!(
+                result.status,
+                SolveStatus::Converged,
+                "{left} {centre_held}"
+            );
+            let met = sk.entity_params(circle);
+            let moved = (met[0] - drawn[0]).hypot(met[1] - drawn[1]);
+            assert!((moved - 0.5).abs() < 1e-9, "{left} {centre_held}: {met:?}");
+            assert!((met[2] - 2.0).abs() < 1e-9, "{left} {centre_held}: {met:?}");
+        }
     }
 }
 

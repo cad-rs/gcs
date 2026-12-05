@@ -82,8 +82,8 @@ pub enum Constraint {
     /// its right. (1 equation)
     ///
     /// It is how far the nearest point of the circle is from the line. At
-    /// zero the two are tangent ([`Constraint::Tangent`] is that with the
-    /// circle on the right), and a negative gap is an overlap.
+    /// zero the two are tangent (as with [`Constraint::Tangent`], which has
+    /// the circle on whichever side it is), and a negative gap is an overlap.
     CircleLineDistance {
         circle: EntityId,
         line: EntityId,
@@ -197,8 +197,11 @@ pub enum Constraint {
 
     /// A circle is tangent to a line. (1 equation)
     ///
-    /// The circle is on the line's right: the signed distance from the
-    /// centre to the line, `(C − P) × d / |d|`, is the radius. When another
+    /// The distance from the centre to the line, `|(C − P) × d| / |d|`, is
+    /// the radius: the circle is on whichever side of the line it is drawn,
+    /// and a solve keeps it there (the side is a branch witness: a solve
+    /// that ends on the other side says
+    /// [`SolveStatus::BranchFlip`](crate::SolveStatus::BranchFlip)). When another
     /// active constraint puts an end of the line on the circle —
     /// `PointOnCircle`, or a coincidence with an end of the arc — the solve
     /// and the diagnosis take the tangency at that point instead, as the
@@ -601,11 +604,12 @@ impl Constraint {
             Constraint::PointOnCircle { point, circle } => {
                 out[0] = (at(point) - pair(circle, 0)).length() - radius(circle);
             }
-            // The centre is the radius away from the line, on its right.
+            // The centre is the radius away from the line, on whichever side
+            // it is.
             Constraint::Tangent { circle, line } => {
                 let start = pair(line, 0);
                 let (left, ..) = line_distance(pair(circle, 0) - start, pair(line, 2) - start);
-                out[0] = -left - radius(circle);
+                out[0] = left.abs() - radius(circle);
             }
             Constraint::CircleCircleTangent { c1, c2, external }
             | Constraint::CircleCircleDistance {
@@ -858,12 +862,13 @@ impl Constraint {
             Constraint::Tangent { circle, line }
             | Constraint::CircleLineDistance { circle, line, .. } => {
                 let start = pair(line, 0);
-                let (_, by_centre, by_start, by_end) =
+                let (left, by_centre, by_start, by_end) =
                     line_distance(pair(circle, 0) - start, pair(line, 2) - start);
-                let side = side(matches!(
-                    self,
-                    Constraint::CircleLineDistance { left: true, .. }
-                ));
+                let side = match self {
+                    Constraint::CircleLineDistance { left, .. } => side(*left),
+                    // Whichever side the centre is on; on the line, the right.
+                    _ => side(left > 0.0),
+                };
                 out[0].push((index(circle, 2), -1.0));
                 push(&mut out[0], index(circle, 0), by_centre * side);
                 push(&mut out[0], index(line, 0), by_start * side);

@@ -5,6 +5,30 @@ All notable changes to `gcs` are recorded here. The format follows
 policy is [Semantic Versioning](https://semver.org/) (0.x: breaking changes
 are allowed with an entry here).
 
+## Unreleased
+
+Phase P9 of [docs/CATCHUP_PLAN.md](docs/CATCHUP_PLAN.md): choosing between
+the solutions of a sketch.
+
+### Changed
+
+- **A circle tangent to a line is tangent on whichever side it is drawn.**
+  `Constraint::Tangent` had the circle on the line's right only, its residual
+  `(C − P) × d / |d| − r`: a circle drawn on the left was moved across the
+  line, or had its radius turned negative, and the solve said `BranchFlip`.
+  The residual is now `|(C − P) × d| / |d| − r`, and the equation at a contact
+  point takes the line along the tangent either way round; which side the
+  circle is on is held as every other side is, by its branch witness (a solve
+  that ends on the other side says `BranchFlip`, a drag does not cross over).
+  A circle on the right is solved as before, to the last bit, unless an
+  iterate crosses the line. Of the 201 905 solves of the test suite (the three
+  tests of the old side left out), those that changed are in 10 tests: two that
+  draw a circle on a line's left, three drags that push one at its line, three
+  property tests of random systems, one on a line of no length, and the
+  corpus's what-if comparison, where 37 candidates, tangencies to a circle on a
+  line's left, are redundant now and were conflicting. Every other solve, every
+  corpus measure with them, is the same to the last bit.
+
 ## 0.2.0 — 2026-12-05
 
 The work of phases P0 to P8 of [docs/CATCHUP_PLAN.md](docs/CATCHUP_PLAN.md):
