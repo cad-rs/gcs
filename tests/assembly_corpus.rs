@@ -1539,6 +1539,41 @@ fn conflicts_match_the_labels() {
     assert!(checked >= 20, "{checked}");
 }
 
+/// Every case at its start pose with every body moved and turned off it, by
+/// three sizes of drift: the diagnosis names a conflict, and the status
+/// calls a mate conflicting, exactly in the cases that are conflicts.
+#[test]
+fn off_the_solution_only_the_conflicts_conflict() {
+    use gcs::ConstraintStatus;
+    for amp in [0.05, 0.3, 1.0] {
+        for case in generate_all() {
+            let system = (case.build)();
+            let (mut pos, mut rot) = ConstraintSolver::seed_fixed(&system);
+            for b in 0..pos.len() {
+                let s = if b % 2 == 0 { amp } else { -amp };
+                pos[b] += DVec3::new(s, -s * 0.5, s * 0.25);
+                let turn = DQuat::from_scaled_axis(DVec3::new(s, -s, s * 0.5) * 0.1);
+                rot[b] = (rot[b] * turn).normalize();
+            }
+            let conflict = case.expect == Expect::Conflict;
+            let d = diagnose_assembly(&system, &pos, &rot);
+            assert_eq!(
+                !d.conflicting.is_empty(),
+                conflict,
+                "{} at {amp}: {d:?}",
+                case.id
+            );
+            let status = gcs::rigid3d::assembly_status(&system, &pos, &rot);
+            let named = status.constraints.contains(&ConstraintStatus::Conflicting);
+            assert_eq!(
+                named, conflict,
+                "{} at {amp}: {:?}",
+                case.id, status.constraints
+            );
+        }
+    }
+}
+
 // ── what-if (P4.5) ──────────────────────────────────────────────────────────
 
 /// Candidate mates between the first bodies of a system at a pose: each

@@ -1073,8 +1073,29 @@ impl SpaceSketch {
     pub(crate) fn diagnose_with_planes(&self) -> crate::Diagnosis {
         let whole = Whole::of(self, &[], true);
         let (params, fixed) = (whole.params(), whole.fixed());
-        let d = system::diagnose(&whole, &params, &fixed, &whole.gauge());
+        let settle = self.settle_planes(&whole);
+        let d = system::diagnose_settled(&whole, &params, &fixed, &whole.gauge(), &settle);
         whole.report_diagnosis(d)
+    }
+
+    /// [`SpaceSketch::diagnose_with_planes`] where the geometry stands, with
+    /// nothing solved.
+    pub(crate) fn diagnose_planes_here(&self) -> crate::Diagnosis {
+        let whole = Whole::of(self, &[], true);
+        let (params, fixed) = (whole.params(), whole.fixed());
+        whole.report_diagnosis(system::diagnose(&whole, &params, &fixed, &whole.gauge()))
+    }
+
+    /// [`SpaceSketch::settled`] for a diagnosis of `whole`, the whole of this
+    /// sketch: in its numbering, and the parameters of the whole.
+    fn settle_planes<'w>(
+        &'w self,
+        whole: &'w Whole<'_>,
+    ) -> impl Fn(&crate::Diagnosis) -> Option<Vec<f64>> + 'w {
+        move |d| {
+            let solved = self.settled(&whole.report_diagnosis(d.clone()))?;
+            Some(Whole::of(&solved, &[], true).params())
+        }
     }
 
     /// The free parameters (of the 3D sketch and of each workplane in turn), and
@@ -1099,10 +1120,6 @@ impl SpaceSketch {
     pub(crate) fn status_with_planes(&self) -> crate::status::Status {
         let whole = Whole::of(self, &[], true);
         let (params, fixed, gauge) = (whole.params(), whole.fixed(), whole.gauge());
-        let count = whole.entity_count();
-        let params_of = |e: usize| whole.entity_params(e);
-        let movable =
-            crate::status::movable_entities(&whole, &params, &fixed, &gauge, count, &params_of);
         let removed = |e: usize| whole.entity_removed(e);
         let of_constraint = |c: usize| whole.acts_on(c);
         let status = crate::status::status_of(
@@ -1113,8 +1130,10 @@ impl SpaceSketch {
             crate::status::Entities {
                 witness: None,
                 removed: &removed,
-                movable: &movable,
+                count: whole.entity_count(),
+                params_of: &|e| whole.entity_params(e),
                 of_constraint: &of_constraint,
+                settle: &self.settle_planes(&whole),
             },
         );
         let mut constraints = vec![crate::ConstraintStatus::Inactive; whole.reported_count()];
@@ -1252,8 +1271,26 @@ impl SpaceSketch {
         if equations == 0 {
             return Addition::NOTHING;
         }
-        let before = system::diagnose(&off, &params, &off.fixed(), &off.gauge());
-        let after = system::diagnose(&on, &params, &on.fixed(), &on.gauge());
+        // What conflicts is read where a solve of the sketch leaves it, with
+        // the constraint added or not (see [`crate::diagnosis`]).
+        let settle = |with: bool, d: &crate::Diagnosis| {
+            if d.conflicting.is_empty() {
+                return None;
+            }
+            let mut t = self.clone();
+            if with {
+                t.add_constraint(constraint.clone());
+            }
+            let solved = t.settled(&t.diagnose_planes_here())?;
+            let mut at = self.clone();
+            at.set_plain_params(&solved.plain_params());
+            Some(Whole::of(&at, extra, with).params())
+        };
+        let before = system::diagnose_settled(&off, &params, &off.fixed(), &off.gauge(), &|d| {
+            settle(false, d)
+        });
+        let after =
+            system::diagnose_settled(&on, &params, &on.fixed(), &on.gauge(), &|d| settle(true, d));
         Addition::between(&before, &after, equations)
     }
 

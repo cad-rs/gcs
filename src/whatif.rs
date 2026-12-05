@@ -12,12 +12,19 @@
 //! likewise for the gray band, and [`Verdict::Redundant`] when neither.
 //!
 //! The system itself is not touched. Like the diagnosis, the answer is at the
-//! current parameters: probe a solved system.
+//! current parameters: probe a solved system. And as the diagnosis does, it
+//! takes a disagreement for a conflict only when a solve, on a copy with the
+//! candidate added, of the components it joins does not meet them (see
+//! [`crate::diagnosis`], "Geometry that has not been solved yet"): a
+//! coincidence that a chain of circles can only meet folded onto itself is
+//! [`Verdict::Redundant`] there, not conflicting. So an answer of
+//! [`Verdict::Conflicting`] costs a failed solve of those components as well,
+//! several times the diagnosis alone; the others cost what they did.
 
 use std::cell::OnceCell;
 
 use crate::diagnosis::Diagnosis;
-use crate::system::{self, Equations, Gauge};
+use crate::system::{self, Equations, Gauge, Settle};
 
 /// What adding a constraint would make of it (see the
 /// [module docs](self)).
@@ -103,20 +110,25 @@ impl<E: Equations, G: Gauge> Probe<E, G> {
         }
     }
 
-    /// The diagnosis of the constraints `group` as they stand.
-    fn diagnose(&self, group: &[usize]) -> Diagnosis {
+    /// The diagnosis of the constraints `group`, read where `settle` leaves
+    /// those that conflict where they stand.
+    fn diagnose(&self, group: &[usize], settle: Settle<'_>) -> Diagnosis {
         let (params, fixed) = (&self.params, &self.fixed);
-        system::diagnose_of(&self.eqs, group, params, fixed, &self.gauge, |_, _| {})
+        system::diagnose_of_settled(&self.eqs, group, params, fixed, &self.gauge, settle)
     }
 
     /// What adding constraint `candidate` of `with` — this system's
     /// equations with the candidate appended, over the same columns, with
-    /// the held columns `fixed_with` — would do.
+    /// the held columns `fixed_with` — would do. `settle` and `settle_with`
+    /// are the family's solves of what conflicts, without the candidate and
+    /// with it.
     pub(crate) fn would_add<W: Equations + ?Sized>(
         &self,
         with: &W,
         fixed_with: &[bool],
         candidate: usize,
+        settle: Settle<'_>,
+        settle_with: Settle<'_>,
     ) -> Addition {
         let equations = with.equation_count(candidate);
         if equations == 0 {
@@ -134,13 +146,15 @@ impl<E: Equations, G: Gauge> Probe<E, G> {
 
         let several;
         let before = if let [one] = merged[..] {
-            self.alone[one].get_or_init(|| self.diagnose(&group))
+            self.alone[one].get_or_init(|| self.diagnose(&group, settle))
         } else {
-            several = self.diagnose(&group);
+            several = self.diagnose(&group, settle);
             &several
         };
         group.push(candidate);
-        let after = system::diagnose_of(with, &group, params, fixed_with, &self.gauge, |_, _| {});
+        let gauge = &self.gauge;
+        let after =
+            system::diagnose_of_settled(with, &group, params, fixed_with, gauge, settle_with);
         Addition::between(before, &after, equations)
     }
 }

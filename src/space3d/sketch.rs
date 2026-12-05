@@ -755,7 +755,9 @@ impl SpaceSketch {
     /// Rank-revealing diagnosis of the constraint system at the current
     /// parameters (true DOF, redundant / conflicting constraint indices,
     /// dependency groups). Suppressed and removed constraints take no
-    /// part. See [`crate::space3d::diagnosis`].
+    /// part. A component that reads as conflicting where it stands is solved
+    /// first, on a copy, and read where that solve leaves it (see
+    /// [`crate::diagnosis`]). See [`crate::space3d::diagnosis`].
     ///
     /// With workplanes, it is the diagnosis of the whole, the constraints those
     /// of the numbering of reports (see [`crate::space3d::workplane`]).
@@ -764,7 +766,22 @@ impl SpaceSketch {
             return self.diagnose_with_planes();
         }
         let eqs = self.equations();
-        system::diagnose(&eqs, &self.params, &self.fixed, &eqs.gauge())
+        let settle = |d: &crate::Diagnosis| self.settled(d).map(|t| t.params);
+        system::diagnose_settled(&eqs, &self.params, &self.fixed, &eqs.gauge(), &settle)
+    }
+
+    /// A copy of the sketch whose components that hold a constraint
+    /// `diagnosis` (numbered as reports are) names conflicting have been
+    /// solved ([`SpaceSketch::solve_selected`]; see [`crate::diagnosis`]);
+    /// `None` when there are none, or the solve moved nothing.
+    pub(crate) fn settled(&self, diagnosis: &crate::Diagnosis) -> Option<SpaceSketch> {
+        if diagnosis.conflicting.is_empty() {
+            return None;
+        }
+        let only = crate::conflict::in_conflict(&self.components(), diagnosis);
+        let mut t = self.clone();
+        t.solve_selected(Some(&only));
+        (t.plain_params() != self.plain_params()).then_some(t)
     }
 
     /// What `constraint` (a dimension, not necessarily in the sketch)
@@ -1060,7 +1077,14 @@ impl SpaceSketch {
             t.drift_free_params(crate::conflict::NUDGE * size, crate::conflict::NUDGE_SEED);
             !t.solve().converged
         };
-        let groups = crate::conflict::conflicting_groups(&self.diagnose());
+        // (Where the sketch stands: a hint, for a component that fails.)
+        let here = if self.workplanes.is_empty() {
+            let eqs = self.equations();
+            system::diagnose(&eqs, &self.params, &self.fixed, &eqs.gauge())
+        } else {
+            self.diagnose_planes_here()
+        };
+        let groups = crate::conflict::conflicting_groups(&here);
         crate::conflict::find_conflicts(&self.components(), &groups, &fails)
     }
 
@@ -1110,14 +1134,6 @@ impl SpaceSketch {
             return self.status_with_planes();
         }
         let eqs = self.equations();
-        let movable = crate::status::movable_entities(
-            &eqs,
-            &self.params,
-            &self.fixed,
-            &eqs.gauge(),
-            self.entities.len(),
-            &|e| self.entities[e].params(),
-        );
         let removed = |e: usize| self.is_entity_removed(e);
         let of_constraint = |c: usize| {
             self.constraints[c]
@@ -1134,8 +1150,10 @@ impl SpaceSketch {
             crate::status::Entities {
                 witness: None,
                 removed: &removed,
-                movable: &movable,
+                count: self.entities.len(),
+                params_of: &|e| self.entities[e].params(),
                 of_constraint: &of_constraint,
+                settle: &|d| self.settled(d).map(|t| t.params),
             },
         )
     }
@@ -1375,7 +1393,14 @@ impl SpaceWhatIf<'_> {
         let mut constraints = sk.constraints.clone();
         constraints.push(constraint.clone());
         let with = SpaceEquations::with_states(&sk.entities, &constraints, &sk.states);
-        probe.would_add(&with, &sk.fixed, sk.constraints.len())
+        let settle = |d: &crate::Diagnosis| sk.settled(d).map(|t| t.params);
+        let settle_with = |d: &crate::Diagnosis| {
+            let mut t = sk.clone();
+            t.add_constraint(constraint.clone());
+            t.settled(d).map(|t| t.params)
+        };
+        let slot = sk.constraints.len();
+        probe.would_add(&with, &sk.fixed, slot, &settle, &settle_with)
     }
 }
 

@@ -1813,6 +1813,49 @@ where
     diagnose_of(eqs, &all_indices(eqs), params, fixed, gauge, |_, _| {})
 }
 
+/// Where a family's own solve leaves geometry that its diagnosis reads as
+/// conflicting: given the diagnosis where the geometry stands, the
+/// parameters (in the same layout) after a solve, on a copy, of every
+/// connected component that holds a conflicting constraint; `None` when
+/// there is none, or the solve moved nothing. See [`crate::diagnosis`].
+pub(crate) type Settle<'a> = &'a dyn Fn(&Diagnosis) -> Option<Vec<f64>>;
+
+/// [`diagnose`], read where `settle` leaves the components that read as
+/// conflicting at `params` (see [`crate::diagnosis`]).
+pub(crate) fn diagnose_settled<E, G>(
+    eqs: &E,
+    params: &[f64],
+    fixed: &[bool],
+    gauge: &G,
+    settle: Settle<'_>,
+) -> Diagnosis
+where
+    E: Equations + ?Sized,
+    G: Gauge + ?Sized,
+{
+    diagnose_of_settled(eqs, &all_indices(eqs), params, fixed, gauge, settle)
+}
+
+/// [`diagnose_settled`] of the constraints `indices` alone.
+pub(crate) fn diagnose_of_settled<E, G>(
+    eqs: &E,
+    indices: &[usize],
+    params: &[f64],
+    fixed: &[bool],
+    gauge: &G,
+    settle: Settle<'_>,
+) -> Diagnosis
+where
+    E: Equations + ?Sized,
+    G: Gauge + ?Sized,
+{
+    let here = diagnose_of(eqs, indices, params, fixed, gauge, |_, _| {});
+    match settle(&here) {
+        Some(at) => diagnose_of(eqs, indices, &at, fixed, gauge, |_, _| {}),
+        None => here,
+    }
+}
+
 /// [`diagnose`] of the constraints `indices` alone, as if there were no
 /// others. `look` is shown every component and its constraints.
 pub(crate) fn diagnose_of<E, G>(

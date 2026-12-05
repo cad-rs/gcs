@@ -120,6 +120,18 @@ pub(crate) fn conflicting_groups(diagnosis: &crate::Diagnosis) -> Vec<Vec<usize>
         .collect()
 }
 
+/// The ordinals of those of `components` that hold a constraint
+/// `diagnosis` names conflicting: what a [`crate::system::Settle`] solves.
+pub(crate) fn in_conflict(components: &[Vec<usize>], diagnosis: &crate::Diagnosis) -> Vec<usize> {
+    (0..components.len())
+        .filter(|&k| {
+            components[k]
+                .iter()
+                .any(|c| diagnosis.conflicting.contains(c))
+        })
+        .collect()
+}
+
 /// A minimal failing subset of the failing set `set` (ascending): each
 /// member, newest first, is left out when the rest still fails.
 fn deletion_filter(mut set: Vec<usize>, fails: &dyn Fn(&[usize]) -> bool) -> Vec<usize> {

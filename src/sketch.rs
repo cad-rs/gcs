@@ -1366,10 +1366,32 @@ impl Sketch {
 
     /// Rank-revealing diagnosis of the constraint system at the current
     /// parameters (true DOF, redundant / conflicting constraint indices).
-    /// Suppressed and removed constraints take no part. See
-    /// [`crate::diagnosis`].
+    /// Suppressed and removed constraints take no part. A component that
+    /// reads as conflicting where it stands is solved first, on a copy, and
+    /// read where that solve leaves it, so that a sketch not solved yet is
+    /// not taken for a conflict; see [`crate::diagnosis`].
     pub fn diagnose(&self) -> crate::diagnosis::Diagnosis {
-        system::diagnose(&self.equations(), &self.params, &self.fixed, &NoGauge)
+        system::diagnose_settled(
+            &self.equations(),
+            &self.params,
+            &self.fixed,
+            &NoGauge,
+            &|d| self.settled(d),
+        )
+    }
+
+    /// The parameters of a copy of the sketch whose components that hold a
+    /// constraint `diagnosis` names conflicting have been solved
+    /// ([`Sketch::solve_selected`]; see [`crate::diagnosis`]); `None` when
+    /// there are none, or the solve moved nothing.
+    fn settled(&self, diagnosis: &crate::diagnosis::Diagnosis) -> Option<Vec<f64>> {
+        if diagnosis.conflicting.is_empty() {
+            return None;
+        }
+        let only = crate::conflict::in_conflict(&self.components(), diagnosis);
+        let mut t = self.clone();
+        t.solve_selected(Some(&only));
+        (t.params != self.params).then_some(t.params)
     }
 
     /// The state of every entity and constraint at the current parameters
@@ -1378,7 +1400,12 @@ impl Sketch {
     /// over-defined, under-defined and well-defined that applies — and one
     /// [`ConstraintStatus`](crate::ConstraintStatus) per constraint. It
     /// runs [`Sketch::diagnose`] and [`Sketch::mobility`] (a factorisation
-    /// each per component); call it after a solve, not every frame. When
+    /// each per component); call it after a solve, not every frame. Whether
+    /// a constraint is met is read where the geometry stands, the rest where
+    /// [`Sketch::diagnose`] reads it: a sketch drawn off its solution has
+    /// constraints [`Unmet`](crate::ConstraintStatus::Unmet), not
+    /// [`Conflicting`](crate::ConstraintStatus::Conflicting), unless a solve
+    /// of them fails too. When
     /// some constraint could go without lowering the rank, it also builds
     /// a witness configuration (the free geometry moved off by a fixed
     /// pseudo-random amount, the geometric relations solved for again,
@@ -1402,14 +1429,6 @@ impl Sketch {
                 &eqs, &w.params, &w.fixed, &NoGauge, &spares, candidates,
             ))
         };
-        let movable = crate::status::movable_entities(
-            &eqs,
-            &self.params,
-            &self.fixed,
-            &NoGauge,
-            self.entities.len(),
-            &|e| self.entity_param_range(e),
-        );
         let removed = |e: usize| self.is_entity_removed(e);
         let of_constraint = |c: usize| eqs.acts_on(c).collect();
         let mut status = crate::status::status_of(
@@ -1420,8 +1439,10 @@ impl Sketch {
             crate::status::Entities {
                 witness: Some(&witness),
                 removed: &removed,
-                movable: &movable,
+                count: self.entities.len(),
+                params_of: &|e| self.entity_param_range(e),
                 of_constraint: &of_constraint,
+                settle: &|d| self.settled(d),
             },
         );
         // A limit is no equation of those. It is kept or it is not.
@@ -1482,7 +1503,9 @@ impl Sketch {
             t.drift_free_params(crate::conflict::NUDGE * size, crate::conflict::NUDGE_SEED);
             !solves(&mut t).0
         };
-        let mut groups = crate::conflict::conflicting_groups(&self.diagnose());
+        // (Where the sketch stands: a hint, for a component that fails.)
+        let here = system::diagnose(&self.equations(), &self.params, &self.fixed, &NoGauge);
+        let mut groups = crate::conflict::conflicting_groups(&here);
         // A limit joins what it is between: it can be what does not go.
         let eqs = self.equations().with_limits();
         let mut components = system::components(&eqs, &self.params);
@@ -2326,13 +2349,23 @@ impl WhatIf<'_> {
     /// partially redundant or conflicting, as [`Sketch::diagnose`] would
     /// have it with the constraint added — and how many degrees of freedom
     /// it would take away. It costs a diagnosis of the connected component it
-    /// is in, or of the several it joins (the first question about one, two).
+    /// is in, or of the several it joins (the first question about one, two),
+    /// and, when it disagrees with them, a solve of them with it added, on a
+    /// copy, to tell whether they still meet (see [`crate::whatif`]).
     pub fn would_add(&self, constraint: &Constraint) -> crate::whatif::Addition {
         let sk = self.sketch;
         let mut constraints = sk.constraints.clone();
         constraints.push(constraint.clone());
         let with = sk.equations_of(&constraints);
-        self.probe.would_add(&with, &sk.fixed, sk.constraints.len())
+        let settle = |d: &crate::Diagnosis| sk.settled(d);
+        let settle_with = |d: &crate::Diagnosis| {
+            let mut t = sk.clone();
+            t.add_constraint(constraint.clone());
+            t.settled(d)
+        };
+        let slot = sk.constraints.len();
+        self.probe
+            .would_add(&with, &sk.fixed, slot, &settle, &settle_with)
     }
 }
 

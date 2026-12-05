@@ -116,13 +116,20 @@ pub(crate) struct Entities<'a> {
     pub(crate) witness: Option<&'a dyn Fn(&[usize], usize) -> Option<Vec<usize>>>,
     /// Whether entity `e` was removed.
     pub(crate) removed: &'a dyn Fn(usize) -> bool,
-    /// Per entity, whether some free parameter of it can move.
-    pub(crate) movable: &'a [bool],
+    /// How many entities there are, and the columns of each (see
+    /// [`movable_entities`]).
+    pub(crate) count: usize,
+    pub(crate) params_of: &'a dyn Fn(usize) -> std::ops::Range<usize>,
     /// The entities constraint `c` refers to.
     pub(crate) of_constraint: &'a dyn Fn(usize) -> Vec<usize>,
+    /// Where the family's own solve leaves what reads as conflicting (see
+    /// [`crate::diagnosis`]).
+    pub(crate) settle: system::Settle<'a>,
 }
 
-/// The [`Status`] of the system `eqs` at `params`.
+/// The [`Status`] of the system `eqs` at `params`. Whether a constraint is
+/// met is read there; the rest where `settle` leaves the components that
+/// read as conflicting there (see [`crate::diagnosis`]).
 pub(crate) fn status_of<E: Equations + ?Sized, G: system::Gauge>(
     eqs: &E,
     params: &[f64],
@@ -130,9 +137,22 @@ pub(crate) fn status_of<E: Equations + ?Sized, G: system::Gauge>(
     gauge: &G,
     entities: Entities<'_>,
 ) -> Status {
-    let (diagnosis, spares) = diagnose(eqs, params, fixed, gauge);
-    let n = eqs.constraint_count();
     let unmet = unmet_constraints(eqs, params);
+    let (mut diagnosis, mut spares) = diagnose(eqs, params, fixed, gauge);
+    let settled = (entities.settle)(&diagnosis);
+    if let Some(at) = &settled {
+        (diagnosis, spares) = diagnose(eqs, at, fixed, gauge);
+    }
+    let params = settled.as_deref().unwrap_or(params);
+    let movable = movable_entities(
+        eqs,
+        params,
+        fixed,
+        gauge,
+        entities.count,
+        entities.params_of,
+    );
+    let n = eqs.constraint_count();
     let mut constraints = vec![ConstraintStatus::Met; n];
     for (c, state) in constraints.iter_mut().enumerate() {
         if eqs.equation_count(c) == 0 {
@@ -207,8 +227,7 @@ pub(crate) fn status_of<E: Equations + ?Sized, G: system::Gauge>(
         raise(&mut constraints, &[c], to);
     }
 
-    let mut states: Vec<Option<EntityStatus>> = entities
-        .movable
+    let mut states: Vec<Option<EntityStatus>> = movable
         .iter()
         .enumerate()
         .map(|(e, &movable)| {

@@ -183,8 +183,16 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   need fewer solves for large components.
 - **Diagnosis away from the current point.** The analysis linearizes at the
   current parameters, so a configuration that is singular only where it
-  stands (exact tangency) reads as redundant. The 2D `status()` tells the
-  two apart at a witness configuration (`ConstraintStatus::Singular`).
+  stands (exact tangency) reads as redundant, and a dependency that only
+  holds on the solution reads as conflicting where the geometry has not
+  been solved yet. The second is settled by a solve: a component that reads
+  as conflicting is solved on a copy and read where the solve leaves it
+  (all three families, `diagnose`, `status`, `would_add`). Left: that solve
+  is the family's own from where the geometry stands, with no nudge, so a
+  start with no slope that `conflicts()` gets past still reads as
+  conflicting; a real conflict costs a failed solve on every `diagnose` and
+  every conflicting what-if answer. The 2D `status()` tells the
+  first apart at a witness configuration (`ConstraintStatus::Singular`).
   Left: the 3D sketch and assemblies (neither corpus has a singular case
   to accept it on yet; assemblies have dependent rows in almost every
   component, so the witness would run on each); held geometry is not

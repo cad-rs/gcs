@@ -7,8 +7,11 @@
 //!
 //! - **redundant** — dependent and consistent (removable without changing
 //!   the solution);
-//! - **conflicting** — dependent and inconsistent (no solution satisfies the
-//!   whole system at this linearization);
+//! - **conflicting** — dependent and inconsistent, in a component that a
+//!   solve does not meet ([`SpaceSketch::diagnose`](crate::space3d::SpaceSketch::diagnose)
+//!   solves a component that reads so where it stands first, as the 2D
+//!   diagnosis does: see [`crate::diagnosis`], "Geometry that has not been
+//!   solved yet");
 //! - **partially_redundant** — the gray band between the two.
 //!
 //! The analysis runs PER COMPONENT of the 3D constraint graph (dependencies
@@ -54,7 +57,9 @@ pub use crate::diagnosis::{CONSIST_TOL, PARTIAL_TOL, RANK_REL_TOL};
 /// parameters − Jacobian rank; see the gauge notes in the module docs).
 pub type SpaceDiagnosis = Diagnosis;
 
-/// Diagnose a 3D constraint system at the current parameters.
+/// Diagnose a 3D constraint system at the parameters `params`, to first
+/// order and with no solve (see [`crate::diagnosis`], "Geometry that has not
+/// been solved yet").
 ///
 /// Constraint indices are the positions in `constraints` (equations stack in
 /// order, 1–3 rows per constraint). Reported indices are global.

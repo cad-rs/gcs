@@ -40,6 +40,27 @@ through them from a host's side.
 
 ### Changed
 
+- **A diagnosis calls a constraint conflicting only where a solve fails too.**
+  A dependency that holds on the solution and nowhere else (a distance of 5 with
+  a horizontal 3 and a vertical 4, a tangency held twice, an arc's sweep and its
+  length) disagrees to first order wherever else the geometry is drawn, just as
+  a contradiction does, and `diagnose()` named it conflicting before the first
+  solve. Now `Sketch::diagnose`, `Sketch::status`, `WhatIf::would_add`, their 3D
+  counterparts and `diagnose_assembly`, `assembly_status` and
+  `AssemblyWhatIf::would_add` solve, on a copy, every connected component that
+  reads as conflicting where it stands (with the candidate added, for a what-if),
+  and read it where that solve leaves it: at its solution when it solves, where
+  it was drawn when it does not. A real conflict is still named before the
+  host's solve; it costs one failed solve of its component more. Whether a
+  constraint is met is read where the geometry stands, so a sketch not solved
+  yet shows `Unmet`, not `Conflicting`. Drawn off its solution, 8 of the 479
+  cases of the 2D corpus that are not conflicts read as conflicting, and 8, 45
+  and 300 of the 373 of the assembly corpus at three sizes of drift; none does
+  now. On solved geometry, 43 of 28 118 what-if answers of the 2D corpus said
+  `Conflicting` for a constraint a solve meets on another branch (a chain of
+  circles folded onto itself): they are `Redundant` now. The free functions
+  `diagnosis::diagnose` and `space3d::diagnosis::diagnose` still give the
+  first-order answer at the parameters given.
 - **A tangency at a point the coincidences put on the circle is solved there.**
   A line whose end is one with a point on the circle (`Coincident` with a point
   that has `PointOnCircle`, through any chain of coincidences) is now tangent at

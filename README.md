@@ -416,6 +416,17 @@ component and reports:
 - `dependency_groups` — for each dependency, every constraint taking part
   in it (not just one representative).
 
+It can be asked before the first solve. Whether a dependent constraint
+agrees with the others is only sure on a solution: a distance of 5 with
+a horizontal 3 and a vertical 4, drawn anywhere but on the 3-4-5
+triangle, disagrees with them to first order just as a distance of 10
+would. So a connected component that reads as conflicting where it
+stands is solved first, on a copy, and read where that solve leaves it:
+the first is redundant, the second still conflicting (its solve fails
+and gives the drawn geometry back). The sketch is not moved; a real
+conflict costs one failed solve of its component more. The 3D sketch and
+`rigid3d::diagnose_assembly` do the same.
+
 `sk.status()` turns that into one state per entity and per constraint,
 for a UI to colour by: each entity is `WellDefined`, `UnderDefined`,
 `Singular` (a constraint on it depends on others only where the geometry
@@ -426,7 +437,9 @@ it not met, in a component not at a solution) or `Conflicting` — the most
 serious that applies — and each constraint `Met`, `Singular`, `Redundant`,
 `PartiallyRedundant`, `Unmet`, `Conflicting` or `Inactive`. Every member of
 a conflicting dependency is `Conflicting`, not only the representative the
-diagnosis names. The 3D sketch has the same `status()`; a plane's normal
+diagnosis names. Whether a constraint is met is read where the geometry
+stands, so a sketch not solved yet shows `Unmet` and `Unsolved`, and
+`Conflicting` only where a solve fails too. The 3D sketch has the same `status()`; a plane's normal
 length and a cylinder's axis-point slide are how they are stored, not
 freedoms; `rigid3d::assembly_status` gives the same per body and per
 mate slot. A constraint is `Redundant` only if it could be taken out
@@ -485,9 +498,12 @@ datum. Add the ones you want.
 `sk.what_if()` answers "what would this constraint do?" before it is
 added: `probe.would_add(&c)` gives the verdict the diagnosis would give
 with it (`Independent`, `Redundant`, `PartiallyRedundant`, `Conflicting`)
-and how many freedoms it would take, by projecting its rows onto the
-row space the probe keeps per component (a few milliseconds on a
-792-parameter component, against about a second for a fresh diagnosis).
+and how many freedoms it would take, by diagnosing the components it
+joins with it added and comparing with their diagnosis without it, which
+the probe keeps. An answer that would be `Conflicting` is checked as the
+diagnosis checks one, by a solve of those components with it, on a copy:
+on one component of 800 parameters a redundant answer takes 0.8 ms and a
+conflicting one 3.5 ms (release, x86-64).
 
 ```rust
 use gcs::Verdict;

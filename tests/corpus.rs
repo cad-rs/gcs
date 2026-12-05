@@ -3367,6 +3367,40 @@ fn conflicts_match_the_labels() {
     assert_eq!(checked, 35);
 }
 
+/// Every case drawn off its solution, by three sizes of drift: the
+/// diagnosis names a conflict, and the status calls a constraint
+/// conflicting, exactly in the cases that are conflicts. A dependency that
+/// only holds on the solution (a distance of 5 with Δx 3 and Δy 4, a
+/// tangency held twice, an arc's sweep and its length) disagrees to first
+/// order anywhere else; read where the geometry stands, eight of these
+/// cases were named conflicting, and every one solved.
+#[test]
+fn off_the_solution_only_the_conflicts_conflict() {
+    use gcs::ConstraintStatus;
+    let cases = generate_all();
+    for amp in [0.05, 0.3, 1.0] {
+        for case in &cases {
+            let mut sk = (case.build)();
+            sk.drift_free_params(amp, 0xD4A7 ^ case.id.len() as u64);
+            let conflict = matches!(case.expect, Expect::Conflict);
+            let d = sk.diagnose();
+            assert_eq!(
+                !d.conflicting.is_empty(),
+                conflict,
+                "{} at {amp}: {d:?}",
+                case.id
+            );
+            let status = sk.status();
+            let named = status.constraints.contains(&ConstraintStatus::Conflicting);
+            assert_eq!(
+                named, conflict,
+                "{} at {amp}: {:?}",
+                case.id, status.constraints
+            );
+        }
+    }
+}
+
 /// Candidate constraints on the first few points, lines and circles of a
 /// sketch, of every kind, each dimension at what it measures and off it.
 fn what_if_candidates(sk: &Sketch) -> Vec<Constraint> {

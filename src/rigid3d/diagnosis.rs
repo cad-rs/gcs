@@ -10,19 +10,22 @@
 //!
 //! - **redundant** — dependent and consistent (a duplicate or implied
 //!   mate; removable without changing the assembly's solution);
-//! - **conflicting** — dependent and inconsistent (no pose satisfies the
-//!   whole system at this linearization);
+//! - **conflicting** — dependent and inconsistent, in a cluster that a
+//!   solve does not meet;
 //! - **partially_redundant** — the gray band, informational.
 //!
 //! `dof` is the true assembly DOF: 6·num_components − Σ rank over
 //! clusters (bodies claimed by no constraint count their 6 fully).
 //!
 //! **Pose discipline**: rank is pose-dependent, so the caller chooses the
-//! pose deliberately — redundancy is diagnosed at a TIGHTLY-SOLVED pose
-//! (solve with a small tolerance first: dependent-row consistency is only
-//! meaningful near the solution), conflicts at the authored/failed pose
-//! where the contradiction is visible in the linearization. Same
-//! discipline as the 2D diagnosis.
+//! pose deliberately: read it at a solved pose. Whether a dependent row
+//! agrees is only sure on a solution: a mate that is implied by the others
+//! there disagrees with them, to first order, at a pose off it. So a
+//! cluster that reads as conflicting at the given pose is solved first, by
+//! the default [`ConstraintSolver`] from that pose, and read where the solve
+//! leaves it: at its solution when it solves, at the given pose (which a
+//! failed solve gives back) when it does not. The same as the 2D diagnosis
+//! (see [`crate::diagnosis`], "Geometry that has not been solved yet").
 
 use crate::rigid3d::equations::{pack, RigidEquations, COLUMNS_PER_BODY};
 use crate::rigid3d::{ConstraintSolver, ConstraintSystem, Point3};
@@ -57,7 +60,8 @@ pub struct AssemblyDiagnosis {
 }
 
 /// Diagnose an assembly at the given pose (see the pose discipline in the
-/// module docs).
+/// module docs): a cluster that reads as conflicting there is solved first,
+/// from that pose, and read where the solve leaves it.
 ///
 /// This is the shared diagnosis of the crate-internal `system` module run
 /// over the rigid-pose equations: six columns per body. Suppressed and
@@ -70,7 +74,14 @@ pub fn diagnose(
 ) -> AssemblyDiagnosis {
     let params = pack(positions, rots);
     let fixed = system.held_columns();
-    let d = system::diagnose(&RigidEquations::new(system), &params, &fixed, &NoGauge);
+    let settle = |d: &crate::Diagnosis| settled(system, positions, rots, d);
+    let d = system::diagnose_settled(
+        &RigidEquations::new(system),
+        &params,
+        &fixed,
+        &NoGauge,
+        &settle,
+    );
 
     // Constraint indices → mate ids, keeping the order and dropping repeats
     // (two constraints may carry the same id).
@@ -100,8 +111,9 @@ pub fn diagnose(
 /// constraints are indexed by their slot in `system.constraints` — not by
 /// mate id, which two constraints may share. A body is under-defined when
 /// some coordinate of it can still move ([`mobility`]); grounded bodies are
-/// held by their rows. As with [`diagnose`], read it at a solved pose (or
-/// at the failed one, for conflicts).
+/// held by their rows. As with [`diagnose`], read it at a solved pose: a
+/// cluster that reads as conflicting at the given pose is read where a solve
+/// of it leaves it, and whether a constraint is met where the pose stands.
 pub fn status(
     system: &ConstraintSystem,
     positions: &[Point3],
@@ -110,14 +122,6 @@ pub fn status(
     let params = pack(positions, rots);
     let fixed = system.held_columns();
     let eqs = RigidEquations::new(system);
-    let movable = crate::status::movable_entities(
-        &eqs,
-        &params,
-        &fixed,
-        &NoGauge,
-        system.num_components,
-        &|b| b * COLUMNS_PER_BODY..(b + 1) * COLUMNS_PER_BODY,
-    );
     let removed = |b: usize| system.is_component_removed(b);
     let of_constraint = |c: usize| system.bodies_of(c).collect();
     let mut status = crate::status::status_of(
@@ -128,8 +132,10 @@ pub fn status(
         crate::status::Entities {
             witness: None,
             removed: &removed,
-            movable: &movable,
+            count: system.num_components,
+            params_of: &|b| b * COLUMNS_PER_BODY..(b + 1) * COLUMNS_PER_BODY,
             of_constraint: &of_constraint,
+            settle: &|d| settled(system, positions, rots, d),
         },
     );
     // A limit is no equation of those. It is kept or it is not.
@@ -213,6 +219,33 @@ pub fn conflicts(
     crate::conflict::find_conflicts(&components, &groups, &fails)
 }
 
+/// The pose, packed, that a solve with the default [`ConstraintSolver`]
+/// from `positions` and `rots` gives the clusters that hold a constraint
+/// `diagnosis` names conflicting (see [`crate::diagnosis`]); `None` when
+/// there are none, or the solve moved nothing.
+fn settled(
+    system: &ConstraintSystem,
+    positions: &[Point3],
+    rots: &[DQuat],
+    diagnosis: &crate::Diagnosis,
+) -> Option<Vec<f64>> {
+    if diagnosis.conflicting.is_empty() {
+        return None;
+    }
+    let components = ConstraintSolver::components(system);
+    let only = crate::conflict::in_conflict(&components, diagnosis);
+    let solver = ConstraintSolver::default();
+    let r = solver.solve_components_from(
+        system,
+        &components,
+        Some(&only),
+        positions.to_vec(),
+        rots.to_vec(),
+    );
+    let at = pack(&r.positions, &r.rotations);
+    (at != pack(positions, rots)).then_some(at)
+}
+
 /// The poses a conflict test that stalled starts again from (see
 /// [`crate::conflict`]): every body that is not removed moved by up to
 /// `NUDGE` of the span of the positions (one when they span nothing) along
@@ -282,6 +315,8 @@ pub fn what_if<'a>(
 ) -> AssemblyWhatIf<'a> {
     AssemblyWhatIf {
         system,
+        positions: positions.to_vec(),
+        rots: rots.to_vec(),
         probe: crate::whatif::Probe::new(
             RigidEquations::new(system),
             pack(positions, rots),
@@ -294,6 +329,8 @@ pub fn what_if<'a>(
 /// A what-if probe of an assembly (see [`what_if`]).
 pub struct AssemblyWhatIf<'a> {
     system: &'a ConstraintSystem,
+    positions: Vec<Point3>,
+    rots: Vec<DQuat>,
     probe: crate::whatif::Probe<RigidEquations<'a>, NoGauge>,
 }
 
@@ -306,7 +343,12 @@ impl AssemblyWhatIf<'_> {
         let mut with = self.system.clone();
         let slot = with.add_constraint(*constraint);
         let eqs = RigidEquations::new(&with);
-        self.probe.would_add(&eqs, &with.held_columns(), slot)
+        let (positions, rots) = (&self.positions, &self.rots);
+        let settle = |d: &crate::Diagnosis| settled(self.system, positions, rots, d);
+        let settle_with = |d: &crate::Diagnosis| settled(&with, positions, rots, d);
+        let held = with.held_columns();
+        self.probe
+            .would_add(&eqs, &held, slot, &settle, &settle_with)
     }
 }
 

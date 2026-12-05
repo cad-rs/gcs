@@ -21,6 +21,33 @@
 //! The Jacobian is the analytic one (exact up to floating-point roundoff
 //! ~1e-14), so the thresholds are tight: true dependencies drop to roundoff,
 //! independent directions sit orders of magnitude above.
+//!
+//! # Geometry that has not been solved yet
+//!
+//! Whether a dependent row agrees is a first-order question, and it is only
+//! sure on a solution. A dependency that holds there and nowhere else — a
+//! distance of 5 with a horizontal 3 and a vertical 4, a tangency held by two
+//! constraints, an arc's sweep and its length — disagrees wherever else the
+//! geometry is drawn, just as a contradiction does. So the diagnosis of a
+//! system ([`crate::Sketch::diagnose`], [`crate::Sketch::status`],
+//! [`crate::Sketch::what_if`] and those of the other families) does not take
+//! a disagreement for a conflict until a solve has tried: every connected
+//! component that reads as conflicting where it stands is solved, on a copy,
+//! by the family's own solve of those components alone, and the diagnosis is
+//! read where that solve leaves it. A component that solves is read at its
+//! solution (the 3-4-5 triangle is redundant there); one that does not is
+//! given its starting geometry back by the solve and still reads as
+//! conflicting, so a conflict is named before the host solves, for the cost
+//! of a failed solve of its component. The host's geometry is not moved, and
+//! whether a constraint is met is read where it stands: a sketch drawn off
+//! its solution has its constraints
+//! [`Unmet`](crate::ConstraintStatus::Unmet), not conflicting. Drawn off
+//! their solution by a fixed drift, 8 of the 479 cases of the 2D corpus that
+//! are not conflicts read as conflicting where they stood, and up to 300 of
+//! the 373 of the assembly corpus; none does now.
+//!
+//! The functions of this module take the parameters as they are given and
+//! solve nothing: theirs is the first-order answer at that point.
 
 use crate::constraint::Constraint;
 use crate::entity::Entity;
@@ -54,8 +81,9 @@ pub struct Diagnosis {
     /// changing the solution. Of several that repeat each other it names one,
     /// rather one that was added later.
     pub redundant: Vec<usize>,
-    /// Constraints whose demands are inconsistent with the rest — no
-    /// solution exists at this linearization.
+    /// Constraints whose demands are inconsistent with the rest: dependent on
+    /// them and disagreeing with them where the geometry stands, in a
+    /// component that a solve does not meet (see the [module docs](self)).
     pub conflicting: Vec<usize>,
     /// Dependent rows in the gray band (weakly inconsistent; possibly FD
     /// noise, possibly genuine nonlinearity). Informational.
@@ -69,7 +97,10 @@ pub struct Diagnosis {
     pub dependency_groups: Vec<Vec<usize>>,
 }
 
-/// Diagnose a constraint system at the current parameters.
+/// Diagnose a constraint system at the parameters `params`, to first order
+/// and with no solve: a dependency that only holds on the solution reads as
+/// conflicting off it ([`crate::Sketch::diagnose`] solves such a component
+/// first; see the [module docs](self)).
 ///
 /// Constraint indices are the positions in `constraints` (equations stack
 /// in order, 1 or 2 rows per constraint). The analysis runs per component of
