@@ -3971,9 +3971,32 @@ fn sensitivities_match_finite_differences() {
 /// keeps its branch and drifts no further than the value went. Redundant
 /// cases are left out: changing one of two consistent dimensions makes
 /// them disagree. A value of zero is left alone too (a coincidence spelt
-/// as a distance has nowhere to scale to).
+/// as a distance has nowhere to scale to). A value that would shrink a line
+/// or a circle the sketch has to nothing is refused (the solve fails, the
+/// sketch as far as it got): such a trip is counted apart.
 #[test]
 fn a_dimension_taken_back_takes_the_sketch_back() {
+    // Whether solving `sk` straight to its values (no walk) would shrink one
+    // of its lines or circles to nothing: what the solve refuses.
+    let collapses = |sk: &Sketch| {
+        let mut t = sk.clone();
+        let keep = gcs::SolveOptions {
+            on_failure: gcs::FailurePolicy::KeepLast,
+            ..gcs::SolveOptions::default()
+        };
+        t.solve_selected_with(None, &keep);
+        let p = t.params_snapshot();
+        let tiny = 1.0e-6 * p.iter().fold(1.0_f64, |m, v| m.max(v.abs()));
+        (0..t.entities.len()).any(|e| {
+            let q = t.entity_params(e);
+            match t.entities[e].kind {
+                EntityKind::Line => (q[2] - q[0]).hypot(q[3] - q[1]) < tiny,
+                EntityKind::Circle | EntityKind::Arc => q[2].abs() < tiny,
+                _ => false,
+            }
+        })
+    };
+    let mut refused = 0usize;
     // A parameter that is zero to rounding has no sign to keep (the end
     // angle of an arc that stops at the x axis).
     let sign_of = |sk: &Sketch| -> Vec<i8> {
@@ -4019,10 +4042,19 @@ fn a_dimension_taken_back_takes_the_sketch_back() {
             for &factors in paths {
                 trips += 1;
                 let mut sk = solved.clone();
-                let mut converged = true;
+                let (mut converged, mut refusal) = (true, false);
                 for &f in factors.iter().chain([&1.0]) {
                     sk.set_constraint_value(j, value * f);
-                    converged &= sk.solve().converged;
+                    let result = sk.solve();
+                    if !result.converged && collapses(&sk) {
+                        refusal = true;
+                        break;
+                    }
+                    converged &= result.converged;
+                }
+                if refusal {
+                    refused += 1;
+                    continue;
                 }
                 let trip = format!("{} constraint {j} via {factors:?}", case.id);
                 if !converged {
@@ -4058,8 +4090,9 @@ fn a_dimension_taken_back_takes_the_sketch_back() {
         }
     }
     println!(
-        "dimension round trips: {trips}, worst drift determined {determined:.2e}, \
-         exact tangency {tangent:.2e}, under-defined {under:.2e}"
+        "dimension round trips: {trips} ({refused} refused: a line or circle to nothing), \
+         worst drift determined {determined:.2e}, exact tangency {tangent:.2e}, \
+         under-defined {under:.2e}"
     );
     assert!(trips > 1000, "only {trips} round trips");
     assert!(

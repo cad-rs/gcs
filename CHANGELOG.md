@@ -40,6 +40,18 @@ through them from a host's side.
 
 ### Changed
 
+- **A 2D solve that ends with a line shrunk to no length, or a circle or arc to no
+  radius, has failed** (`SolveStatus::Stalled`), as a 3D solve has: a line of no
+  length meets any angle and a circle of no radius any tangency, and neither is
+  the geometry that was drawn. What it moved is put back, component by component,
+  unless the options keep the last iterate; a dimension still to walk to stays to
+  be walked. Geometry drawn of no size does not count, nor does a piece of an
+  offset that comes to nothing as its curve bends (still `BranchFlip`), nor a place
+  a walk passes on its way (a width through zero). Before, two lines drawn square
+  to each other and asked to be parallel came out as two points, `Converged`. In
+  the test suite: a circle driven to a point now fails, a free outline does not
+  give up its rounded corners to meet an offset further in than they are round,
+  and 4 of the corpus's 6 585 dimension round trips are refused.
 - **The `serde` feature brings `serde_json`** (with `float_roundtrip`), for the
   files of `gcs::interchange`. A sketch that has a dimension still to walk to
   stores that with it (`pending`, left out when there is none), so one read back

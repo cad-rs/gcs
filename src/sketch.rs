@@ -1245,8 +1245,28 @@ impl Sketch {
     /// solve that did not converge had nothing, so the geometry stays at
     /// the furthest configuration the walk reached and `converged` is
     /// `false` — what the host sees is how far their value got.
+    ///
+    /// A solve that ends with a line the sketch had shrunk to no length, or
+    /// a circle or arc to no radius, has not solved its constraints: that is
+    /// not what the geometry stands for (see [`Sketch::conflicts`]). It
+    /// fails, [`SolveStatus::Stalled`](crate::SolveStatus::Stalled), and
+    /// what it moved is put back (unless the options keep the last
+    /// iterate). Geometry the host drew of no size does not count, nor does
+    /// a piece of an offset, which comes to nothing as its curve bends
+    /// ([`SolveStatus::BranchFlip`](crate::SolveStatus::BranchFlip)), nor a
+    /// place a walk passes on its way (a width through zero).
     pub fn solve_with(&mut self, options: &SolveOptions) -> SolveResult {
-        crate::jump::solve(self, options)
+        let (before, size, pending) = (
+            self.params.clone(),
+            self.drawing_size(),
+            self.pending.clone(),
+        );
+        let mut result = crate::jump::solve(self, options);
+        if self.reject_collapsed(&before, size, &mut result, options) {
+            // What was asked for is still to be met.
+            self.pending = pending;
+        }
+        result
     }
 
     /// One solve of the whole sketch from the geometry as it stands —
@@ -1541,6 +1561,68 @@ impl Sketch {
             .collect()
     }
 
+    /// Fails a solve that only met its constraints by collapsing geometry that
+    /// was not collapsed at `before` (see [`Sketch::collapsed`], of a drawing
+    /// of size `size`): a line of no length meets an angle, a circle of no
+    /// radius a tangency, and neither is what the geometry stands for. The
+    /// components that did are put back where they started (unless the
+    /// options keep the last iterate), and the solve has stalled, as in 3D.
+    /// Geometry that was collapsed before, as the host drew it, does not
+    /// count, nor does a piece of an offset, which can come to nothing as its
+    /// curve bends (that is told by [`crate::SolveStatus::BranchFlip`]).
+    /// Whether it did.
+    fn reject_collapsed(
+        &mut self,
+        before: &[f64],
+        size: f64,
+        result: &mut SolveResult,
+        options: &SolveOptions,
+    ) -> bool {
+        let now = self.collapsed(size);
+        if !now.contains(&true) {
+            return false;
+        }
+        let after = std::mem::replace(&mut self.params, before.to_vec());
+        let was = self.collapsed(size);
+        self.params = after;
+        let offset = |e: EntityId| {
+            let mut slots = 0..self.constraints.len();
+            slots.any(|c| {
+                self.constraint_state(c) == ConstraintState::Active
+                    && matches!(self.constraints[c], Constraint::Offset { is, .. } if is == e)
+            })
+        };
+        let broke: Vec<EntityId> = (0..now.len())
+            .filter(|&e| now[e] && !was[e] && !offset(e))
+            .collect();
+        if broke.is_empty() {
+            return false;
+        }
+        result.converged = false;
+        result.status = result.status.max(crate::SolveStatus::Stalled);
+        if options.on_failure == crate::FailurePolicy::Restore {
+            // (Taken as they were at the start: what has collapsed can have
+            // lost the terms that tied it to the rest.)
+            let eqs = self.equations();
+            let mut restore: Vec<usize> = Vec::new();
+            for group in system::components(&eqs, before) {
+                let touched = system::touched_params(&eqs, &group, before);
+                let hit = |e: &EntityId| {
+                    let mut params = self.entities[*e].params();
+                    params.any(|p| touched.binary_search(&p).is_ok())
+                };
+                if broke.iter().any(hit) {
+                    restore.extend(touched);
+                }
+            }
+            for p in restore {
+                self.params[p] = before[p];
+            }
+        }
+        result.residual = system::residual_rms(&self.equations(), &self.params);
+        true
+    }
+
     /// Whether some entity has collapsed (see [`Sketch::collapsed`]).
     fn has_degenerate_geometry(&self, size: f64) -> bool {
         self.collapsed(size).contains(&true)
@@ -1675,7 +1757,9 @@ impl Sketch {
         options: &SolveOptions,
     ) -> SolveResult {
         let met = self.pending.clone();
-        let result = self.solve_selected_inner(only, options, &met);
+        let (before, size) = (self.params.clone(), self.drawing_size());
+        let mut result = self.solve_selected_inner(only, options, &met);
+        let _ = self.reject_collapsed(&before, size, &mut result, options);
         if crate::jump::arrived(&result) {
             // Whatever a host changed has been met: nothing to walk.
             self.pending.clear();

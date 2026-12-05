@@ -204,7 +204,7 @@ fn tangency(turn: f64, wrong: bool) -> (Sketch, EntityId, Constraint) {
 
 /// A circle driven through what it touches has a negative radius on the
 /// other side: a solution, and not the circle that was drawn. One driven to
-/// a point is on neither, whichever way its radius is rounded.
+/// a point is no circle: the solve fails, and the circle stays as it was.
 #[test]
 fn a_circle_driven_inside_out_says_so() {
     for k in 0..40 {
@@ -212,7 +212,7 @@ fn a_circle_driven_inside_out_says_so() {
         for (right, status) in [
             (5.0, SolveStatus::Converged),
             (0.3, SolveStatus::Converged),
-            (0.0, SolveStatus::Converged),
+            (0.0, SolveStatus::Stalled),
             (-0.3, SolveStatus::BranchFlip),
             (-5.0, SolveStatus::BranchFlip),
         ] {
@@ -222,7 +222,12 @@ fn a_circle_driven_inside_out_says_so() {
             assert!(sk.set_constraint_value(height, -right));
             let result = sk.solve_selected(None);
             let radius = sk.entity_params(circle)[2];
-            assert!((radius - right).abs() < 1e-9, "{turn}, {right}: {radius}");
+            let want = if status == SolveStatus::Stalled {
+                2.0
+            } else {
+                right
+            };
+            assert!((radius - want).abs() < 1e-9, "{turn}, {right}: {radius}");
             assert_eq!(result.status, status, "{turn}, {right}: {radius:e}");
         }
     }

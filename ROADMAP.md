@@ -344,11 +344,8 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
 
 - **Property-based tests, beyond what there is.** `tests/properties.rs` checks
   the invariants on systems drawn at random, the same cases on every run; with
-  `GCS_PROPTEST_SEED=<n>` other cases find what is left: a 2D solve that meets an
-  angle or a tangency by shrinking a line or a circle to nothing reports it
-  converged (3D counts that a failure; doing the same in 2D has to leave an offset
-  piece that vanishes as `BranchFlip`, see docs/CATCHUP_PLAN.md §16.3); such a
-  solution solved again can move; the tangency at a point of its circle has no
+  `GCS_PROPTEST_SEED=<n>` other cases find what is left: a solution solved again
+  can move (seed 3); the tangency at a point of its circle has no
   direction where that point is the centre; and the debug check of the Jacobian
   still misjudges a few rows next to a line of no length.
 - **Differential testing** against FreeCAD's planegcs (the 2D corpus is

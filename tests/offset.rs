@@ -236,7 +236,25 @@ fn an_outline_has_an_offset_at_any_distance() {
                 assert!(d.dependency_groups.is_empty(), "{name}, {s}");
                 for to in distances {
                     sk.set_constraint_value(given, to * s);
+                    let drawn = sk.params_snapshot();
                     let r = sk.solve();
+                    // A free outline could only meet an offset further in than
+                    // its corners are round by shrinking them to nothing: the
+                    // corners are what was drawn, so that is refused, and they
+                    // are as they were.
+                    if !held && r.status == SolveStatus::Stalled {
+                        for &(id, _) in &of {
+                            if sk.entities[id].kind == EntityKind::Arc {
+                                let at = sk.entity_param_range(id).start + 2;
+                                assert_eq!(
+                                    sk.params_snapshot()[at],
+                                    drawn[at],
+                                    "{name}, {s}, {to}"
+                                );
+                            }
+                        }
+                        continue;
+                    }
                     assert_eq!(r.status, SolveStatus::Converged, "{name}, {s}, {to}");
                     assert!(r.iterations <= 5 * of.len(), "{name}, {to}: {r:?}");
                     // (An outline that is free can come to meet its offset.)
