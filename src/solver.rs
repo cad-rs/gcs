@@ -7,7 +7,7 @@
 //! the crate-internal `system` module over the Newton core of [`crate::numerics`].
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::OnceLock;
 
 use glam::DVec2;
@@ -277,8 +277,9 @@ impl<'a> SketchEquations<'a> {
     }
 
     /// [`SketchEquations::contact`] of every constraint. What puts a line's
-    /// end on a circle is `PointOnCircle`, or a coincidence with a contact on
-    /// the circle or with an endpoint of it when it is an arc.
+    /// end on a circle is `PointOnCircle`, or being an endpoint of it when it is
+    /// an arc, or a contact on it; of the end of the line itself, or of a point
+    /// the coincidences make one with it.
     fn contacts_of_all(&self) -> Vec<Option<bool>> {
         let line_end = |p: PointRef| match p {
             PointRef::LineStart(line) => Some((line, false)),
@@ -290,23 +291,54 @@ impl<'a> SketchEquations<'a> {
             PointRef::OnCurve(contact) => self.entities[contact].on,
             _ => None,
         };
-        // (circle, line, whether it is the line's end).
-        let mut on_circle: HashSet<(EntityId, EntityId, bool)> = HashSet::new();
-        let mut add = |point: PointRef, circle: Option<EntityId>| {
-            if let (Some((line, at_end)), Some(circle)) = (line_end(point), circle) {
-                on_circle.insert((circle, line, at_end));
-            }
-        };
         let active = || (0..self.constraints.len()).filter(|&i| self.is_active(i));
+        // The points the coincidences make one, as classes.
+        let mut class: HashMap<PointRef, usize> = HashMap::new();
+        let mut parent: Vec<usize> = Vec::new();
+        let mut id = |p: PointRef, parent: &mut Vec<usize>| {
+            *class.entry(p).or_insert_with(|| {
+                parent.push(parent.len());
+                parent.len() - 1
+            })
+        };
+        fn root(parent: &mut [usize], mut i: usize) -> usize {
+            while parent[i] != i {
+                parent[i] = parent[parent[i]];
+                i = parent[i];
+            }
+            i
+        }
+        let mut circles_of: Vec<(PointRef, EntityId)> = Vec::new();
         for i in active() {
             match self.constraints[i] {
-                Constraint::PointOnCircle { point, circle } => add(point, Some(circle)),
                 Constraint::Coincident(a, b) => {
-                    add(a, of_circle(b));
-                    add(b, of_circle(a));
+                    let (a, b) = (id(a, &mut parent), id(b, &mut parent));
+                    let (a, b) = (root(&mut parent, a), root(&mut parent, b));
+                    parent[a] = b;
+                }
+                Constraint::PointOnCircle { point, circle } => {
+                    id(point, &mut parent);
+                    circles_of.push((point, circle));
                 }
                 _ => {}
             }
+        }
+        // (circle, line, whether it is the line's end).
+        let mut on_circle: HashSet<(EntityId, EntityId, bool)> = HashSet::new();
+        let points: Vec<(PointRef, usize)> = class.iter().map(|(&p, &k)| (p, k)).collect();
+        circles_of.extend(points.iter().filter_map(|&(p, _)| Some((p, of_circle(p)?))));
+        let mut by_class: HashMap<usize, Vec<EntityId>> = HashMap::new();
+        for (p, circle) in circles_of {
+            let k = root(&mut parent, class[&p]);
+            by_class.entry(k).or_default().push(circle);
+        }
+        for &(p, k) in &points {
+            let (Some((line, at_end)), Some(circles)) =
+                (line_end(p), by_class.get(&root(&mut parent, k)))
+            else {
+                continue;
+            };
+            on_circle.extend(circles.iter().map(|&circle| (circle, line, at_end)));
         }
         let mut contacts = vec![None; self.constraints.len()];
         for i in active() {
@@ -365,9 +397,15 @@ fn tangent_at(
     let t = w.perp();
     let theta = t.perp_dot(d).atan2(t.dot(d));
     let residual = rho * theta;
-    // θ = φ(d) − φ(w) − π/2: ∂φ(d)/∂d = d⊥/|d|², ∂φ(w)/∂w = w⊥/|w|².
+    // θ = φ(d) − φ(w) − π/2: ∂φ(d)/∂d = d⊥/|d|², ∂φ(w)/∂w = w⊥/|w|². A line
+    // of no length has no direction: θ reads as nothing, and still, as the
+    // relations of such a line do everywhere (see `line_direction`).
     let by_d = d.perp() * (rho / d_sq);
-    let by_w = w * (theta / rho) - w.perp() / rho;
+    let by_w = if d == DVec2::ZERO {
+        DVec2::ZERO
+    } else {
+        w * (theta / rho) - w.perp() / rho
+    };
     // d = end − start, w = centre − at.
     let (mut by_start, mut by_end) = (-by_d, by_d);
     if at_end {

@@ -1676,16 +1676,31 @@ fn debug_check_jacobian<E: Equations + ?Sized>(
         1.0e-4 * (1.0 + fd.abs()) + 4.0 * f64::EPSILON * size[row] / (2.0 * numerics::FD_H)
     };
 
-    // A point next to this one, every free parameter moved by a few steps: where
+    // A point next to this one, every free parameter moved by up to sixteen
+    // steps: where
     // the differences there are not those here, the residual is not
     // differentiable here (the tip of a cone, as a tangency is at the centre of
     // its circle), and no difference can judge the value the analytic Jacobian
     // takes there.
+    // (Each its own way and by its own amount, the same on every run: moved
+    // alike, the two ends of a line would keep its length.)
     let mut nearby = params.to_vec();
-    for (k, &p) in free.iter().enumerate() {
-        let by = 16.0 * numerics::fd_step(nearby[p]);
-        nearby[p] += if k % 2 == 0 { by } else { -by };
+    let mut next = numerics::uniform(0x4EA2);
+    for &p in free {
+        nearby[p] += 32.0 * (next() - 0.5) * numerics::fd_step(nearby[p]);
     }
+    // And the analytic Jacobian there: one that changes by more than it may
+    // from here to there changes on a scale shorter than the steps (a line far
+    // shorter than they are), where no difference can follow it.
+    let mut analytic_nearby: Vec<SparseRow> = Vec::new();
+    let mut scratch: Vec<SparseRow> = Vec::new();
+    for &c in group {
+        analytic_nearby.extend(jacobian_rows(eqs, c, &nearby, &mut scratch).iter().cloned());
+    }
+    let analytic_there = |param: usize, row: usize| -> f64 {
+        let entries = analytic_nearby[row].iter().filter(|&&(p, _)| p == param);
+        entries.map(|&(_, v)| v).sum()
+    };
     let difference_nearby = |param: usize, row: usize| {
         let mut there = nearby.clone();
         let (here, h) = (there[param], numerics::fd_step(there[param]));
@@ -1729,7 +1744,8 @@ fn debug_check_jacobian<E: Equations + ?Sized>(
             // (Its rounding, over its shorter step.)
             let noise = 4.0 * f64::EPSILON * size[ri] / (fine_above - fine_below);
             let smooth = (closer - vf).abs() <= limit + noise
-                && (difference_nearby(param, ri) - vf).abs() <= limit + noise;
+                && (difference_nearby(param, ri) - vf).abs() <= limit + noise
+                && (analytic_there(param, ri) - va).abs() <= limit;
             let extrapolated = (4.0 * half - vf) / 3.0;
             let wrong = smooth
                 && !corner

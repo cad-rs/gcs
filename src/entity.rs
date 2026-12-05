@@ -185,7 +185,7 @@ pub(crate) const CENTRED: &[EntityKind] = &[
 ///
 /// Used by constraints that operate on points (e.g. Coincident, Fixed).
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PointRef {
     /// A `Point` entity — the entity itself is the point.
     Point(EntityId),

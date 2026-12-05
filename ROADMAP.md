@@ -344,10 +344,11 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
 
 - **Property-based tests, beyond what there is.** `tests/properties.rs` checks
   the invariants on systems drawn at random, the same cases on every run; with
-  `GCS_PROPTEST_SEED=<n>` other cases find what is left: a solution solved again
-  can move (seed 3); the tangency at a point of its circle has no
-  direction where that point is the centre; and the debug check of the Jacobian
-  still misjudges a few rows next to a line of no length.
+  `GCS_PROPTEST_SEED=<n>` explores other cases (seeds 1 to 12 pass at twenty
+  times the cases). Left: a point drawn exactly at the centre of the circle it is
+  to be on stalls, as the distance to the centre has no direction there; the
+  property tests take no limits, priorities, expressions, arcs, ellipses or
+  splines yet.
 - **Differential testing** against FreeCAD's planegcs (the 2D corpus is
   exported for it: `tests/corpus/planegcs_export.json`) and, for rigid pose, against
   OndselSolver.

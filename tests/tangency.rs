@@ -174,3 +174,52 @@ fn a_tangency_at_a_point_keeps_its_side() {
         "the line runs with the centre on its left: {start:?} to {end:?}"
     );
 }
+
+/// The same with the line's start put on the circle through a point it is
+/// one with: what is on the circle is what the coincidences make one with
+/// it. (Found by the property tests: solved with the distance equation, the
+/// contact landed 4e-6 off, and each solve after moved it again.)
+#[test]
+fn a_line_tangent_where_a_point_it_starts_at_is_on_its_circle_solves_exactly() {
+    for (r, len, jx) in [(1.0, 2.0, 0.1), (2.0, 6.0, -0.2)] {
+        let mut sk = Sketch::new();
+        let circle = held_circle(&mut sk, r);
+        let p = sk.add_point(jx, r + 0.05);
+        let line = sk.add_line(jx, r + 0.05, jx + len, r + 0.05);
+        sk.add_constraint(Coincident(PointRef::Point(p), PointRef::LineStart(line)));
+        sk.add_constraint(PointOnCircle {
+            point: PointRef::Point(p),
+            circle,
+        });
+        sk.add_constraint(Tangent { circle, line });
+        sk.add_constraint(Horizontal(line));
+        sk.add_constraint(LineLength { line, length: len });
+        solve_determined(&mut sk, &format!("r {r}"));
+        let start = sk.point_coords(PointRef::LineStart(line));
+        assert!(
+            start.x.abs() <= EXACT && (start.y - r).abs() <= EXACT,
+            "r {r}: touches at {start:?}"
+        );
+        let before = sk.params_snapshot();
+        assert!(sk.solve().converged);
+        assert_eq!(sk.params_snapshot(), before, "r {r}: a solution stays put");
+    }
+}
+
+/// A line of no length on its circle, tangent to it: it has no direction, so
+/// the tangency is still in every parameter, as the relations of such a line
+/// are, and the debug build's check of the Jacobian holds. (Found by the
+/// property tests, as a panic of that check.)
+#[test]
+fn a_tangency_to_a_line_of_no_length_is_still() {
+    let mut sk = Sketch::new();
+    let circle = sk.add_circle(0.0, 1.0e6, 0.5);
+    let line = sk.add_line(1.0, -1.0, 1.0, -1.0);
+    sk.add_constraint(PointOnCircle {
+        point: PointRef::LineStart(line),
+        circle,
+    });
+    sk.add_constraint(Tangent { circle, line });
+    let _ = sk.solve();
+    let _ = (sk.diagnose(), sk.status());
+}

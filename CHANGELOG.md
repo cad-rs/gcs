@@ -40,6 +40,15 @@ through them from a host's side.
 
 ### Changed
 
+- **A tangency at a point the coincidences put on the circle is solved there.**
+  A line whose end is one with a point on the circle (`Coincident` with a point
+  that has `PointOnCircle`, through any chain of coincidences) is now tangent at
+  that point by the equation that is regular at its root, as one whose end is put
+  on the circle itself already was. Before, the contact landed up to 4e-6 off at
+  the default tolerance and each solve after moved it again. The tangency to a
+  line of no length is still in every parameter, as that line's other relations
+  are (its Jacobian had a term in the centre, which the debug build's check of the
+  Jacobian took for a defect). Both found by the property tests.
 - **A 2D solve that ends with a line shrunk to no length, or a circle or arc to no
   radius, has failed** (`SolveStatus::Stalled`), as a 3D solve has: a line of no
   length meets any angle and a circle of no radius any tangency, and neither is
