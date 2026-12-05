@@ -429,7 +429,7 @@ let angle = system.joint_coordinate(hinge, Coordinate::Angle, &positions, &rotat
 - 关节：`Revolute` 转动、`Prismatic` 移动、`Cylindrical` 圆柱、`Ball` 球、`Planar` 平面、`Universal` 万向、`Screw { pitch }` 螺旋（右旋为正，一圈走一个螺距）。完全固定用 `Lock`。
 - 坐标：`Angle` 绕第一个架的 Z 轴（万向节的第一根臂），`Bend` 万向节绕第二根臂，`X` / `Y` / `Z` 是第二个架的原点在第一个架里的坐标。各关节有哪些见 `Joint::coordinates()`，用错了 `validate()` 报 `NoSuchCoordinate`。
 - **万向节**的两根轴是十字轴的两臂，各自垂直于所在的轴线，不是轴线本身。
-- `Drive` 的角度按整圈取模，每次走近路：一次改动不到半圈，方向就是对的，转多少圈都行。超过半圈的改动请分几步。
+- `Drive` 的角度按整圈取模，每次走近路：一次改动不到半圈，方向就是对的，转多少圈都行。超过半圈的改动请分几步，或者交给 `Motion::drive_to`（3.30），它自己分步。
 - `Drive` 按**槽位**引用关节（`add_constraint` 返回的编号，不是配合 id）。删关节时一起删；关节停用时驱动也不生效。停用的驱动就是从动的读数（`measure`）。
 - 齿轮和齿条：
 
@@ -438,7 +438,7 @@ let angle = system.joint_coordinate(hinge, Coordinate::Angle, &positions, &rotat
   system.add_constraint(Constraint::rack(id, 小齿轮关节, 滑块关节, 每圈行程));
   ```
 
-  - 两个关节都按各自坐标架的 Z 轴算转角，通常都装在同一个零件（机架或行星架）上。外啮合反向，`internal: true`（齿圈）同向；`phase` 是第一个在 0 时第二个的角。完整写法用 `ConstraintKind::Gear { .. }`。
+  - 两个关节都按各自坐标架的 Z 轴算转角，通常都装在同一个零件（机架或行星架）上。**行星轮系**里太阳轮和齿圈装在机架上，要按相对行星架的转角啮合：给它们各加一个对行星架的同轴铰链（一致的冗余，不算冲突），齿轮接在这两个铰链和行星轮对行星架的铰链上（`tests/mechanisms.rs` 有完整写法）。外啮合反向，`internal: true`（齿圈）同向；`phase` 是第一个在 0 时第二个的角。完整写法用 `ConstraintKind::Gear { .. }`。
   - **给齿数，不给比值。** 位姿里没有圈数，只给比值的减速齿轮转过第一圈就会错。带传动没有齿，用两个直径的整数比代替。
   - 一次求解守着开始时最近的那个齿，转角跟着迭代走，从哪一边带动、转多少圈都对。守着起始的齿无解时（比如两个齿轮都被驱动到另一个齿上），先不带齿轮解到位，再从那里啮合。
   - 按槽位引用关节，和 `Drive` 一样随关节删除、停用。
@@ -446,7 +446,7 @@ let angle = system.joint_coordinate(hinge, Coordinate::Angle, &positions, &rotat
   - 在范围里不算方程，自由度和诊断都和没有它一样；求解先不带它，越界了再从那里停到边界上（可能略微落在里面）。
   - 驱动要的值超出范围，算没解出，零件都留在原处；`assembly_conflicts` 会点名驱动、限位和关节，`assembly_status` 给限位 `Met` / `Unmet`。
   - 角度按整圈看，范围可以跨过 180°（例如 2.5 到 4.0）。范围宽过一圈就等于不限。
-  - 只看结果在不在范围里，不看中途：一步跨过禁区、落到范围另一头，是允许的。要挡住就把步子分小。
+  - 只看结果在不在范围里，不看中途：一步跨过禁区、落到范围另一头，是允许的。要挡住就把步子分小，或者用 `Motion`，它停在限位上。
 - `ConstraintKind::bodies()` 现在是迭代器，`component1()` 返回 `Option`：`Drive`、`Gear`、`Rack`、`Limit` 自己不带零件。要它涉及的零件用 `system.bodies_of(槽位)`。
 
 ### 3.28 面配合

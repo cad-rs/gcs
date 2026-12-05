@@ -437,6 +437,16 @@ through them from a host's side.
   dragging them by a point of a coupler, none either. A four-bar: 0.1 ms a step, 0.2
   ms a frame; 100 bodies: 5 and 10 ms. Parts that nothing holds trail behind the
   hand, as on a table; limits stop a drive and a drag. (`tests/motion.rs`.)
+- **A corpus of standard mechanisms** (`tests/mechanisms.rs`): the four-bar, the
+  slider-crank, the oscillating slider, the Scotch yoke, the six-bars of Watt and of
+  Stephenson, the five-bar, a boom with a cylinder, a Hooke joint and a double
+  Cardan, the linkages of Bennett and of Sarrus, a crank and rocker in space, a
+  Stewart platform, a planetary train and a rack. Each has the freedoms it really
+  has and as many equations that repeat others as its loops say (all of them
+  consistent, none a conflict), and moves as its formula has it: Freudenstein, the
+  Hooke joint's `tan θ₂ = cos β tan θ₁`, Bennett's `tan(θ₁/2) tan(θ₂/2)`, Willis, the
+  platform's legs. What cannot be put together, a loop too short to close and a
+  planet half a tooth out, is a conflict.
 - **Other starts for loops that do not close (rigid pose).**
   `PoseSolveOptions::restarts` says how many times a cluster that does not converge
   is started again: first from where the mates that form no loop are met, and then
