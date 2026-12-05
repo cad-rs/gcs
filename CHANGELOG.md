@@ -5,13 +5,22 @@ All notable changes to `gcs` are recorded here. The format follows
 policy is [Semantic Versioning](https://semver.org/) (0.x: breaking changes
 are allowed with an entry here).
 
-## 0.2.0 — unreleased
+## 0.2.0 — 2026-12-05
 
-Phases P0 (baseline fixes) and P1 (one pipeline for the three families, an
-editable model) of [docs/CATCHUP_PLAN.md](docs/CATCHUP_PLAN.md). Several
-entries under "Changed" alter behaviour or signatures, hence the minor
-version; [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese) goes
-through them from a host's side.
+The work of phases P0 to P8 of [docs/CATCHUP_PLAN.md](docs/CATCHUP_PLAN.md):
+baseline fixes, one pipeline for the three families and an editable model,
+the numerical core, structure and caching, diagnosis, interaction, the 2D
+vocabulary, 3D geometry and assemblies, files, logs and bindings (what is
+left of them, such as real-world corpora, is in its progress sections and
+in [ROADMAP.md](ROADMAP.md)); and the first items of the gap analysis
+against commercial solvers
+([docs/COMMERCIAL_GAP_ANALYSIS_20261205.md](docs/COMMERCIAL_GAP_ANALYSIS_20261205.md)).
+The crate has a new name (see "Changed"). Several entries under "Changed"
+alter behaviour or signatures, hence the minor version;
+[docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese) goes through
+them from a host's side. Released as a git tag; not published to
+crates.io.
+
 
 ### Removed
 

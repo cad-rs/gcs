@@ -2383,3 +2383,7 @@ SolveSpace 只有三次曲线：`CUBIC_LINE_TANGENT`、`CURVE_CURVE_TANGENT` 对
 - **CI 覆盖绑定**：clippy 和两次测试加 `--workspace`（`gcs-c`、`gcs-wasm` 原来不编、不 lint、不测）；wasm 任务另外构建 `gcs-wasm`、装 crate 钉住的 wasm-bindgen 0.2.130 命令行、生成胶水、用 Node 22 跑 `bindings/wasm/test.mjs`。和本地门禁第 2、3、4、8 步一样。本机没有 `gh`，远端跑没跑通要推送后看。
 - **发布包不带 planegcs 导出**：`Cargo.toml` 的 `include` 原来是 `tests/**/*`，`cargo package --list` 实际核对过会带上 `tests/corpus/planegcs_export.json`（6.5 MB，被忽略的测试写它，没有东西读它）。改成 `tests/*.rs` + `tests/*/manifest.json`，包里只少这一个文件：9.1 MiB（压缩 1.0 MiB）→ 2.9 MiB（压缩 726 KiB）。
 - **装配求解结果的文档**：`PoseSolveResult::status` 的文档说“`Converged` 当且仅当 `success`”，但装配和另两族一样，`success`（即 `converged`）在 `ConvergedToPrecision` 和 `BranchFlip` 时也为真（`flag_turn_over` 只改状态）。行为是对的，改文档，照 2D `SolveResult::converged` 的写法。只改文档，跑了 fmt、clippy、doc。
+
+### 16.10 发布 0.2.0（2026-12-05）
+
+用户说“打标签”：0.2.0 以 git 标签 `v0.2.0` 发布（附注标签，和 `v0.1.0` 一样），不发 crates.io。`CHANGELOG.md` 的标题改成 `0.2.0 — 2026-12-05`，开头一段改成这一版实际包含的东西。标签打在这次发布提交上；发布前 `cargo package` 校验通过（按 `include` 打出的包能单独编译）。
