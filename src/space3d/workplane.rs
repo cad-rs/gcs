@@ -7,8 +7,8 @@
 //! [`SpacePointRef::OnWorkplane`] (see [`SpacePointRef::on`]).
 //!
 //! ```
-//! use rcad_gcs::space3d::{SpaceConstraint, SpacePointRef, SpaceSketch};
-//! use rcad_gcs::{Constraint, PointRef};
+//! use gcs::space3d::{SpaceConstraint, SpacePointRef, SpaceSketch};
+//! use gcs::{Constraint, PointRef};
 //!
 //! let mut s = SpaceSketch::new();
 //! // The plane z = 2, its x along the world's.

@@ -1,13 +1,13 @@
 //! Workplanes (P7.1): 2D sketches on planes of a 3D sketch, solved with it, and
 //! reported on in one numbering.
 
+use gcs::constraint::Constraint;
+use gcs::entity::{EntityId, PointRef};
+use gcs::space3d::constraint::SpaceConstraint;
+use gcs::space3d::entity::SpacePointRef::{self, LineEnd, LineStart, Point};
+use gcs::space3d::{Slot, SpaceSketch};
+use gcs::{ConstraintStatus, Motion3, Sketch, SketchError, SolveStatus, Verdict};
 use glam::DVec3;
-use rcad_gcs::constraint::Constraint;
-use rcad_gcs::entity::{EntityId, PointRef};
-use rcad_gcs::space3d::constraint::SpaceConstraint;
-use rcad_gcs::space3d::entity::SpacePointRef::{self, LineEnd, LineStart, Point};
-use rcad_gcs::space3d::{Slot, SpaceSketch};
-use rcad_gcs::{ConstraintStatus, Motion3, Sketch, SketchError, SolveStatus, Verdict};
 
 fn at(s: &SpaceSketch, p: SpacePointRef) -> DVec3 {
     let (x, y, z) = s.point_position(p).unwrap();
@@ -301,7 +301,7 @@ fn the_reports_number_the_planes_after_the_space() {
     assert_eq!(status.constraints[0], ConstraintStatus::Redundant);
     assert_eq!(status.constraints[1], ConstraintStatus::Redundant);
     assert_eq!(status.constraints[2], ConstraintStatus::Met);
-    use rcad_gcs::EntityStatus::{OverDefined, UnderDefined};
+    use gcs::EntityStatus::{OverDefined, UnderDefined};
     assert_eq!(
         status.entities,
         [Some(UnderDefined), Some(OverDefined), Some(UnderDefined)]
@@ -545,7 +545,7 @@ fn points_of_planes_that_are_not_there() {
     let removed = s.remove_workplane_entity(wp, r);
     assert_eq!(removed, [at_r, s.constraints.len() + on_r]);
     assert!(s.validate().is_ok());
-    assert_eq!(s.constraint_state(good), rcad_gcs::ConstraintState::Active);
+    assert_eq!(s.constraint_state(good), gcs::ConstraintState::Active);
 }
 
 /// A sketch with workplanes is stored and read back whole.

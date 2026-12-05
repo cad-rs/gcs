@@ -4,11 +4,11 @@
 //! its starting parameters back, so a host never has to repair geometry
 //! after a failed solve. `FailurePolicy::KeepLast` opts out per call.
 
-use rcad_gcs::constraint::Constraint;
-use rcad_gcs::entity::PointRef;
-use rcad_gcs::space3d::constraint::SpaceConstraint;
-use rcad_gcs::space3d::SpaceSketch;
-use rcad_gcs::{FailurePolicy, Sketch, SolveOptions, SolveStatus};
+use gcs::constraint::Constraint;
+use gcs::entity::PointRef;
+use gcs::space3d::constraint::SpaceConstraint;
+use gcs::space3d::SpaceSketch;
+use gcs::{FailurePolicy, Sketch, SolveOptions, SolveStatus};
 
 /// Two points pinned 1.41 apart and asked to be 5 apart: no solution.
 fn conflicting_sketch() -> Sketch {
@@ -230,9 +230,9 @@ fn unsatisfied_equations_with_nothing_free_are_not_converged() {
 // ── Rigid-pose assemblies ───────────────────────────────────────────────────
 
 mod assembly {
+    use gcs::rigid3d::{Constraint, ConstraintSolver, ConstraintSystem, PoseSolveOptions};
+    use gcs::{FailurePolicy, SolveStatus};
     use glam::{DQuat, DVec3};
-    use rcad_gcs::rigid3d::{Constraint, ConstraintSolver, ConstraintSystem, PoseSolveOptions};
-    use rcad_gcs::{FailurePolicy, SolveStatus};
 
     /// A ground (body 0), a part that can be mated to it (body 1), and a
     /// part pinned at two places at once (body 2), which cannot be solved.

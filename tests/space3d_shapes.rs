@@ -2,11 +2,11 @@
 //! and tori (P7.1): how many freedoms each takes, that it is solved to, and what
 //! it measures.
 
+use gcs::space3d::constraint::SpaceConstraint;
+use gcs::space3d::entity::SpacePointRef::{LineEnd, LineStart, Point};
+use gcs::space3d::SpaceSketch;
+use gcs::{EntityStatus, Measure, Motion3};
 use glam::DVec3;
-use rcad_gcs::space3d::constraint::SpaceConstraint;
-use rcad_gcs::space3d::entity::SpacePointRef::{LineEnd, LineStart, Point};
-use rcad_gcs::space3d::SpaceSketch;
-use rcad_gcs::{EntityStatus, Measure, Motion3};
 
 fn at(sk: &SpaceSketch, id: usize) -> DVec3 {
     let (x, y, z) = sk.point_coords(id).unwrap();
@@ -150,7 +150,7 @@ fn cones_and_tori() {
     });
     let held = [
         SpaceConstraint::Fixed {
-            point: rcad_gcs::space3d::entity::SpacePointRef::Point(p),
+            point: gcs::space3d::entity::SpacePointRef::Point(p),
             x: 4.2,
             y: 2.3,
             z: 0.4,
@@ -192,7 +192,7 @@ fn the_shapes_are_dimensioned() {
     assert!(offered
         .iter()
         .any(|c| matches!(c, SpaceConstraint::TorusMajorRadius { .. })));
-    let apex = rcad_gcs::space3d::entity::SpacePointRef::ConeApex(cone);
+    let apex = gcs::space3d::entity::SpacePointRef::ConeApex(cone);
     assert!(offered
         .iter()
         .any(|c| matches!(c, SpaceConstraint::Fixed { point, .. } if *point == apex)));

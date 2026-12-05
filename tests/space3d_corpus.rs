@@ -8,10 +8,10 @@
 
 use std::time::Instant;
 
-use rcad_gcs::space3d::constraint::SpaceConstraint;
-use rcad_gcs::space3d::entity::SpacePointRef;
-use rcad_gcs::space3d::SpaceSketch;
-use rcad_gcs::{EntityStatus, SolveStatus};
+use gcs::space3d::constraint::SpaceConstraint;
+use gcs::space3d::entity::SpacePointRef;
+use gcs::space3d::SpaceSketch;
+use gcs::{EntityStatus, SolveStatus};
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -344,7 +344,7 @@ fn assert_conflict(sk: &SpaceSketch, want: &[usize]) {
     let found = sk.conflicts();
     assert_eq!(
         found,
-        vec![rcad_gcs::Conflict {
+        vec![gcs::Conflict {
             constraints: want.to_vec()
         }]
     );
@@ -1015,7 +1015,7 @@ fn solve_keeps_free_planes_unit_normal() {
 
 /// System-level timing on a 150-point chain (~450 parameters): diagnosis,
 /// full solve, and the no-op incremental path. Run it with:
-/// `cargo test -p rcad-gcs --test space3d_corpus -- --ignored --nocapture space3d_system_bench`
+/// `cargo test -p gcs --test space3d_corpus -- --ignored --nocapture space3d_system_bench`
 #[test]
 #[ignore]
 fn space3d_system_bench() {

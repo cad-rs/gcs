@@ -2,12 +2,12 @@
 
 use std::f64::consts::{PI, TAU};
 
-use glam::{DQuat, DVec3};
-use rcad_gcs::rigid3d::{
+use gcs::rigid3d::{
     assembly_conflicts, assembly_status, assembly_what_if, diagnose_assembly, AssemblyError,
     Constraint, ConstraintSolver, ConstraintSystem, Coordinate, Frame, Joint, PoseSolveResult,
 };
-use rcad_gcs::{ConstraintStatus, SolveStatus};
+use gcs::{ConstraintStatus, SolveStatus};
+use glam::{DQuat, DVec3};
 
 const O: DVec3 = DVec3::ZERO;
 const X: DVec3 = DVec3::X;
@@ -310,7 +310,7 @@ fn a_limit_goes_with_its_joint() {
     off.set_constraint_enabled(joint, false);
     assert_eq!(solve(&off, &pos, &rot).positions, pos);
     assert!(off.remove_constraint(joint));
-    let removed = rcad_gcs::ConstraintState::Removed;
+    let removed = gcs::ConstraintState::Removed;
     assert_eq!(off.constraint_state(limit), removed);
     // One more takes no freedom.
     let probe = assembly_what_if(&s, &pos, &rot);

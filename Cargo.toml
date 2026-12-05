@@ -1,5 +1,5 @@
 [package]
-name = "rcad-gcs"
+name = "gcs"
 version = "0.2.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
@@ -7,7 +7,7 @@ description = "Standalone geometric constraint solver (GCS): 2D sketch, 3D geome
 readme = "README.md"
 repository = "https://github.com/cad-rs/gcs"
 homepage = "https://github.com/cad-rs/gcs"
-documentation = "https://docs.rs/rcad-gcs"
+documentation = "https://docs.rs/gcs"
 keywords = ["geometry", "constraint-solver", "cad", "sketch", "newton-raphson"]
 categories = ["mathematics", "science"]
 # Library crate: ship the sources, the test corpus and the license texts.

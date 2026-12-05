@@ -20,11 +20,11 @@
 //! This is the "修一个崩一个" guard: every solver change runs against the
 //! whole corpus, not just the case that motivated it.
 
-use rcad_gcs::constraint::Constraint;
-use rcad_gcs::constraint::Constraint::*;
-use rcad_gcs::entity::PointRef;
-use rcad_gcs::sketch::Sketch;
-use rcad_gcs::{By, EntityKind, EntityStatus, Expr, Measure, Motion2};
+use gcs::constraint::Constraint;
+use gcs::constraint::Constraint::*;
+use gcs::entity::PointRef;
+use gcs::sketch::Sketch;
+use gcs::{By, EntityKind, EntityStatus, Expr, Measure, Motion2};
 use serde_json::json;
 
 const CONTRACT_TOL: f64 = 1e-9;
@@ -2517,7 +2517,7 @@ fn generate_all() -> Vec<Case> {
 
 fn manifest_json(cases: &[Case]) -> serde_json::Value {
     json!({
-        "generator": "rcad-gcs corpus v1 (fixed-seed, deterministic)",
+        "generator": "gcs corpus v1 (fixed-seed, deterministic)",
         "count": cases.len(),
         "cases": cases.iter().map(|c| c.metadata()).collect::<Vec<_>>(),
     })
@@ -2529,7 +2529,7 @@ fn manifest_path() -> std::path::PathBuf {
 
 /// Regenerate and overwrite `tests/corpus/manifest.json` (run explicitly
 /// after changing the generator):
-/// `cargo test -p rcad-gcs --test corpus -- --ignored --nocapture write_corpus_manifest`
+/// `cargo test -p gcs --test corpus -- --ignored --nocapture write_corpus_manifest`
 #[test]
 #[ignore]
 fn write_corpus_manifest() {
@@ -2657,8 +2657,8 @@ fn constraint_json(c: &Constraint) -> serde_json::Value {
 /// one-shot planegcs comparison (roadmap M5.3) — the FreeCAD driver
 /// (`tools/planegcs-compare/drive_planegcs.py`) rebuilds every case on
 /// the real planegcs and reports convergence/diagnosis/timing next to
-/// rcad's own corpus metrics. Run explicitly:
-/// `cargo test -p rcad-gcs --test corpus -- --ignored --nocapture write_planegcs_export`
+/// this crate's own corpus metrics. Run explicitly:
+/// `cargo test -p gcs --test corpus -- --ignored --nocapture write_planegcs_export`
 #[test]
 #[ignore]
 fn write_planegcs_export() {
@@ -2694,7 +2694,7 @@ fn write_planegcs_export() {
         }));
     }
     let json = serde_json::to_string_pretty(&serde_json::json!({
-        "generator": "rcad-gcs corpus planegcs export v1 (fixed-seed, deterministic)",
+        "generator": "gcs corpus planegcs export v1 (fixed-seed, deterministic)",
         "count": exported.len(),
         "cases": exported,
     }))
@@ -3271,7 +3271,7 @@ fn only_the_exact_tangencies_are_singular() {
     // in exactly the cases authored at an exact tangency, and there no
     // constraint is redundant; the redundant cases keep their redundancy
     // (it holds at a witness too).
-    use rcad_gcs::ConstraintStatus;
+    use gcs::ConstraintStatus;
     let mut singular_cases = 0;
     for case in generate_all() {
         let mut sk = (case.build)();
@@ -3339,7 +3339,7 @@ fn expected_conflict(id: &str) -> Vec<usize> {
 
 #[test]
 fn conflicts_match_the_labels() {
-    use rcad_gcs::Conflict;
+    use gcs::Conflict;
     let mut checked = 0;
     for case in generate_all() {
         let mut sk = (case.build)();
@@ -3661,12 +3661,8 @@ fn what_if_candidates(sk: &Sketch) -> Vec<Constraint> {
 /// independent when the rank grows by its equations; else conflicting or
 /// partially redundant when it names a constraint so that it did not;
 /// else redundant.
-fn diagnosed_addition(
-    sk: &Sketch,
-    before: &rcad_gcs::Diagnosis,
-    c: &Constraint,
-) -> rcad_gcs::Addition {
-    use rcad_gcs::{Addition, Verdict};
+fn diagnosed_addition(sk: &Sketch, before: &gcs::Diagnosis, c: &Constraint) -> gcs::Addition {
+    use gcs::{Addition, Verdict};
     let mut with = sk.clone();
     with.add_constraint(c.clone());
     let after = with.diagnose();
@@ -3828,7 +3824,7 @@ fn expected_dimensions(id: &str, sk: &Sketch) -> Option<Vec<Constraint>> {
 
 #[test]
 fn auto_dimensions_define_every_case() {
-    use rcad_gcs::ConstraintStatus;
+    use gcs::ConstraintStatus;
     let mut offered = 0usize;
     for case in generate_all() {
         if matches!(case.expect, Expect::Conflict) {
@@ -3877,7 +3873,7 @@ fn auto_dimensions_define_every_case() {
 
 #[test]
 fn sensitivities_match_finite_differences() {
-    use rcad_gcs::Verdict;
+    use gcs::Verdict;
     let (mut determined, mut free, mut checked, mut skipped) = (0usize, 0usize, 0usize, 0usize);
     let mut worst = 0.0_f64;
     for case in generate_all() {

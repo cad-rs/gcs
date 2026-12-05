@@ -5,12 +5,12 @@
 //! independent; these cover the cases named in the docs, the 3D sketch and
 //! assemblies.
 
+use gcs::constraint::Constraint::*;
+use gcs::entity::PointRef;
+use gcs::rigid3d::{ConstraintSolver, ConstraintSystem, PoseSolveOptions};
+use gcs::space3d::{SpaceConstraint, SpaceSketch};
+use gcs::{Constraint, Sketch};
 use glam::{DQuat, DVec3};
-use rcad_gcs::constraint::Constraint::*;
-use rcad_gcs::entity::PointRef;
-use rcad_gcs::rigid3d::{ConstraintSolver, ConstraintSystem, PoseSolveOptions};
-use rcad_gcs::space3d::{SpaceConstraint, SpaceSketch};
-use rcad_gcs::{Constraint, Sketch};
 
 /// A 4 × 3 rectangle pinned at its origin, its width and height driven
 /// (when `sized`); returns the sketch, the origin, the far corner and the
@@ -152,14 +152,14 @@ fn space_sensitivities_match_finite_differences() {
         radius: 0.5,
     });
     sk.add_constraint(SpaceConstraint::fix_point(
-        rcad_gcs::space3d::SpacePointRef::SphereCenter(s),
+        gcs::space3d::SpacePointRef::SphereCenter(s),
         2.0,
         2.0,
         2.0,
     ));
     assert!(sk.solve().converged);
     let driven = [
-        SpaceConstraint::point_distance(p1, rcad_gcs::space3d::SpacePointRef::SphereCenter(s), 0.0),
+        SpaceConstraint::point_distance(p1, gcs::space3d::SpacePointRef::SphereCenter(s), 0.0),
         SpaceConstraint::PointDistanceAlongDir {
             p1: p1.into(),
             p2: p0.into(),
@@ -198,7 +198,7 @@ fn space_sensitivities_match_finite_differences() {
 fn assembly_sensitivities_match_finite_differences() {
     // A grounded body and a second body on a ball joint at (2, 0, 0), held
     // by two driven distances and a driven angle.
-    use rcad_gcs::rigid3d::Constraint as Mate;
+    use gcs::rigid3d::Constraint as Mate;
     let mut system = ConstraintSystem::with_components(2);
     system.add_constraint(Mate::fixed_with_orientation(
         0,
@@ -255,8 +255,8 @@ fn assembly_sensitivities_match_finite_differences() {
         DVec3::new(0.5, 0.5, 0.5),
         0.0,
     );
-    let got = rcad_gcs::rigid3d::assembly_sensitivities(&system, &pos, &rot, &driven)
-        .expect("determined");
+    let got =
+        gcs::rigid3d::assembly_sensitivities(&system, &pos, &rot, &driven).expect("determined");
     assert!(!got.is_empty());
     for j in 2..5 {
         let v = system.constraints[j].kind.value().unwrap();
@@ -276,7 +276,7 @@ fn assembly_sensitivities_match_finite_differences() {
     let mut loose = system.clone();
     loose.set_constraint_enabled(4, false);
     assert_eq!(
-        rcad_gcs::rigid3d::assembly_sensitivities(&loose, &pos, &rot, &driven),
+        gcs::rigid3d::assembly_sensitivities(&loose, &pos, &rot, &driven),
         None
     );
 }

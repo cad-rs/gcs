@@ -4,10 +4,10 @@
 //! ones against what their construction lacks; these cover free geometry,
 //! a given datum and the 3D sketch.
 
-use rcad_gcs::constraint::Constraint::*;
-use rcad_gcs::entity::PointRef;
-use rcad_gcs::space3d::{SpaceConstraint, SpacePointRef, SpaceSketch};
-use rcad_gcs::{Constraint, ConstraintStatus, Sketch};
+use gcs::constraint::Constraint::*;
+use gcs::entity::PointRef;
+use gcs::space3d::{SpaceConstraint, SpacePointRef, SpaceSketch};
+use gcs::{Constraint, ConstraintStatus, Sketch};
 
 /// Adds `suggestions` to a copy of `sk`; the copy's dof and whether every
 /// added constraint is met and independent.

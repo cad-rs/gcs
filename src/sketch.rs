@@ -234,8 +234,8 @@ impl Sketch {
     /// ([`Sketch::add_contact`]).
     ///
     /// ```
-    /// use rcad_gcs::constraint::Constraint::*;
-    /// use rcad_gcs::{PointRef, Sketch};
+    /// use gcs::constraint::Constraint::*;
+    /// use gcs::{PointRef, Sketch};
     ///
     /// // Five by three, its major axis level, resting on the line y = 0.
     /// let mut sk = Sketch::new();
@@ -308,8 +308,8 @@ impl Sketch {
     /// at there.
     ///
     /// ```
-    /// use rcad_gcs::constraint::Constraint::*;
-    /// use rcad_gcs::{PointRef, Sketch};
+    /// use gcs::constraint::Constraint::*;
+    /// use gcs::{PointRef, Sketch};
     ///
     /// // A cubic through the top of a hill, level where it starts.
     /// let mut sk = Sketch::new();
@@ -387,8 +387,8 @@ impl Sketch {
     /// [`Constraint::BetweenEnds`] keeps it on what is drawn.
     ///
     /// ```
-    /// use rcad_gcs::constraint::Constraint::*;
-    /// use rcad_gcs::{PointRef, Sketch};
+    /// use gcs::constraint::Constraint::*;
+    /// use gcs::{PointRef, Sketch};
     ///
     /// // A line of length 8 from the origin, tangent to a circle.
     /// let mut sk = Sketch::new();
@@ -437,8 +437,8 @@ impl Sketch {
     /// is a degree of freedom, as a point by itself is two.
     ///
     /// ```
-    /// use rcad_gcs::constraint::Constraint::*;
-    /// use rcad_gcs::{Constraint, Expr, PointRef, Sketch};
+    /// use gcs::constraint::Constraint::*;
+    /// use gcs::{Constraint, Expr, PointRef, Sketch};
     ///
     /// // A rectangle half as high as it is wide.
     /// let mut sk = Sketch::new();
@@ -469,8 +469,8 @@ impl Sketch {
     /// One of these per instance is a pattern:
     ///
     /// ```
-    /// use rcad_gcs::constraint::Constraint::*;
-    /// use rcad_gcs::{By, Constraint, Expr, PointRef, Sketch};
+    /// use gcs::constraint::Constraint::*;
+    /// use gcs::{By, Constraint, Expr, PointRef, Sketch};
     ///
     /// // Six holes round a centre, as far apart as a variable says.
     /// let mut sk = Sketch::new();
@@ -552,8 +552,8 @@ impl Sketch {
     /// do what else the relations at a point of a curve say.
     ///
     /// ```
-    /// use rcad_gcs::constraint::Constraint::*;
-    /// use rcad_gcs::{PointRef, Sketch};
+    /// use gcs::constraint::Constraint::*;
+    /// use gcs::{PointRef, Sketch};
     ///
     /// // How thick a band round an ellipse is that touches a line.
     /// let mut sk = Sketch::new();
@@ -622,8 +622,8 @@ impl Sketch {
     /// another outline: the host's to draw.
     ///
     /// ```
-    /// use rcad_gcs::constraint::Constraint::*;
-    /// use rcad_gcs::{Expr, PointRef, Sketch};
+    /// use gcs::constraint::Constraint::*;
+    /// use gcs::{Expr, PointRef, Sketch};
     ///
     /// // A wall round a square, as thick as a variable says.
     /// let mut sk = Sketch::new();
@@ -1800,8 +1800,8 @@ impl Sketch {
     /// own, [`Constraint::BetweenEnds`].
     ///
     /// ```
-    /// use rcad_gcs::constraint::Constraint;
-    /// use rcad_gcs::Sketch;
+    /// use gcs::constraint::Constraint;
+    /// use gcs::Sketch;
     ///
     /// // A link of two to three between a held point and one that is moved.
     /// let mut sk = Sketch::new();
@@ -1868,8 +1868,8 @@ impl Sketch {
     /// solved for.
     ///
     /// ```
-    /// use rcad_gcs::constraint::Constraint::*;
-    /// use rcad_gcs::{Constraint, Expr, Sketch};
+    /// use gcs::constraint::Constraint::*;
+    /// use gcs::{Constraint, Expr, Sketch};
     ///
     /// // A triangle of circumference 12, one side of it twice another.
     /// let mut sk = Sketch::new();

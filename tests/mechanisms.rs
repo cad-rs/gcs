@@ -9,12 +9,12 @@
 
 use std::f64::consts::{PI, TAU};
 
-use glam::{DAffine3, DMat3, DQuat, DVec3};
-use rcad_gcs::rigid3d::{
+use gcs::rigid3d::{
     assembly_status, diagnose_assembly, Constraint, ConstraintKind, ConstraintSolver,
     ConstraintSystem, Coordinate, Frame, Joint, Motion,
 };
-use rcad_gcs::ConstraintStatus;
+use gcs::ConstraintStatus;
+use glam::{DAffine3, DMat3, DQuat, DVec3};
 
 const O: DVec3 = DVec3::ZERO;
 const X: DVec3 = DVec3::X;
@@ -809,8 +809,8 @@ fn a_rack_goes_with_its_pinion() {
 #[test]
 fn what_cannot_be_put_together_is_a_conflict() {
     let solve = |m: &Mechanism| {
-        let keep = rcad_gcs::rigid3d::PoseSolveOptions {
-            on_failure: rcad_gcs::FailurePolicy::KeepLast,
+        let keep = gcs::rigid3d::PoseSolveOptions {
+            on_failure: gcs::FailurePolicy::KeepLast,
             ..Default::default()
         };
         let r = ConstraintSolver::with_options(keep).solve_from(&m.s, m.pos.clone(), m.rot.clone());

@@ -5,13 +5,13 @@
 
 use std::f64::consts::PI;
 
-use glam::{DQuat, DVec3};
-use rcad_gcs::rigid3d::{
+use gcs::rigid3d::{
     assembly_conflicts, assembly_freedoms, assembly_sensitivities, assembly_what_if,
     diagnose_assembly, AssemblyError, Constraint, ConstraintKind, ConstraintSolver,
     ConstraintSystem, Face, PoseSolveResult, Relation,
 };
-use rcad_gcs::{Motion3, SolveStatus, Verdict};
+use gcs::{Motion3, SolveStatus, Verdict};
+use glam::{DQuat, DVec3};
 
 const O: DVec3 = DVec3::ZERO;
 const X: DVec3 = DVec3::X;

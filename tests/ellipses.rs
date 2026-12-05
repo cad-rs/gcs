@@ -9,12 +9,12 @@
 
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
-use glam::DVec2;
-use rcad_gcs::constraint::Constraint::*;
-use rcad_gcs::entity::{EntityId, EntityKind, PointRef};
-use rcad_gcs::{
+use gcs::constraint::Constraint::*;
+use gcs::entity::{EntityId, EntityKind, PointRef};
+use gcs::{
     Constraint, ConstraintStatus, EntityStatus, Measure, Motion2, Sketch, SketchError, SolveStatus,
 };
+use glam::DVec2;
 
 /// An ellipse as a drawing has it: centre, radii, the angle of its axis.
 #[derive(Clone, Copy, Debug)]

@@ -31,11 +31,11 @@
 //! cargo test --release --all-features --test drag -- --ignored --nocapture
 //! ```
 
+use gcs::constraint::Constraint;
+use gcs::constraint::Constraint::*;
+use gcs::entity::{EntityId, PointRef};
+use gcs::{Sketch, SolveStatus};
 use glam::DVec2;
-use rcad_gcs::constraint::Constraint;
-use rcad_gcs::constraint::Constraint::*;
-use rcad_gcs::entity::{EntityId, PointRef};
-use rcad_gcs::{Sketch, SolveStatus};
 
 /// A scripted drag: the sketch, the point under the cursor, the triples
 /// whose orientation must not flip, and the cursor path.

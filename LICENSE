@@ -1,6 +1,6 @@
-rcad-gcs — geometric constraint solver
+gcs — geometric constraint solver
 
-Copyright (c) 2025 RCAD Contributors
+Copyright (c) 2025 The cad-rs Contributors
 
 This project is dual-licensed under the MIT License or the Apache License,
 Version 2.0, at your option:

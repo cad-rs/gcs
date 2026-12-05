@@ -1,10 +1,10 @@
 //! One DOF account: `dof()` is the rank-based count that `diagnose()`
 //! reports, and the cheap count survives as `structural_dof_estimate()`.
 
-use rcad_gcs::constraint::Constraint;
-use rcad_gcs::space3d::constraint::SpaceConstraint;
-use rcad_gcs::space3d::SpaceSketch;
-use rcad_gcs::Sketch;
+use gcs::constraint::Constraint;
+use gcs::space3d::constraint::SpaceConstraint;
+use gcs::space3d::SpaceSketch;
+use gcs::Sketch;
 
 #[test]
 fn redundant_rows_do_not_drive_dof_negative() {

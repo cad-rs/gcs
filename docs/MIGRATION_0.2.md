@@ -1,6 +1,6 @@
 # 从 0.1.0 迁移到 0.2.0
 
-写给宿主（rcad 的草图层、3D 草图层、装配层）。每一项变化的完整说明在 [CHANGELOG.md](../CHANGELOG.md)；这里只按“你需要做什么”来排，分三类：编译会报错的、不报错但行为变了的、可以顺手换掉的旧做法。
+写给宿主（用到本库草图、3D 草图、装配的上层代码）。每一项变化的完整说明在 [CHANGELOG.md](../CHANGELOG.md)；这里只按“你需要做什么”来排，分三类：编译会报错的、不报错但行为变了的、可以顺手换掉的旧做法。
 
 我没有读到宿主的代码，下面写“如果宿主……”的地方都是按库这一侧的改动推出来的，请对照实际用法核对。
 
@@ -8,6 +8,7 @@
 
 | 现象 | 原因 | 改法 |
 |---|---|---|
+| 依赖找不到，`use` 路径报错 | crate 改名为 `gcs`，库路径也是 `gcs` | `Cargo.toml` 里依赖写 `gcs = { git = "https://github.com/cad-rs/gcs", … }`，`use` 换成 `use gcs::…`；不想改代码的，依赖名保留原来的、加上 `package = "gcs"` |
 | 读 `constraint.constraint_type`、`component1`、`point1`、`fixed_orientation` 等字段处报“no field” | 刚体 `rigid3d::Constraint` 改成了 `{ id, kind }`，`kind` 是带数据的 `ConstraintKind` 枚举 | 只需要类型和零部件时用 `constraint.constraint_type()`、`component1()`、`component2()`；需要数据时 `match constraint.kind { ConstraintKind::Distance { distance, .. } => … }`。**构造函数签名没有变**，`Constraint::coincident(…)` 等调用不用动 |
 | `ConstraintSystem { constraints, num_components }` 结构体字面量报缺字段 / 私有字段 | `ConstraintSystem` 多了记录编辑状态的私有字段 | 改用 `ConstraintSystem::with_components(n)` 再 `add_constraint` |
 | `rigid3d::SolveOptions { max_iterations, tolerance, damping, lm_lambda }` 报缺字段 | 多了 `on_failure`、`restarts` 字段；类型改名 `PoseSolveOptions`（旧名是弃用别名） | 写成 `PoseSolveOptions { tolerance: 1e-9, ..Default::default() }` |
@@ -417,7 +418,7 @@ sk.set_constraint_value(given, 2.5);                     // 整条一起变
 ### 3.27 装配关节和驱动
 
 ```rust
-use rcad_gcs::rigid3d::{Constraint, Coordinate, Frame, Joint};
+use gcs::rigid3d::{Constraint, Coordinate, Frame, Joint};
 
 let on_base = Frame::from_axes(原点, z轴, x轴);          // 零件自己的坐标系里
 let on_arm = Frame::new(原点, 旋转四元数);
@@ -454,7 +455,7 @@ let angle = system.joint_coordinate(hinge, Coordinate::Angle, &positions, &rotat
 ### 3.28 面配合
 
 ```rust
-use rcad_gcs::rigid3d::{Constraint, ConstraintKind, Face, Relation};
+use gcs::rigid3d::{Constraint, ConstraintKind, Face, Relation};
 
 let top = Face::Plane { origin, normal };                     // 法向朝材料外
 let shaft = Face::Cylinder { origin, axis, radius };          // 轴和孔都用它；半径 0 就是直线
@@ -496,7 +497,7 @@ let r = first.solve(&system);                                 // 零件都还在
 ### 3.30 让装配动起来：驱动和拖拽零件
 
 ```rust
-use rcad_gcs::rigid3d::{Cursor, Grip, Motion};
+use gcs::rigid3d::{Cursor, Grip, Motion};
 
 let mut motion = Motion::new(&system, positions, rotations);   // 自己存一份系统和位姿
 let frame = motion.drive_to(&[(drive, 2.0)]);                  // 驱动，或任何有数值的约束，可以几个一起

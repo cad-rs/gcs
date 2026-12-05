@@ -6,7 +6,7 @@
 //! dimension with [`crate::Sketch::set_constraint_expression`]:
 //!
 //! ```
-//! use rcad_gcs::Expr;
+//! use gcs::Expr;
 //!
 //! let (width, count) = (3, 4); // two variables, by their entity ids
 //! let pitch = (Expr::var(width) - 2.0) / (Expr::var(count) - 1.0);

@@ -6,10 +6,10 @@
 
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
+use gcs::constraint::Constraint::*;
+use gcs::entity::{EntityId, PointRef};
+use gcs::{Constraint, Motion2, Sketch, SketchError, SolveStatus};
 use glam::DVec2;
-use rcad_gcs::constraint::Constraint::*;
-use rcad_gcs::entity::{EntityId, PointRef};
-use rcad_gcs::{Constraint, Motion2, Sketch, SketchError, SolveStatus};
 
 fn length_of(arc: EntityId, length: f64) -> Constraint {
     CurveLength {

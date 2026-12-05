@@ -4,14 +4,14 @@
 //! solution it found and says where it ended up, which is what a host
 //! needs to offer an undo or to subdivide the change into smaller ones.
 
+use gcs::constraint::Constraint;
+use gcs::constraint::Constraint::*;
+use gcs::entity::{EntityId, PointRef};
+use gcs::space3d::constraint::SpaceConstraint;
+use gcs::space3d::entity::SpacePointRef;
+use gcs::space3d::{SpaceFrame3, SpaceSketch};
+use gcs::{Sketch, SolveStatus};
 use glam::{DVec2, DVec3};
-use rcad_gcs::constraint::Constraint;
-use rcad_gcs::constraint::Constraint::*;
-use rcad_gcs::entity::{EntityId, PointRef};
-use rcad_gcs::space3d::constraint::SpaceConstraint;
-use rcad_gcs::space3d::entity::SpacePointRef;
-use rcad_gcs::space3d::{SpaceFrame3, SpaceSketch};
-use rcad_gcs::{Sketch, SolveStatus};
 
 /// A rectangle with horizontal and vertical sides, its width driven by a
 /// signed x distance, so that asking for the other sign asks for the
@@ -320,8 +320,8 @@ fn a_sphere_a_cylinder_and_a_circle_driven_inside_out_say_so() {
 /// side of it. The solve keeps the poses it found and says so.
 #[test]
 fn a_body_assembled_the_other_way_round_says_so() {
+    use gcs::rigid3d::{Constraint as Mate, ConstraintSolver, ConstraintSystem};
     use glam::{DQuat, DVec3};
-    use rcad_gcs::rigid3d::{Constraint as Mate, ConstraintSolver, ConstraintSystem};
 
     let mut system = ConstraintSystem::with_components(2);
     system.add_constraint(Mate::fixed_with_orientation(

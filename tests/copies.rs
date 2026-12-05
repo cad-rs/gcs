@@ -7,13 +7,13 @@
 
 use std::f64::consts::TAU;
 
-use glam::DVec2;
-use rcad_gcs::constraint::Constraint::*;
-use rcad_gcs::entity::{EntityId, EntityKind, PointRef};
-use rcad_gcs::{
+use gcs::constraint::Constraint::*;
+use gcs::entity::{EntityId, EntityKind, PointRef};
+use gcs::{
     By, Constraint, ConstraintStatus, EntityStatus, Expr, Motion2, Sketch, SketchError,
     SolveStatus, Spline, Verdict,
 };
+use glam::DVec2;
 
 /// Numbers spread evenly over ±`by`, the same on every run.
 struct Spread(u64);

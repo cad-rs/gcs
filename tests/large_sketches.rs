@@ -1,14 +1,14 @@
 //! Sketches whose geometry is all in one piece, and large (P7.4): what their
 //! diagnosis says is what that of a small one like them does.
 
-use glam::DVec3;
-use rcad_gcs::constraint::Constraint::*;
-use rcad_gcs::space3d::entity::SpacePointRef;
-use rcad_gcs::space3d::{SpaceConstraint, SpaceEntityId, SpaceSketch};
-use rcad_gcs::{
+use gcs::constraint::Constraint::*;
+use gcs::space3d::entity::SpacePointRef;
+use gcs::space3d::{SpaceConstraint, SpaceEntityId, SpaceSketch};
+use gcs::{
     Constraint, ConstraintStatus, EntityId, EntityStatus, Expr, Measure, Motion2, Motion3,
     PointRef, Sketch, Verdict,
 };
+use glam::DVec3;
 
 /// Rectangles in a row, each with a corner a distance from one of the last: the
 /// lines of each, and the constraint that gives the width of it.

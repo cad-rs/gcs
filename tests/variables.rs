@@ -6,13 +6,13 @@
 
 use std::f64::consts::{PI, TAU};
 
-use glam::DVec2;
-use rcad_gcs::constraint::Constraint::*;
-use rcad_gcs::entity::{EntityId, EntityKind, PointRef};
-use rcad_gcs::{
+use gcs::constraint::Constraint::*;
+use gcs::entity::{EntityId, EntityKind, PointRef};
+use gcs::{
     Constraint, ConstraintStatus, EntityStatus, Expr, Measure, Motion2, Sketch, SketchError,
     SolveStatus, Verdict,
 };
+use glam::DVec2;
 
 fn var(id: EntityId) -> Expr {
     Expr::var(id)

@@ -1,7 +1,7 @@
-# rcad-gcs — geometric constraint solver
+# gcs — geometric constraint solver
 
-A standalone geometric constraint solver (GCS) usable outside of rcad: one
-Newton-Raphson least-squares core, three constraint families.
+A standalone geometric constraint solver (GCS): one Newton-Raphson
+least-squares core, three constraint families.
 
 | Family | Module | Unknowns | Typical use |
 |--------|--------|----------|-------------|
@@ -54,7 +54,7 @@ keep their solution. `SolveOptions` sets the tolerance, the iteration limit
 and that failure policy:
 
 ```rust
-use rcad_gcs::{FailurePolicy, SolveOptions};
+use gcs::{FailurePolicy, SolveOptions};
 
 let options = SolveOptions {
     max_iterations: 50,
@@ -83,7 +83,7 @@ solve in about 4 ms.
 ## Quick start
 
 ```rust
-use rcad_gcs::prelude::*;
+use gcs::prelude::*;
 
 let mut sk = Sketch::new();
 let p1 = sk.add_point(0.0, 0.0);
@@ -156,8 +156,8 @@ An assembly (`rigid3d::ConstraintSystem`) is edited the same way, with
 A dimension can be worked out from variables instead of having a number:
 
 ```rust
-use rcad_gcs::constraint::Constraint::VariableValue;
-use rcad_gcs::Expr;
+use gcs::constraint::Constraint::VariableValue;
+use gcs::Expr;
 
 let w = sk.add_variable(40.0);
 let given = sk.add_constraint(VariableValue { variable: w, value: 40.0 });
@@ -216,7 +216,7 @@ same way.
 ### Joints
 
 ```rust
-use rcad_gcs::rigid3d::{Constraint, Coordinate, Frame, Joint};
+use gcs::rigid3d::{Constraint, Coordinate, Frame, Joint};
 
 let (on_base, on_arm) = (Frame::from_axes(p, z, x), Frame::from_axes(q, w, u));
 let hinge = assembly.add_constraint(Constraint::joint(1, base, on_base, arm, on_arm, Joint::Revolute));
@@ -250,7 +250,7 @@ follows the angles from there, however far they go and whichever side is driven.
 ### Mates
 
 ```rust
-use rcad_gcs::rigid3d::{Face, Relation};
+use gcs::rigid3d::{Face, Relation};
 
 let top = Face::Plane { origin: p, normal: up };
 let shaft = Face::Cylinder { origin: q, axis: along, radius: 5.0 };
@@ -267,7 +267,7 @@ case of each.
 ### Moving an assembly
 
 ```rust
-use rcad_gcs::rigid3d::{Cursor, Grip, Motion};
+use gcs::rigid3d::{Cursor, Grip, Motion};
 
 let mut motion = Motion::new(&assembly, positions, rotations);
 for k in 1..=360 {
@@ -297,7 +297,7 @@ A copy is an entity of its own that stays the image of another. One per
 instance makes a pattern:
 
 ```rust
-use rcad_gcs::By;
+use gcs::By;
 
 for k in 1..6 {
     let by = By::Turn { about: centre, angle_rad: f64::from(k) * step };
@@ -433,7 +433,7 @@ mate slot. A constraint is `Redundant` only if it could be taken out
 alone without freeing anything.
 
 ```rust
-use rcad_gcs::EntityStatus;
+use gcs::EntityStatus;
 
 let status = sk.status();
 for id in status.entities_in(EntityStatus::UnderDefined) {
@@ -452,7 +452,7 @@ with its neighbours held are the joint its mates leave it (a turn about
 an axis, a slide, a ball joint).
 
 ```rust
-use rcad_gcs::Motion2;
+use gcs::Motion2;
 
 if let Some(Some(freedom)) = sk.freedoms().get(line) {
     for motion in &freedom.motions {
@@ -490,7 +490,7 @@ row space the probe keeps per component (a few milliseconds on a
 792-parameter component, against about a second for a fresh diagnosis).
 
 ```rust
-use rcad_gcs::Verdict;
+use gcs::Verdict;
 
 let probe = sk.what_if();
 if probe.would_add(&candidate).verdict == Verdict::Conflicting {
@@ -561,16 +561,11 @@ tells which of each body's six coordinates can still move.
   between two joints; Mate between two faces (planes, cylinders, spheres):
   touching or a gap apart, concentric, at an angle.
 
-## Using it from rcad
+## Using it from an application
 
-This crate was extracted from the [`cad-rs/rcad`](https://github.com/cad-rs/rcad)
-monorepo, where it is consumed by `rcad-sketcher` (the 2D translation layer
-over the element-based sketch model) and by `rcad-assembly` (the rigid-pose
-kernel, re-exported under its historical names).
-
-The GCS itself knows nothing about sketches' element ids, mates, BRep, or
-documents — hosts translate their domain models into `Constraint`s, exactly
-like any third-party consumer would.
+The solver knows nothing about a host's element ids, features, BRep or
+documents: a host translates its own model into `Constraint`s (and the 3D and
+assembly equivalents), solves, and reads the geometry and the reports back.
 
 ## Development
 

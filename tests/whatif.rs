@@ -4,10 +4,10 @@
 //! assembly corpora; these cover the 3D sketch (its gauge: plane normal
 //! length, cylinder axis slide) and the paths the corpora seldom take.
 
-use rcad_gcs::constraint::Constraint::*;
-use rcad_gcs::entity::PointRef;
-use rcad_gcs::space3d::{SpaceConstraint, SpaceEntityKind, SpacePointRef, SpaceSketch};
-use rcad_gcs::{Addition, Constraint, Diagnosis, Sketch, Verdict};
+use gcs::constraint::Constraint::*;
+use gcs::entity::PointRef;
+use gcs::space3d::{SpaceConstraint, SpaceEntityKind, SpacePointRef, SpaceSketch};
+use gcs::{Addition, Constraint, Diagnosis, Sketch, Verdict};
 
 /// What the diagnosis says about adding a constraint of `k` equations,
 /// from the diagnoses before and after.
@@ -358,8 +358,8 @@ fn a_full_fixed_on_a_free_body_takes_its_six_freedoms() {
     // body (grounding is how the solve treats it): on a free body it is
     // independent and takes all six; on a body already fixed in full it
     // only repeats.
+    use gcs::rigid3d::{diagnose_assembly, Constraint as Mate, ConstraintSystem};
     use glam::{DQuat, DVec3};
-    use rcad_gcs::rigid3d::{diagnose_assembly, Constraint as Mate, ConstraintSystem};
     let mut system = ConstraintSystem::with_components(2);
     system.add_constraint(Mate::fixed_with_orientation(
         0,
@@ -369,7 +369,7 @@ fn a_full_fixed_on_a_free_body_takes_its_six_freedoms() {
     ));
     let pos = vec![DVec3::ZERO, DVec3::new(1.0, 2.0, 3.0)];
     let rot = vec![DQuat::IDENTITY; 2];
-    let probe = rcad_gcs::rigid3d::assembly_what_if(&system, &pos, &rot);
+    let probe = gcs::rigid3d::assembly_what_if(&system, &pos, &rot);
     let ground = Mate::fixed_with_orientation(1, 1, pos[1], rot[1]);
     let before = diagnose_assembly(&system, &pos, &rot);
     let mut with = system.clone();

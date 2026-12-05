@@ -1,6 +1,6 @@
-# rcad-gcs 约束求解器调研与补全追赶计划
+# gcs 约束求解器调研与补全追赶计划
 
-- 基线：`rcad-gcs 0.1.0`（commit `8094753`，2026-11-13）
+- 基线：`gcs 0.1.0`（commit `8094753`，2026-11-13）
 - 范围：对照开源与商业 CAD 约束求解器，盘点本项目差距，给出分阶段的补全计划
 - 说明：第 1 节以**代码为准**（README / ROADMAP 有几处已落后于实现，见 1.2）
 - 进度：**P0 已做完**（2026-11-13），结果、未做项和过程中的新发现见第 8 节。第 1 节描述的是 P0 之前的基线，文中的文件行号对应基线提交
@@ -330,7 +330,7 @@
 
 1. **先统一内核，再加功能。** 现在三族各有一套分解 / 诊断 / 求解适配，内核升级要做三遍。阶段 1 先把三族收拢到同一条流水线上，后面每项升级只做一次。
 2. **每个阶段都有可量化的验收门。** 沿用现有语料红线的做法：新能力先有语料族和门槛，再写实现。文中的性能数字是目标值，阶段 0 测出基线后再校准。
-3. **破坏性 API 变更集中在一次（阶段 1，对应 0.2.0）。** 稳定 ID、尺寸表、刚体约束类型化一起改，宿主（rcad-sketcher / rcad-assembly）只适配一次。
+3. **破坏性 API 变更集中在一次（阶段 1，对应 0.2.0）。** 稳定 ID、尺寸表、刚体约束类型化一起改，宿主（草图层、装配层）只适配一次。
 
 阶段依赖：`P0 → P1 → P2 → P3`；`P4`、`P5` 依赖 `P2`/`P3`；`P6`、`P7` 只依赖 `P1`，可与 `P3–P5` 并行；`P8` 贯穿全程。工作项后的 `[N1]` 等标记对应第 3 节的差距编号。
 
@@ -361,7 +361,7 @@
 | P1.3 | 稳定句柄：代际索引式的 `EntityId` / `ConstraintId`；`remove_entity`、`remove_constraint`、约束启用/抑制 `[A1]` |
 | P1.4 | 尺寸表：约束里的数值（距离、角度、半径）移到独立的尺寸表，约束只持有尺寸句柄；`set_dimension(id, value)` 不改变拓扑，结构缓存可以跨求解复用；尺寸带“驱动 / 从动”标志 `[A1][D7][S4]` |
 | P1.5 | 刚体约束类型化：用带数据的枚举替换“一堆 `Option` 字段”的结构体；Parallel 用 2 行、Concentric 用 4 行的满秩表达（在方向的切平面基上投影）；补 serde 派生 `[D8][A3]` |
-| P1.6 | 下线 `DOFAnalyzer` 与 `SolverDiagnostics` 两套启发式，名字保留为秩诊断之上的薄封装并标记弃用，给 rcad-assembly 一个迁移窗口 `[D1]` |
+| P1.6 | 下线 `DOFAnalyzer` 与 `SolverDiagnostics` 两套启发式，名字保留为秩诊断之上的薄封装并标记弃用，给装配层的宿主一个迁移窗口 `[D1]` |
 | P1.7 | 错误模型：`validate()` 对引用了错误类型实体、越界句柄返回类型化错误，替换现在的 `bool` 返回与潜在 panic `[A2]` |
 
 验收：三族经同一个入口求解与诊断；重复的分量 / 诊断代码删除；三套语料红线全部保持；附一份宿主迁移说明。
@@ -500,8 +500,8 @@
 |---|---|---|
 | D1 | 依赖策略：是否引入 `faer` | 引入，但放在可选特性 `sparse` 后面；默认路径仍只依赖 `glam`，保住“零依赖”卖点和 wasm 体积。由基准数据决定以后是否默认开启 |
 | D2 | 0.2.0 做一次大的破坏性变更 | 做。稳定 ID、尺寸表、刚体类型化拖得越久，宿主迁移越贵 |
-| D3 | 关节 / 齿轮 / 运动是放进本库还是留在 rcad-assembly | 纯位置级的（关节、限位、耦合）进本库；碰撞、动力学留在宿主 |
-| D4 | P6（2D 词汇）与 P7（装配）谁先 | 取决于 rcad 近期的产品重心；只有一个人时建议 P6 先，草图是所有建模的入口 |
+| D3 | 关节 / 齿轮 / 运动是放进本库还是留在宿主的装配层 | 纯位置级的（关节、限位、耦合）进本库；碰撞、动力学留在宿主 |
+| D4 | P6（2D 词汇）与 P7（装配）谁先 | 取决于宿主近期的产品重心；只有一个人时建议 P6 先，草图是所有建模的入口 |
 | D5 | 是否投入 R1 构造式分解 | 1.0 前不做。P3 的消元 + DM 分解 + 小块闭式解能拿到大部分收益 |
 
 主要风险：
@@ -607,7 +607,7 @@
 | P0.2 | 完成 | README、ROADMAP、`src/lib.rs` 与各模块文档按实现重写；CHANGELOG 新增 Unreleased 一节 |
 | P0.3 | 部分 | criterion 基准（`benches/solve.rs`）和带基线对照的 `benches/BASELINE.md` 已入库。**CI 回归门没做**：共享 runner 上的墙钟时间噪声大，稳妥的做法是同一个 job 里对比基线与当前提交，而这套 workflow 我在本机无法验证 |
 | P0.4 | 部分 | 刚体求解与诊断只为被约束引用的刚体建列；FD 行不再逐列克隆全部位姿；`JᵀJ` 只按非零元累加。**接地刚体消去没做**：它会改变 `ConstraintSolver::components()` 的分组语义，属于 P1 的破坏性变更 |
-| P0.5 | 未做 | 被环境挡住：planegcs 对拍驱动在父仓库 `cad-rs/rcad` 里，克隆需要凭据；本机也没有 Python 和 FreeCAD，写了也无法运行验证。已确认先跳过，等另找到机器再做 |
+| P0.5 | 未做 | 被环境挡住：planegcs 对拍驱动在原来的父仓库里，克隆需要凭据；本机也没有 Python 和 FreeCAD，写了也无法运行验证。已确认先跳过，等另找到机器再做 |
 | P0.6 | 完成 | 失败回滚（按连通分量，默认开启，`FailurePolicy::KeepLast` 可关）；`SolveStatus`；2D / 3D 的 `SolveOptions` 与各 `*_with` 入口；没通过线搜索的步不再被采用。线搜索的接受准则本身没动，仍允许残差相对增大 1e-4 |
 | P0.7 | 完成 | `dof()` 改为秩口径，计数式保留为 `structural_dof_estimate()`；圆柱规范自由度；触及参数集改为排序去重 |
 
@@ -651,7 +651,7 @@
 
 ### 8.5 对宿主有影响的行为变化
 
-rcad-sketcher / rcad-assembly 升级时需要留意，细节在 CHANGELOG 的 Unreleased 一节：
+宿主升级时需要留意，细节在 CHANGELOG 的 Unreleased 一节：
 
 - 求解失败后参数回到求解前（原来停在最后一次迭代）；
 - `dof()` 不再出现负数，过约束要看 `diagnose()`；
@@ -675,7 +675,7 @@ rcad-sketcher / rcad-assembly 升级时需要留意，细节在 CHANGELOG 的 Un
 | P1.3 稳定句柄与删除 | 2D、3D 完成 | 做法比原计划轻：不换 ID 类型，而是保证下标永不移位——删除只留下一个标记为“已删除”的槽位。`Sketch` 和 `SpaceSketch` 都有 `remove_constraint`、`set_constraint_enabled`（抑制）、`replace_constraint`、`remove_entity`（连带删除引用它的约束）。被抑制或删除的约束在流水线里贡献 0 个方程，所以分解、求解、诊断、可动性都自动忽略它们。`add_constraint` 现在返回下标。3D 里删掉的平面、圆柱连同它们的规范自由度一起退出 DOF 计数。`SpaceSketch` 的 `params` / `entities` / `constraints` 仍是公开字段（宿主在直接用），绕过方法直接改它们不会更新 `topology_revision`，文档里写明了。还没有回收槽位的 `compact()`；刚体 `ConstraintSystem` 的同一套接口见下面“刚体部分”一行|
 | P1.4 尺寸表与 `set_dimension` | 2D、3D 部分完成 | 3D 与 2D 同一做法：`SpaceSketch::set_constraint_value` / `constraint_value` / `measure`。3D 的角度约束比较的是余弦（线–面是正弦），本身分不清一个角和它的镜像，所以 `measure` 返回主值（线–线、面–面在 `[0, π]`，线–面在 `[0, π/2]`）。**与原计划不同**：没有把数值搬到独立的尺寸表（那要改 `Constraint` 枚举的每个带值变体，宿主的翻译层全部要跟着改），而是原地修改约束里的值：`set_constraint_value` / `constraint_value`。功能目标都达到了——改尺寸不重建、不改拓扑（`topology_revision` 不变，结构缓存可以复用）；从动尺寸 = 抑制 + `measure`。没达到的是“多个约束共享一个值”和“值绑定到变量 / 表达式”，这两样留给 P6.5，届时在上面加一层尺寸表。持久性测试也因此有了真正热启动的尺寸往返用例（`tests/editing.rs`），补上了 Q6 |
 | P1.5 刚体约束类型化、满秩行、serde | 完成 | 分两次提交。**类型化**：`rigid3d::Constraint` 从 11 个字段（多数是 `Option`、含义随类型而变，方向向量存在名叫 `point` 的字段里）改成 `{ id, kind }`，`kind` 是带数据的 `ConstraintKind` 枚举；构造函数签名不变，所以只用构造函数和求解器的宿主代码不用改，读字段的地方改用 `constraint_type()` / `component1()` / `component2()` 或直接匹配 `kind`。同时派生 serde，并把 glam 的 serde 支持改成跟随本库的 `serde` 特性（原来是无条件开启，默认构建白带一个 serde）。这一步是纯重构：把装配语料 333 例的全部求解位姿和两次诊断逐位导出，前后字节完全相同。**满秩行**：`Parallel` 从 3 行改成 2 行、`Concentric` 从 6 行改成 4 行，做法是在刚体 1 的方向的垂直平面上取一组随刚体转动的正交基 `e₁, e₂`，方向条件写成 `e_k · d₂ = 0`，同轴的偏移条件写成 `e_k · (p₂ − p₁) = 0`。新旧两种写法的残差平方和相同（都是 `sin²θ` 和垂直偏移的平方），所以误差数值和容差含义不变。**这修掉了一个此前没有记录的诊断缺陷**：改之前 `diagnose_assembly` 把每一个 `Parallel` / `Concentric` 配合都报成冗余，哪怕装配里只有它一个；单独一个 `Concentric` 还会把对方刚体的 `Fixed` 一并列进冗余表。新增 `tests/assembly_rank.rs`：每一种配合单独存在时，秩必须等于它拿掉的自由度数、不得报任何冗余或依赖组；重复的配合仍然要报。装配语料的红线不变（收敛 1.0、584 次回环、最差漂移 1.02e-13、翻面 0）。**没做成的一件事**：本想在装配语料里加一条“冗余精确率”红线，量出来才发现语料的“可解”用例本身就是有意过定的（三对重合点钉住一个刚体，9 个相容方程对 6 个自由度），诊断在那里报冗余是对的，这条指标在现有语料上没有意义，已撤掉；精确率改由上面的逐类型测试保证 |
-| 刚体选项 / 结果与另两族对齐（P1.1b 遗留） | 完成 | 刚体求解失败时默认也回滚：没收敛的那个簇的刚体回到求解开始时的位姿（热启动位姿，或 `solve` 的种子位姿），收敛了的簇保留结果，接地刚体始终在固定位姿；`PoseSolveOptions::on_failure = KeepLast` 可以要回原来的“最后迭代点”。`PoseSolveResult` 新增 `status`。选项类型改名 `PoseSolveOptions`（原名 `rigid3d::SolveOptions` 留作弃用别名，它和另两族的 `rcad_gcs::SolveOptions` 同名太容易混）。三族现在共用词汇（`FailurePolicy`、`SolveStatus`、默认回滚），但类型没有合成一个：刚体的容差是 L2 范数而不是 RMS，结果里带的是位姿，硬合并只会多出一堆对某一族无意义的字段 |
+| 刚体选项 / 结果与另两族对齐（P1.1b 遗留） | 完成 | 刚体求解失败时默认也回滚：没收敛的那个簇的刚体回到求解开始时的位姿（热启动位姿，或 `solve` 的种子位姿），收敛了的簇保留结果，接地刚体始终在固定位姿；`PoseSolveOptions::on_failure = KeepLast` 可以要回原来的“最后迭代点”。`PoseSolveResult` 新增 `status`。选项类型改名 `PoseSolveOptions`（原名 `rigid3d::SolveOptions` 留作弃用别名，它和另两族的 `gcs::SolveOptions` 同名太容易混）。三族现在共用词汇（`FailurePolicy`、`SolveStatus`、默认回滚），但类型没有合成一个：刚体的容差是 L2 范数而不是 RMS，结果里带的是位姿，硬合并只会多出一堆对某一族无意义的字段 |
 | P1.3 / P1.4 / P1.7 的刚体部分 | 完成 | `rigid3d::ConstraintSystem` 有了和两个草图容器同一套编辑接口：`remove_constraint`、`set_constraint_enabled`、`replace_constraint`、`set_constraint_value` / `constraint_value`、`measure`、`topology_revision`、`validate`，以及 `add_component` / `remove_component`。与草图的两点不同：装配系统本身不存位姿，所以 `measure` 要调用方把位姿传进来，改完尺寸后用 `solve_from` 从上一次的结果接着解；`validate` 返回装配自己的 `AssemblyError`（零部件不存在 / 已删除、数值非有限、方向或旋转长度为零、约束两端是同一个零部件）。被删除的零部件不再求解、不计自由度，但在位姿数组里的位置保留，下标不移位。测试里也如实记下了一个已知限制：两个方向起始时平行的 `Angle` 约束没有梯度可循（§1.3 第 4 条），所以用例从“门虚掩着”的位姿热启动。至此三族都能原地编辑；`compact()`（回收已删除的槽位并返回下标映射）三族都还没有 |
 | P1.6 下线两套启发式分析器 | 完成 | `DOFAnalyzer` 和 `SolverDiagnostics` 名字保留、标记弃用，内部改成秩诊断之上的封装：先从种子位姿把装配解出来，再在解出的位姿上读诊断（解不出来的簇因为默认回滚而停在种子位姿，冲突正好在那里可见）。于是三套口径不再互相矛盾。`DOFResult` 的总自由度是秩口径；每个刚体的“自由 DOF”改由新增的 `assembly_mobility`（逐刚体、逐坐标的可动性，复用 2D 的零空间支撑分析）给出。`SolverDiagnostics` 按依赖组报冗余、按诊断给出的 id 报冲突、报剩余自由度时列出还能动的零部件；不再报“过约束”（计数口径）和“循环依赖”（闭环配合是正常装配，旧实现把它当缺陷）。顺手导出了 `DiagnosticSeverity` 等三个类型——它们是公开字段的类型，却一直没法在库外写出名字。**两点如实说明**：① 这两个封装现在各要一次求解加一次分解，原来只是扫一遍约束表，宿主若在每帧调用需要注意；② `component_dof` 数的是“能动的坐标个数”，不是“独立运动的个数”（沿对角线滑动的刚体有两个平移坐标可动、但只有一个自由度），后者要对每个刚体各做一次秩计算，留给 P4 的逐实体诊断 |
 | P1.7 `validate()` 错误模型 | 2D、3D 完成 | `Sketch::validate()` 和 `SpaceSketch::validate()` 返回类型化的 `SketchError` 列表：引用了不存在或已删除的实体、实体类型不对（给直线加半径、取圆的起点）、尺寸值 / 固定目标 / 方向向量或参数不是有限数；3D 另外检查样条控制点下标是否存在。`SketchError` 对实体类型做了泛型，两族共用一个枚举（3D 是 `SpaceSketchError`）。依据是每个约束新增的 `references()`，并有一条测试保证它和 Jacobian 实际触及的实体逐个变体一致。残差函数里原有的 `bool` 返回值没有动。刚体族见下面“刚体部分”一行 |
@@ -1739,7 +1739,7 @@ SolveSpace 只有三次曲线：`CUBIC_LINE_TANGENT`、`CURVE_CURVE_TANGENT` 对
 
 **用户定（2026-12-04，AskUserQuestion，都是推荐项）**：① 表达式树（Rust 运算符写出来、库自动求导、能存盘），不做回调、不限于线性；② 表达式只引用变量，`VariableValue` 是变量自己的尺寸，尺寸的值绑到变量的表达式；③ 库里不解析文字；④ 先做 2D。
 
-**接口**：`Sketch::add_variable(值)`（实体 `EntityKind::Variable`，一个参数）；`Constraint::VariableValue { variable, value }`；`Sketch::set_constraint_expression(下标, Some(表达式))` / `constraint_expression`；`rcad_gcs::Expr`（`src/expression.rs`）。一个尺寸是数值、范围、表达式三者之一。
+**接口**：`Sketch::add_variable(值)`（实体 `EntityKind::Variable`，一个参数）；`Constraint::VariableValue { variable, value }`；`Sketch::set_constraint_expression(下标, Some(表达式))` / `constraint_expression`；`gcs::Expr`（`src/expression.rs`）。一个尺寸是数值、范围、表达式三者之一。
 
 **先量（临时原型，量完删除）**：把变量一律当未知数和几何一起解。
 
@@ -2271,3 +2271,9 @@ SolveSpace 只有三次曲线：`CUBIC_LINE_TANGENT`、`CURVE_CURVE_TANGENT` 对
 - 和单独的 2D 草图不一样的（写进了模块文档和迁移说明 3.32）：一起解的平面上，没有值的变量不先按几何取值；平面草图上拖拽只拖它自己，不跟引用它的点的 3D 约束；`status` 不找见证，只在当前几何下可去的约束报 `Redundant` 而不是 `Singular`。3D 约束把平面上的点钉在空间里时，垂直于平面的那个方程和平面本身重复，诊断如实报冗余。
 
 **验证**：`tests/workplanes.rs` 12 个：空间直线的端点在平面上的圆上（水平平面和斜放、x 轴不在平面上的平面；自由度 4、解出、端点在平面上且到圆心等于半径）；单独的平面和独立的 2D 草图逐位相同，宽度从 4 跳到 −4 走过去；被 3D 约束引用的平面上同样的跳变一起走过去，局部求解如 2D 一样报翻面；一起解的平面上优先级（第 2 级解不出时停在第 1 级）和限位（3D 直线拉着点走，停在限位上）；统一编号（两个平面、`constraint_slot` / `entity_slot`、冗余和依赖组的编号、状态、分量、`dof_analysis` 的秩），点被钉出平面时报冲突、`conflicts()` 找到它；参考尺寸跨平面测量、灵敏度 `r / √(r² + 4)`、`what_if` 的冗余 / 冲突 / 去掉 2 个自由度；平面实体的自由度在空间里；`auto_dimensions` 知道平面定住了什么；局部和增量求解；不存在的平面点、删平面实体时连带删 3D 约束；serde 往返（旧存档没有 `workplanes` 字段也能读）。快照：HEAD 的测试在新旧源码上各跑一遍（单线程 release，求解出口的参数逐位、诊断、公开查询的返回值），33.7 万条逐位相同（其中 HEAD 时的 30.4 万条和上一节的快照也相同）。变异检查 12 条：第一轮漏 1 条（3D 约束作用到平面实体时编号没加平面的起始偏移，状态里"过约束"会标到别的实体上），补了每个实体的状态断言后抓到。
+
+### 15.14 改名：独立项目（2026-12-05）
+
+**用户定（2026-12-05）**：本库是独立项目，可以单独发布，上层套件只是可能的使用者之一，库里不应再有上层套件的名字。用户选了（AskUserQuestion）：crate 改名 `gcs`（推荐项，与 GitHub 仓库 `cad-rs/gcs` 同名；查过 crates.io，`gcs`、`cad-gcs`、`gcsolver`、`gcsolve`、`gcs-solver`、`geosolve` 都没被占用，`sketch-solver` 已被别人占用）；许可证的版权人改为 `The cad-rs Contributors`。同一天还定了：0.2.0 先不发。
+
+做法：crate 名、库路径、测试 / 基准 / 文档示例里的 `use`、语料清单的 generator 字符串（代码和 JSON 一起改，测试按字节比对它们）都换成 `gcs`；README 去掉“从哪里拆出来、被谁用”一节，换成宿主怎么用；ROADMAP、CHANGELOG、计划、迁移说明和注释里提到上层套件及其子包的地方都改成泛指的“宿主”。git 历史里的旧提交和 `v0.1.0` 标签不改写（那要强推）。宿主升级时依赖名可以保留原来的，写 `package = "gcs"`。

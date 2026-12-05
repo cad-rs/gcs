@@ -31,9 +31,9 @@
 //! turned about its fixed corner). What it keeps is its branch, and a
 //! drift no larger than the excursion of the value.
 
-use rcad_gcs::constraint::Constraint::*;
-use rcad_gcs::entity::{EntityId, PointRef};
-use rcad_gcs::Sketch;
+use gcs::constraint::Constraint::*;
+use gcs::entity::{EntityId, PointRef};
+use gcs::Sketch;
 
 const CONTRACT_TOL: f64 = 1e-9;
 

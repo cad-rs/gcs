@@ -4,9 +4,9 @@
 //! Indices are stable throughout: nothing an edit does shifts the index of
 //! an entity or constraint that is still there.
 
-use rcad_gcs::constraint::Constraint;
-use rcad_gcs::entity::{EntityKind, PointRef};
-use rcad_gcs::{ConstraintState, Sketch, SketchError};
+use gcs::constraint::Constraint;
+use gcs::entity::{EntityKind, PointRef};
+use gcs::{ConstraintState, Sketch, SketchError};
 
 /// A fully constrained rectangle with its lower-left corner pinned at the
 /// origin. Returns the sketch, its four lines (bottom, right, top, left) and

@@ -121,7 +121,7 @@ impl PoseSolveOptions {
 /// The former name of [`PoseSolveOptions`].
 #[deprecated(
     since = "0.2.0",
-    note = "renamed to `PoseSolveOptions`; `rcad_gcs::SolveOptions` is the options type of the 2D and 3D-geometric families"
+    note = "renamed to `PoseSolveOptions`; `gcs::SolveOptions` is the options type of the 2D and 3D-geometric families"
 )]
 pub type SolveOptions = PoseSolveOptions;
 

@@ -5,10 +5,10 @@
 
 use std::f64::consts::{PI, TAU};
 
+use gcs::constraint::Constraint::*;
+use gcs::entity::{EntityId, EntityKind, PointRef};
+use gcs::{Constraint, EntityStatus, Expr, Sketch, SketchError, SolveStatus};
 use glam::DVec2;
-use rcad_gcs::constraint::Constraint::*;
-use rcad_gcs::entity::{EntityId, EntityKind, PointRef};
-use rcad_gcs::{Constraint, EntityStatus, Expr, Sketch, SketchError, SolveStatus};
 
 /// An outline with an arc of an ellipse that goes on from a line smoothly and
 /// a spline that goes back from there in corners.
@@ -805,10 +805,7 @@ fn an_offset_is_smooth_where_its_curve_is() {
     let (p, q) = (PointRef::LineEnd(line), PointRef::ArcStart(bend));
     assert!((sk.point_coords(p) - sk.point_coords(q)).length() < 1e-12);
     let added = |c| sk.what_if().would_add(&c).verdict;
-    assert_eq!(
-        added(TangentAt { a: p, b: q }),
-        rcad_gcs::Verdict::Redundant
-    );
+    assert_eq!(added(TangentAt { a: p, b: q }), gcs::Verdict::Redundant);
     let circle = sk.add_arc(
         0.0,
         0.5 + 25.0 / 3.0 - 0.5,
@@ -864,7 +861,7 @@ fn a_curve_is_dragged_by_its_offset() {
 
 #[test]
 fn an_offset_by_itself_has_three_freedoms() {
-    use rcad_gcs::{Measure, Motion2};
+    use gcs::{Measure, Motion2};
     let mut sk = Sketch::new();
     let arc = sk.add_ellipse_arc((0.0, 0.0), (5.0, 0.0), 3.0, 0.3, 2.0);
     sk.fix_entity(arc);

@@ -8,9 +8,9 @@
 //! cargo test --test degenerate -- --ignored --nocapture
 //! ```
 
-use rcad_gcs::constraint::Constraint;
-use rcad_gcs::entity::PointRef;
-use rcad_gcs::Sketch;
+use gcs::constraint::Constraint;
+use gcs::entity::PointRef;
+use gcs::Sketch;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 /// A named way to build a degenerate sketch.
@@ -264,7 +264,7 @@ fn a_zero_length_line_stalls_like_coincident_points() {
         .unwrap()
         .1();
     let (a, b) = (line.solve(), points.solve());
-    assert_eq!(b.status, rcad_gcs::SolveStatus::Stalled);
+    assert_eq!(b.status, gcs::SolveStatus::Stalled);
     assert_eq!(a.status, b.status, "{a:?}");
 }
 
@@ -273,17 +273,17 @@ fn a_zero_length_line_stalls_like_coincident_points() {
 /// and leave the geometry as it was.
 #[test]
 fn the_3d_and_rigid_families_survive_degenerate_input() {
+    use gcs::rigid3d::{Constraint as Mate, ConstraintSolver, ConstraintSystem};
+    use gcs::space3d::constraint::SpaceConstraint;
+    use gcs::space3d::SpaceSketch;
+    use gcs::SolveStatus;
     use glam::{DQuat, DVec3};
-    use rcad_gcs::rigid3d::{Constraint as Mate, ConstraintSolver, ConstraintSystem};
-    use rcad_gcs::space3d::constraint::SpaceConstraint;
-    use rcad_gcs::space3d::SpaceSketch;
-    use rcad_gcs::SolveStatus;
 
     // 3D: a NaN coordinate, held to a point.
     let mut sk = SpaceSketch::new();
     let p = sk.add_point(f64::NAN, 0.0, 0.0);
     sk.add_constraint(SpaceConstraint::Fixed {
-        point: rcad_gcs::space3d::entity::SpacePointRef::Point(p),
+        point: gcs::space3d::entity::SpacePointRef::Point(p),
         x: 1.0,
         y: 1.0,
         z: 1.0,

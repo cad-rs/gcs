@@ -7,10 +7,10 @@
 //! an equation that closes a cycle of them stays an ordinary equation, so a
 //! contradiction among them is still met (or not) and still diagnosed.
 
-use rcad_gcs::constraint::Constraint;
-use rcad_gcs::constraint::Constraint::*;
-use rcad_gcs::entity::PointRef;
-use rcad_gcs::{Sketch, SolveStatus};
+use gcs::constraint::Constraint;
+use gcs::constraint::Constraint::*;
+use gcs::entity::PointRef;
+use gcs::{Sketch, SolveStatus};
 
 /// A rectangle with a fixed corner, chained coincidences, a horizontal and
 /// a vertical pair and two lengths: fully constrained.

@@ -7,11 +7,11 @@
 
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4};
 
-use glam::DVec3;
-use rcad_gcs::space3d::{
+use gcs::space3d::{
     SpaceConstraint, SpaceEntityKind, SpaceFrame3, SpacePointRef, SpaceSketch, SpaceSketchError,
 };
-use rcad_gcs::{ConstraintState, SketchError};
+use gcs::{ConstraintState, SketchError};
+use glam::DVec3;
 
 /// A fully constrained bracket: a base line from the origin along X and an
 /// upright from the end of the base along Z. Returns the sketch, the two

@@ -1867,5 +1867,5 @@
     }
   ],
   "count": 373,
-  "generator": "rcad-gcs assembly corpus v1 (fixed-seed, deterministic)"
+  "generator": "gcs assembly corpus v1 (fixed-seed, deterministic)"
 }

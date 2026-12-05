@@ -7,10 +7,10 @@
 //! directly in the edited state and never solved: the two must agree bit
 //! for bit.
 
-use rcad_gcs::constraint::Constraint;
-use rcad_gcs::constraint::Constraint::*;
-use rcad_gcs::entity::PointRef;
-use rcad_gcs::Sketch;
+use gcs::constraint::Constraint;
+use gcs::constraint::Constraint::*;
+use gcs::entity::PointRef;
+use gcs::Sketch;
 
 fn bits(sk: &Sketch) -> Vec<u64> {
     sk.params_snapshot().iter().map(|v| v.to_bits()).collect()

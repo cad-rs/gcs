@@ -7,9 +7,9 @@
 //! once, suppressed constraints, geometry drawn collapsed, a start where
 //! a relation has no slope.
 
-use rcad_gcs::constraint::Constraint::*;
-use rcad_gcs::entity::PointRef;
-use rcad_gcs::{Conflict, Constraint, Sketch};
+use gcs::constraint::Constraint::*;
+use gcs::entity::PointRef;
+use gcs::{Conflict, Constraint, Sketch};
 
 fn fixed(p: usize, x: f64, y: f64) -> Constraint {
     Fixed {
@@ -206,7 +206,7 @@ fn a_start_with_no_slope_is_not_a_conflict() {
     sk.add_constraint(fixed(a, 0.0, 0.0));
     sk.add_constraint(Constraint::point_distance(a, b, 2.0));
     assert_eq!(sk.conflicts(), Vec::new());
-    assert_eq!(sk.clone().solve().status, rcad_gcs::SolveStatus::Stalled);
+    assert_eq!(sk.clone().solve().status, gcs::SolveStatus::Stalled);
     // Next to a pin that disagrees, only the pins are named.
     sk.add_constraint(fixed(a, 1.0, 0.0));
     let found = sk.conflicts();

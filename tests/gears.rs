@@ -3,12 +3,12 @@
 
 use std::f64::consts::{PI, TAU};
 
-use glam::{DQuat, DVec3};
-use rcad_gcs::rigid3d::{
+use gcs::rigid3d::{
     assembly_conflicts, assembly_sensitivities, assembly_what_if, diagnose_assembly, AssemblyError,
     Constraint, ConstraintKind, ConstraintSolver, ConstraintSystem, Coordinate, Frame, Joint,
 };
-use rcad_gcs::{SolveStatus, Verdict};
+use gcs::{SolveStatus, Verdict};
+use glam::{DQuat, DVec3};
 
 const O: DVec3 = DVec3::ZERO;
 const X: DVec3 = DVec3::X;
@@ -278,7 +278,7 @@ fn a_gear_goes_with_its_joints() {
         s.set_constraint_enabled(joint, true);
         assert!(s.is_active(gear));
         s.remove_constraint(joint);
-        let removed = rcad_gcs::ConstraintState::Removed;
+        let removed = gcs::ConstraintState::Removed;
         assert_eq!(s.constraint_state(gear), removed);
         assert_eq!(s.validate(), Ok(()));
     }

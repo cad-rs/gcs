@@ -1,4 +1,4 @@
-//! # rcad-gcs — geometric constraint solver
+//! # gcs — geometric constraint solver
 //!
 //! A standalone geometric constraint solver (GCS) with three solver families
 //! over one shared Newton-Raphson least-squares core:
@@ -31,8 +31,8 @@
 //! # Quick start (2D)
 //!
 //! ```
-//! use rcad_gcs::Sketch;
-//! use rcad_gcs::constraint::Constraint;
+//! use gcs::Sketch;
+//! use gcs::constraint::Constraint;
 //!
 //! let mut sk = Sketch::new();
 //! let p1 = sk.add_point(0.0, 0.0);

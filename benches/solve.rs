@@ -28,16 +28,16 @@
 use std::hint::black_box;
 
 use criterion::{criterion_group, criterion_main, BatchSize, BenchmarkId, Criterion};
-use glam::{DQuat, DVec3};
-use rcad_gcs::constraint::Constraint;
-use rcad_gcs::entity::{EntityId, PointRef};
-use rcad_gcs::rigid3d::{
+use gcs::constraint::Constraint;
+use gcs::entity::{EntityId, PointRef};
+use gcs::rigid3d::{
     diagnose_assembly, Constraint as Mate, ConstraintSolver, ConstraintSystem, Coordinate, Cursor,
     Frame, Grip, Joint, Motion,
 };
-use rcad_gcs::space3d::constraint::SpaceConstraint;
-use rcad_gcs::space3d::SpaceSketch;
-use rcad_gcs::Sketch;
+use gcs::space3d::constraint::SpaceConstraint;
+use gcs::space3d::SpaceSketch;
+use gcs::Sketch;
+use glam::{DQuat, DVec3};
 
 const WIDTH: f64 = 4.0;
 const HEIGHT: f64 = 3.0;

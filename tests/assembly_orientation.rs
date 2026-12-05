@@ -5,10 +5,10 @@
 //! two a host hands over is an accident of how it converted its matrices,
 //! and must not matter.
 
-use glam::{DQuat, DVec3};
-use rcad_gcs::rigid3d::{
+use gcs::rigid3d::{
     diagnose_assembly, Constraint, ConstraintSolver, ConstraintSystem, PoseSolveOptions,
 };
+use glam::{DQuat, DVec3};
 
 fn negated(q: DQuat) -> DQuat {
     DQuat::from_xyzw(-q.x, -q.y, -q.z, -q.w)
@@ -117,7 +117,7 @@ fn a_lock_is_reached_from_far_away_in_either_sign() {
 /// sign the part's quaternion is written in — not the rest of the turn.
 #[test]
 fn the_error_of_a_lock_is_the_short_rotation_in_either_sign() {
-    use rcad_gcs::FailurePolicy;
+    use gcs::FailurePolicy;
     let translation = DVec3::new(1.0, -2.0, 0.5);
     let rotation = DQuat::from_rotation_z(0.4);
     let system = locked(translation, rotation);

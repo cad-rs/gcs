@@ -12,9 +12,9 @@
 //! cargo test --release --test scale -- --ignored --nocapture
 //! ```
 
-use rcad_gcs::constraint::Constraint;
-use rcad_gcs::entity::PointRef;
-use rcad_gcs::{Sketch, SolveResult, SolveStatus};
+use gcs::constraint::Constraint;
+use gcs::entity::PointRef;
+use gcs::{Sketch, SolveResult, SolveStatus};
 
 /// A fully constrained `4s × 3s` rectangle whose lower-left corner is pinned
 /// at `(o, o)`, with a circle of radius `s` centred on its upper-right
@@ -230,7 +230,7 @@ fn the_same_model_solves_at_any_size_and_place() {
                     SolveStatus::ConvergedToPrecision,
                     "{s:e} at {o:e}"
                 );
-                assert!(r.residual > rcad_gcs::numerics::RESIDUAL_TOL);
+                assert!(r.residual > gcs::numerics::RESIDUAL_TOL);
             }
         }
     }
@@ -266,7 +266,7 @@ fn a_conflict_far_from_the_origin_is_still_a_conflict() {
 #[test]
 fn an_unreachable_tolerance_ends_at_the_precision_of_the_numbers() {
     let (mut sk, c) = triangle(1.0, 10.0, 0.02);
-    let r = sk.solve_with(&rcad_gcs::SolveOptions {
+    let r = sk.solve_with(&gcs::SolveOptions {
         tolerance: 1.0e-18,
         ..Default::default()
     });
@@ -280,8 +280,8 @@ fn an_unreachable_tolerance_ends_at_the_precision_of_the_numbers() {
 /// far from the origin.
 #[test]
 fn a_3d_sketch_solves_far_from_the_origin() {
-    use rcad_gcs::space3d::constraint::SpaceConstraint;
-    use rcad_gcs::space3d::SpaceSketch;
+    use gcs::space3d::constraint::SpaceConstraint;
+    use gcs::space3d::SpaceSketch;
 
     for o in [0.0, 1.0e6, 1.0e9, 1.0e12] {
         let o = o * std::f64::consts::FRAC_PI_3;
@@ -342,10 +342,8 @@ fn a_3d_sketch_solves_far_from_the_origin() {
 /// there.
 #[test]
 fn an_assembly_solves_far_from_the_origin() {
+    use gcs::rigid3d::{Constraint as Mate, ConstraintSolver, ConstraintSystem, PoseSolveOptions};
     use glam::{DQuat, DVec3};
-    use rcad_gcs::rigid3d::{
-        Constraint as Mate, ConstraintSolver, ConstraintSystem, PoseSolveOptions,
-    };
 
     let solver = ConstraintSolver::with_options(PoseSolveOptions {
         tolerance: 1.0e-12,
@@ -416,7 +414,7 @@ fn the_triangle_solves_exactly_at_any_size() {
     for tolerance in [1.0e-10, 1.0e-16] {
         for s in [1.0e-6, 1.0e-5, 1.0e-4, 1.0e-3, 1.0, 1.0e3, 1.0e6] {
             let (mut sk, c) = triangle(s, 0.0, 0.02);
-            let r = sk.solve_with(&rcad_gcs::SolveOptions {
+            let r = sk.solve_with(&gcs::SolveOptions {
                 tolerance,
                 ..Default::default()
             });
@@ -439,7 +437,7 @@ fn report_small_geometry() {
     for tolerance in [1.0e-10, 1.0e-16, 1.0e-22] {
         for s in [1.0e6, 1.0e3, 1.0, 1.0e-2, 1.0e-3, 1.0e-4, 1.0e-5, 1.0e-6] {
             let (mut sk, c) = triangle(s, 0.0, 0.02);
-            let r = sk.solve_with(&rcad_gcs::SolveOptions {
+            let r = sk.solve_with(&gcs::SolveOptions {
                 tolerance,
                 ..Default::default()
             });
@@ -460,8 +458,8 @@ fn report_small_geometry() {
 /// with the line still 10% short.
 #[test]
 fn a_3d_equal_length_holds_on_small_lines() {
-    use rcad_gcs::space3d::constraint::SpaceConstraint;
-    use rcad_gcs::space3d::SpaceSketch;
+    use gcs::space3d::constraint::SpaceConstraint;
+    use gcs::space3d::SpaceSketch;
 
     for (s, tolerance) in [1.0e-8, 1.0e-7, 1.0e-6, 1.0e-3, 1.0, 1.0e3]
         .into_iter()
@@ -476,7 +474,7 @@ fn a_3d_equal_length_holds_on_small_lines() {
             sk.fix_param(start + k);
         }
         sk.add_constraint(SpaceConstraint::EqualLineLength(held, line));
-        let r = sk.solve_with(&rcad_gcs::SolveOptions {
+        let r = sk.solve_with(&gcs::SolveOptions {
             tolerance,
             ..Default::default()
         });

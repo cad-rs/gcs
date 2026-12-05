@@ -7,13 +7,13 @@
 //! the jump is too big — a value reached continuously instead of a
 //! mirrored sketch, or an honest "this is how far it got".
 
-use rcad_gcs::constraint::Constraint;
-use rcad_gcs::constraint::Constraint::*;
-use rcad_gcs::entity::{EntityId, PointRef};
-use rcad_gcs::space3d::constraint::SpaceConstraint;
-use rcad_gcs::space3d::entity::SpacePointRef;
-use rcad_gcs::space3d::SpaceSketch;
-use rcad_gcs::{Sketch, SolveStatus};
+use gcs::constraint::Constraint;
+use gcs::constraint::Constraint::*;
+use gcs::entity::{EntityId, PointRef};
+use gcs::space3d::constraint::SpaceConstraint;
+use gcs::space3d::entity::SpacePointRef;
+use gcs::space3d::SpaceSketch;
+use gcs::{Sketch, SolveStatus};
 
 /// A rectangle with horizontal and vertical sides, its width driven by a
 /// signed x distance and its height by a signed y distance, so that

@@ -4,10 +4,10 @@
 
 use std::f64::consts::{FRAC_PI_2, PI};
 
+use gcs::constraint::Constraint::*;
+use gcs::entity::{EntityId, PointRef};
+use gcs::{Constraint, Sketch, SketchError, SolveStatus};
 use glam::DVec2;
-use rcad_gcs::constraint::Constraint::*;
-use rcad_gcs::entity::{EntityId, PointRef};
-use rcad_gcs::{Constraint, Sketch, SketchError, SolveStatus};
 
 fn near(a: DVec2, b: DVec2, what: &str) {
     assert!((a - b).length() < 1e-9, "{what}: {a} not {b}");
@@ -126,7 +126,7 @@ fn a_circle_keeps_its_gap_from_a_line_on_its_side() {
     });
     assert!(sk.solve().converged);
     let tangent = sk.what_if().would_add(&Tangent { circle, line });
-    assert_eq!(tangent.verdict, rcad_gcs::Verdict::Redundant);
+    assert_eq!(tangent.verdict, gcs::Verdict::Redundant);
 }
 
 #[test]

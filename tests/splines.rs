@@ -8,12 +8,12 @@
 
 use std::f64::consts::{FRAC_PI_2, PI};
 
-use glam::DVec2;
-use rcad_gcs::constraint::Constraint::*;
-use rcad_gcs::entity::{EntityId, EntityKind, PointRef};
-use rcad_gcs::{
+use gcs::constraint::Constraint::*;
+use gcs::entity::{EntityId, EntityKind, PointRef};
+use gcs::{
     Constraint, ConstraintStatus, EntityStatus, Motion2, Sketch, SketchError, SolveStatus, Spline,
 };
+use glam::DVec2;
 
 const WAVE: [(f64, f64); 8] = [
     (0.0, 0.0),

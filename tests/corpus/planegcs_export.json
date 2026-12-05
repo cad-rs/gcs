@@ -376825,5 +376825,5 @@
     }
   ],
   "count": 514,
-  "generator": "rcad-gcs corpus planegcs export v1 (fixed-seed, deterministic)"
+  "generator": "gcs corpus planegcs export v1 (fixed-seed, deterministic)"
 }

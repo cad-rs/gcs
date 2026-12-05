@@ -5,12 +5,12 @@
 //! component ids are stable throughout: nothing an edit does shifts the
 //! index of something that is still there.
 
-use glam::{DQuat, DVec3};
-use rcad_gcs::rigid3d::{
+use gcs::rigid3d::{
     assembly_mobility, diagnose_assembly, AssemblyError, Constraint, ConstraintSolver,
     ConstraintSystem, PoseSolveOptions, PoseSolveResult,
 };
-use rcad_gcs::ConstraintState;
+use gcs::ConstraintState;
+use glam::{DQuat, DVec3};
 
 const GROUND: usize = 0;
 const DOOR: usize = 1;

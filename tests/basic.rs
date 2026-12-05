@@ -1,8 +1,8 @@
 //! Integration tests for the GCS solver.
 
-use rcad_gcs::constraint::Constraint::*;
-use rcad_gcs::entity::PointRef;
-use rcad_gcs::{Constraint, Sketch};
+use gcs::constraint::Constraint::*;
+use gcs::entity::PointRef;
+use gcs::{Constraint, Sketch};
 
 const TOL: f64 = 1e-7;
 
@@ -321,7 +321,7 @@ fn circle_tangent_to_line() {
 /// to c1 (r1=2, r2=1 → expected dist = 3).
 #[test]
 fn circle_circle_external_tangent() {
-    use rcad_gcs::constraint::Constraint::CircleCircleTangent;
+    use gcs::constraint::Constraint::CircleCircleTangent;
     let mut sk = Sketch::new();
     let c1 = sk.add_circle(0.0, 0.0, 2.0);
     sk.fix_entity(c1);
@@ -348,7 +348,7 @@ fn circle_circle_external_tangent() {
 /// ArcArcTangent (external): two arcs become externally tangent.
 #[test]
 fn arc_arc_external_tangent() {
-    use rcad_gcs::constraint::Constraint::ArcArcTangent;
+    use gcs::constraint::Constraint::ArcArcTangent;
     let mut sk = Sketch::new();
     let a1 = sk.add_arc(0.0, 0.0, 2.0, 0.0, std::f64::consts::PI);
     sk.fix_entity(a1);
@@ -375,7 +375,7 @@ fn arc_arc_external_tangent() {
 /// Symmetric: two points are mirror images across a horizontal line.
 #[test]
 fn symmetric_across_line() {
-    use rcad_gcs::constraint::Constraint::Symmetric;
+    use gcs::constraint::Constraint::Symmetric;
     let mut sk = Sketch::new();
     // Mirror line: y=2 (horizontal)
     let mirror = sk.add_line(-5.0, 2.0, 5.0, 2.0);
@@ -643,7 +643,7 @@ fn three_points_collinear() {
 /// OCCT GCS coverage: internal_tangency, nested_circles.
 #[test]
 fn circle_circle_internal_tangent() {
-    use rcad_gcs::constraint::Constraint::CircleCircleTangent;
+    use gcs::constraint::Constraint::CircleCircleTangent;
     let mut sk = Sketch::new();
     let c1 = sk.add_circle(0.0, 0.0, 5.0);
     sk.fix_entity(c1);
@@ -754,7 +754,7 @@ fn angle_45_degrees() {
 /// OCCT GCS coverage: symmetry_vertical, mirror_constraint.
 #[test]
 fn symmetric_across_vertical_line() {
-    use rcad_gcs::constraint::Constraint::Symmetric;
+    use gcs::constraint::Constraint::Symmetric;
     let mut sk = Sketch::new();
     let mirror = sk.add_line(2.0, -5.0, 2.0, 5.0); // vertical line at x=2
     sk.fix_entity(mirror);

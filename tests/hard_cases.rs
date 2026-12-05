@@ -9,10 +9,10 @@
 //! cargo test --release --test hard_cases -- --ignored --nocapture
 //! ```
 
+use gcs::space3d::constraint::SpaceConstraint;
+use gcs::space3d::SpaceSketch;
+use gcs::SolveOptions;
 use glam::DVec3;
-use rcad_gcs::space3d::constraint::SpaceConstraint;
-use rcad_gcs::space3d::SpaceSketch;
-use rcad_gcs::SolveOptions;
 
 /// A serial 3D truss: every point is tied by distances to the `ties.len()`
 /// points before it (three make it rigid), the first few points are fixed.
@@ -163,9 +163,9 @@ fn serial_trusses_come_back_from_a_large_perturbation() {
 #[test]
 #[ignore]
 fn report_needle_triangle() {
-    use rcad_gcs::constraint::Constraint;
-    use rcad_gcs::entity::PointRef;
-    use rcad_gcs::Sketch;
+    use gcs::constraint::Constraint;
+    use gcs::entity::PointRef;
+    use gcs::Sketch;
 
     for delta in [1e-6, 1e-8, 1e-10, 1e-12, 1e-14] {
         let d: f64 = delta;
@@ -216,9 +216,9 @@ fn report_needle_triangle() {
 /// direction the double root leaves weakly determined.
 #[test]
 fn a_tangency_at_a_pinned_point_solves_at_a_tight_tolerance() {
-    use rcad_gcs::constraint::Constraint::*;
-    use rcad_gcs::entity::PointRef;
-    use rcad_gcs::Sketch;
+    use gcs::constraint::Constraint::*;
+    use gcs::entity::PointRef;
+    use gcs::Sketch;
 
     for (tolerance, allowed) in [(1e-10, 5e-5), (1e-12, 5e-6), (1e-14, 1e-6)] {
         for (r, len, jx, jy) in [
@@ -269,9 +269,9 @@ fn a_tangency_at_a_pinned_point_solves_at_a_tight_tolerance() {
 /// the direction off the line: 100 iterations, no convergence.
 #[test]
 fn a_needle_triangle_solves_at_a_tight_tolerance() {
-    use rcad_gcs::constraint::Constraint;
-    use rcad_gcs::entity::PointRef;
-    use rcad_gcs::Sketch;
+    use gcs::constraint::Constraint;
+    use gcs::entity::PointRef;
+    use gcs::Sketch;
 
     for (delta, allowed) in [(1e-12, 1e-3), (1e-14, 5e-2)] {
         let d: f64 = delta;

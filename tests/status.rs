@@ -3,10 +3,10 @@
 //! entity of the 2D corpus against labels; these cover the states the
 //! corpus does not reach.
 
-use rcad_gcs::constraint::Constraint;
-use rcad_gcs::constraint::Constraint::*;
-use rcad_gcs::entity::PointRef;
-use rcad_gcs::{ConstraintStatus, EntityStatus, Sketch};
+use gcs::constraint::Constraint;
+use gcs::constraint::Constraint::*;
+use gcs::entity::PointRef;
+use gcs::{ConstraintStatus, EntityStatus, Sketch};
 
 /// A point fixed at the origin and a line hanging off it with a length.
 fn anchored_line() -> (Sketch, usize, usize, usize) {
@@ -121,10 +121,10 @@ fn the_states_are_ordered_by_seriousness() {
 // ── 3D ──────────────────────────────────────────────────────────────────────
 
 mod space {
-    use rcad_gcs::space3d::constraint::SpaceConstraint;
-    use rcad_gcs::space3d::entity::SpacePointRef;
-    use rcad_gcs::space3d::SpaceSketch;
-    use rcad_gcs::EntityStatus;
+    use gcs::space3d::constraint::SpaceConstraint;
+    use gcs::space3d::entity::SpacePointRef;
+    use gcs::space3d::SpaceSketch;
+    use gcs::EntityStatus;
 
     #[test]
     fn a_pinned_plane_is_well_defined_whatever_its_normal_length() {

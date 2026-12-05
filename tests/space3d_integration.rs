@@ -1,8 +1,8 @@
 //! Integration tests for the 3D GCS solver.
 
-use rcad_gcs::space3d::constraint::SpaceConstraint;
-use rcad_gcs::space3d::entity::SpacePointRef;
-use rcad_gcs::space3d::SpaceSketch;
+use gcs::space3d::constraint::SpaceConstraint;
+use gcs::space3d::entity::SpacePointRef;
+use gcs::space3d::SpaceSketch;
 
 const TOL: f64 = 1e-7;
 

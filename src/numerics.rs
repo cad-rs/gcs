@@ -298,7 +298,7 @@ const TRUST_ATTEMPTS: usize = 40;
 /// terminal path-dependence by ~64 orders. 0.0-targets have a zero-width
 /// absorption window and keep descending a sub-noise power-of-two ladder
 /// (measured: ~1e-6.4 per rung) — the representation last mile for those
-/// belongs to the persistence zero-band (rcad-sketcher write-back), not
+/// belongs to the persistence zero-band (a host's write-back), not
 /// to more polish rungs. The strict-improvement guard terminates early
 /// on stalls (finite-difference Jacobian families stall near their
 /// ~1e-8 noise floor after a couple of rungs).
@@ -1075,7 +1075,7 @@ where
     // which keeps serialized floats from depending on the path. A target of
     // zero has no such window and ends on a sub-noise power-of-two ladder
     // (measured: 2^-110) instead; the representation last mile for those is
-    // the persistence zero band in the rcad-sketcher write-back. Hence the
+    // the persistence zero band in a host's write-back. Hence the
     // bounded run.
     //
     // The Jacobian is built and the normal equations factored once (a chord

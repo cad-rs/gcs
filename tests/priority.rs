@@ -5,10 +5,10 @@
 //! turn and stops at the first it cannot meet, leaving the geometry where
 //! the level below put it and reporting that level.
 
-use rcad_gcs::constraint::Constraint;
-use rcad_gcs::constraint::Constraint::*;
-use rcad_gcs::entity::PointRef;
-use rcad_gcs::{FailurePolicy, Sketch, SolveOptions};
+use gcs::constraint::Constraint;
+use gcs::constraint::Constraint::*;
+use gcs::entity::PointRef;
+use gcs::{FailurePolicy, Sketch, SolveOptions};
 
 /// `a` pinned at the origin and `b` free on the x axis: one hard
 /// constraint each, and room for a soft distance to decide where `b` is.

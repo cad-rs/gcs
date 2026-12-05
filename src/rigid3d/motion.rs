@@ -96,7 +96,7 @@ pub enum Cursor {
 ///
 /// ```
 /// use glam::{DQuat, DVec3};
-/// use rcad_gcs::rigid3d::{
+/// use gcs::rigid3d::{
 ///     Constraint, ConstraintSystem, Coordinate, Cursor, Frame, Grip, Joint, Motion,
 /// };
 ///

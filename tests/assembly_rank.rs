@@ -4,11 +4,11 @@
 //! that, a mate carries a dependency among its own rows, and the diagnosis
 //! reports a perfectly sound mate as redundant.
 
-use glam::{DQuat, DVec3};
-use rcad_gcs::rigid3d::{
+use gcs::rigid3d::{
     assembly_mobility, diagnose_assembly, AssemblyDiagnosis, Constraint, ConstraintSolver,
     ConstraintSystem, PoseSolveOptions,
 };
+use glam::{DQuat, DVec3};
 
 /// Solve tightly, then diagnose at the solved pose.
 fn solve_and_diagnose(system: &ConstraintSystem) -> AssemblyDiagnosis {

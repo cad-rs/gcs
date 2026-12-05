@@ -10,11 +10,11 @@
 
 use std::f64::consts::{FRAC_PI_2, PI};
 
+use gcs::constraint::Constraint::*;
+use gcs::entity::{EntityId, EntityKind, PointRef};
+use gcs::whatif::Verdict;
+use gcs::{EntityStatus, Motion2, Sketch, SketchError, SolveStatus};
 use glam::DVec2;
-use rcad_gcs::constraint::Constraint::*;
-use rcad_gcs::entity::{EntityId, EntityKind, PointRef};
-use rcad_gcs::whatif::Verdict;
-use rcad_gcs::{EntityStatus, Motion2, Sketch, SketchError, SolveStatus};
 
 /// The solve converges within `steps` iterations, and the diagnosis calls
 /// every entity defined.

@@ -5,13 +5,13 @@
 
 use std::f64::consts::{PI, TAU};
 
-use glam::{DQuat, DVec3};
-use rcad_gcs::rigid3d::{
+use gcs::rigid3d::{
     assembly_conflicts, assembly_freedoms, assembly_mobility, assembly_sensitivities,
     assembly_status, assembly_what_if, diagnose_assembly, AssemblyError, Constraint,
     ConstraintSolver, ConstraintSystem, Coordinate, Frame, Joint, PoseSolveResult,
 };
-use rcad_gcs::{EntityStatus, Motion3, SolveStatus, Verdict};
+use gcs::{EntityStatus, Motion3, SolveStatus, Verdict};
+use glam::{DQuat, DVec3};
 
 const O: DVec3 = DVec3::ZERO;
 const X: DVec3 = DVec3::X;
@@ -413,16 +413,13 @@ fn a_drive_goes_with_its_joint() {
     let mut off = s.clone();
     off.set_constraint_enabled(1, false);
     assert!(!off.is_active(drive));
-    assert_eq!(
-        off.constraint_state(drive),
-        rcad_gcs::ConstraintState::Active
-    );
+    assert_eq!(off.constraint_state(drive), gcs::ConstraintState::Active);
     // The rod and the crank hang on the slider, each by a hinge.
     assert_eq!(dof(&off), 3);
     assert_eq!(off.validate(), Ok(()));
     let mut gone = s.clone();
     assert!(gone.remove_constraint(1));
-    let removed = rcad_gcs::ConstraintState::Removed;
+    let removed = gcs::ConstraintState::Removed;
     assert_eq!(gone.constraint_state(drive), removed);
     assert_eq!((dof(&gone), gone.validate()), (3, Ok(())));
     // With a body goes its joint, and with that the drive.

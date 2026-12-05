@@ -1,4 +1,4 @@
-# rcad-gcs — roadmap
+# gcs — roadmap
 
 Possible improvements, not commitments. Roughly ordered by leverage (numerical
 core first: everything else inherits its ceiling). Each item lists what exists
@@ -312,8 +312,8 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   result (today `SolveStatus` says why a solve failed, not where).
 - **Serde coverage audit** under the `serde` feature: every public data type
   should round-trip (the corpus tests cover part of this).
-- **Target support:** validate `wasm32-unknown-unknown` (the parent project
-  builds it) and document `no_std` feasibility (glam is the only dependency).
+- **Target support:** validate `wasm32-unknown-unknown` (hosts that run in a
+  browser build it) and document `no_std` feasibility (glam is the only dependency).
 - **`f32` variant** behind a feature for memory-constrained hosts.
 
 ## 5. Performance
@@ -345,8 +345,8 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
 - **Property-based tests** (`proptest` / `quickcheck`) for invariants:
   convergence implies residual < tol; a solved system re-solved is a fixed
   point; removing a redundant row does not move the solution.
-- **Differential testing** against FreeCAD's planegcs (a 2D corpus export
-  already exists in the parent project) and, for rigid pose, against
+- **Differential testing** against FreeCAD's planegcs (the 2D corpus is
+  exported for it: `tests/corpus/planegcs_export.json`) and, for rigid pose, against
   OndselSolver.
 - **Fuzzing** the residual/Jacobian paths with degenerate geometry
   (coincident points, zero-length edges, parallel planes).
@@ -367,5 +367,4 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   starting point; a versioned JSON schema would let non-Rust hosts exchange
   systems).
 - **C ABI / Python bindings** (PyO3) so the solver can be driven from
-  Python tooling — the parent project already has Python bindings for its
-  other kernels.
+  Python tooling.

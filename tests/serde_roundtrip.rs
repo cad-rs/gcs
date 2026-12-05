@@ -1,7 +1,7 @@
 //! Serialized constraint-model round-trip (serde feature only).
 #![cfg(feature = "serde")]
 
-use rcad_gcs::prelude::*;
+use gcs::prelude::*;
 
 /// The serialized constraint model round-trips through JSON (serde feature).
 #[test]
@@ -34,8 +34,8 @@ fn constraint_model_json_roundtrip() {
 /// the model, not about that.
 #[test]
 fn assembly_json_roundtrip() {
+    use gcs::rigid3d::{Constraint, ConstraintSolver, ConstraintSystem};
     use glam::{DQuat, DVec3};
-    use rcad_gcs::rigid3d::{Constraint, ConstraintSolver, ConstraintSystem};
 
     // Half a turn about Z.
     let turn = DQuat::from_xyzw(0.0, 0.0, 1.0, 0.0);

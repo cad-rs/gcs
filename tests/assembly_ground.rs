@@ -4,8 +4,8 @@
 //! is placed at that pose and is not an unknown. Parts mated only to the
 //! ground therefore do not interact.
 
+use gcs::rigid3d::{Constraint, ConstraintSolver, ConstraintSystem};
 use glam::{DQuat, DVec3};
-use rcad_gcs::rigid3d::{Constraint, ConstraintSolver, ConstraintSystem};
 
 /// The ground's pose in these tests: deliberately not the identity.
 fn ground_pose() -> (DVec3, DQuat) {

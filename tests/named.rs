@@ -2,13 +2,13 @@
 //! contradict each other: of those that stand for one another, what was added
 //! last.
 
-use glam::{DQuat, DVec3};
-use rcad_gcs::constraint::Constraint::*;
-use rcad_gcs::rigid3d::{
+use gcs::constraint::Constraint::*;
+use gcs::rigid3d::{
     diagnose_assembly, Constraint as Mate, ConstraintSystem, Coordinate, Frame, Joint,
 };
-use rcad_gcs::space3d::{SpaceConstraint, SpacePointRef, SpaceSketch};
-use rcad_gcs::{Constraint, PointRef, Sketch};
+use gcs::space3d::{SpaceConstraint, SpacePointRef, SpaceSketch};
+use gcs::{Constraint, PointRef, Sketch};
+use glam::{DQuat, DVec3};
 
 /// A level rectangle of 8 by 5 with a corner held: its sides.
 fn rectangle(sk: &mut Sketch) -> [usize; 4] {

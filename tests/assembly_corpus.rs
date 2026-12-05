@@ -12,12 +12,12 @@
 //! 3. **Manifest** (`write_assembly_corpus_manifest`, `#[ignore]`) —
 //!    regenerates `tests/assembly_corpus/manifest.json`.
 
-use glam::{DQuat, DVec3};
-use rcad_gcs::rigid3d::{
+use gcs::rigid3d::{
     diagnose_assembly, Constraint, ConstraintKind, ConstraintSolver, ConstraintSystem, Coordinate,
     Face, Frame, Joint, PoseSolveOptions, Relation,
 };
-use rcad_gcs::{EntityStatus, Motion3};
+use gcs::{EntityStatus, Motion3};
+use glam::{DQuat, DVec3};
 use serde_json::json;
 
 const CONTRACT_TOL: f64 = 1e-9;
@@ -888,7 +888,7 @@ fn generate_all() -> Vec<Case> {
 
 fn manifest_json(cases: &[Case]) -> serde_json::Value {
     json!({
-        "generator": "rcad-gcs assembly corpus v1 (fixed-seed, deterministic)",
+        "generator": "gcs assembly corpus v1 (fixed-seed, deterministic)",
         "count": cases.len(),
         "cases": cases.iter().map(|c| c.metadata()).collect::<Vec<_>>(),
     })
@@ -1106,7 +1106,7 @@ fn drift_recover_check(
     case: &Case,
     solver: &ConstraintSolver,
     system: &ConstraintSystem,
-    solved: &rcad_gcs::rigid3d::PoseSolveResult,
+    solved: &gcs::rigid3d::PoseSolveResult,
     amp: f64,
     round_trips: &mut usize,
     violations: &mut usize,
@@ -1212,7 +1212,7 @@ fn body_statuses_match_the_labels() {
             rot = r.rotations;
         }
         let expected = expected_body_status(&case, &system);
-        let got = rcad_gcs::rigid3d::assembly_status(&system, &pos, &rot).entities;
+        let got = gcs::rigid3d::assembly_status(&system, &pos, &rot).entities;
         assert_eq!(got.len(), expected.len(), "{}", case.id);
         for (b, (g, x)) in got.iter().zip(&expected).enumerate() {
             total += 1;
@@ -1346,7 +1346,7 @@ fn expected_body_motions(
             .constraints
             .iter()
             .find_map(|c| match c.kind {
-                rcad_gcs::rigid3d::ConstraintKind::Coincident { point1, .. } => Some(point1),
+                gcs::rigid3d::ConstraintKind::Coincident { point1, .. } => Some(point1),
                 _ => None,
             })
             .expect("the shaft's coincident mate");
@@ -1429,8 +1429,8 @@ fn body_freedoms_match_the_labels() {
             pos = r.positions;
             rot = r.rotations;
         }
-        let freedoms = rcad_gcs::rigid3d::assembly_freedoms(&system, &pos, &rot);
-        let status = rcad_gcs::rigid3d::assembly_status(&system, &pos, &rot).entities;
+        let freedoms = gcs::rigid3d::assembly_freedoms(&system, &pos, &rot);
+        let status = gcs::rigid3d::assembly_status(&system, &pos, &rot).entities;
         let expected = expected_body_motions(&case, &system, &pos, &rot);
         for (b, got) in freedoms.iter().enumerate() {
             total += 1;
@@ -1503,14 +1503,14 @@ fn expected_conflict(id: &str) -> Vec<usize> {
 
 #[test]
 fn conflicts_match_the_labels() {
-    use rcad_gcs::Conflict;
+    use gcs::Conflict;
     let solver = tight_solver();
     let mut checked = 0;
     for case in generate_all() {
         let mut system = (case.build)();
         let (pos, rot) = ConstraintSolver::seed_fixed(&system);
         if case.expect == Expect::Conflict {
-            let found = rcad_gcs::rigid3d::assembly_conflicts(&system, &pos, &rot);
+            let found = gcs::rigid3d::assembly_conflicts(&system, &pos, &rot);
             assert_eq!(
                 found,
                 vec![Conflict {
@@ -1531,7 +1531,7 @@ fn conflicts_match_the_labels() {
         } else {
             // From the solution: no conflict, one quick solve.
             let r = solver.solve(&system);
-            let found = rcad_gcs::rigid3d::assembly_conflicts(&system, &r.positions, &r.rotations);
+            let found = gcs::rigid3d::assembly_conflicts(&system, &r.positions, &r.rotations);
             assert_eq!(found, Vec::new(), "{}", case.id);
         }
     }
@@ -1632,7 +1632,7 @@ fn what_if_candidates(system: &ConstraintSystem, pos: &[DVec3], rot: &[DQuat]) -
 
 #[test]
 fn would_add_matches_the_diagnosis() {
-    use rcad_gcs::{Addition, Verdict};
+    use gcs::{Addition, Verdict};
     let solver = tight_solver();
     let (mut total, mut right, mut cases) = (0usize, 0usize, 0usize);
     let mut by_verdict: std::collections::BTreeMap<String, usize> = Default::default();
@@ -1651,7 +1651,7 @@ fn would_add_matches_the_diagnosis() {
         }
         cases += 1;
         let before = diagnose_assembly(&system, &pos, &rot);
-        let probe = rcad_gcs::rigid3d::assembly_what_if(&system, &pos, &rot);
+        let probe = gcs::rigid3d::assembly_what_if(&system, &pos, &rot);
         for c in what_if_candidates(&system, &pos, &rot) {
             let got = probe.would_add(&c);
             let mut with = system.clone();
@@ -1689,7 +1689,7 @@ fn would_add_matches_the_diagnosis() {
 
 #[test]
 fn sensitivities_are_given_exactly_for_determined_dimensions() {
-    use rcad_gcs::Verdict;
+    use gcs::Verdict;
     let solver = tight_solver();
     let (mut determined, mut free) = (0usize, 0usize);
     for (i, case) in generate_all().into_iter().enumerate() {
@@ -1702,7 +1702,7 @@ fn sensitivities_are_given_exactly_for_determined_dimensions() {
         }
         let r = solver.solve(&system);
         let (pos, rot) = (r.positions, r.rotations);
-        let probe = rcad_gcs::rigid3d::assembly_what_if(&system, &pos, &rot);
+        let probe = gcs::rigid3d::assembly_what_if(&system, &pos, &rot);
         for c in what_if_candidates(&system, &pos, &rot) {
             let mut with = system.clone();
             let slot = with.add_constraint(c);
@@ -1716,7 +1716,7 @@ fn sensitivities_are_given_exactly_for_determined_dimensions() {
             if c.equation_count() != 1 {
                 continue;
             }
-            let s = rcad_gcs::rigid3d::assembly_sensitivities(&system, &pos, &rot, &c);
+            let s = gcs::rigid3d::assembly_sensitivities(&system, &pos, &rot, &c);
             let independent = probe.would_add(&c).verdict == Verdict::Independent;
             assert_eq!(s.is_none(), independent, "{}: {c:?}: {s:?}", case.id);
             if s.is_some() {

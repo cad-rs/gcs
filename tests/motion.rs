@@ -5,11 +5,11 @@
 
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
-use glam::{DQuat, DVec3};
-use rcad_gcs::rigid3d::{
+use gcs::rigid3d::{
     Constraint, ConstraintSystem, Coordinate, Cursor, Face, Frame, Grip, Joint, Motion, Relation,
 };
-use rcad_gcs::SolveStatus;
+use gcs::SolveStatus;
+use glam::{DQuat, DVec3};
 
 const O: DVec3 = DVec3::ZERO;
 const X: DVec3 = DVec3::X;

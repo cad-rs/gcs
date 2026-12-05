@@ -4,14 +4,14 @@
 //! tested, with what comes of it: by dense factorisations the largest of these
 //! took minutes, in a release build.
 
-use glam::{DQuat, DVec3};
-use rcad_gcs::freedom::Motion3;
-use rcad_gcs::rigid3d::{
+use gcs::freedom::Motion3;
+use gcs::rigid3d::{
     assembly_freedoms, assembly_mobility, assembly_sensitivities, assembly_status,
     assembly_what_if, diagnose_assembly, Constraint, ConstraintSolver, ConstraintSystem,
     Coordinate, Frame, Joint,
 };
-use rcad_gcs::{ConstraintStatus, EntityStatus, SolveStatus, Verdict};
+use gcs::{ConstraintStatus, EntityStatus, SolveStatus, Verdict};
+use glam::{DQuat, DVec3};
 
 const O: DVec3 = DVec3::ZERO;
 const X: DVec3 = DVec3::X;

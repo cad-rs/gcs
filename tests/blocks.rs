@@ -7,11 +7,11 @@
 //! it started and to the solve of the whole system, so a failure ends as
 //! it would without the blocks.
 
-use rcad_gcs::constraint::Constraint;
-use rcad_gcs::entity::PointRef;
-use rcad_gcs::space3d::constraint::SpaceConstraint;
-use rcad_gcs::space3d::SpaceSketch;
-use rcad_gcs::Sketch;
+use gcs::constraint::Constraint;
+use gcs::entity::PointRef;
+use gcs::space3d::constraint::SpaceConstraint;
+use gcs::space3d::SpaceSketch;
+use gcs::Sketch;
 
 #[test]
 fn a_block_that_cannot_be_met_puts_the_3d_component_back() {

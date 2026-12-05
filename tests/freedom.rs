@@ -4,11 +4,11 @@
 //! every entity and body of those corpora against labels; these cover the
 //! kinds and shapes of motion the corpora do not reach.
 
+use gcs::constraint::Constraint::*;
+use gcs::entity::PointRef;
+use gcs::space3d::{SpaceConstraint, SpaceSketch};
+use gcs::{EntityFreedom, EntityStatus, Measure, Motion2, Motion3, Sketch};
 use glam::{DVec2, DVec3};
-use rcad_gcs::constraint::Constraint::*;
-use rcad_gcs::entity::PointRef;
-use rcad_gcs::space3d::{SpaceConstraint, SpaceSketch};
-use rcad_gcs::{EntityFreedom, EntityStatus, Measure, Motion2, Motion3, Sketch};
 
 const TOL: f64 = 1e-6;
 
@@ -143,9 +143,9 @@ fn a_bent_chain_moves_through_its_middle_point_but_not_that_point_alone() {
     let p0 = sk.add_point(0.0, 0.0);
     let p1 = sk.add_point(1.0, 0.0);
     let p2 = sk.add_point(1.0, 1.0);
-    sk.add_constraint(rcad_gcs::Constraint::fix_point(p0, 0.0, 0.0));
-    sk.add_constraint(rcad_gcs::Constraint::point_distance(p0, p1, 1.0));
-    sk.add_constraint(rcad_gcs::Constraint::point_distance(p1, p2, 1.0));
+    sk.add_constraint(gcs::Constraint::fix_point(p0, 0.0, 0.0));
+    sk.add_constraint(gcs::Constraint::point_distance(p0, p1, 1.0));
+    sk.add_constraint(gcs::Constraint::point_distance(p1, p2, 1.0));
     let status = sk.status().entities;
     // The middle point swings about the anchor, carrying the end with it;
     // with the anchor and the end held it cannot move.
@@ -188,7 +188,7 @@ fn a_removed_entity_has_no_freedom_and_a_held_one_an_empty_one() {
     let mut sk = Sketch::new();
     let p = sk.add_point(1.0, 1.0);
     let q = sk.add_point(2.0, 2.0);
-    sk.add_constraint(rcad_gcs::Constraint::fix_point(q, 2.0, 2.0));
+    sk.add_constraint(gcs::Constraint::fix_point(q, 2.0, 2.0));
     sk.remove_entity(p);
     let freedoms = sk.freedoms();
     assert_eq!(freedoms[p], None);

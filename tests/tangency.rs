@@ -12,9 +12,9 @@
 //! the tangency is solved as the line running along the circle's tangent
 //! there, an equation that is regular at its root.
 
-use rcad_gcs::constraint::Constraint::*;
-use rcad_gcs::entity::{EntityId, PointRef};
-use rcad_gcs::{EntityStatus, Sketch, SolveStatus};
+use gcs::constraint::Constraint::*;
+use gcs::entity::{EntityId, PointRef};
+use gcs::{EntityStatus, Sketch, SolveStatus};
 
 /// The contact point must be exact, not within the square root of the
 /// tolerance.

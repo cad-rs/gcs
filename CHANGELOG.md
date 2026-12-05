@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to `rcad-gcs` are recorded here. The format follows
+All notable changes to `gcs` are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the versioning
 policy is [Semantic Versioning](https://semver.org/) (0.x: breaking changes
 are allowed with an entry here).
@@ -40,6 +40,10 @@ through them from a host's side.
 
 ### Changed
 
+- **The crate is called `gcs`**, and so is its library path. It is a project of its
+  own: no other code base is named in it. A host that keeps its import paths can
+  depend on it under the name it had, with `package = "gcs"`. The licence texts
+  name The cad-rs Contributors.
 - **`SpacePointRef::OnWorkplane`**, a point of the sketch on a workplane, is a
   variant more. It is a point of no entity of the 3D sketch: `entity()` is the
   entity of the plane's sketch, `SpaceConstraint::references` leaves it out, and
@@ -288,7 +292,7 @@ through them from a host's side.
   that. `PoseSolveResult::error` is the error of the poses returned.
 - The rigid-pose options type is `rigid3d::PoseSolveOptions`. The old name
   `rigid3d::SolveOptions` remains as a deprecated alias: it was easy to
-  confuse with `rcad_gcs::SolveOptions`, the options of the other two
+  confuse with `gcs::SolveOptions`, the options of the other two
   families. It has a new field, `on_failure`, and `PoseSolveResult` a new
   field, `status` (code that builds either by naming every field needs
   them).
@@ -1593,8 +1597,8 @@ through them from a host's side.
 
 ## 0.1.0 — 2026-11-13
 
-First standalone release, extracted from the `rcad` monorepo
-(`libs/rcad-gcs`, itself MIT OR Apache-2.0).
+First standalone release, extracted from a larger CAD code base, where it was
+MIT OR Apache-2.0 as well.
 
 ### Added
 

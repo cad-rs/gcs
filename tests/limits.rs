@@ -9,10 +9,10 @@
 
 use std::f64::consts::{FRAC_PI_2, PI};
 
+use gcs::constraint::Constraint::*;
+use gcs::entity::{EntityId, PointRef};
+use gcs::{Constraint, ConstraintStatus, Sketch, SketchError, SolveStatus, Verdict};
 use glam::DVec2;
-use rcad_gcs::constraint::Constraint::*;
-use rcad_gcs::entity::{EntityId, PointRef};
-use rcad_gcs::{Constraint, ConstraintStatus, Sketch, SketchError, SolveStatus, Verdict};
 
 const FREE: f64 = f64::INFINITY;
 
@@ -551,7 +551,7 @@ fn the_plain_solver_keeps_a_contact_on_its_curve_too() {
     let mut params = sk.params_snapshot();
     let mut fixed = vec![true; params.len()];
     fixed[sk.entities[c].param(0)] = false;
-    let r = rcad_gcs::solver::solve(&mut params, &fixed, &sk.entities, sk.constraints());
+    let r = gcs::solver::solve(&mut params, &fixed, &sk.entities, sk.constraints());
     assert!(r.converged);
     let t = params[sk.entities[c].param(0)];
     assert!((t - FRAC_PI_2).abs() < 1e-9, "{t}");

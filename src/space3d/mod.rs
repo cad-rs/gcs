@@ -13,8 +13,8 @@
 //! # Quick start
 //!
 //! ```
-//! use rcad_gcs::space3d::SpaceSketch;
-//! use rcad_gcs::space3d::constraint::SpaceConstraint;
+//! use gcs::space3d::SpaceSketch;
+//! use gcs::space3d::constraint::SpaceConstraint;
 //!
 //! let mut sk = SpaceSketch::new();
 //! let p1 = sk.add_point(0.0, 0.0, 0.0);

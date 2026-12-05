@@ -1,11 +1,11 @@
 //! Assemblies with loops that are put together from anywhere
 //! (`PoseSolveOptions::restarts`).
 
-use glam::{DQuat, DVec3};
-use rcad_gcs::rigid3d::{
+use gcs::rigid3d::{
     Constraint, ConstraintSolver, ConstraintSystem, Frame, Joint, PoseSolveOptions, PoseSolveResult,
 };
-use rcad_gcs::{FailurePolicy, SolveStatus};
+use gcs::{FailurePolicy, SolveStatus};
+use glam::{DQuat, DVec3};
 
 /// Numbers spread evenly over ±1, the same on every run.
 struct Spread(u64);
