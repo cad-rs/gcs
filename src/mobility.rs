@@ -60,7 +60,7 @@ pub(crate) fn mobility_of<E: Equations + ?Sized>(
         let eliminated = Eliminated::of(eqs, &group, params, fixed, &NoGauge, touched.clone());
         // What a motion moves by more than rounding, next to what it moves most.
         for motion in eliminated.by.motions() {
-            let most = motion.iter().fold(0.0_f64, |m, (_, v)| m.max(v.abs()));
+            let most = crate::elimination::largest(&motion);
             for (c, v) in motion {
                 movable[touched[c]] |= v.abs() > RANK_REL_TOL * most;
             }

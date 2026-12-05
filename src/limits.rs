@@ -95,7 +95,7 @@ pub(crate) fn passed(
 /// What brings contact `contact` back to the end of its curve it is past: no
 /// length of curve between the two.
 fn past_an_end(contact: EntityId, params: &[f64], entities: &[Entity]) -> Option<Constraint> {
-    let (start, end) = ends(contact, entities)?;
+    let [start, end] = ends(contact, entities)?;
     let curve = Curve::new(entities[contact].on?, entities);
     let past = curve::past(curve, params, params[entities[contact].param(0)]);
     let at = PointRef::OnCurve(contact);
@@ -112,15 +112,8 @@ fn past_an_end(contact: EntityId, params: &[f64], entities: &[Entity]) -> Option
 
 /// The ends of the curve contact `contact` is on; `None` for one that has
 /// none.
-fn ends(contact: EntityId, entities: &[Entity]) -> Option<(PointRef, PointRef)> {
-    use crate::entity::EntityKind::*;
-    let on = entities[contact].on?;
-    match entities[on].kind {
-        Line => Some((PointRef::LineStart(on), PointRef::LineEnd(on))),
-        Arc | EllipseArc | Offset => Some((PointRef::ArcStart(on), PointRef::ArcEnd(on))),
-        Spline => Some((PointRef::SplineStart(on), PointRef::SplineEnd(on))),
-        Circle | Ellipse | Point | Contact | Variable => None,
-    }
+fn ends(contact: EntityId, entities: &[Entity]) -> Option<[PointRef; 2]> {
+    curve::ends_of(entities[contact].on?, entities)
 }
 
 /// How far constraint `c`, a limit, is passed: nothing while it is kept.
@@ -149,11 +142,7 @@ pub(crate) fn jacobian(
     let mut row = Vec::new();
     if let Constraint::BetweenEnds(contact) = c {
         let mut points = vec![PointRef::OnCurve(*contact)];
-        points.extend(
-            ends(*contact, entities)
-                .into_iter()
-                .flat_map(<[_; 2]>::from),
-        );
+        points.extend(ends(*contact, entities).into_iter().flatten());
         for p in points {
             let partials = curve::partials_at(p, params, entities);
             row.extend(partials.iter().map(|of| (of.param, 0.0)));

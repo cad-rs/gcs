@@ -544,26 +544,22 @@ pub(crate) fn stride<'a>(c: impl Into<Curve<'a>>) -> f64 {
 /// that is no curve.
 pub(crate) fn past<'a>(c: impl Into<Curve<'a>>, params: &[f64], t: f64) -> f64 {
     let c = c.into();
-    match (c.ends(), c.is_round()) {
-        (Some(ends), false) => {
-            let [start, end] = ends.map(|end| end.t(params));
-            t - t.max(start).min(end)
-        }
-        (Some(ends), true) => {
-            let [start, end] = ends.map(|end| end.t(params));
-            let whole = (end - start).abs() >= TAU;
-            if whole || (t - start).rem_euclid(TAU) <= (end - start).rem_euclid(TAU) {
-                return 0.0 * t;
-            }
-            let (after, before) = ((t - end).rem_euclid(TAU), (start - t).rem_euclid(TAU));
-            if after <= before {
-                after
-            } else {
-                -before
-            }
-        }
-        (None, true) => 0.0 * t,
-        (None, false) => f64::NAN,
+    let Some(ends) = c.ends() else {
+        return if c.is_round() { 0.0 * t } else { f64::NAN };
+    };
+    let [start, end] = ends.map(|end| end.t(params));
+    if !c.is_round() {
+        return t - t.max(start).min(end);
+    }
+    let whole = (end - start).abs() >= TAU;
+    if whole || (t - start).rem_euclid(TAU) <= (end - start).rem_euclid(TAU) {
+        return 0.0 * t;
+    }
+    let (after, before) = ((t - end).rem_euclid(TAU), (start - t).rem_euclid(TAU));
+    if after <= before {
+        after
+    } else {
+        -before
     }
 }
 
@@ -591,6 +587,18 @@ impl Place {
             Place::At(t) => t,
             Place::Stored(param) => params[param],
         }
+    }
+}
+
+/// The ends of curve `id`, its start first; `None` for one that has none (a
+/// circle, an ellipse) and for what is no curve.
+pub(crate) fn ends_of(id: EntityId, entities: &[Entity]) -> Option<[PointRef; 2]> {
+    use crate::entity::EntityKind::*;
+    match entities[id].kind {
+        Line => Some([PointRef::LineStart(id), PointRef::LineEnd(id)]),
+        Arc | EllipseArc | Offset => Some([PointRef::ArcStart(id), PointRef::ArcEnd(id)]),
+        Spline => Some([PointRef::SplineStart(id), PointRef::SplineEnd(id)]),
+        Circle | Ellipse | Point | Contact | Variable => None,
     }
 }
 

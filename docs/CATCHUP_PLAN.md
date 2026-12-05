@@ -2293,3 +2293,19 @@ SolveSpace 只有三次曲线：`CUBIC_LINE_TANGENT`、`CURVE_CURVE_TANGENT` 对
 - JSON 写不了 NaN / 无穷大（serde_json 会悄悄写成 `null`）。写出后立刻读回、再写一遍比较，不一样就报 `Error::NotFinite`；合法的模型里没有非有限数（限位缺的那端存成“无”）。
 
 **验证**：`tests/interchange.rs` 6 个（带限位、优先级、表达式的 2D 草图，跳到 −4 要走过去的那次求解也能回放且日志里存着 `pending`；带工作平面的 3D 草图的整体和增量求解；装配；三族文档读回逐位相同；版本、格式、坏 JSON、NaN、调用与族不符各自报对的错；`gcs-replay` 的输出和退出码 0 / 1 / 2）。2D 语料 514 例逐例记录、写出、读回、回放逐位相同，每例再改一个尺寸后的那次求解也一样；装配语料 373 例同样。变异检查 4 条全抓：关掉 `float_roundtrip`（三份测试都失败：读回的数差最后一位，回放就不同）、不存 `pending`、去掉读回核对、去掉版本检查。
+
+### 16.2 代码审计：去重、去死代码、去过度设计（完成，2026-12-05）
+
+**用户要求（2026-12-05）**：P8.4 之前先审一轮代码，去重、去死代码、去过度设计、精简逻辑。范围是上一轮审计（`576978d`，§14.5）之后新加和改过的约 1.5 万行，分四块（3D 草图与交换格式、装配与拖拽、2D 词汇、共用核心）让四个代理只读审查，各报带位置和具体改法的发现，共 55 条；我逐条核对后动手。
+
+**做了的**（源码净减约 120 行，逐位不变）：
+- 合并重复：`SolveResult::absorb`（原来三处 `add` 和工作平面里两处手写）；`whatif::Addition::between` / `NOTHING`（what-if 探针和工作平面的 `would_add` 原来各写一遍判定）；`SparseJacobian::column_squares`（三处）和 `Symbolic::fitted`（两处"不合就重新分析"）；`cholesky::neighbours` / `steps`（列邻接和逆排列，两处）；`elimination::largest`（四处稀疏行最大值）；`system::column_components`（两处）；`curve::ends_of`（限位和偏移各写一遍曲线端点）；`space3d::solver::{residual_with, row_of}`（两个灵敏度入口）；`numerics::norm` 代替四处手写范数；常量 `follow::LONGER` 一处定义。
+- 去掉没人需要的结构和转发：`system::ComponentDiagnosis`（`Component::diagnose` 直接写进 `Diagnosis`，去重仍只看本分量新加的）、`numerics::SparseEntries`（就是 `SparseRow`）、`follow::shrinks`、`core_options`、`offset::is_of_its_kind`（`offset_of` 返回 `Option`）、`interchange::space_numbers`、公开的 `Workplane::sketch()`（与 `SpaceSketch::workplane` 重复）、`turned_alike` 的常数参数、`add_cone` 上多余的 `allow`。
+- 工作平面：`Whole` 记住它的草图，18 处不再把同一个草图传回去；`entity_slot` / `index_of` 用 `SpaceSketch` 已有的换算；`measure_with_planes` 只要一个参数；`residual_report` 改成泛型后直接用。
+- 简化：`LinearModel::new` 用 `transposed` / `times`；`own_columns` 只在要用时算；`freedom` 里圆柱、圆锥、圆环一个分支；`Round::of` 用 `off_axis`；`SymmetricPlane` 用 `plane_distance`；`past`、`param_indices`、`validate`、`set_constraint_limits`、`is_contact_between_ends`、`drift_free_params`、`remove_workplane_entity`、`signature`（`Cow`）、软规范方向的匹配、两处不可达的 `else`。
+
+**审计查出的两个缺陷，修了**（都在上一步新写的工作平面里）：平面上接触点的自由度没有像 2D 那样换成“沿曲线滑动”（现在两边都用 `Sketch::freedoms_from`）；`status()` 没有像 2D 那样把限位报成满足 / 不满足（原来报 `Inactive`）。补了测试 `contacts_and_limits_on_a_plane_are_as_in_2d`，把两处分别改回旧写法，测试都失败。
+
+**没做的**：会改变最后一位的两条（`copies::wrapped` 挪到曲线里、运动换到参数上时零的符号）；`Rule::Mate` 去掉会让配合每次求值重建，是性能取舍；拖拽限位循环、优先级循环的泛型合并，以及 `is_followed` / `apart` 合并：引入的泛型比省下的多；没有工作平面的 3D 草图也走 `Whole`：会拖慢普通草图。
+
+**验证**：`c89ad95` 的测试在改前、改后的源码上各跑一遍快照（单线程 release，求解出口逐位、诊断、公开查询的返回值），35.4 万条逐位相同。

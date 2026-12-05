@@ -431,6 +431,47 @@ fn the_freedoms_of_a_plane_are_in_space() {
     assert_eq!(turns, 1);
 }
 
+/// What a 2D sketch says of its contacts and its limits, it says on a plane:
+/// a contact slides along its curve, a limit is kept or it is not.
+#[test]
+fn contacts_and_limits_on_a_plane_are_as_in_2d() {
+    let mut s = SpaceSketch::new();
+    let wp = s.add_workplane([0.0, 0.0, 1.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let plane = s.workplane_mut(wp);
+    let circle = plane.add_circle(0.0, 0.0, 2.0);
+    plane.fix_entity(circle);
+    let contact = plane.add_contact(circle, [2.0, 0.0]);
+    let (a, b) = (plane.add_point(5.0, 0.0), plane.add_point(6.0, 0.0));
+    plane.add_constraint(Constraint::fix_point(a, 5.0, 0.0));
+    let link = plane.add_constraint(Constraint::point_distance(a, b, 1.0));
+    assert!(plane.set_constraint_limits(link, Some((0.5, 2.0))));
+    let alone = s.workplane(wp).clone();
+
+    // The contact's freedom, as the 2D sketch has it, in space.
+    let flat = alone.freedoms()[contact].clone().unwrap();
+    let freedoms = s.freedoms();
+    let of = freedoms[contact].as_ref().unwrap();
+    assert_eq!(of.motions.len(), flat.motions.len(), "{of:?}");
+    for (m, f) in of.motions.iter().zip(&flat.motions) {
+        match (m, f) {
+            (Motion3::Translate { direction }, gcs::Motion2::Translate { direction: d }) => {
+                assert!((*direction - DVec3::new(d.x, d.y, 0.0)).length() < 1e-12)
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    // The limit is kept: met, as in 2D; passed, unmet.
+    let at = s.constraints.len() + link;
+    assert_eq!(alone.status().constraints[link], ConstraintStatus::Met);
+    assert_eq!(s.status().constraints[at], ConstraintStatus::Met);
+    let mut out = s.clone();
+    let mut moved = out.workplane(wp).params_snapshot();
+    moved[out.workplane(wp).entity_param_range(b).start] = 9.0;
+    out.workplane_mut(wp).set_params(moved);
+    assert_eq!(out.status().constraints[at], ConstraintStatus::Unmet);
+}
+
 /// What the 3D sketch still needs dimensioned, when a point of a plane holds
 /// one end of a line: the other end alone.
 #[test]

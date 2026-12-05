@@ -57,12 +57,7 @@ pub(crate) fn sensitivities<E: Equations + ?Sized, G: Gauge>(
     }
     // The components the driven dimension reaches.
     let components = system::components(eqs, params);
-    let mut component_of = vec![usize::MAX; eqs.column_count(params)];
-    for (k, group) in components.iter().enumerate() {
-        for p in system::touched_params(eqs, group, params) {
-            component_of[p] = k;
-        }
-    }
+    let component_of = system::column_components(eqs, &components, params);
     let mut merged: Vec<usize> = Vec::new();
     for &p in gradient.keys() {
         let c = component_of[p];

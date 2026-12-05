@@ -48,6 +48,33 @@ pub struct Addition {
     pub removes: usize,
 }
 
+impl Addition {
+    /// What a constraint of nothing to add does: nothing.
+    pub(crate) const NOTHING: Addition = Addition {
+        verdict: Verdict::Independent,
+        removes: 0,
+    };
+
+    /// What adding `equations` equations makes of a system diagnosed as
+    /// `before` without them and `after` with them.
+    pub(crate) fn between(before: &Diagnosis, after: &Diagnosis, equations: usize) -> Self {
+        let grew = |now: &[usize], then: &[usize]| now.iter().any(|c| !then.contains(c));
+        let verdict = if after.rank == before.rank + equations {
+            Verdict::Independent
+        } else if grew(&after.conflicting, &before.conflicting) {
+            Verdict::Conflicting
+        } else if grew(&after.partially_redundant, &before.partially_redundant) {
+            Verdict::PartiallyRedundant
+        } else {
+            Verdict::Redundant
+        };
+        Addition {
+            verdict,
+            removes: (before.dof - after.dof).max(0) as usize,
+        }
+    }
+}
+
 /// A system as it stands, component by component.
 pub(crate) struct Probe<E, G> {
     eqs: E,
@@ -64,12 +91,7 @@ pub(crate) struct Probe<E, G> {
 impl<E: Equations, G: Gauge> Probe<E, G> {
     pub(crate) fn new(eqs: E, params: Vec<f64>, fixed: Vec<bool>, gauge: G) -> Self {
         let components = system::components(&eqs, &params);
-        let mut component_of = vec![usize::MAX; eqs.column_count(&params)];
-        for (k, group) in components.iter().enumerate() {
-            for p in system::touched_params(&eqs, group, &params) {
-                component_of[p] = k;
-            }
-        }
+        let component_of = system::column_components(&eqs, &components, &params);
         Self {
             eqs,
             params,
@@ -98,10 +120,7 @@ impl<E: Equations, G: Gauge> Probe<E, G> {
     ) -> Addition {
         let equations = with.equation_count(candidate);
         if equations == 0 {
-            return Addition {
-                verdict: Verdict::Independent,
-                removes: 0,
-            };
+            return Addition::NOTHING;
         }
         let params = &self.params;
         let listed = system::touched_params(with, &[candidate], params);
@@ -122,19 +141,6 @@ impl<E: Equations, G: Gauge> Probe<E, G> {
         };
         group.push(candidate);
         let after = system::diagnose_of(with, &group, params, fixed_with, &self.gauge, |_, _| {});
-        let grew = |now: &[usize], then: &[usize]| now.iter().any(|c| !then.contains(c));
-        let verdict = if after.rank == before.rank + equations {
-            Verdict::Independent
-        } else if grew(&after.conflicting, &before.conflicting) {
-            Verdict::Conflicting
-        } else if grew(&after.partially_redundant, &before.partially_redundant) {
-            Verdict::PartiallyRedundant
-        } else {
-            Verdict::Redundant
-        };
-        Addition {
-            verdict,
-            removes: (before.dof - after.dof).max(0) as usize,
-        }
+        Addition::between(before, &after, equations)
     }
 }

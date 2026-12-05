@@ -718,42 +718,35 @@ pub(crate) fn frame_3d(kind: crate::space3d::SpaceEntityKind, p: &[f64]) -> Fram
             measures: vec![(Measure::Radius, unit(n, 3))],
             gauge: Vec::new(),
         },
-        Cylinder => {
-            // Axis point, axis direction, radius; the point sliding along
-            // the axis and the direction rescaled are the same cylinder.
-            let axis = at(3).normalize_or_zero();
-            let mut slide = vec![0.0; n];
-            slide[0..3].copy_from_slice(&axis.to_array());
-            let mut scale = vec![0.0; n];
-            scale[3..6].copy_from_slice(&axis.to_array());
-            Frame {
-                reference: at(0),
-                translations: moving(&[0]),
-                rotations: turning(at(0), &[0], &[3]),
-                measures: vec![(Measure::Radius, unit(n, 6))],
-                gauge: vec![slide, scale],
-            }
-        }
-        Cone | Torus => {
-            // A point and the direction of the axis; the direction rescaled is
-            // the same shape.
+        Cylinder | Cone | Torus => {
+            // A point, the direction of the axis and the measures; the
+            // direction rescaled is the same shape, and so is a cylinder's
+            // point sliding along its axis (a cone's apex and a torus's
+            // centre are where they are).
             let axis = at(3).normalize_or_zero();
             let mut scale = vec![0.0; n];
             scale[3..6].copy_from_slice(&axis.to_array());
-            let measures = if kind == Cone {
-                vec![(Measure::Angle, unit(n, 6))]
-            } else {
-                vec![
-                    (Measure::MajorRadius, unit(n, 6)),
-                    (Measure::MinorRadius, unit(n, 7)),
-                ]
+            let (measures, gauge) = match kind {
+                Cylinder => {
+                    let mut slide = vec![0.0; n];
+                    slide[0..3].copy_from_slice(&axis.to_array());
+                    (vec![(Measure::Radius, unit(n, 6))], vec![slide, scale])
+                }
+                Cone => (vec![(Measure::Angle, unit(n, 6))], vec![scale]),
+                _ => (
+                    vec![
+                        (Measure::MajorRadius, unit(n, 6)),
+                        (Measure::MinorRadius, unit(n, 7)),
+                    ],
+                    vec![scale],
+                ),
             };
             Frame {
                 reference: at(0),
                 translations: moving(&[0]),
                 rotations: turning(at(0), &[0], &[3]),
                 measures,
-                gauge: vec![scale],
+                gauge,
             }
         }
         SpaceSpline => {

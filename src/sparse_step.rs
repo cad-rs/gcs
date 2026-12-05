@@ -72,11 +72,7 @@ pub(crate) struct Steps<'a> {
 impl<'a> Steps<'a> {
     /// `None` where `j` has no such factor: it is nothing, or not a number.
     pub(crate) fn new(symbolic: &'a Symbolic, j: &'a SparseJacobian) -> Option<Self> {
-        let mut squares = vec![0.0_f64; j.n_cols()];
-        for row in j.rows() {
-            row.for_each(|(c, v)| squares[c] += v * v);
-        }
-        let largest = squares.into_iter().fold(0.0, f64::max);
+        let largest = j.column_squares().into_iter().fold(0.0, f64::max);
         let factors = Cholesky::factor(symbolic, j, RIDGE * largest)?;
         Some(Self {
             j,

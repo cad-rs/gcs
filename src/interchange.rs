@@ -267,11 +267,6 @@ impl From<serde_json::Error> for Error {
     }
 }
 
-/// The parameters of a 3D sketch and of each of its workplanes in turn.
-fn space_numbers(sketch: &SpaceSketch) -> Vec<f64> {
-    sketch.plain_params()
-}
-
 /// Per body `x y z` of its position, then `x y z w` of its rotation.
 fn pose_numbers(positions: &[DVec3], rotations: &[DQuat]) -> Vec<f64> {
     let each = positions.iter().zip(rotations);
@@ -295,7 +290,7 @@ impl Model {
     pub fn numbers(&self) -> Vec<f64> {
         match self {
             Model::Sketch { sketch } => sketch.params_snapshot(),
-            Model::Space { sketch } => space_numbers(sketch),
+            Model::Space { sketch } => sketch.plain_params(),
             Model::Assembly {
                 positions,
                 rotations,
@@ -334,7 +329,7 @@ impl Model {
             }
             Model::Space { sketch } => {
                 let result = solve_space(sketch, call).ok_or_else(wrong)?;
-                Outcome::of_sketch(&result, space_numbers(sketch))
+                Outcome::of_sketch(&result, sketch.plain_params())
             }
             Model::Assembly {
                 system,
@@ -423,7 +418,7 @@ impl SolveLog {
             sketch: Box::new(sketch.clone()),
         };
         let result = solve_space(sketch, &call).expect("a call that a 3D sketch has");
-        let outcome = Outcome::of_sketch(&result, space_numbers(sketch));
+        let outcome = Outcome::of_sketch(&result, sketch.plain_params());
         let log = SolveLog {
             model,
             call,

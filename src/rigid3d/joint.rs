@@ -445,7 +445,7 @@ impl Between {
                 .chain(placed.aligned())
                 .collect(),
             Joint::Prismatic => {
-                self.turned_alike(&placed, 2, out);
+                self.turned_alike(&placed, out);
                 vec![placed.offset(0), placed.offset(1)]
             }
             Joint::Ball => [0, 1, 2].map(|i| placed.offset(i)).to_vec(),
@@ -474,8 +474,9 @@ impl Between {
         }
     }
 
-    /// Three equations from `first` on: the second frame is turned as the first.
-    fn turned_alike(&self, placed: &Placed, first: usize, out: &mut ResidualJacobian) {
+    /// Rows 2 to 4: the second frame is turned as the first.
+    fn turned_alike(&self, placed: &Placed, out: &mut ResidualJacobian) {
+        let first = 2;
         // r = log(q1⁻¹ q2) = log(E). Turning the second body by δ2 gives
         // E·exp(F2⁻¹ δ2), and the first by δ1 exp(−F1⁻¹ δ1)·E, which is
         // E·exp(−E⁻¹ F1⁻¹ δ1).

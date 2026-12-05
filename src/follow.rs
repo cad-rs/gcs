@@ -21,9 +21,9 @@ use crate::system::{self, Equations};
 /// from one where two branches cross is passed over.
 pub(crate) const LEAP: f64 = 1.0e-4;
 
-/// How far such a step may come out from where it was going to, over how far it
-/// went.
-pub(crate) const STRAIGHT: f64 = 0.1;
+/// How many times as long as the last a step may be: what the last was refused
+/// would be refused again.
+pub(crate) const LONGER: f64 = 3.0;
 
 /// How often `A⁺(B − A)` is applied at most, and what it is to make of a vector
 /// by then.
@@ -73,11 +73,7 @@ impl Linear {
     /// Whether what is at `there` can be come to from here without anything
     /// turning round on the way.
     pub(crate) fn leads_to(&self, there: &Linear, symbolic: &mut Option<Symbolic>) -> Change {
-        there.shrinks(self, symbolic)
-    }
-
-    fn shrinks(&self, other: &Linear, symbolic: &mut Option<Symbolic>) -> Change {
-        let (mut a, mut change) = (self.j.clone(), other.j.clone());
+        let (mut a, mut change) = (there.j.clone(), self.j.clone());
         if !a.same_pattern(&change) {
             return Change::Large;
         }
@@ -92,10 +88,7 @@ impl Linear {
                 *v *= over;
             }
         }
-        let mut squares = vec![0.0_f64; a.n_cols()];
-        for row in a.rows() {
-            row.for_each(|(c, v)| squares[c] += v * v);
-        }
+        let squares = a.column_squares();
         let least = NOTHING * numerics::largest(&squares);
         let scales: Vec<f64> = squares
             .iter()
@@ -103,24 +96,18 @@ impl Linear {
             .collect();
         numerics::scale_columns(&mut a, &scales);
         numerics::scale_columns(&mut change, &scales);
-        if !symbolic.as_ref().is_some_and(|s| s.fits(&a)) {
-            *symbolic = Some(Symbolic::of(&a));
-        }
-        let Some(factors) = symbolic
-            .as_ref()
-            .and_then(|s| Cholesky::factor(s, &a, RIDGE))
-        else {
+        let Some(factors) = Cholesky::factor(Symbolic::fitted(symbolic, &a), &a, RIDGE) else {
             return Change::Large;
         };
         let mut next = uniform(0x51DE);
         let mut z: Vec<f64> = (0..a.n_cols()).map(|_| 2.0 * next() - 1.0).collect();
-        let enough = SHRUNK * dot(&z, &z).sqrt();
+        let enough = SHRUNK * numerics::norm(&z);
         let mut along = 0.0;
         for k in 1..=TIMES {
             let was = std::mem::take(&mut z);
             z = factors.solve(&a.transposed(&change.times(&was)));
             along = dot(&was, &z) / dot(&was, &was);
-            let size = dot(&z, &z).sqrt();
+            let size = numerics::norm(&z);
             if size <= enough {
                 return Change::Small((size / enough * SHRUNK).powf(1.0 / k as f64));
             }

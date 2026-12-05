@@ -119,11 +119,6 @@ impl Workplane {
         self.axes[0] * d.x + self.axes[1] * d.y
     }
 
-    /// Its sketch.
-    pub fn sketch(&self) -> &Sketch {
-        &self.sketch
-    }
-
     /// Whether `point` is a point of its sketch that a constraint can name.
     pub(crate) fn has(&self, point: PointRef) -> bool {
         let Some(e) = self.sketch.entities.get(point.entity()) else {
@@ -199,13 +194,13 @@ pub(crate) struct Whole<'a> {
     constraints: Vec<SpaceConstraint>,
     named: Vec<SpaceConstraint>,
     states: Vec<ConstraintState>,
+    /// The sketch it is of, and its workplanes.
+    sketch: &'a SpaceSketch,
     workplanes: &'a [Workplane],
     planes: Vec<Plane<'a>>,
     proxies: Vec<Proxy>,
     /// How many constraints the 3D sketch has (without those asked about).
     own: usize,
-    /// How many entities the 3D sketch has.
-    own_entities: usize,
     /// Where the parameters of the standing points start.
     standing: usize,
     count: usize,
@@ -298,11 +293,11 @@ impl<'a> Whole<'a> {
             constraints,
             named,
             states,
+            sketch,
             workplanes: &sketch.workplanes,
             planes,
             proxies,
             own,
-            own_entities: sketch.entities.len(),
             standing,
             count: first,
             limits: OnceLock::new(),
@@ -320,26 +315,21 @@ impl<'a> Whole<'a> {
         params
     }
 
-    /// The parameters of the whole, from those of `sketch` and its workplanes.
-    pub(crate) fn params(&self, sketch: &SpaceSketch) -> Vec<f64> {
-        self.params_of(&sketch.plain_params())
+    /// The parameters of the whole, from those of the sketch and its
+    /// workplanes.
+    pub(crate) fn params(&self) -> Vec<f64> {
+        self.params_of(&self.sketch.plain_params())
     }
 
     /// Which of them are held: a standing point that no active constraint
     /// names among them, as it is no part of the system.
-    pub(crate) fn fixed(&self, sketch: &SpaceSketch) -> Vec<bool> {
-        let mut fixed = sketch.fixed.clone();
-        for w in &sketch.workplanes {
+    pub(crate) fn fixed(&self) -> Vec<bool> {
+        let mut fixed = self.sketch.fixed.clone();
+        for w in self.workplanes {
             fixed.extend_from_slice(&w.sketch.fixed);
         }
         fixed.extend(self.proxies.iter().flat_map(|p| [!p.live; 3]));
         fixed
-    }
-
-    /// Where the parameters of the standing points start: those before are
-    /// those of the 3D sketch and of each workplane in turn.
-    pub(crate) fn plain_len(&self) -> usize {
-        self.standing
     }
 
     pub(crate) fn gauge(&self) -> SpaceGauge<'_> {
@@ -391,13 +381,10 @@ impl<'a> Whole<'a> {
 
     /// Constraint `reported` of the numbering of reports, in the whole.
     pub(crate) fn index_of(&self, reported: usize) -> Option<usize> {
-        if reported < self.own {
-            return Some(self.proxies.len() + reported);
-        }
-        let at = reported - self.own;
-        let mut planes = self.planes.iter();
-        let plane = planes.find(|p| (p.before..p.before + p.count).contains(&at))?;
-        Some(plane.first + at - plane.before)
+        Some(match self.sketch.constraint_slot(reported)? {
+            Slot::Space(c) => self.proxies.len() + c,
+            Slot::Workplane { workplane, index } => self.planes[workplane].first + index,
+        })
     }
 
     /// How many constraints the numbering of reports has.
@@ -436,26 +423,13 @@ impl<'a> Whole<'a> {
 
     /// How many entities the numbering of reports has.
     pub(crate) fn entity_count(&self) -> usize {
-        let last = self.planes.iter().zip(self.workplanes).last();
-        last.map_or(self.own_entities, |(p, w)| p.base + w.sketch.entities.len())
-    }
-
-    /// Where entity `e` of the numbering of reports is.
-    fn entity_slot(&self, e: usize) -> Option<Slot> {
-        if e < self.own_entities {
-            return Some(Slot::Space(e));
-        }
-        let k = self.planes.iter().rposition(|p| p.base <= e)?;
-        let index = e - self.planes[k].base;
-        (index < self.workplanes[k].sketch.entities.len()).then_some(Slot::Workplane {
-            workplane: k,
-            index,
-        })
+        let planes = self.workplanes.iter().map(|w| w.sketch.entities.len());
+        self.sketch.entities.len() + planes.sum::<usize>()
     }
 
     /// The parameters of entity `e` of the numbering of reports, in the whole.
     fn entity_params(&self, e: usize) -> std::ops::Range<usize> {
-        match self.entity_slot(e) {
+        match self.sketch.entity_slot(e) {
             Some(Slot::Space(e)) => self.entities[e].params(),
             Some(Slot::Workplane { workplane, index }) => {
                 let range = self.workplanes[workplane].sketch.entities[index].params();
@@ -466,9 +440,9 @@ impl<'a> Whole<'a> {
         }
     }
 
-    fn entity_removed(&self, e: usize, sketch: &SpaceSketch) -> bool {
-        match self.entity_slot(e) {
-            Some(Slot::Space(e)) => sketch.is_entity_removed(e),
+    fn entity_removed(&self, e: usize) -> bool {
+        match self.sketch.entity_slot(e) {
+            Some(Slot::Space(e)) => self.sketch.is_entity_removed(e),
             Some(Slot::Workplane { workplane, index }) => {
                 self.workplanes[workplane].sketch.is_entity_removed(index)
             }
@@ -495,12 +469,6 @@ impl<'a> Whole<'a> {
                 self.planes[k].eqs.acts_on(j).map(|e| base + e).collect()
             }
         }
-    }
-
-    /// What 3D constraint `c` (of the sketch, or asked about) measures at
-    /// `params`.
-    fn measure(&self, c: usize, params: &[f64]) -> Option<f64> {
-        self.constraints[c].measure(params, &self.entities)
     }
 
     /// The limits of the workplanes that are passed, in the numbering of the
@@ -807,10 +775,8 @@ fn merge(result: &mut Option<SolveResult>, one: SolveResult) {
         *result = Some(one);
         return;
     };
-    all.converged &= one.converged;
+    all.absorb(&one);
     all.residual = all.residual.max(one.residual);
-    all.iterations += one.iterations;
-    all.status = all.status.max(one.status);
     all.satisfied_level = all.satisfied_level.max(one.satisfied_level);
 }
 
@@ -957,21 +923,17 @@ impl SpaceSketch {
     /// Which branch the geometry is on (see [`crate::branch`]), with the
     /// dimension slots `met` at the values they were solved for.
     fn signature(&self, met: &[(usize, f64)]) -> Vec<i8> {
-        if met.is_empty() {
-            let whole = Whole::of(self, &[], true);
-            return crate::branch::of_system(&whole, &whole.params(self));
-        }
-        let mut then = self.clone();
+        let mut then = std::borrow::Cow::Borrowed(self);
         for &(slot, value) in met {
-            then.set_slot_value(slot, value);
+            then.to_mut().set_slot_value(slot, value);
         }
         let whole = Whole::of(&then, &[], true);
-        crate::branch::of_system(&whole, &whole.params(&then))
+        crate::branch::of_system(&whole, &whole.params())
     }
 
     fn flag_turn_over(&self, signature: &[i8], status: &mut SolveStatus) {
         let whole = Whole::of(self, &[], true);
-        crate::branch::flag_turn_over(&whole, &whole.params(self), signature, status);
+        crate::branch::flag_turn_over(&whole, &whole.params(), signature, status);
     }
 
     /// Solves the components of the whole that have one of the constraints
@@ -1007,7 +969,7 @@ impl SpaceSketch {
         };
         let (result, plain) = {
             let whole = Whole::with(self, &[], true, eqs(false));
-            let (mut params, fixed) = (whole.params(self), whole.fixed(self));
+            let (mut params, fixed) = (whole.params(), whole.fixed());
             let start = params.clone();
             let mut result = whole.solve(&mut params, &fixed, chosen, options);
             // Of what it solved.
@@ -1030,13 +992,11 @@ impl SpaceSketch {
                         }
                         one = limited.solve(&mut params, &fixed, group, options);
                     }
-                    result.iterations += one.iterations;
-                    result.converged &= one.converged;
-                    result.status = result.status.max(one.status);
+                    result.absorb(&one);
                 }
                 result.residual = residual(&limited, &params);
             }
-            (result, params[..whole.plain_len()].to_vec())
+            (result, params[..whole.standing].to_vec())
         };
         self.set_plain_params(&plain);
         result
@@ -1052,7 +1012,7 @@ impl SpaceSketch {
     ) -> SolveResult {
         let chosen = {
             let whole = Whole::of(self, &[], true);
-            let components = system::components(&whole, &whole.params(self));
+            let components = system::components(&whole, &whole.params());
             let picked = components.iter().enumerate();
             let picked = picked.filter(|(o, _)| only.is_none_or(|s| s.contains(o)));
             let mut chosen: Vec<usize> = picked.flat_map(|(_, g)| g.iter().copied()).collect();
@@ -1071,7 +1031,7 @@ impl SpaceSketch {
     ) -> SolveResult {
         let chosen = {
             let whole = Whole::of(self, &[], true);
-            let params = whole.params(self);
+            let params = whole.params();
             let changed: Vec<usize> = changed.iter().filter_map(|&c| whole.index_of(c)).collect();
             let components = system::components(&whole, &params);
             let picked = components
@@ -1079,19 +1039,8 @@ impl SpaceSketch {
                 .filter(|g| g.iter().any(|c| changed.contains(c)));
             let mut chosen: Vec<usize> = picked.flatten().copied().collect();
             if chosen.is_empty() {
-                let residual = system::residual_rms(&whole, &params);
-                let converged = residual < options.tolerance;
-                return SolveResult {
-                    converged,
-                    residual,
-                    iterations: 0,
-                    status: if converged {
-                        SolveStatus::Converged
-                    } else {
-                        SolveStatus::MaxIterations
-                    },
-                    satisfied_level: 0,
-                };
+                let tolerance = options.tolerance;
+                return crate::space3d::solver::residual_report(&whole, &params, tolerance);
             }
             chosen.sort_unstable();
             chosen
@@ -1116,14 +1065,14 @@ impl SpaceSketch {
     /// [`SpaceSketch::components`] of a sketch with workplanes.
     pub(crate) fn components_with_planes(&self) -> Vec<Vec<usize>> {
         let whole = Whole::of(self, &[], true);
-        let components = system::components(&whole, &whole.params(self));
+        let components = system::components(&whole, &whole.params());
         components.iter().map(|g| whole.reported(g)).collect()
     }
 
     /// [`SpaceSketch::diagnose`] of a sketch with workplanes.
     pub(crate) fn diagnose_with_planes(&self) -> crate::Diagnosis {
         let whole = Whole::of(self, &[], true);
-        let (params, fixed) = (whole.params(self), whole.fixed(self));
+        let (params, fixed) = (whole.params(), whole.fixed());
         let d = system::diagnose(&whole, &params, &fixed, &whole.gauge());
         whole.report_diagnosis(d)
     }
@@ -1132,36 +1081,29 @@ impl SpaceSketch {
     /// how many equations the constraints have.
     pub(crate) fn count_with_planes(&self) -> (Vec<usize>, usize) {
         let whole = Whole::of(self, &[], true);
-        let fixed = whole.fixed(self);
-        let free = (0..whole.plain_len()).filter(|&p| !fixed[p]).collect();
+        let fixed = whole.fixed();
+        let free = (0..whole.standing).filter(|&p| !fixed[p]).collect();
         let constraints = (0..whole.constraint_count()).filter(|&c| whole.report(c).is_some());
         (free, constraints.map(|c| whole.equation_count(c)).sum())
     }
 
-    /// What 3D constraint `index` measures, or `constraint` if there is none,
-    /// of a sketch with workplanes.
-    pub(crate) fn measure_with_planes(
-        &self,
-        index: Option<usize>,
-        constraint: &SpaceConstraint,
-    ) -> Option<f64> {
-        let extra = match index {
-            Some(_) => &[],
-            None => std::slice::from_ref(constraint),
-        };
-        let whole = Whole::of(self, extra, false);
-        whole.measure(index.unwrap_or(self.constraints.len()), &whole.params(self))
+    /// What 3D constraint `constraint` measures, of a sketch with workplanes:
+    /// taken as one asked about, on the same standing points as one of the
+    /// sketch's.
+    pub(crate) fn measure_with_planes(&self, constraint: &SpaceConstraint) -> Option<f64> {
+        let whole = Whole::of(self, std::slice::from_ref(constraint), false);
+        whole.constraints[self.constraints.len()].measure(&whole.params(), &whole.entities)
     }
 
     /// [`SpaceSketch::status`] of a sketch with workplanes.
     pub(crate) fn status_with_planes(&self) -> crate::status::Status {
         let whole = Whole::of(self, &[], true);
-        let (params, fixed, gauge) = (whole.params(self), whole.fixed(self), whole.gauge());
+        let (params, fixed, gauge) = (whole.params(), whole.fixed(), whole.gauge());
         let count = whole.entity_count();
         let params_of = |e: usize| whole.entity_params(e);
         let movable =
             crate::status::movable_entities(&whole, &params, &fixed, &gauge, count, &params_of);
-        let removed = |e: usize| whole.entity_removed(e, self);
+        let removed = |e: usize| whole.entity_removed(e);
         let of_constraint = |c: usize| whole.acts_on(c);
         let status = crate::status::status_of(
             &whole,
@@ -1181,6 +1123,18 @@ impl SpaceSketch {
                 constraints[to] = status.constraints[c];
             }
         }
+        // A limit is no equation of those: it is kept or it is not (as in 2D).
+        for (k, plane) in whole.planes.iter().enumerate() {
+            let at = whole.of_plane(k, &params);
+            for c in plane.eqs.limits() {
+                let met = plane.eqs.passed_by(c, at).abs() <= crate::numerics::RESIDUAL_TOL;
+                constraints[whole.own + plane.before + c] = if met {
+                    crate::ConstraintStatus::Met
+                } else {
+                    crate::ConstraintStatus::Unmet
+                };
+            }
+        }
         let groups = status.dependency_groups.iter().map(|g| whole.reported(g));
         crate::status::Status {
             dof: status.dof,
@@ -1194,7 +1148,7 @@ impl SpaceSketch {
     /// entity of a workplane are in space, its turns about the plane's normal.
     pub(crate) fn freedoms_with_planes(&self) -> Vec<Option<EntityFreedom<Motion3>>> {
         let whole = Whole::of(self, &[], true);
-        let (params, fixed) = (whole.params(self), whole.fixed(self));
+        let (params, fixed) = (whole.params(), whole.fixed());
         let spaces = crate::status::motion_spaces(
             &whole,
             &params,
@@ -1213,15 +1167,10 @@ impl SpaceSketch {
         };
         let mut out = crate::freedom::freedoms_of(&spaces[..own], &frame, crate::freedom::to_3d);
         for (plane, w) in whole.planes.iter().zip(&self.workplanes) {
-            let entities = &w.sketch.entities;
-            let frame = |e: usize| {
-                (!w.sketch.is_entity_removed(e)).then(|| {
-                    let entity = &entities[e];
-                    crate::freedom::frame_2d(entity.kind, &w.sketch.params[entity.params()])
-                })
-            };
-            let spaces = &spaces[plane.base..plane.base + entities.len()];
-            let flat = crate::freedom::freedoms_of(spaces, &frame, crate::freedom::to_2d);
+            let count = w.sketch.entities.len();
+            let flat = w
+                .sketch
+                .freedoms_from(&spaces[plane.base..plane.base + count]);
             let in_space = |m: Motion2| match m {
                 Motion2::Translate { direction } => Motion3::Translate {
                     direction: w.along(direction),
@@ -1248,28 +1197,18 @@ impl SpaceSketch {
         &self,
         driven: &SpaceConstraint,
     ) -> Option<Vec<(usize, f64)>> {
-        if driven.equation_count() != 1 {
-            return None;
-        }
         let mut at = driven.clone();
-        let value = self.measure_with_planes(None, &at)?;
+        let value = self.measure_with_planes(&at)?;
         at.set_value(value);
         let whole = Whole::of(self, std::slice::from_ref(&at), false);
-        let (params, fixed) = (whole.params(self), whole.fixed(self));
+        let (params, fixed) = (whole.params(), whole.fixed());
         let residual = |c: &SpaceConstraint, value: f64| {
-            let mut c = c.clone();
-            c.set_value(value);
-            let one = [c];
-            let mut out = [0.0];
-            SpaceEquations::new(&whole.entities, &one).residuals(0, &params, &mut out);
-            out[0]
+            crate::space3d::solver::residual_with(&whole.entities, &params, c, value)
         };
         let lowered = &whole.constraints[self.constraints.len()];
         let slope = crate::sensitivity::value_slope(value, &|v| residual(lowered, v));
-        let one = [lowered.clone()];
-        let mut rows: Vec<SparseRow> = vec![Vec::new()];
-        SpaceEquations::new(&whole.entities, &one).jacobian(0, &params, &mut rows);
-        let row = whole.substituted(&rows[0], &params);
+        let driven_row = crate::space3d::solver::row_of(&whole.entities, &params, lowered);
+        let row = whole.substituted(&driven_row, &params);
         let slope_of = |j: usize, row: usize| match whole.part(j) {
             Part::Space(c) => {
                 let active = whole.states[c] == ConstraintState::Active;
@@ -1303,35 +1242,19 @@ impl SpaceSketch {
         &self,
         constraint: &SpaceConstraint,
     ) -> crate::whatif::Addition {
-        use crate::whatif::{Addition, Verdict};
+        use crate::whatif::Addition;
         let extra = std::slice::from_ref(constraint);
         let (off, on) = (Whole::of(self, extra, false), Whole::of(self, extra, true));
         // (The same parameters, the standing points of `constraint` held in one.)
-        let params = off.params(self);
+        let params = off.params();
         let total = |w: &Whole| system::equation_total(w, &system::all_indices(w));
         let equations = total(&on) - total(&off);
         if equations == 0 {
-            return Addition {
-                verdict: Verdict::Independent,
-                removes: 0,
-            };
+            return Addition::NOTHING;
         }
-        let before = system::diagnose(&off, &params, &off.fixed(self), &off.gauge());
-        let after = system::diagnose(&on, &params, &on.fixed(self), &on.gauge());
-        let grew = |now: &[usize], then: &[usize]| now.iter().any(|c| !then.contains(c));
-        let verdict = if after.rank == before.rank + equations {
-            Verdict::Independent
-        } else if grew(&after.conflicting, &before.conflicting) {
-            Verdict::Conflicting
-        } else if grew(&after.partially_redundant, &before.partially_redundant) {
-            Verdict::PartiallyRedundant
-        } else {
-            Verdict::Redundant
-        };
-        Addition {
-            verdict,
-            removes: (before.dof - after.dof).max(0) as usize,
-        }
+        let before = system::diagnose(&off, &params, &off.fixed(), &off.gauge());
+        let after = system::diagnose(&on, &params, &on.fixed(), &on.gauge());
+        Addition::between(&before, &after, equations)
     }
 
     /// The null space [`SpaceSketch::auto_dimensions`] starts from, of a sketch
@@ -1339,7 +1262,7 @@ impl SpaceSketch {
     /// first.
     pub(crate) fn null_basis_with_planes(&self) -> crate::autodim::NullBasis {
         let whole = Whole::of(self, &[], true);
-        let (params, fixed) = (whole.params(self), whole.fixed(self));
+        let (params, fixed) = (whole.params(), whole.fixed());
         crate::autodim::NullBasis::of(&whole, &params, &fixed, &whole.gauge())
     }
 

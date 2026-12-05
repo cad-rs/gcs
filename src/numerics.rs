@@ -68,6 +68,17 @@ pub struct SolveResult {
     pub satisfied_level: u16,
 }
 
+impl SolveResult {
+    /// Takes in the result `one` of one part more of a solve (a component, a
+    /// cluster): its iterations, whether it converged and its status. The
+    /// residual is for the caller to take when all are done.
+    pub(crate) fn absorb(&mut self, one: &SolveResult) {
+        self.iterations += one.iterations;
+        self.converged &= one.converged;
+        self.status = self.status.max(one.status);
+    }
+}
+
 /// Why a solve ended.
 ///
 /// When several connected components are solved, the reported status is the
@@ -506,6 +517,15 @@ impl SparseJacobian {
     pub(crate) fn times(&self, x: &[f64]) -> Vec<f64> {
         let along = |row| -> f64 { Iterator::map(row, |(col, v): (usize, f64)| v * x[col]).sum() };
         self.rows().map(along).collect()
+    }
+
+    /// The sum of the squares of each column: the diagonal of `JᵀJ`.
+    pub(crate) fn column_squares(&self) -> Vec<f64> {
+        let mut squares = vec![0.0_f64; self.n_cols];
+        for row in self.rows() {
+            row.for_each(|(c, v)| squares[c] += v * v);
+        }
+        squares
     }
 
     /// `Jᵀ·y`.
@@ -1089,7 +1109,9 @@ where
         // one, and there is one whether or not the system is singular.
         let sparse = symbolic.get_or_init(|| sparse_step::analyse(&j));
         let sparse = sparse.as_ref().and_then(|sparse| Steps::new(sparse, &j));
-        let own = own_columns(&j).filter(|_| !options.polish_singular && sparse.is_none());
+        let own = (!options.polish_singular && sparse.is_none())
+            .then(|| own_columns(&j))
+            .flatten();
         // A singular system (rank-deficient or under-constrained) has no
         // such step otherwise and is not polished, unless the family asks for
         // the regularised one there (toward its minimum-norm correction).
@@ -1474,11 +1496,11 @@ fn step_without(j: &SparseJacobian, f: &[f64], own: &[(usize, usize, f64)]) -> O
     let mut metric = vec![vec![0.0_f64; n]; n];
     (0..n).for_each(|k| metric[k][k] = 1.0);
     let mut h = vec![0.0_f64; n];
-    let follow: Vec<(usize, f64, SparseEntries)> = own
+    let follow: Vec<(usize, f64, crate::system::SparseRow)> = own
         .iter()
         .map(|&(r, column, v)| {
             let e = -f[r] / v;
-            let d: SparseEntries = j
+            let d: crate::system::SparseRow = j
                 .row(r)
                 .filter(|&(c, _)| place[c] != OWN)
                 .map(|(c, entry)| (place[c], -entry / v))
@@ -1547,9 +1569,6 @@ fn step_without(j: &SparseJacobian, f: &[f64], own: &[(usize, usize, f64)]) -> O
     Some(step)
 }
 
-/// Entries of a sparse row, by their place.
-type SparseEntries = Vec<(usize, f64)>;
-
 /// The linear model `f + J·h` of the residuals around one iterate, with the
 /// two steps a dogleg is drawn between.
 struct LinearModel<'a> {
@@ -1576,20 +1595,9 @@ impl<'a> LinearModel<'a> {
         symbolic: Option<&Symbolic>,
         options: &CoreOptions,
     ) -> Self {
-        let mut g = vec![0.0_f64; j.n_cols];
-        for (row, fi) in j.rows().zip(f) {
-            for (col, v) in row {
-                g[col] += v * fi;
-            }
-        }
-        let g_sq = dot(&g, &g);
-        let jg_sq: f64 = j
-            .rows()
-            .map(|row| {
-                let jg: f64 = row.map(|(col, v)| v * g[col]).sum();
-                jg * jg
-            })
-            .sum();
+        let g = j.transposed(f);
+        let jg = j.times(&g);
+        let (g_sq, jg_sq) = (dot(&g, &g), dot(&jg, &jg));
         let cauchy = (gt(g_sq, 0.0) && gt(jg_sq, 0.0)).then(|| {
             let alpha = g_sq / jg_sq;
             g.iter().map(|gk| -alpha * gk).collect()

@@ -64,20 +64,9 @@ impl Elimination {
     /// [`RANK_REL_TOL`] of the longest row.
     pub(crate) fn of(rows: &[SparseRow], n: usize) -> Self {
         let tol = RANK_REL_TOL * longest(rows);
-        // Two columns are neighbours when a row has both.
-        let mut adjacent: Vec<Vec<usize>> = vec![Vec::new(); n];
-        for row in rows {
-            for &(c, _) in row {
-                adjacent[c].extend(row.iter().map(|&(k, _)| k).filter(|&k| k != c));
-            }
-        }
-        for neighbours in &mut adjacent {
-            neighbours.sort_unstable();
-            neighbours.dedup();
-        }
-        let (order, _) = minimum_degree(adjacent);
-        let mut step = vec![0usize; n];
-        order.iter().enumerate().for_each(|(k, &c)| step[c] = k);
+        let columns = rows.iter().map(|row| row.iter().map(|&(c, _)| c));
+        let (order, _) = minimum_degree(crate::cholesky::neighbours(n, columns));
+        let step = crate::cholesky::steps(&order);
 
         let mut out = Self {
             n_rows: rows.len(),
@@ -260,9 +249,15 @@ pub(crate) fn longest(rows: &[SparseRow]) -> f64 {
     rows.iter().map(length).fold(0.0, f64::max)
 }
 
+/// The largest magnitude in `row`; zero when it is empty
+/// ([`crate::numerics::largest`] of a sparse row).
+pub(crate) fn largest(row: &[(usize, f64)]) -> f64 {
+    row.iter().fold(0.0_f64, |m, (_, v)| m.max(v.abs()))
+}
+
 /// [`crate::numerics::equilibrate`], leaving out what is zero.
 pub(crate) fn equilibrate(row: &mut SparseRow) -> f64 {
-    let scale = row.iter().fold(0.0_f64, |m, (_, v)| m.max(v.abs()));
+    let scale = largest(row);
     row.retain(|&(_, v)| v != 0.0);
     if scale > 0.0 {
         row.iter_mut().for_each(|(_, v)| *v /= scale);

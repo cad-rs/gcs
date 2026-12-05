@@ -408,7 +408,7 @@ pub(crate) fn motion_spaces<E: Equations + ?Sized, G: system::Gauge>(
             for (p, v) in &mut motion {
                 *v = std::mem::take(&mut moved[*p]);
             }
-            let scale = motion.iter().fold(0.0_f64, |m, (_, v)| m.max(v.abs()));
+            let scale = crate::elimination::largest(&motion);
             if scale > 0.0 {
                 motion.iter_mut().for_each(|(_, v)| *v /= scale);
             }

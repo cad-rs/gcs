@@ -150,10 +150,6 @@ const TRACK_TOL: f64 = 1.0e-9;
 /// [`SolveStatus::BranchFlip`] and stays on this one.
 const TRIES: usize = 10;
 
-/// How much longer than the last a substep may be in a family whose drags are followed
-/// ([`Equations::is_followed`]): what the last was refused would be refused again.
-const LONGER: f64 = 3.0;
-
 /// A substep has to cut the tracking error by this fraction of what was
 /// left, or the walk stops: either the cursor is out of reach, or the
 /// linearisation has nothing more to give at this configuration.
@@ -691,7 +687,7 @@ pub(crate) fn frame<E: Equations + ?Sized, P: Pulled + ?Sized>(
             take(eqs, &mut at, step);
             map_at(&at).map(|map| Reach::of(&map, aim, MATCH_FLOOR))
         });
-        let asked = wanted.iter().map(|e| e * e).sum::<f64>().sqrt();
+        let asked = numerics::norm(&wanted);
         let whole = reach.damped(&pull, 0.0);
         let furthest = numerics::largest(&reach.combined(&whole)) * reach.reference;
         let mut radius = numerics::norm(&whole);
@@ -700,7 +696,8 @@ pub(crate) fn frame<E: Equations + ?Sized, P: Pulled + ?Sized>(
         }
         if let Some(followed) = &mut followed {
             followed.begin(params);
-            radius = radius.min(LONGER * followed.went);
+            // (A substep of a family whose drags are followed.)
+            radius = radius.min(crate::follow::LONGER * followed.went);
         }
         let mut accepted: Option<(f64, Option<HandleMap>)> = None;
         let mut turned = false;
@@ -709,7 +706,7 @@ pub(crate) fn frame<E: Equations + ?Sized, P: Pulled + ?Sized>(
             let damping = reach.damping(&pull, radius);
             let mut shares = reach.damped(&pull, damping);
             edges.hold(&reach, &mut shares, damping);
-            let length = shares.iter().map(|c| c * c).sum::<f64>().sqrt();
+            let length = numerics::norm(&shares);
             if length > radius {
                 for c in &mut shares {
                     *c *= radius / length;
@@ -972,11 +969,7 @@ impl Reach {
 
     /// The length of the damped step.
     fn length(&self, pull: &[f64], mu: f64) -> f64 {
-        self.damped(pull, mu)
-            .iter()
-            .map(|c| c * c)
-            .sum::<f64>()
-            .sqrt()
+        numerics::norm(&self.damped(pull, mu))
     }
 
     /// The least damping that brings the step within `radius`.

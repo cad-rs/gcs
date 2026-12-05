@@ -501,7 +501,7 @@ impl SpaceConstraint {
             SpaceConstraint::SymmetricPlane { p1, p2, plane } => {
                 let (n, offset) = (normal(plane), param(plane, 3));
                 let (len, _) = guarded_norm(n);
-                let across = (n.dot(at(p1)) - offset) / len;
+                let across = plane_distance(n, offset, at(p1));
                 (at(p2) - at(p1) + n * (2.0 * across / len)).write_to_slice(out);
             }
             SpaceConstraint::PointLineDistance {
@@ -1864,14 +1864,8 @@ struct Round {
 
 impl Round {
     fn of(params: &[f64], e: &SpaceEntity, at: DVec3) -> Self {
-        let (along_axis, (length, _)) = (
-            vec3(params, e.param(3)),
-            guarded_norm(vec3(params, e.param(3))),
-        );
-        let axis = along_axis / length;
-        let w = at - vec3(params, e.param(0));
-        let along = w.dot(axis);
-        let off = w - axis * along;
+        let (off, along, length) = off_axis(params, e, at);
+        let axis = vec3(params, e.param(3)) / length;
         let across = off.length();
         let out = if across > SOLVER_NORM_TOL {
             off / across
@@ -1888,8 +1882,9 @@ impl Round {
     }
 }
 
-/// The part of the way from the axis point of cylinder `e` to `at` that is
-/// square to the axis, the length of the rest, and that of the axis vector.
+/// The part of the way from the axis point of `e` (a cylinder, a cone, a torus)
+/// to `at` that is square to the axis, the length of the rest, and that of the
+/// axis vector.
 fn off_axis(params: &[f64], e: &SpaceEntity, at: DVec3) -> (DVec3, f64, f64) {
     let axis = vec3(params, e.param(3));
     let (len, _) = guarded_norm(axis);

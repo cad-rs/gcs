@@ -12,7 +12,7 @@ use crate::space3d::entity::{
 };
 use crate::space3d::solver::SpaceEquations;
 use crate::space3d::workplane::{Workplane, WorkplaneId};
-use crate::system::{self, Equations as _};
+use crate::system;
 use crate::{EntityId, Sketch};
 
 /// A defect found by [`SpaceSketch::validate`].
@@ -197,7 +197,6 @@ impl SpaceSketch {
 
     /// Add a cone: its apex, the direction of its axis into it, and the angle
     /// between the axis and its side (radians).
-    #[allow(clippy::too_many_arguments)]
     pub fn add_cone(&mut self, apex: [f64; 3], axis: [f64; 3], angle: f64) -> SpaceEntityId {
         let [x, y, z] = apex;
         let [ax, ay, az] = axis;
@@ -383,10 +382,7 @@ impl SpaceSketch {
                 p.workplane()
                     .is_some_and(|(w, q)| w == workplane && q.entity() == id)
             };
-            if self.constraint_state(c) != ConstraintState::Removed
-                && self.constraints[c].points().iter().any(on)
-            {
-                self.set_state(c, ConstraintState::Removed);
+            if self.constraints[c].points().iter().any(on) && self.remove_constraint(c) {
                 removed.push(c);
             }
         }
@@ -490,7 +486,7 @@ impl SpaceSketch {
     /// geometry, whatever its state (see [`SpaceConstraint::measure`]).
     pub fn measure(&self, index: usize) -> Option<f64> {
         if on_workplanes(&self.constraints[index]) {
-            return self.measure_with_planes(Some(index), &self.constraints[index]);
+            return self.measure_with_planes(&self.constraints[index]);
         }
         self.constraints[index].measure(&self.params, &self.entities)
     }
@@ -720,18 +716,16 @@ impl SpaceSketch {
     /// one.
     pub fn drift_free_params(&mut self, amp: f64, seed: u64) {
         let mut next = crate::numerics::uniform(seed);
-        for (i, v) in self.params.iter_mut().enumerate() {
-            if !self.fixed[i] {
-                *v += (next() * 2.0 - 1.0) * amp;
-            }
-        }
-        for w in &mut self.workplanes {
-            let sketch = &mut w.sketch;
-            for (v, &fixed) in sketch.params.iter_mut().zip(&sketch.fixed) {
+        let mut drift = |params: &mut [f64], fixed: &[bool]| {
+            for (v, &fixed) in params.iter_mut().zip(fixed) {
                 if !fixed {
                     *v += (next() * 2.0 - 1.0) * amp;
                 }
             }
+        };
+        drift(&mut self.params, &self.fixed);
+        for w in &mut self.workplanes {
+            drift(&mut w.sketch.params, &w.sketch.fixed);
         }
     }
 
@@ -777,7 +771,7 @@ impl SpaceSketch {
     /// measures in the current geometry (see [`SpaceConstraint::measure`]).
     pub fn measure_constraint(&self, constraint: &SpaceConstraint) -> Option<f64> {
         if on_workplanes(constraint) {
-            return self.measure_with_planes(None, constraint);
+            return self.measure_with_planes(constraint);
         }
         constraint.measure(&self.params, &self.entities)
     }
@@ -790,27 +784,24 @@ impl SpaceSketch {
     /// reports (see [`crate::space3d::workplane`]), those of the planes among
     /// them.
     pub fn sensitivities(&self, driven: &SpaceConstraint) -> Option<Vec<(usize, f64)>> {
-        if !self.workplanes.is_empty() {
-            return self.sensitivities_with_planes(driven);
-        }
         if driven.equation_count() != 1 {
             return None;
         }
+        if !self.workplanes.is_empty() {
+            return self.sensitivities_with_planes(driven);
+        }
         let residual = |c: &SpaceConstraint, value: f64| {
-            let mut c = c.clone();
-            c.set_value(value);
-            let one = [c];
-            let mut out = [0.0];
-            SpaceEquations::new(&self.entities, &one).residuals(0, &self.params, &mut out);
-            out[0]
+            crate::space3d::solver::residual_with(&self.entities, &self.params, c, value)
         };
         let mut at = driven.clone();
         let value = self.measure_constraint(&at)?;
         at.set_value(value);
         let slope = crate::sensitivity::value_slope(value, &|v| residual(&at, v));
-        let one = [at];
-        let mut rows: Vec<system::SparseRow> = vec![Vec::new()];
-        SpaceEquations::new(&self.entities, &one).jacobian(0, &self.params, &mut rows);
+        let rows = [crate::space3d::solver::row_of(
+            &self.entities,
+            &self.params,
+            &at,
+        )];
         let slope_of = |j: usize, _: usize| {
             if self.constraint_state(j) != ConstraintState::Active
                 || self.constraints[j].equation_count() != 1

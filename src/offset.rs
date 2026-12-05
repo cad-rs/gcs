@@ -37,14 +37,6 @@ pub(crate) const OFFSET: &[EntityKind] = &[
     EntityKind::Offset,
 ];
 
-/// Whether the offset of `e` is an entity of its own kind.
-pub(crate) fn is_of_its_kind(e: &Entity) -> bool {
-    matches!(
-        e.kind,
-        EntityKind::Line | EntityKind::Circle | EntityKind::Arc
-    )
-}
-
 /// The sine of the angle between two pieces from which on there is a corner
 /// between them. The offsets of a corner this blunt meet within a rounding of
 /// where they end.
@@ -320,16 +312,10 @@ pub(crate) struct Piece {
     pub(crate) corner: bool,
 }
 
-/// The end of the piece `id` that an outline comes to last, or first.
-pub(crate) fn end(id: EntityId, e: &Entity, last: bool) -> PointRef {
-    match (e.kind, last) {
-        (EntityKind::Line, false) => PointRef::LineStart(id),
-        (EntityKind::Line, true) => PointRef::LineEnd(id),
-        (EntityKind::Spline, false) => PointRef::SplineStart(id),
-        (EntityKind::Spline, true) => PointRef::SplineEnd(id),
-        (_, false) => PointRef::ArcStart(id),
-        (_, true) => PointRef::ArcEnd(id),
-    }
+/// The end of the piece `id` that an outline comes to last, or first: of a
+/// piece that has ends.
+pub(crate) fn end(id: EntityId, entities: &[Entity], last: bool) -> PointRef {
+    curve::ends_of(id, entities).expect("a piece with ends")[usize::from(last)]
 }
 
 /// How far it is from one end of a curve to the other by way of its middle.
@@ -371,7 +357,7 @@ pub(crate) fn outline(
     entities: &[Entity],
 ) -> Vec<Piece> {
     let at = |id: EntityId, last: bool| {
-        let jet = curve::jet_at(end(id, &entities[id], last), params, entities);
+        let jet = curve::jet_at(end(id, entities, last), params, entities);
         (jet.point, jet.d1.normalize_or_zero())
     };
     // How near two ends are that meet, where they are of the piece `k`.
@@ -408,8 +394,8 @@ pub(crate) fn outline(
         let (q, v) = at(ids[next], !forward[next]);
         let (meet, tangent) = says(
             held,
-            end(ids[k], &entities[ids[k]], forward[k]),
-            end(ids[next], &entities[ids[next]], !forward[next]),
+            end(ids[k], entities, forward[k]),
+            end(ids[next], entities, !forward[next]),
         );
         if !meet && p.distance(q) > near_enough(k).max(near_enough(next)) {
             return false;
@@ -426,19 +412,22 @@ pub(crate) fn outline(
 }
 
 /// The parameters of the offset of the line, circle or arc `e`, with its ends
-/// opposite.
-pub(crate) fn offset_of(e: &Entity, params: &[f64], distance: f64) -> Vec<f64> {
+/// opposite: an entity of its kind. `None` for another kind, whose offset is a
+/// curve of its own.
+pub(crate) fn offset_of(e: &Entity, params: &[f64], distance: f64) -> Option<Vec<f64>> {
     let mut own = params[e.params()].to_vec();
-    if e.kind == EntityKind::Line {
-        let d = DVec2::new(own[2] - own[0], own[3] - own[1]);
-        let aside = d.normalize_or_zero().perp() * distance;
-        for (p, by) in own.iter_mut().zip([aside.x, aside.y, aside.x, aside.y]) {
-            *p += by;
+    match e.kind {
+        EntityKind::Line => {
+            let d = DVec2::new(own[2] - own[0], own[3] - own[1]);
+            let aside = d.normalize_or_zero().perp() * distance;
+            for (p, by) in own.iter_mut().zip([aside.x, aside.y, aside.x, aside.y]) {
+                *p += by;
+            }
         }
-    } else {
-        own[2] -= distance;
+        EntityKind::Circle | EntityKind::Arc => own[2] -= distance,
+        _ => return None,
     }
-    own
+    Some(own)
 }
 
 /// How small a step of [`meet`] is the last, over the size of the two.

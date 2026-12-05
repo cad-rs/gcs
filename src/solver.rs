@@ -693,18 +693,10 @@ fn solve_settled(
         if !one.converged && options.on_failure == FailurePolicy::Restore {
             were.iter().for_each(|&(p, was)| params[p] = was);
         }
-        add(&mut result, &one);
+        result.absorb(&one);
     }
     result.residual = system::residual_rms(eqs, params);
     result
-}
-
-/// Adds to `result` that of one component more. The residual is for the caller
-/// to take when all are done.
-fn add(result: &mut SolveResult, one: &SolveResult) {
-    result.iterations += one.iterations;
-    result.converged &= one.converged;
-    result.status = result.status.max(one.status);
 }
 
 /// Solves the components `plans` of `eqs`, in which the limits are not, and
@@ -755,7 +747,7 @@ pub(crate) fn solve_within(
             }
             one = solve(params);
         }
-        add(&mut result, &one);
+        result.absorb(&one);
     }
     result.residual = system::residual_rms(&limited, params);
     result

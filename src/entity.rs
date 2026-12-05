@@ -293,15 +293,13 @@ impl PointRef {
     pub fn param_indices(&self, entities: &[Entity]) -> (usize, usize) {
         self.stored(entities).unwrap_or_else(|| {
             let id = self.entity();
-            match (entities[id].kind, carried(id, entities).last()) {
+            let on = carried(id, entities).last().unwrap_or(id);
+            let first = entities[on].param(0);
+            if on == id && entities[id].kind == EntityKind::Contact {
                 // On no curve: all it has is its `t`.
-                (EntityKind::Contact, Some(on)) if on == id => {
-                    (entities[id].param(0), entities[id].param(0))
-                }
-                (_, on) => {
-                    let curve = &entities[on.unwrap_or(id)];
-                    (curve.param(0), curve.param(1))
-                }
+                (first, first)
+            } else {
+                (first, entities[on].param(1))
             }
         })
     }

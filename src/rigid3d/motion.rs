@@ -10,7 +10,7 @@ use super::solver::PoseSolveOptions;
 use super::Point3;
 use crate::cholesky::Symbolic;
 use crate::drag::{self, Aim, DragFrame, Session};
-use crate::follow::{self, Change, Linear, Place, LEAP, STRAIGHT};
+use crate::follow::{self, Change, Linear, Place, LEAP, LONGER};
 use crate::numerics::{self, dot, CoreOptions, SolveResult, SolveStatus};
 use crate::system::{self, Equations, Plans, SparseRow};
 
@@ -18,10 +18,13 @@ use crate::system::{self, Equations, Plans, SparseRow};
 const TURN: f64 = std::f64::consts::FRAC_PI_8;
 
 /// How much the constraints are to change in a step (see [`Linear::leads_to`]): the
-/// next is made as long as that takes, but no more than so many times as long as the
-/// last.
+/// next is made as long as that takes, but no more than [`LONGER`] times as long as
+/// the last.
 const CHANGE: f64 = 0.25;
-const LONGER: f64 = 3.0;
+
+/// How far a step over a place where two branches may cross may come out from
+/// where it was going to, over how far it went.
+const STRAIGHT: f64 = 0.1;
 
 /// The shortest step, in radians or of the size of what is moved.
 const LEAST: f64 = 1.0e-7;
@@ -490,10 +493,7 @@ impl Motion {
     fn look_back(&mut self, course: &Course, here: &[(usize, f64)], frame: &mut DriveFrame) {
         let far = |passed: &Passed| course.between(&passed.at, here);
         let is_far = |passed: &Passed| alike(&passed.at, here) && far(passed) > 2.0 * LEAP;
-        if !self.passed.as_ref().is_some_and(is_far) {
-            return;
-        }
-        let Some(last) = self.passed.take() else {
+        let Some(last) = self.passed.take_if(|passed| is_far(passed)) else {
             return;
         };
         let again = Course {
@@ -569,9 +569,7 @@ impl Motion {
             (self.params, iterations) = (here, solved.iterations);
             self.hold = Some(Hold::new(&self.system, &self.params, &self.fixed, grips));
         }
-        let Some((hold, mut session)) = self.hold.take() else {
-            return nowhere(self, SolveStatus::Stalled, iterations);
-        };
+        let (hold, mut session) = self.hold.take().expect("made above");
         let at: Vec<f64> = (drags.iter())
             .flat_map(|(_, cursor)| match cursor {
                 Cursor::At(at) => at.to_array(),

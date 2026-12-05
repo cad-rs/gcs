@@ -137,28 +137,41 @@ pub(crate) struct Symbolic {
     row_columns: Vec<usize>,
 }
 
+/// Of `n` columns, the others each shares a row of `rows` with, ascending: two
+/// columns are neighbours when a row has both.
+pub(crate) fn neighbours<R>(n: usize, rows: impl IntoIterator<Item = R>) -> Vec<Vec<usize>>
+where
+    R: Iterator<Item = usize> + Clone,
+{
+    let mut adjacent: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for row in rows {
+        for c in row.clone() {
+            adjacent[c].extend(row.clone().filter(|&k| k != c));
+        }
+    }
+    for neighbours in &mut adjacent {
+        neighbours.sort_unstable();
+        neighbours.dedup();
+    }
+    adjacent
+}
+
+/// Per column, its place in `order`.
+pub(crate) fn steps(order: &[usize]) -> Vec<usize> {
+    let mut step = vec![0usize; order.len()];
+    order.iter().enumerate().for_each(|(k, &c)| step[c] = k);
+    step
+}
+
 impl Symbolic {
     /// The analysis of the pattern of `j`.
     pub(crate) fn of(j: &SparseJacobian) -> Self {
         let n = j.n_cols();
-        // Two columns are neighbours when a row of the pattern has both.
-        let mut adjacent: Vec<Vec<usize>> = vec![Vec::new(); n];
-        for r in 0..j.n_rows() {
-            let cols = j.row_cols(r);
-            for &c in cols {
-                adjacent[c].extend(cols.iter().copied().filter(|&k| k != c));
-            }
-        }
-        for neighbours in &mut adjacent {
-            neighbours.sort_unstable();
-            neighbours.dedup();
-        }
+        let rows = (0..j.n_rows()).map(|r| j.row_cols(r).iter().copied());
+        let adjacent = neighbours(n, rows);
 
         let (order, patterns) = minimum_degree(adjacent.clone());
-        let mut step = vec![0usize; n];
-        for (k, &c) in order.iter().enumerate() {
-            step[c] = k;
-        }
+        let step = steps(&order);
 
         let mut a_starts = Vec::with_capacity(n + 1);
         let mut a_rows: Vec<usize> = Vec::new();
@@ -222,6 +235,15 @@ impl Symbolic {
             row_starts,
             row_columns,
         }
+    }
+
+    /// The analysis in `slot`, made again unless it fits `j` (see
+    /// [`Symbolic::fits`]).
+    pub(crate) fn fitted<'s>(slot: &'s mut Option<Symbolic>, j: &SparseJacobian) -> &'s Symbolic {
+        if !slot.as_ref().is_some_and(|s| s.fits(j)) {
+            *slot = Some(Symbolic::of(j));
+        }
+        slot.as_ref().expect("made above")
     }
 
     /// Whether this is the analysis of the pattern of `j`.

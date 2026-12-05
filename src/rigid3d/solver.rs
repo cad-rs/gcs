@@ -22,9 +22,7 @@ use glam::{DQuat, DVec3, EulerRot};
 use super::constraint::{ConstraintKind, ConstraintSystem};
 use super::equations::{pack, unpack, RigidEquations, STORED_PER_BODY};
 use crate::conflict::NUDGE_SEED;
-use crate::numerics::{
-    extent, uniform, CoreOptions, FailurePolicy, ResidualNorm, SolveResult, SolveStatus,
-};
+use crate::numerics::{extent, uniform, CoreOptions, FailurePolicy, ResidualNorm, SolveStatus};
 use crate::space3d::entity::least_aligned_axis;
 use crate::system;
 
@@ -195,13 +193,6 @@ fn scatter(
     copy_poses(params, &pack(&positions, &rotations), bodies);
 }
 
-/// Adds to the result of a solve that of one cluster more.
-fn add(result: &mut SolveResult, one: &SolveResult) {
-    result.iterations += one.iterations;
-    result.converged &= one.converged;
-    result.status = result.status.max(one.status);
-}
-
 impl ConstraintSolver {
     /// Create a new solver with default options.
     pub fn new() -> Self {
@@ -319,7 +310,7 @@ impl ConstraintSolver {
         let fixed = system.held_columns();
         let start = params.clone();
         let signature = crate::branch::of_system(&eqs, &params);
-        let options = self.core_options();
+        let options = self.options.core();
         let solve = |eqs: &RigidEquations, params: &mut [f64], clusters: &[Vec<usize>]| {
             system::solve_components(eqs, params, &fixed, clusters, None, &options, |_, _| {})
         };
@@ -380,7 +371,7 @@ impl ConstraintSolver {
                     }
                 }
             }
-            add(&mut result, &one);
+            result.absorb(&one);
         }
         // What is past a limit goes on from there with the limits in, and if
         // that fails once more from the start (see [`crate::limits`]).
@@ -405,7 +396,7 @@ impl ConstraintSolver {
                     copy_poses(&mut params, &start, &bodies);
                     one = solve(&limited(), &mut params, &cluster);
                 }
-                add(&mut result, &one);
+                result.absorb(&one);
             }
         }
         // Assembled the other way round: a mate that holds either way
@@ -443,10 +434,6 @@ impl ConstraintSolver {
     ) -> PoseSolveResult {
         let components = Self::components(system);
         self.solve_components_from(system, &components, None, positions, rots)
-    }
-
-    fn core_options(&self) -> CoreOptions {
-        self.options.core()
     }
 
     /// The residuals and the Jacobian of a mate at the given poses, into the

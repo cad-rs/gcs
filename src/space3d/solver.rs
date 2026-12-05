@@ -24,6 +24,30 @@ use crate::system::{self, Equations, SparseRow};
 
 pub use crate::numerics::{FD_H, MAX_ITER, PIVOT_TOL, RESIDUAL_TOL, SOLVER_NORM_TOL};
 
+/// The residual of the one-equation constraint `c` with the value `value`, at
+/// `params`.
+pub(crate) fn residual_with(
+    entities: &[SpaceEntity],
+    params: &[f64],
+    c: &SpaceConstraint,
+    value: f64,
+) -> f64 {
+    let mut c = c.clone();
+    c.set_value(value);
+    let one = [c];
+    let mut out = [0.0];
+    SpaceEquations::new(entities, &one).residuals(0, params, &mut out);
+    out[0]
+}
+
+/// The row of the Jacobian of the one-equation constraint `c` at `params`.
+pub(crate) fn row_of(entities: &[SpaceEntity], params: &[f64], c: &SpaceConstraint) -> SparseRow {
+    let one = [c.clone()];
+    let mut rows: Vec<SparseRow> = vec![Vec::new()];
+    SpaceEquations::new(entities, &one).jacobian(0, params, &mut rows);
+    rows.pop().expect("one row")
+}
+
 /// The 3D constraint list as the pipeline's [`Equations`].
 pub(crate) struct SpaceEquations<'a> {
     pub(crate) entities: &'a [SpaceEntity],
@@ -505,8 +529,8 @@ fn reject_collapsed<E: Equations + ?Sized>(
 /// start already at a fixed point, or an edit that touches no constraint).
 /// With nothing iterated, an unsatisfied state reports
 /// [`SolveStatus::MaxIterations`] (a budget of zero iterations).
-pub(crate) fn residual_report(
-    eqs: &SpaceEquations<'_>,
+pub(crate) fn residual_report<E: Equations + ?Sized>(
+    eqs: &E,
     params: &[f64],
     tolerance: f64,
 ) -> SolveResult {

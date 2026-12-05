@@ -121,24 +121,20 @@ fn cylinder_gauge_vectors(
 ) -> Vec<SparseRow> {
     let mut out = Vec::new();
     for e in entities {
-        let round = matches!(e.kind, SpaceEntityKind::Cone | SpaceEntityKind::Torus);
-        if e.kind != SpaceEntityKind::Cylinder && !round {
-            continue;
-        }
         let point = [e.param(0), e.param(1), e.param(2)];
         let axis = [e.param(3), e.param(4), e.param(5)];
+        // (A cone's apex and a torus's centre are where they are.)
+        let moving = match e.kind {
+            SpaceEntityKind::Cylinder => &[point, axis][..],
+            SpaceEntityKind::Cone | SpaceEntityKind::Torus => &[axis][..],
+            _ => continue,
+        };
         let (ax, ay, az) = (params[axis[0]], params[axis[1]], params[axis[2]]);
         let len = (ax * ax + ay * ay + az * az).sqrt();
         if !gt(len, SOLVER_NORM_TOL) {
             continue;
         }
         let unit = [ax / len, ay / len, az / len];
-        // (A cone's apex and a torus's centre are where they are.)
-        let moving = if round {
-            &[axis][..]
-        } else {
-            &[point, axis][..]
-        };
         for moved in moving {
             if moved.iter().all(|&i| !fixed[i]) {
                 out.push(moved.iter().copied().zip(unit).collect());

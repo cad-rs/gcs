@@ -679,11 +679,9 @@ impl Sketch {
                 (-left.clone(), -worth, [opposite[1], opposite[0]])
             };
             let e = &self.entities[of];
-            let is = if offset::is_of_its_kind(e) {
-                let drawn = offset::offset_of(e, &self.params, distance);
-                self.push_entity(e.kind, &drawn)
-            } else {
-                self.add_offset_curve(of, distance)
+            let is = match offset::offset_of(e, &self.params, distance) {
+                Some(drawn) => self.push_entity(e.kind, &drawn),
+                None => self.add_offset_curve(of, distance),
             };
             let constraint = self.add_constraint(Constraint::Offset {
                 of,
@@ -704,7 +702,7 @@ impl Sketch {
             let (a, b) = (drawn[k].0, drawn[next].0);
             let ends = [piece.forward, !pieces[next].forward];
             let [p, q] = [(a, ends[0]), (b, ends[1])]
-                .map(|(id, last)| offset::end(id, &self.entities[id], last));
+                .map(|(id, last)| offset::end(id, &self.entities, last));
             offset::meet([a, b], ends, &mut self.params, &self.entities);
             self.add_constraint(Constraint::Coincident(p, q));
         }
@@ -716,12 +714,11 @@ impl Sketch {
     /// that is not a contact.
     pub fn is_contact_between_ends(&self, id: EntityId) -> bool {
         let e = &self.entities[id];
-        e.on.is_some_and(|on| {
-            e.kind == EntityKind::Contact && {
-                let curve = Curve::new(on, &self.entities);
-                curve::contains(curve, &self.params, self.params[e.param(0)])
-            }
-        })
+        let within = |on| {
+            let curve = Curve::new(on, &self.entities);
+            curve::contains(curve, &self.params, self.params[e.param(0)])
+        };
+        e.kind == EntityKind::Contact && e.on.is_some_and(within)
     }
 
     fn push_entity(&mut self, kind: EntityKind, init: &[f64]) -> EntityId {
@@ -1048,21 +1045,18 @@ impl Sketch {
                 continue;
             }
             let references = self.references(constraint);
-            let known = |(e, _): &(EntityId, _)| *e < self.entities.len();
-            if let (Constraint::CurveLength { from, to, .. }, true) =
-                (c, references.iter().all(known))
-            {
-                let on = |p: &PointRef| curve::curve_of(*p, &self.entities);
-                if let (Some(a), Some(b)) = (on(from), on(to)) {
-                    if a != b {
-                        errors.push(SketchError::DifferentCurves {
-                            constraint,
-                            curves: [a, b],
-                        });
+            if references.iter().all(|(e, _)| *e < self.entities.len()) {
+                if let Constraint::CurveLength { from, to, .. } = c {
+                    let on = |p: &PointRef| curve::curve_of(*p, &self.entities);
+                    if let (Some(a), Some(b)) = (on(from), on(to)) {
+                        if a != b {
+                            errors.push(SketchError::DifferentCurves {
+                                constraint,
+                                curves: [a, b],
+                            });
+                        }
                     }
                 }
-            }
-            if references.iter().all(known) {
                 if let Some(defect) = c.misfit(&self.entities) {
                     errors.push(SketchError::Misfit { constraint, defect });
                 }
@@ -1617,11 +1611,19 @@ impl Sketch {
             &|e| self.entity_param_range(e),
             true,
         );
+        self.freedoms_from(&spaces)
+    }
+
+    /// [`Sketch::freedoms`] of the motion spaces `spaces` of its entities.
+    pub(crate) fn freedoms_from(
+        &self,
+        spaces: &[crate::status::MotionSpace],
+    ) -> Vec<Option<crate::freedom::EntityFreedom<crate::freedom::Motion2>>> {
         let frame = |e: usize| {
             (!self.is_entity_removed(e))
                 .then(|| crate::freedom::frame_2d(self.entities[e].kind, self.entity_params(e)))
         };
-        let mut freedoms = crate::freedom::freedoms_of(&spaces, &frame, crate::freedom::to_2d);
+        let mut freedoms = crate::freedom::freedoms_of(spaces, &frame, crate::freedom::to_2d);
         for (e, freedom) in freedoms.iter_mut().enumerate() {
             let Some(freedom) = freedom else { continue };
             if self.entities[e].kind != EntityKind::Contact {
@@ -1825,12 +1827,9 @@ impl Sketch {
     /// ([`Sketch::set_constraint_expression`]), and for a range with nothing
     /// in it or an end that is not a number.
     pub fn set_constraint_limits(&mut self, index: usize, limits: Option<(f64, f64)>) -> bool {
-        let range = match limits {
-            None => None,
-            Some((min, max)) => match Range::new(min, max) {
-                Some(range) => Some(range),
-                None => return false,
-            },
+        let Some(range) = limits.map_or(Some(None), |(min, max)| Range::new(min, max).map(Some))
+        else {
+            return false;
         };
         let one = |c: &Constraint| c.value().is_some() && c.equation_count(&self.entities) == 1;
         if !(self.constraints.get(index)).is_some_and(one)

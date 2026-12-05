@@ -1378,7 +1378,7 @@ impl ConstraintSystem {
             if finite && matches!(c.kind, ConstraintKind::Mate { .. }) && c.kind.mated().is_none() {
                 errors.push(AssemblyError::NoSuchMate { constraint });
             }
-            if !c.kind.has_finite_values() {
+            if !finite {
                 errors.push(AssemblyError::NonFiniteValue { constraint });
             } else if !c.kind.has_usable_directions() {
                 errors.push(AssemblyError::ZeroLength { constraint });

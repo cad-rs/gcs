@@ -586,9 +586,7 @@ impl Constraint {
             | Constraint::Perpendicular(l1, l2)
             | Constraint::Angle { l1, l2, .. } => {
                 let (a, b) = (direction(l1), direction(l2));
-                let (s, k) = self.angular_form();
-                let c = s * a.unit.dot(b.unit) - k * a.unit.perp_dot(b.unit);
-                out[0] = angular_length(&a, &b) * c;
+                out[0] = angular_length(&a, &b) * bilinear(&a, &b, self.angular_form());
             }
             Constraint::PointOnLine { point, line } => {
                 let start = pair(line, 0);
@@ -805,7 +803,7 @@ impl Constraint {
             | Constraint::Angle { l1, l2, .. } => {
                 let (a, b) = (direction(l1), direction(l2));
                 let (s, k) = self.angular_form();
-                let c = s * a.unit.dot(b.unit) - k * a.unit.perp_dot(b.unit);
+                let c = bilinear(&a, &b, (s, k));
                 let m = angular_length(&a, &b);
                 // ∂(a×b)/∂a = −b⊥, ∂(a×b)/∂b = a⊥.
                 let by_a = b.unit * s + b.unit.perp() * k;
@@ -956,8 +954,7 @@ impl Constraint {
             Constraint::Angle { l1, l2, angle_rad } => {
                 let (a, b) = (direction(l1), direction(l2));
                 let (sin, cos) = angle_rad.sin_cos();
-                let c = cos * a.unit.dot(b.unit) + sin * a.unit.perp_dot(b.unit);
-                angular_length(&a, &b) * c
+                angular_length(&a, &b) * bilinear(&a, &b, (cos, -sin))
             }
             Constraint::AngleAt { a, b, angle_rad } => {
                 let [a, b] = [a, b].map(|p| curve::jet_at(*p, params, entities).d1);
@@ -1058,6 +1055,12 @@ fn line_direction(params: &[f64], e: &Entity) -> Direction {
 fn angular_length(a: &Direction, b: &Direction) -> f64 {
     // Two roots rather than the root of the product: no underflow.
     a.length.sqrt() * b.length.sqrt()
+}
+
+/// `s·(a·b) − k·(a×b)` of the unit directions of two lines: what an angle
+/// between them says, of the form `(s, k)` (see `Constraint::angular_form`).
+fn bilinear(a: &Direction, b: &Direction, (s, k): (f64, f64)) -> f64 {
+    s * a.unit.dot(b.unit) - k * a.unit.perp_dot(b.unit)
 }
 
 /// The sine of how much the angle from the first of four lines to the second

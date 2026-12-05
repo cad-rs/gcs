@@ -557,6 +557,22 @@ pub(crate) fn touched_params<E: Equations + ?Sized>(
     touched
 }
 
+/// Per column, the ordinal of the group of `components` whose rows list it;
+/// `usize::MAX` for one that none does.
+pub(crate) fn column_components<E: Equations + ?Sized>(
+    eqs: &E,
+    components: &[Vec<usize>],
+    params: &[f64],
+) -> Vec<usize> {
+    let mut component_of = vec![usize::MAX; eqs.column_count(params)];
+    for (k, group) in components.iter().enumerate() {
+        for p in touched_params(eqs, group, params) {
+            component_of[p] = k;
+        }
+    }
+    component_of
+}
+
 /// Connected components of the constraint graph.
 ///
 /// Constraints and parameters form a bipartite graph (a constraint is
@@ -1770,14 +1786,9 @@ where
     let mut d = Diagnosis::default();
     for group in &components_of(eqs, indices, params) {
         let component = Component::of(eqs, group, params, fixed, gauge);
-        let part = component.diagnose(&soft, &mut soft_seen);
+        soft_free += component.diagnose(&soft, &mut soft_seen, &mut d);
         look(&component, group);
         d.rank += component.rank;
-        soft_free += part.soft_unpinned;
-        d.conflicting.extend(part.conflicting);
-        d.redundant.extend(part.redundant);
-        d.partially_redundant.extend(part.partially_redundant);
-        d.dependency_groups.extend(part.dependency_groups);
     }
     soft_free += soft_seen.iter().filter(|seen| !**seen).count();
     // Free columns (the fixed mask is indexed by column) less Σ rank_c:
@@ -1787,16 +1798,6 @@ where
     let removed = gauge.removed_dimensions(params, fixed);
     d.dof = free as i64 - removed as i64 - soft_free as i64 - d.rank as i64;
     d
-}
-
-/// What [`diagnose`] finds in one component.
-pub(crate) struct ComponentDiagnosis {
-    /// Soft gauge directions the component touches and does not pin.
-    pub(crate) soft_unpinned: usize,
-    pub(crate) conflicting: Vec<usize>,
-    pub(crate) redundant: Vec<usize>,
-    pub(crate) partially_redundant: Vec<usize>,
-    pub(crate) dependency_groups: Vec<Vec<usize>>,
 }
 
 /// The equations of some constraints, eliminated: each a row over the effective
@@ -1932,20 +1933,23 @@ impl Component {
         numerics::largest(&left)
     }
 
-    /// `soft` are the soft gauge directions, of which those the component
-    /// touches are flagged in `soft_seen`.
+    /// Adds what [`diagnose`] finds in the component to `d` (all but the
+    /// rank); returns how many of the soft gauge directions `soft` it touches
+    /// and does not pin. Those it touches are flagged in `soft_seen`.
     pub(crate) fn diagnose(
         &self,
         soft: &[SparseRow],
         soft_seen: &mut [bool],
-    ) -> ComponentDiagnosis {
-        let mut part = ComponentDiagnosis {
-            soft_unpinned: self.eliminated.unpinned(soft, soft_seen),
-            conflicting: Vec::new(),
-            redundant: Vec::new(),
-            partially_redundant: Vec::new(),
-            dependency_groups: Vec::new(),
-        };
+        d: &mut Diagnosis,
+    ) -> usize {
+        let soft_unpinned = self.eliminated.unpinned(soft, soft_seen);
+        // (What this component adds starts here: no constraint is in two.)
+        let groups = d.dependency_groups.len();
+        let firsts = [
+            d.redundant.len(),
+            d.partially_redundant.len(),
+            d.conflicting.len(),
+        ];
         let scale = self.f.iter().fold(self.unit, |m, v| m.max(v.abs()));
         if self.eliminated.n == 0 {
             // Nothing here can move: any unsatisfied residual is a genuine
@@ -1953,11 +1957,11 @@ impl Component {
             let unmet = (self.f.iter().zip(&self.owner))
                 .filter(|(fi, _)| fi.abs() > CONSIST_TOL * scale)
                 .map(|(_, &c)| c);
-            part.conflicting.extend(unmet);
-            return part;
+            d.conflicting.extend(unmet);
+            return soft_unpinned;
         }
         if self.rank == 0 {
-            return part;
+            return soft_unpinned;
         }
         for (dep, of) in &self.relations {
             let dep = *dep;
@@ -1977,8 +1981,8 @@ impl Component {
                     .collect();
                 group.sort_unstable();
                 group.dedup();
-                if group.len() > 1 && !part.dependency_groups.contains(&group) {
-                    part.dependency_groups.push(group);
+                if group.len() > 1 && !d.dependency_groups[groups..].contains(&group) {
+                    d.dependency_groups.push(group);
                 }
             }
 
@@ -1988,18 +1992,18 @@ impl Component {
             // in the geometry:
             let drive: f64 = of.iter().map(|&(row, y)| y * self.f[row]).sum();
             let miss = (self.f[dep] - drive).abs();
-            let list = if miss <= CONSIST_TOL * scale {
-                &mut part.redundant
+            let (list, first) = if miss <= CONSIST_TOL * scale {
+                (&mut d.redundant, firsts[0])
             } else if miss <= PARTIAL_TOL * scale {
-                &mut part.partially_redundant
+                (&mut d.partially_redundant, firsts[1])
             } else {
-                &mut part.conflicting
+                (&mut d.conflicting, firsts[2])
             };
-            if !list.contains(&self.owner[dep]) {
+            if !list[first..].contains(&self.owner[dep]) {
                 list.push(self.owner[dep]);
             }
         }
-        part
+        soft_unpinned
     }
 
     /// Which of its constraints, `group`, could go without the rank falling;
@@ -2217,7 +2221,7 @@ impl Eliminated {
         // analysis. Against such a row a unit gauge direction is O(1) when the
         // row pins it and roundoff when it does not.
         let along = |row: &SparseRow| {
-            let scale = row.iter().fold(0.0_f64, |m, (_, v)| m.max(v.abs()));
+            let scale = crate::elimination::largest(row);
             let entries = row
                 .iter()
                 .flat_map(|&(c, v)| of[c].iter().map(move |&(k, w)| (k, v * w)));
@@ -2340,12 +2344,7 @@ pub(crate) fn handle_map<E: Equations + ?Sized>(
     }
 
     // The diagonal of JᵀJ.
-    let mut diagonal = vec![0.0_f64; n];
-    for r in 0..n_rows {
-        for (&c, v) in j.row_cols(r).iter().zip(j.row_values(r)) {
-            diagonal[c] += v * v;
-        }
-    }
+    let diagonal = j.column_squares();
     // (Where the equations say nothing, all is free.)
     let largest = numerics::largest(&diagonal);
     let ridge = if eqs.is_followed() {
@@ -2354,10 +2353,7 @@ pub(crate) fn handle_map<E: Equations + ?Sized>(
         DRAG_LAMBDA
     };
     let lambda = ridge * if largest > 0.0 { largest } else { 1.0 };
-    if !symbolic.as_ref().is_some_and(|s| s.fits(&j)) {
-        *symbolic = Some(Symbolic::of(&j));
-    }
-    let factors = Cholesky::factor(symbolic.as_ref()?, &j, lambda)?;
+    let factors = Cholesky::factor(Symbolic::fitted(symbolic, &j), &j, lambda)?;
 
     // The column of the projector of each pulled parameter, times what one
     // scaled unit is in it (`Δpᵢ = uᵢ / wᵢ`): its row of `A = R P`.
