@@ -39,6 +39,20 @@ pub(crate) const STORED_PER_BODY: usize = 7;
 /// Columns per body: translation (3) + body-frame rotation vector (3).
 pub(crate) const COLUMNS_PER_BODY: usize = 6;
 
+/// What is left of a coordinate that comes to nothing. Every iteration squares it, and
+/// after a few solves of an assembly that lies in a plane it is too small a number to
+/// be one a processor is fast with: a hundred times slower, measured, than nothing.
+const NOTHING: f64 = 1.0e-100;
+
+/// `v`, or nothing where it is as good as that.
+pub(crate) fn cleared(v: f64) -> f64 {
+    if v.abs() < NOTHING {
+        0.0
+    } else {
+        v
+    }
+}
+
 /// Flatten poses into the pipeline's parameter vector.
 pub(crate) fn pack(positions: &[DVec3], rots: &[DQuat]) -> Vec<f64> {
     let mut params = Vec::with_capacity(positions.len() * STORED_PER_BODY);
@@ -57,12 +71,12 @@ pub(crate) fn unpack(params: &[f64]) -> (Vec<DVec3>, Vec<DQuat>) {
     )
 }
 
-fn position(params: &[f64], body: usize) -> DVec3 {
+pub(crate) fn position(params: &[f64], body: usize) -> DVec3 {
     let s = &params[body * STORED_PER_BODY..];
     DVec3::new(s[0], s[1], s[2])
 }
 
-fn rotation(params: &[f64], body: usize) -> DQuat {
+pub(crate) fn rotation(params: &[f64], body: usize) -> DQuat {
     let s = &params[body * STORED_PER_BODY..];
     DQuat::from_xyzw(s[3], s[4], s[5], s[6])
 }
@@ -266,6 +280,15 @@ impl<'a> RigidEquations<'a> {
         self
     }
 
+    pub(crate) fn system(&self) -> &ConstraintSystem {
+        self.system
+    }
+
+    /// Whether a body is grounded.
+    pub(crate) fn is_held(&self, body: usize) -> bool {
+        self.held[body]
+    }
+
     /// Whether constraint `index` is a limit.
     fn is_limit(&self, index: usize) -> bool {
         matches!(
@@ -282,6 +305,34 @@ impl<'a> RigidEquations<'a> {
             self.with_evaluation(index, params, |rj, _| rj.r.first().copied().unwrap_or(0.0))
         };
         limits.map(|index| (index, passed(index))).collect()
+    }
+
+    /// The drive that holds a limit to the end it is past.
+    pub(crate) fn held_at_its_end(&self, index: usize, params: &[f64]) -> Option<ConstraintKind> {
+        let ConstraintKind::Limit {
+            joint, coordinate, ..
+        } = self.system.constraints[index].kind
+        else {
+            return None;
+        };
+        let range = self.system.constraints[index].kind.range()?;
+        let (positions, rotations) = unpack(params);
+        let is = (self.system).joint_coordinate(joint, coordinate, &positions, &rotations)?;
+        let value = range.passed(is, coordinate.is_angle())?;
+        Some(ConstraintKind::Drive {
+            joint,
+            coordinate,
+            value,
+        })
+    }
+
+    /// The bodies of the constraints `group`, if none of them is on the ground.
+    pub(crate) fn adrift(&self, group: &[usize]) -> Option<Vec<usize>> {
+        let of = |index: &usize| self.system.constraints[*index].kind;
+        let fixed = |index: &usize| matches!(of(index), ConstraintKind::Fixed { .. });
+        let mut bodies = group.iter().flat_map(|&index| self.system.bodies_of(index));
+        let grounded = group.iter().any(fixed) || bodies.any(|b| self.held[b]);
+        (!grounded).then(|| self.free_bodies(group))
     }
 
     /// Whether there is a gear or a rack among the constraints `group`.
@@ -601,6 +652,18 @@ impl PoseSpace {
             dim: free.len(),
         }
     }
+
+    /// The bodies, and what a step along the columns is for each: its slide and its turn.
+    pub(crate) fn moved<'s>(
+        &'s self,
+        step: &'s [f64],
+    ) -> impl Iterator<Item = (usize, [DVec3; 2])> + 's {
+        let along = |slots: &[Option<usize>]| {
+            DVec3::from_array(std::array::from_fn(|d| slots[d].map_or(0.0, |k| step[k])))
+        };
+        let each = self.bodies.iter().zip(&self.slots);
+        each.map(move |(&body, slots)| (body, [along(&slots[..3]), along(&slots[3..])]))
+    }
 }
 
 impl StepSpace for PoseSpace {
@@ -618,32 +681,23 @@ impl StepSpace for PoseSpace {
     }
 
     fn apply(&self, params: &mut [f64], saved: &[f64], step: &[f64]) {
-        for (n, (&body, slots)) in self.bodies.iter().zip(&self.slots).enumerate() {
-            let from = &saved[n * STORED_PER_BODY..(n + 1) * STORED_PER_BODY];
-            let base = body * STORED_PER_BODY;
+        for ((body, [slide, turn]), from) in self.moved(step).zip(saved.as_chunks().0) {
+            let [t @ .., qx, qy, qz, qw]: [f64; STORED_PER_BODY] = *from;
+            let stored = &mut params[body * STORED_PER_BODY..][..STORED_PER_BODY];
 
-            // Translation: add. A held column keeps its value exactly.
-            for d in 0..3 {
-                params[base + d] = match slots[d] {
-                    Some(k) => from[d] + step[k],
-                    None => from[d],
-                };
+            // Translation: add. One that does not move keeps its value exactly.
+            for (d, by) in slide.to_array().into_iter().enumerate() {
+                stored[d] = if by != 0.0 { cleared(t[d] + by) } else { t[d] };
             }
 
             // Orientation: rotate by the body-frame rotation vector and
             // renormalise. No rotation leaves the quaternion bit for bit.
-            let at = |d: usize| slots[d].map_or(0.0, |k| step[k]);
-            let turn = DVec3::new(at(3), at(4), at(5));
-            let start = DQuat::from_xyzw(from[3], from[4], from[5], from[6]);
-            let q = if turn == DVec3::ZERO {
-                start
-            } else {
-                (start * DQuat::from_scaled_axis(turn)).normalize()
-            };
-            params[base + 3] = q.x;
-            params[base + 4] = q.y;
-            params[base + 5] = q.z;
-            params[base + 6] = q.w;
+            let mut q = [qx, qy, qz, qw];
+            if turn != DVec3::ZERO {
+                let turned = DQuat::from_array(q) * DQuat::from_scaled_axis(turn);
+                q = turned.normalize().to_array().map(cleared);
+            }
+            stored[3..].copy_from_slice(&q);
         }
     }
 }

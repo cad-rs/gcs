@@ -268,15 +268,15 @@ change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
   cursor is, which is where the two belong together; and the
   3D-geometric and rigid-pose families have no entry points (the handle
   map is family-generic, `system::handle_map`, but takes no gauge, so 3D
-  needs its effective columns before it can use it).
+  needs its effective columns before it can use it). Assemblies are dragged by
+  `rigid3d::Motion`, which follows the constraints over each substep as well
+  (`crate::follow`) and goes straight over a place where two branches cross; the
+  2D drag does not, and keeps off the places where its handles lose a direction by
+  the margin above.
 - **What walking a dimension jump still owes.** A solve that cannot reach
   a new dimension value in one go walks there a step at a time (2D and
-  3D-geometric), but: the rigid-pose family has nothing of the kind,
-  because its solve is stateless — `ConstraintSolver::solve(&system)`
-  seeds the poses from the fixed bodies rather than from where the
-  assembly stands, so there is no configuration in the library to walk
-  from (a host that warm-starts through `solve_from` could have it, which
-  is where this would go); a localized solve does not walk, so a host that
+  3D-geometric), and an assembly is driven by `rigid3d::Motion`, but: a
+  plain solve of an assembly does not walk, nor does a localized solve, so a host that
   re-solves by selection gets the single attempt; the walk is driven by
   value changes alone, so adding or replacing a constraint is not walked
   to even where it would help; and no measurement of how much 3D-geometric

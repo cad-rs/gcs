@@ -290,6 +290,61 @@ impl ConstraintKind {
         }
     }
 
+    /// The points it is about, in the coordinates of the bodies they are on.
+    pub(crate) fn points(&self) -> impl Iterator<Item = (ComponentId, Point3)> {
+        let [a, b] = match *self {
+            ConstraintKind::Coincident {
+                body1,
+                point1,
+                body2,
+                point2,
+            }
+            | ConstraintKind::Distance {
+                body1,
+                point1,
+                body2,
+                point2,
+                ..
+            }
+            | ConstraintKind::Concentric {
+                body1,
+                point1,
+                body2,
+                point2,
+                ..
+            }
+            | ConstraintKind::PointOnPlane {
+                body1,
+                plane_point: point1,
+                body2,
+                point: point2,
+                ..
+            } => [Some((body1, point1)), Some((body2, point2))],
+            ConstraintKind::Joint {
+                body1,
+                frame1,
+                body2,
+                frame2,
+                ..
+            } => [Some((body1, frame1.origin)), Some((body2, frame2.origin))],
+            ConstraintKind::Mate {
+                body1,
+                face1,
+                body2,
+                face2,
+                ..
+            } => [Some((body1, face1.at())), Some((body2, face2.at()))],
+            ConstraintKind::Lock {
+                body1,
+                body2,
+                translation,
+                ..
+            } => [Some((body1, translation)), Some((body2, Point3::ZERO))],
+            _ => [None, None],
+        };
+        a.into_iter().chain(b)
+    }
+
     /// The joints it names, each with the coordinate it is about.
     pub(crate) fn joints(&self) -> impl Iterator<Item = (usize, Coordinate)> {
         use Coordinate::{Angle, Z};

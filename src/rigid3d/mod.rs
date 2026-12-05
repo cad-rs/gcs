@@ -17,16 +17,21 @@
 //! screw), and Drive, Limit, Gear and Rack of their [`Coordinate`]s; mates
 //! between two [`Face`]s.
 //!
+//! A [`Motion`] moves an assembly the way it would move itself: driven by its
+//! joints or by any value, and dragged by its parts.
+//!
 //! This family is deliberately at the *constraint-system* level: a host
 //! (e.g. an assembly layer) resolves geometric references to body-local
 //! points/directions first and then translates them into [`Constraint`]s —
 //! the solver never sees BRep or document types.
 
+mod centred;
 mod constraint;
 pub mod diagnosis;
 mod equations;
 mod joint;
 mod mate;
+mod motion;
 mod solver;
 
 pub use constraint::{
@@ -40,6 +45,7 @@ pub use diagnosis::{
 };
 pub use joint::{Coordinate, Frame, Joint};
 pub use mate::{Face, Relation};
+pub use motion::{Cursor, DriveFrame, Grip, Motion};
 #[allow(deprecated)]
 pub use solver::SolveOptions;
 pub use solver::{ConstraintSolver, PoseSolveOptions, PoseSolveResult};

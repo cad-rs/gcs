@@ -1,0 +1,785 @@
+//! Moving an assembly: driving it, and dragging its parts ([`Motion`]).
+
+use glam::{DQuat, DVec3};
+
+use super::centred::{Centred, Extents, Grips};
+use super::constraint::{ComponentId, ConstraintKind, ConstraintSystem};
+use super::equations::{pack, unpack, RigidEquations, COLUMNS_PER_BODY, STORED_PER_BODY};
+use super::mate::Relation;
+use super::solver::PoseSolveOptions;
+use super::Point3;
+use crate::cholesky::Symbolic;
+use crate::drag::{self, Aim, DragFrame, Session};
+use crate::follow::{self, Change, Linear, Place, LEAP, STRAIGHT};
+use crate::numerics::{self, dot, CoreOptions, SolveResult, SolveStatus};
+use crate::system::{self, Equations, Plans, SparseRow};
+
+/// How far one step may turn what is driven: an angle is met at any turn.
+const TURN: f64 = std::f64::consts::FRAC_PI_8;
+
+/// How much the constraints are to change in a step (see [`Linear::leads_to`]): the
+/// next is made as long as that takes, but no more than so many times as long as the
+/// last.
+const CHANGE: f64 = 0.25;
+const LONGER: f64 = 3.0;
+
+/// The shortest step, in radians or of the size of what is moved.
+const LEAST: f64 = 1.0e-7;
+
+/// How far an assembly may go in a step, of its size, from where nothing says which
+/// way it goes on.
+const ELSEWHERE: f64 = 0.1;
+
+/// How many iterations a step may take: one that needs more is too long.
+const ITERATIONS: usize = 12;
+
+/// What the constraints are met to, if the options ask for no more. Near a fold
+/// what is left is worth its root.
+const TOLERANCE: f64 = 1.0e-10;
+
+/// What came of [`Motion::drive_to`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct DriveFrame {
+    /// Whether the values are those that were asked for. If not, the assembly goes
+    /// no further than this, or than a limit of one of its joints.
+    pub reached: bool,
+    /// The values as they are, in the order they were asked for.
+    pub values: Vec<f64>,
+    /// How the last step ended that was tried: [`SolveStatus::Converged`] when all
+    /// was reached.
+    pub status: SolveStatus,
+    /// The L2 norm of what is left of the constraints of all that was moved.
+    pub residual: f64,
+    /// How many iterations it took, over all the steps.
+    pub iterations: usize,
+}
+
+/// A point of a body that is taken hold of, in the body's own coordinates.
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Grip {
+    pub body: ComponentId,
+    pub point: Point3,
+}
+
+/// Where a [`Grip`] is to go.
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Cursor {
+    /// To a point.
+    At(Point3),
+    /// Anywhere on the line through `origin` along `direction`, which is what is
+    /// under a pixel of the screen. How far away the grip is is then up to the
+    /// assembly, and it is seen to be under the cursor even where its way leads
+    /// towards the viewer or away.
+    On { origin: Point3, direction: DVec3 },
+}
+
+/// An assembly on the move.
+///
+/// [`ConstraintSolver`](super::ConstraintSolver) finds poses that meet the
+/// constraints, the ones nearest to where it starts as a rule. A `Motion` goes from
+/// pose to pose the way the assembly itself would. It takes steps that are short
+/// enough to tell that the constraints have changed bit by bit from the one to the
+/// other (`crate::follow`), so it stays with the way the assembly is put together,
+/// and when it stops short of where it was to go, that is how far it goes.
+///
+/// A parallelogram that is pressed flat can go on as a parallelogram or with its
+/// coupler turning the other way. Both are ways to move, and what there is to choose
+/// by is how it got there: it goes straight on. The same is done where the two are
+/// so near to each other, a ten-thousandth of the size of it, that they are as good
+/// as one; where they are not, the linkage turns and keeps to its own.
+///
+/// It has its own copy of the constraints and of the poses, and is kept for as long
+/// as the motion goes on: how it came to where it is says how to go on from there.
+/// A host that changes the assembly itself starts another.
+///
+/// ```
+/// use glam::{DQuat, DVec3};
+/// use rcad_gcs::rigid3d::{
+///     Constraint, ConstraintSystem, Coordinate, Cursor, Frame, Grip, Joint, Motion,
+/// };
+///
+/// // An arm, hinged to the ground.
+/// let mut system = ConstraintSystem::with_components(2);
+/// let ground = Constraint::fixed_with_orientation(0, 0, DVec3::ZERO, DQuat::IDENTITY);
+/// system.add_constraint(ground);
+/// let frame = Frame::new(DVec3::ZERO, DQuat::IDENTITY);
+/// let hinge = system.add_constraint(Constraint::joint(1, 0, frame, 1, frame, Joint::Revolute));
+/// let poses = (vec![DVec3::ZERO; 2], vec![DQuat::IDENTITY; 2]);
+///
+/// // By its tip.
+/// let mut motion = Motion::new(&system, poses.0.clone(), poses.1.clone());
+/// let tip = Grip { body: 1, point: DVec3::X * 2.0 };
+/// let to = DQuat::from_rotation_z(0.5) * tip.point;
+/// assert!(motion.drag_to(&[(tip, Cursor::At(to))]).reached);
+///
+/// // By a motor, one and a half times round.
+/// let drive = system.add_constraint(Constraint::drive(2, hinge, Coordinate::Angle, 0.0));
+/// let mut motion = Motion::new(&system, poses.0, poses.1);
+/// let half = std::f64::consts::PI;
+/// assert!(motion.drive_to(&[(drive, 3.0 * half)]).reached);
+/// let (_, rotations) = motion.poses();
+/// assert!((rotations[1] * DVec3::X + DVec3::X).length() < 1e-9);
+/// ```
+pub struct Motion {
+    system: ConstraintSystem,
+    options: CoreOptions,
+    fixed: Vec<bool>,
+    /// The constraints of each part that moves on its own, the limits with them.
+    clusters: Vec<Vec<usize>>,
+    params: Vec<f64>,
+    /// Where it was before this, when it was driven here: the last place that is as
+    /// far back as [`LEAP`].
+    passed: Option<Passed>,
+    /// Whether the last drive ended before it was where it was to go.
+    ended: bool,
+    /// The analysis of what was driven last.
+    symbolic: Option<Symbolic>,
+    hold: Option<(Hold, Session)>,
+}
+
+/// A place a drive was at, and the values there.
+struct Passed {
+    at: Vec<(usize, f64)>,
+    params: Vec<f64>,
+}
+
+/// What is kept while the same grips are dragged.
+struct Hold {
+    grips: Vec<Grip>,
+    extents: Extents,
+    loose: Vec<ComponentId>,
+    plans: Plans,
+}
+
+/// The way of some values from what they are to others.
+struct Course<'a> {
+    to: &'a [(usize, f64)],
+    from: Vec<f64>,
+    /// What is one for each: a radian, or the size of what moves.
+    units: Vec<f64>,
+    /// The clusters they are in, and all of the constraints of those.
+    clusters: &'a [Vec<usize>],
+    group: &'a [usize],
+    extents: &'a Extents,
+    /// The size of what moves.
+    size: f64,
+}
+
+impl Course<'_> {
+    /// The values when so much of the way is done.
+    fn at(&self, done: f64) -> Vec<(usize, f64)> {
+        let each = self.to.iter().zip(&self.from);
+        let value = |to: f64, from: f64| {
+            if done < 1.0 {
+                from + (to - from) * done
+            } else {
+                to
+            }
+        };
+        each.map(|(&(index, to), &from)| (index, value(to, from)))
+            .collect()
+    }
+
+    /// How far it is from some values to others.
+    fn between(&self, a: &[(usize, f64)], b: &[(usize, f64)]) -> f64 {
+        let pairs = a.iter().zip(b).zip(&self.units);
+        pairs.fold(0.0, |m, ((a, b), unit)| m.max(((a.1 - b.1) / unit).abs()))
+    }
+}
+
+/// Whether two lists of values are of the same constraints.
+fn alike(a: &[(usize, f64)], b: &[(usize, f64)]) -> bool {
+    a.iter().map(|of| of.0).eq(b.iter().map(|of| of.0))
+}
+
+impl Motion {
+    /// The assembly `system` at these poses, which are to meet its constraints, or
+    /// nearly: they are brought to first.
+    pub fn new(system: &ConstraintSystem, positions: Vec<Point3>, rotations: Vec<DQuat>) -> Self {
+        Self::with_options(system, positions, rotations, &PoseSolveOptions::default())
+    }
+
+    /// The same with options for the solve of each step. A tolerance above `1e-10`
+    /// and more than 12 iterations are of no use to one, and neither is another
+    /// start: those count as if they were not given.
+    pub fn with_options(
+        system: &ConstraintSystem,
+        positions: Vec<Point3>,
+        rotations: Vec<DQuat>,
+        options: &PoseSolveOptions,
+    ) -> Self {
+        let system = system.clone();
+        let mut params = pack(&positions, &rotations);
+        let eqs = RigidEquations::grounded(&system).with_limits();
+        let all = system::all_indices(&eqs);
+        eqs.snap_grounded(&all, &mut params);
+        let clusters = system::components_of(&eqs, &all, &params);
+        let core = options.core();
+        Self {
+            options: CoreOptions {
+                tolerance: core.tolerance.min(TOLERANCE),
+                max_iterations: core.max_iterations.min(ITERATIONS),
+                on_failure: Default::default(),
+                ..core
+            },
+            fixed: system.held_columns(),
+            clusters,
+            params,
+            passed: None,
+            ended: false,
+            symbolic: None,
+            hold: None,
+            system,
+        }
+    }
+
+    /// The poses as they are: positions and orientations.
+    pub fn poses(&self) -> (Vec<Point3>, Vec<DQuat>) {
+        unpack(&self.params)
+    }
+
+    /// The constraints, with the values as they are.
+    pub fn system(&self) -> &ConstraintSystem {
+        &self.system
+    }
+
+    /// Takes the values of some constraints to others, together and evenly, and the
+    /// assembly along: by [`ConstraintKind::Drive`] a joint, and as well whatever
+    /// else has a value ([`ConstraintKind::value`]), such as a distance.
+    ///
+    /// All that is between is gone through, by steps as short as it takes. An angle
+    /// of more than a turn is that many turns, and one that was at 6.2 and is to be
+    /// at 0.1 goes back all the way: to go on it has to be told 6.4.
+    ///
+    /// Where the assembly goes no further, it stops, to within `1e-7` of a radian or
+    /// of its own size; and so it does at a limit that its joints cannot all keep.
+    ///
+    /// Nothing moves when one of them has no value, or is not enforced, or is to go
+    /// to what is no number.
+    pub fn drive_to(&mut self, to: &[(usize, f64)]) -> DriveFrame {
+        let is = |&(index, to): &(usize, f64)| {
+            let there = index < self.system.constraints.len() && self.system.is_active(index);
+            let value = there.then(|| self.system.constraint_value(index)).flatten();
+            value.filter(|_| to.is_finite())
+        };
+        let from: Vec<f64> = to.iter().map(|one| is(one).unwrap_or(f64::NAN)).collect();
+        let mut frame = DriveFrame {
+            reached: false,
+            values: from.clone(),
+            status: SolveStatus::Stalled,
+            residual: 0.0,
+            iterations: 0,
+        };
+        if to.is_empty() {
+            return DriveFrame {
+                reached: true,
+                status: SolveStatus::Converged,
+                ..frame
+            };
+        }
+        let driven = |group: &&Vec<usize>| to.iter().any(|(index, _)| group.contains(index));
+        let clusters: Vec<Vec<usize>> = self.clusters.iter().filter(driven).cloned().collect();
+        let group = clusters.concat();
+        if from.iter().all(|v| v.is_finite()) {
+            let extents = Extents::of(&self.system, &self.params, &[]);
+            let size = extents.size_of(&self.system, &group, &self.params);
+            let unit = |&(index, _): &(usize, f64)| if self.is_angle(index) { 1.0 } else { size };
+            let course = Course {
+                to,
+                from,
+                units: to.iter().map(unit).collect(),
+                clusters: &clusters,
+                group: &group,
+                extents: &extents,
+                size,
+            };
+            let done = self.follow(&course, 1.0, &mut frame);
+            let values = course.at(done);
+            self.set(&values);
+            frame.values = values.into_iter().map(|(_, value)| value).collect();
+            frame.reached = done >= 1.0;
+            self.ended = !frame.reached;
+            if frame.reached {
+                frame.status = SolveStatus::Converged;
+            }
+            self.hold = None;
+        }
+        let eqs = RigidEquations::grounded(&self.system);
+        frame.residual = numerics::norm(&system::eval_residuals(&eqs, &group, &self.params));
+        frame
+    }
+
+    /// Goes along `course` until so much of it is done, or as far as it leads: how
+    /// much is.
+    fn follow(&mut self, course: &Course, until: f64, frame: &mut DriveFrame) -> f64 {
+        let way = course.between(&course.at(0.0), &course.at(1.0));
+        let turns = (course.to.iter().zip(&course.from))
+            .filter(|((index, _), _)| self.is_angle(*index))
+            .fold(0.0_f64, |m, ((_, to), from)| m.max((to - from).abs()));
+        let most = if turns > TURN { TURN / turns } else { 1.0 };
+
+        let here = self.params.clone();
+        let Some(here) = self.settle(course, 0.0, here, frame) else {
+            return 0.0;
+        };
+        let mut here = self.place(course, here);
+        self.params.clone_from(&here.params);
+        // The first step is for the way it goes. Where it has come to an end it is, as
+        // likely as not, to go further still.
+        let is_new = self.onward(course, [0.0, 1.0]).is_none();
+        let first = match (self.ended, is_new) {
+            (true, _) => 10.0 * LEAST / way,
+            (false, true) => LEAP / way,
+            (false, false) => most,
+        };
+        let (mut done, mut step) = (0.0_f64, most.min(first));
+        // Whether a place where branches cross has been looked for from here, and
+        // whether to leap over one.
+        let (mut looked, mut leapt) = (false, false);
+        while done < until {
+            let goal = if done + step < until - 1.0e-12 {
+                done + step
+            } else {
+                until
+            };
+            let mut change = None;
+            let from = self.onward(course, [done, goal]);
+            let from = from.unwrap_or_else(|| self.params.clone());
+            if let Some(there) = self.settle(course, goal, from, frame) {
+                let there = self.place(course, there);
+                change = match here.linear.leads_to(&there.linear, &mut self.symbolic) {
+                    Change::Small(by) => Some(by),
+                    Change::Turned if !looked => {
+                        looked = true;
+                        let over = self.goes_over(course, [done, goal], &here, &there, frame);
+                        over.then_some(CHANGE)
+                    }
+                    _ => None,
+                };
+                if change.is_some() {
+                    self.go_on(course, [done, goal], there.params.clone());
+                    (done, here, looked, leapt) = (goal, there, false, false);
+                } else {
+                    frame.status = SolveStatus::BranchFlip;
+                }
+            }
+            step = match change {
+                Some(_) if step == first && is_new => most,
+                Some(change) => (step * (CHANGE / change).min(LONGER)).min(most),
+                None => 0.5 * step.min(until - done),
+            };
+            if step >= until - done {
+                continue;
+            }
+            // So short a step is the sign of a place where it folds, or ends.
+            if step * way < LEAP && !leapt {
+                leapt = true;
+                let goal = (done + LEAP / way).min(until);
+                if let Some(there) = self.leap(course, [done, goal], frame) {
+                    here = self.place(course, there);
+                    self.go_on(course, [done, goal], here.params.clone());
+                    (done, step, looked, leapt) = (goal, (LEAP / way).min(most), false, false);
+                }
+            }
+            if step * way < LEAST {
+                break;
+            }
+        }
+        done
+    }
+
+    /// Where the constraints are met when so much of `course` is done, from `params`
+    /// on: with the limits in, if that comes out past one.
+    fn settle(
+        &mut self,
+        course: &Course,
+        done: f64,
+        mut params: Vec<f64>,
+        frame: &mut DriveFrame,
+    ) -> Option<Vec<f64>> {
+        self.set(&course.at(done));
+        let solved = self.solve(&mut params, course.clusters);
+        frame.iterations += solved.iterations;
+        frame.status = solved.status;
+        solved.converged.then_some(params)
+    }
+
+    /// The assembly at `there`, where `goal` of `course` is done, gone to from where
+    /// `done` was.
+    fn go_on(&mut self, course: &Course, [done, goal]: [f64; 2], there: Vec<f64>) {
+        let (at, next) = (course.at(done), course.at(goal));
+        let params = std::mem::replace(&mut self.params, there);
+        let same = self
+            .passed
+            .as_ref()
+            .is_some_and(|passed| alike(&passed.at, &at));
+        if !same || course.between(&at, &next) >= LEAP {
+            self.passed = Some(Passed { at, params });
+        }
+    }
+
+    /// Whether the step from `here`, where `done` of `course` is, to `there`, where
+    /// `goal` is, goes over a place where two branches cross.
+    fn goes_over(
+        &mut self,
+        course: &Course,
+        [done, goal]: [f64; 2],
+        here: &Place,
+        there: &Place,
+        frame: &mut DriveFrame,
+    ) -> bool {
+        let apart = |a: &[f64], b: &[f64]| course.extents.apart(a, b);
+        let near = LEAP * course.size;
+        let mut symbolic = self.symbolic.take();
+        let goes = follow::crosses(&apart, here, there, near, &mut symbolic, &mut |by| {
+            let part = done + by * (goal - done);
+            let from = self.onward(course, [done, part]);
+            let from = from.unwrap_or_else(|| here.params.clone());
+            let at = self.settle(course, part, from, frame)?;
+            Some(self.place(course, at))
+        });
+        self.symbolic = symbolic;
+        goes
+    }
+
+    /// Where it would be at `goal` of `course`, going on from where `done` is the way it
+    /// came here. `None` where it did not come by these values, or not along this way.
+    fn onward(&self, course: &Course, [done, goal]: [f64; 2]) -> Option<Vec<f64>> {
+        let (here, next) = (course.at(done), course.at(goal));
+        let passed = self.passed.as_ref()?;
+        let by = |a: &[(usize, f64)], b: &[(usize, f64)]| -> Vec<f64> {
+            a.iter().zip(b).map(|(a, b)| b.1 - a.1).collect()
+        };
+        let (was, is) = (by(&passed.at, &here), by(&here, &next));
+        let times = dot(&was, &is) / dot(&was, &was);
+        let off: Vec<f64> = was
+            .iter()
+            .zip(&is)
+            .map(|(was, is)| is - times * was)
+            .collect();
+        let same = alike(&passed.at, &here) && numerics::norm(&off) <= 0.01 * numerics::norm(&is);
+        same.then(|| course.extents.onward(&passed.params, &self.params, times))
+    }
+
+    /// Where it is when it goes straight on from `done` of `course` to `goal`, if it
+    /// can.
+    fn leap(
+        &mut self,
+        course: &Course,
+        [done, goal]: [f64; 2],
+        frame: &mut DriveFrame,
+    ) -> Option<Vec<f64>> {
+        self.look_back(course, &course.at(done), frame);
+        let on = self.onward(course, [done, goal]);
+        let from = on.as_ref().unwrap_or(&self.params).clone();
+        let there = self.settle(course, goal, from, frame)?;
+        let apart = |a: &[f64]| course.extents.apart(a, &there);
+        let is_near = match &on {
+            Some(on) => apart(on) <= STRAIGHT * course.extents.apart(on, &self.params),
+            // Nothing says which way it goes on: either will do.
+            None => apart(&self.params) <= ELSEWHERE * course.size,
+        };
+        is_near.then_some(there)
+    }
+
+    /// Where it was just before it came here, where the values are `here`: from the
+    /// last place it was at, if that is further back, all the way again but for a
+    /// [`LEAP`].
+    fn look_back(&mut self, course: &Course, here: &[(usize, f64)], frame: &mut DriveFrame) {
+        let far = |passed: &Passed| course.between(&passed.at, here);
+        let is_far = |passed: &Passed| alike(&passed.at, here) && far(passed) > 2.0 * LEAP;
+        if !self.passed.as_ref().is_some_and(is_far) {
+            return;
+        }
+        let Some(last) = self.passed.take() else {
+            return;
+        };
+        let again = Course {
+            to: here,
+            from: last.at.iter().map(|(_, value)| *value).collect(),
+            units: course.units.clone(),
+            ..*course
+        };
+        let until = 1.0 - LEAP / far(&last);
+        let params = std::mem::replace(&mut self.params, last.params);
+        let done = self.follow(&again, until, frame);
+        let before = std::mem::replace(&mut self.params, params);
+        self.passed = (done >= until).then(|| Passed {
+            at: again.at(done),
+            params: before,
+        });
+    }
+
+    /// Takes each grip to its cursor, or as near to it as the assembly goes, and the
+    /// rest along as little as that takes.
+    ///
+    /// Every constraint is kept, a drive like any other: a joint with a motor on it
+    /// does not give way. Parts that no constraint holds trail behind the grip, as
+    /// what is pulled over a table does; several grips on one part turn it at will.
+    /// For how it goes, what it does where the assembly goes no further, and what
+    /// the result says, see [`crate::drag`].
+    ///
+    /// One frame after the other, with the same grips as long as the mouse is down.
+    /// Nothing moves when a body is none, or a number is not finite.
+    pub fn drag_to(&mut self, drags: &[(Grip, Cursor)]) -> DragFrame {
+        let grips: Vec<Grip> = drags.iter().map(|(grip, _)| *grip).collect();
+        let is_there = |(grip, cursor): &(Grip, Cursor)| {
+            let cursor = match *cursor {
+                Cursor::At(at) => at.is_finite(),
+                Cursor::On { origin, direction } => {
+                    origin.is_finite() && direction.is_finite() && direction != DVec3::ZERO
+                }
+            };
+            let live = grip.body < self.system.num_components
+                && !self.system.is_component_removed(grip.body);
+            live && grip.point.is_finite() && cursor
+        };
+        let nowhere = |motion: &Self, status, iterations| DragFrame {
+            status,
+            residual: system::residual_rms(
+                &RigidEquations::grounded(&motion.system),
+                &motion.params,
+            ),
+            iterations,
+            tracking_error: f64::INFINITY,
+            reached: false,
+        };
+        if !drags.iter().all(is_there) {
+            return nowhere(self, SolveStatus::Stalled, 0);
+        }
+        (self.passed, self.ended) = (None, false);
+        let mut iterations = 0;
+        if self
+            .hold
+            .as_ref()
+            .is_none_or(|(hold, _)| hold.grips != grips)
+        {
+            let gripped = |group: &&Vec<usize>| {
+                let mut bodies = group.iter().flat_map(|&index| self.system.bodies_of(index));
+                bodies.any(|body| grips.iter().any(|grip| grip.body == body))
+            };
+            let clusters: Vec<Vec<usize>> = self.clusters.iter().filter(gripped).cloned().collect();
+            let mut here = self.params.clone();
+            let solved = self.solve(&mut here, &clusters);
+            if !solved.converged {
+                return nowhere(self, solved.status, solved.iterations);
+            }
+            (self.params, iterations) = (here, solved.iterations);
+            self.hold = Some(Hold::new(&self.system, &self.params, &self.fixed, grips));
+        }
+        let Some((hold, mut session)) = self.hold.take() else {
+            return nowhere(self, SolveStatus::Stalled, iterations);
+        };
+        let at: Vec<f64> = (drags.iter())
+            .flat_map(|(_, cursor)| match cursor {
+                Cursor::At(at) => at.to_array(),
+                Cursor::On { origin, .. } => origin.to_array(),
+            })
+            .collect();
+        let seen = |(n, (_, cursor)): (usize, &(Grip, Cursor))| -> Vec<SparseRow> {
+            let along = match cursor {
+                Cursor::At(_) => DVec3::AXES.to_vec(),
+                Cursor::On { direction, .. } => {
+                    let (x, y) = direction.normalize().any_orthonormal_pair();
+                    vec![x, y]
+                }
+            };
+            let row = |axis: DVec3| (0..3).map(|k| (3 * n + k, axis[k])).collect();
+            along.into_iter().map(row).collect()
+        };
+        let seen: Vec<Vec<SparseRow>> = drags.iter().enumerate().map(seen).collect();
+        let aim = Aim {
+            at: &at,
+            seen: Some(&seen),
+        };
+        let mut frame = self.drag(&hold, &mut session, &aim);
+        self.hold = Some((hold, session));
+        frame.iterations += iterations;
+        frame
+    }
+
+    /// One frame of it.
+    fn drag(&mut self, hold: &Hold, session: &mut Session, aim: &Aim) -> DragFrame {
+        let limited = {
+            let limits = RigidEquations::grounded(&self.system).limits(&self.params);
+            (!limits.is_empty()).then(|| (limits, self.params.clone(), session.clone()))
+        };
+        self.carry(hold, aim);
+        let eqs = hold.over(&self.system);
+        let handles = hold.handles(&eqs);
+        let (params, fixed) = (&mut self.params, &self.fixed);
+        let plans = &hold.plans;
+        let (one, options) = (&|_| 1.0, &self.options);
+        let mut frame = drag::frame(
+            &eqs, params, fixed, plans, session, 0, &handles, aim, one, options,
+        );
+        let Some((was, start, before)) = limited else {
+            return frame;
+        };
+        // What passes a limit is held to its end and starts again, the worst first
+        // (see `crate::drag`).
+        let mut system = self.system.clone();
+        for _ in 0..drag::STOPS {
+            let eqs = RigidEquations::grounded(&system);
+            let passed = |(index, is): (usize, f64)| {
+                let unit = if self.is_angle(index) {
+                    1.0
+                } else {
+                    hold.extents.size
+                };
+                let new = is.abs() > self.options.tolerance && !was.contains(&(index, is));
+                new.then_some((index, is.abs() / unit))
+            };
+            let passed = eqs.limits(&self.params).into_iter().filter_map(passed);
+            let Some((limit, _)) = passed.max_by(|a, b| a.1.total_cmp(&b.1)) else {
+                return frame;
+            };
+            let Some(held) = eqs.held_at_its_end(limit, &self.params) else {
+                break;
+            };
+            system.constraints[limit].kind = held;
+            self.params.copy_from_slice(&start);
+            *session = before.clone();
+            let eqs = hold.over(&system);
+            let handles = hold.handles(&eqs);
+            let plans = Plans::new(&eqs, &self.params);
+            let iterations = frame.iterations;
+            let (params, fixed) = (&mut self.params, &self.fixed);
+            frame = drag::frame_held(&eqs, params, fixed, &plans, &handles, aim, one, options);
+            frame.iterations += iterations;
+        }
+        // Held by more than it can be: it stays where it was.
+        self.params = start;
+        let eqs = hold.over(&self.system);
+        frame.tracking_error = drag::distance_to(&hold.handles(&eqs), aim, &self.params);
+        frame.reached = false;
+        frame
+    }
+
+    /// Slides what hangs on nothing to within its own size of where it is dragged to.
+    fn carry(&mut self, hold: &Hold, aim: &Aim) {
+        let eqs = hold.over(&self.system);
+        let errors = drag::errors_at(&hold.handles(&eqs), aim, &self.params);
+        let mut moved = Vec::new();
+        for group in hold.plans.components() {
+            let Some(bodies) = eqs.adrift(group) else {
+                continue;
+            };
+            let of: Vec<DVec3> = (hold.grips.iter().zip(&errors))
+                .filter(|(grip, _)| bodies.contains(&grip.body))
+                .map(|(_, error)| DVec3::from_slice(error))
+                .collect();
+            let far = of.iter().sum::<DVec3>() / of.len().max(1) as f64;
+            let size = eqs.drag_scale(group, &self.params);
+            if far.length() > size {
+                moved.push((bodies, far * (1.0 - size / far.length())));
+            }
+        }
+        for (bodies, by) in moved {
+            for body in bodies {
+                let at = &mut self.params[body * STORED_PER_BODY..][..3];
+                at.iter_mut()
+                    .zip(by.to_array())
+                    .for_each(|(at, by)| *at += by);
+            }
+        }
+    }
+
+    /// Whether the value of a constraint, or what a limit is on, is an angle.
+    fn is_angle(&self, index: usize) -> bool {
+        match self.system.constraints[index].kind {
+            ConstraintKind::Drive { coordinate, .. } | ConstraintKind::Limit { coordinate, .. } => {
+                coordinate.is_angle()
+            }
+            ConstraintKind::Angle { .. } => true,
+            ConstraintKind::Mate { relation, .. } => matches!(relation, Relation::Angle { .. }),
+            _ => false,
+        }
+    }
+
+    fn set(&mut self, to: &[(usize, f64)]) {
+        for &(index, value) in to {
+            self.system.set_constraint_value(index, value);
+        }
+    }
+
+    /// Solves `clusters` from `params`, with the limits in if it comes out past one.
+    fn solve(&self, params: &mut [f64], clusters: &[Vec<usize>]) -> SolveResult {
+        let solve = |eqs: &RigidEquations, params: &mut [f64]| {
+            let (fixed, options) = (&self.fixed, &self.options);
+            system::solve_components(eqs, params, fixed, clusters, None, options, |_, _| {})
+        };
+        let eqs = RigidEquations::grounded(&self.system);
+        let mut solved = solve(&eqs, params);
+        let passed = eqs
+            .limits(params)
+            .into_iter()
+            .any(|(index, by)| by != 0.0 && clusters.iter().any(|group| group.contains(&index)));
+        if solved.converged && passed {
+            let limited = solve(&eqs.with_limits(), params);
+            solved.iterations += limited.iterations;
+            (solved.converged, solved.status) = (limited.converged, limited.status);
+        }
+        solved
+    }
+
+    /// The constraints of `course` at `params`, the limits left out.
+    fn place(&self, course: &Course, params: Vec<f64>) -> Place {
+        let eqs = RigidEquations::grounded(&self.system);
+        Place {
+            linear: Linear::of(&eqs, course.group, &params, &self.fixed),
+            params,
+        }
+    }
+}
+
+impl Hold {
+    /// The constraints of `system` over the columns that are dragged by.
+    fn over<'a>(&'a self, system: &'a ConstraintSystem) -> Centred<'a> {
+        Centred::new(RigidEquations::grounded(system), &self.extents, &self.loose)
+    }
+
+    /// The grips over those.
+    fn handles<'a>(&'a self, eqs: &'a Centred<'a>) -> Grips<'a> {
+        Grips {
+            grips: &self.grips,
+            eqs,
+        }
+    }
+
+    /// A hold of `grips` on an assembly whose constraints are met at `params`.
+    fn new(
+        system: &ConstraintSystem,
+        params: &[f64],
+        fixed: &[bool],
+        grips: Vec<Grip>,
+    ) -> (Self, Session) {
+        let extents = Extents::of(system, params, &grips);
+        let eqs = RigidEquations::grounded(system);
+        let touched = system::touched_params(&eqs, &system::all_indices(&eqs), params);
+        let is_loose = |body: &ComponentId| {
+            let column = body * COLUMNS_PER_BODY;
+            !eqs.is_held(*body) && touched.binary_search(&column).is_err()
+        };
+        let mut loose: Vec<ComponentId> = grips.iter().map(|grip| grip.body).collect();
+        loose.retain(is_loose);
+        loose.sort_unstable();
+        loose.dedup();
+        let eqs = Centred::new(eqs, &extents, &loose);
+        let plans = Plans::new(&eqs, params);
+        let handles = Grips {
+            grips: &grips,
+            eqs: &eqs,
+        };
+        let session = Session::new(0, &handles, 0, &eqs, params, fixed, &plans, &|_| 1.0);
+        let hold = Self {
+            grips,
+            extents,
+            loose,
+            plans,
+        };
+        (hold, session)
+    }
+}

@@ -81,6 +81,11 @@ impl Face {
         at.is_finite() && along.is_none_or(|along| along.is_finite()) && radius.is_finite()
     }
 
+    /// Where it is.
+    pub(crate) fn at(&self) -> Point3 {
+        self.parts().0
+    }
+
     /// The direction it has, if any.
     pub(crate) fn direction(&self) -> Option<DVec3> {
         self.parts().1

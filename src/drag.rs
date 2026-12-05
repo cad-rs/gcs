@@ -94,14 +94,33 @@
 //! The handle map of the configuration a frame ends on is the one the next
 //! frame starts from, so it is kept with the session while nothing it was
 //! made from has changed.
+//!
+//! # Other families
+//!
+//! What is dragged is any set of numbers that the geometry has, each with how it
+//! changes (`Pulled`): the coordinates of 2D points, which are parameters, or
+//! points of the bodies of an assembly (`crate::rigid3d::Motion`). A cursor can
+//! look at some combinations of them only (`Aim`): a line of sight takes the two
+//! across it. A step is taken in the family's own step space.
+//!
+//! A family can ask that its drags follow the constraints themselves
+//! (`Equations::is_followed`), as assemblies do: every substep is checked to be
+//! on the branch it began on (`crate::follow`), and one over a place where two
+//! branches cross is taken where it goes straight on. Its substeps start from as
+//! long as the last one was rather than from the longest, a solve that does not
+//! converge shortens the substep instead of ending the frame, and how far the
+//! handles have to go is the way they can go: a cursor is seldom in the plane that
+//! a part is in.
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 
 use crate::branch;
 use crate::cholesky::Symbolic;
 use crate::entity::PointRef;
-use crate::numerics::{self, dot, CoreOptions, SolveStatus};
-use crate::system::{self, Equations, HandleMap, Plans};
+use crate::follow::{self, Change, Linear, Place, LEAP};
+use crate::numerics::{self, dot, CoreOptions, SolveResult, SolveStatus};
+use crate::system::{self, Equations, HandleMap, Plans, SparseRow};
 
 /// How many predictor–corrector pairs one frame may walk. A cursor that
 /// moves by a frame's worth of pixels is one step; the cap is for a frame
@@ -131,10 +150,18 @@ const TRACK_TOL: f64 = 1.0e-9;
 /// [`SolveStatus::BranchFlip`] and stays on this one.
 const TRIES: usize = 10;
 
+/// How much longer than the last a substep may be in a family whose drags are followed
+/// ([`Equations::is_followed`]): what the last was refused would be refused again.
+const LONGER: f64 = 3.0;
+
 /// A substep has to cut the tracking error by this fraction of what was
 /// left, or the walk stops: either the cursor is out of reach, or the
 /// linearisation has nothing more to give at this configuration.
 const GAIN_MIN: f64 = 1.0e-3;
+
+/// The same of a cursor that is out of the reach of an assembly: when the way there is
+/// to go is this little of the distance that is left.
+const OUT_OF_REACH: f64 = 1.0e-3;
 
 /// How mobile a direction of the handle map has to be to be stepped
 /// along: its singular value over the largest pull's own gradient norm,
@@ -257,15 +284,102 @@ pub struct DragFrame {
     pub reached: bool,
 }
 
-/// What a sketch keeps while a drag runs.
+/// What a drag carries: the coordinates of its handles.
+pub(crate) trait Pulled {
+    /// How many coordinates a handle has.
+    const EACH: usize;
+
+    /// The coordinates, handle by handle.
+    fn values(&self, params: &[f64]) -> Vec<f64>;
+
+    /// What each of them changes by with the columns.
+    fn rows(&self, params: &[f64]) -> Vec<SparseRow>;
+
+    /// The parameter that a coordinate is, if it is one.
+    fn parameter(&self, _coordinate: usize) -> Option<usize> {
+        None
+    }
+}
+
+/// Points whose coordinates are parameters, two each.
+impl Pulled for [usize] {
+    const EACH: usize = 2;
+
+    fn values(&self, params: &[f64]) -> Vec<f64> {
+        self.iter().map(|&p| params[p]).collect()
+    }
+
+    fn rows(&self, _params: &[f64]) -> Vec<SparseRow> {
+        self.iter().map(|&p| vec![(p, 1.0)]).collect()
+    }
+
+    fn parameter(&self, coordinate: usize) -> Option<usize> {
+        Some(self[coordinate])
+    }
+}
+
+/// Where the handles are to go.
+pub(crate) struct Aim<'a> {
+    /// Each coordinate of each handle.
+    pub(crate) at: &'a [f64],
+    /// What is looked at of the coordinates, when it is not each of them: some
+    /// combinations of the coordinates of each handle, at right angles to each
+    /// other and of length one.
+    pub(crate) seen: Option<&'a [Vec<SparseRow>]>,
+}
+
+impl Aim<'_> {
+    /// How far what is looked at is from where it is to go.
+    fn errors(&self, values: &[f64]) -> Vec<f64> {
+        let pairs = values.iter().zip(self.at);
+        let each: Vec<f64> = pairs.map(|(value, at)| at - value).collect();
+        let Some(seen) = self.seen else {
+            return each;
+        };
+        let along = |row: &SparseRow| row.iter().map(|&(k, v)| v * each[k]).sum();
+        seen.iter().flatten().map(along).collect()
+    }
+
+    /// How far the handle furthest from its cursor is, from the errors.
+    fn distance(&self, errors: &[f64], each: usize) -> f64 {
+        let furthest = |m: f64, e: &[f64]| m.max(e.iter().fold(0.0, |d: f64, e| d.hypot(*e)));
+        match self.seen {
+            None => errors.chunks(each).fold(0.0_f64, furthest),
+            Some(seen) => {
+                let mut rest = errors;
+                seen.iter().fold(0.0_f64, |m, rows| {
+                    let (of, others) = rest.split_at(rows.len());
+                    rest = others;
+                    furthest(m, of)
+                })
+            }
+        }
+    }
+
+    /// The rows of a handle map of what is looked at.
+    fn rows<'m>(&self, map: &'m HandleMap) -> Cow<'m, [Vec<f64>]> {
+        let Some(seen) = self.seen else {
+            return Cow::Borrowed(&map.rows);
+        };
+        let along = |row: &SparseRow| {
+            let mut out = vec![0.0_f64; map.free.len()];
+            for &(k, by) in row {
+                out.iter_mut()
+                    .zip(&map.rows[k])
+                    .for_each(|(out, v)| *out += by * v);
+            }
+            out
+        };
+        seen.iter().flatten().map(along).collect()
+    }
+}
+
+/// What is kept while a drag runs.
 #[derive(Debug, Clone)]
 pub(crate) struct Session {
     /// Which session this is; an older token does not match.
     pub(crate) id: u64,
-    /// The parameters the cursors pull, as many per handle as a point has
-    /// coordinates, in the order of the handles.
-    pulled: Vec<usize>,
-    /// The components the pulled parameters belong to, as ordinals into
+    /// The components the handles belong to, as ordinals into
     /// the plans' components, ascending.
     components: Vec<usize>,
     /// The topology revision `components` was worked out at.
@@ -295,13 +409,14 @@ pub(crate) struct Session {
 /// a host may change between frames without one, so they are compared.
 #[derive(Debug, Clone)]
 struct Kept {
-    /// The parameters the components' constraints touch, and their values.
+    /// The parameters of what the components' constraints touch, and their
+    /// values.
     at: Vec<(usize, f64)>,
     map: HandleMap,
 }
 
 impl Session {
-    /// A session dragging `pulled`, over the components of `plans`.
+    /// A session dragging `handles`, over the components of `plans`.
     ///
     /// The handle map where the drag starts is taken here, for the first
     /// frame to start from: otherwise that frame takes one there and
@@ -311,9 +426,9 @@ impl Session {
     /// the map a frame ends on, and dropped the same way if the host
     /// changes the sketch before the first frame.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn new<E: Equations + ?Sized>(
+    pub(crate) fn new<E: Equations + ?Sized, P: Pulled + ?Sized>(
         id: u64,
-        pulled: Vec<usize>,
+        handles: &P,
         revision: u64,
         eqs: &E,
         params: &[f64],
@@ -321,34 +436,21 @@ impl Session {
         plans: &Plans,
         weight_of: &dyn Fn(usize) -> f64,
     ) -> Self {
-        let components = components_of(eqs, params, plans, &pulled);
+        let rows = handles.rows(params);
+        let components = components_of(eqs, params, plans, &rows);
         let group = plans.merged(&components);
         let signature = branch::signature(eqs, &group, params);
         let touched = system::touched_params(eqs, &group, params);
         let mut symbolic = None;
-        let map = system::handle_map(
-            eqs,
-            &group,
-            params,
-            fixed,
-            &pulled,
-            weight_of,
-            &mut symbolic,
-        );
+        let map = system::handle_map(eqs, &group, params, fixed, &rows, weight_of, &mut symbolic);
         Self {
             id,
-            pulled,
             components,
             revision,
             signature,
-            kept: Kept::of(map, &touched, params),
+            kept: Kept::of(eqs, map, &touched, params),
             symbolic,
         }
-    }
-
-    /// How far the handle furthest from its cursor is.
-    pub(crate) fn distance_to(&self, cursors: &[f64], params: &[f64]) -> f64 {
-        distance(&errors(&self.pulled, cursors, params))
     }
 
     /// Take the components afresh if the structure has changed under the
@@ -361,9 +463,10 @@ impl Session {
         eqs: &E,
         params: &[f64],
         plans: &Plans,
+        rows: &[SparseRow],
     ) {
         if self.revision != revision {
-            self.components = components_of(eqs, params, plans, &self.pulled);
+            self.components = components_of(eqs, params, plans, rows);
             self.revision = revision;
             self.signature = branch::signature(eqs, &plans.merged(&self.components), params);
             self.kept = None;
@@ -375,13 +478,16 @@ impl Kept {
     /// The handle map kept from the last frame, if it is still the map of
     /// this configuration: the same values of everything the constraints
     /// touch and the same weights.
-    fn take(
+    fn take<E: Equations + ?Sized>(
+        eqs: &E,
         kept: &mut Option<Kept>,
         touched: &[usize],
         params: &[f64],
         weight_of: &dyn Fn(usize) -> f64,
     ) -> Option<HandleMap> {
         let kept = kept.take()?;
+        let space = eqs.step_space(touched);
+        let touched = space.storage();
         let same_place = kept.at.len() == touched.len()
             && kept
                 .at
@@ -398,21 +504,27 @@ impl Kept {
     }
 
     /// `map`, the handle map at `params`, to keep for the next frame.
-    fn of(map: Option<HandleMap>, touched: &[usize], params: &[f64]) -> Option<Kept> {
+    fn of<E: Equations + ?Sized>(
+        eqs: &E,
+        map: Option<HandleMap>,
+        touched: &[usize],
+        params: &[f64],
+    ) -> Option<Kept> {
+        let space = eqs.step_space(touched);
         map.map(|map| Kept {
-            at: touched.iter().map(|&p| (p, params[p])).collect(),
+            at: space.storage().iter().map(|&p| (p, params[p])).collect(),
             map,
         })
     }
 }
 
-/// The components of `plans` that any of `pulled` belongs to, as ordinals,
-/// ascending.
+/// The components of `plans` that a handle belongs to whose coordinates change
+/// by `rows`, as ordinals, ascending.
 fn components_of<E: Equations + ?Sized>(
     eqs: &E,
     params: &[f64],
     plans: &Plans,
-    pulled: &[usize],
+    rows: &[SparseRow],
 ) -> Vec<usize> {
     plans
         .components()
@@ -420,25 +532,34 @@ fn components_of<E: Equations + ?Sized>(
         .enumerate()
         .filter(|(_, group)| {
             let touched = system::touched_params(eqs, group, params);
-            pulled.iter().any(|p| touched.contains(p))
+            rows.iter().flatten().any(|(p, _)| touched.contains(p))
         })
         .map(|(ordinal, _)| ordinal)
         .collect()
 }
 
-/// How far each of the parameters `pulled` is from its cursor.
-fn errors(pulled: &[usize], cursors: &[f64], params: &[f64]) -> Vec<f64> {
-    let pairs = pulled.iter().zip(cursors);
-    pairs.map(|(&p, cursor)| cursor - params[p]).collect()
+/// How far the handles are from their cursors, coordinate by coordinate.
+pub(crate) fn errors_at<P: Pulled + ?Sized>(
+    handles: &P,
+    aim: &Aim,
+    params: &[f64],
+) -> Vec<Vec<f64>> {
+    let errors = aim.errors(&handles.values(params));
+    let mut each = vec![0.0_f64; aim.at.len()];
+    match aim.seen {
+        None => each = errors,
+        Some(seen) => {
+            for (row, error) in seen.iter().flatten().zip(errors) {
+                row.iter().for_each(|&(k, v)| each[k] += v * error);
+            }
+        }
+    }
+    each.chunks(P::EACH).map(<[f64]>::to_vec).collect()
 }
 
-/// How far the handle furthest from its cursor is, from the error of each
-/// handle's x and y in turn.
-fn distance(errors: &[f64]) -> f64 {
-    errors
-        .chunks(2)
-        .map(|e| e[0].hypot(e[1]))
-        .fold(0.0_f64, f64::max)
+/// How far the handle furthest from its cursor is.
+pub(crate) fn distance_to<P: Pulled + ?Sized>(handles: &P, aim: &Aim, params: &[f64]) -> f64 {
+    aim.distance(&aim.errors(&handles.values(params)), P::EACH)
 }
 
 /// How many limits one frame may be stopped by at once: in a corner by two,
@@ -449,94 +570,127 @@ pub(crate) const STOPS: usize = 8;
 /// A frame of the drag `session` over `eqs`, which hold more than the
 /// session's own do: where it starts they are brought to hold first.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn frame_held<E: Equations + ?Sized>(
+pub(crate) fn frame_held<E: Equations + ?Sized, P: Pulled + ?Sized>(
     eqs: &E,
     params: &mut [f64],
     fixed: &[bool],
     plans: &Plans,
-    session: &Session,
-    cursors: &[f64],
+    handles: &P,
+    aim: &Aim,
     weight_of: &dyn Fn(usize) -> f64,
     options: &CoreOptions,
 ) -> DragFrame {
-    let pulled = session.pulled.clone();
-    let components = components_of(eqs, params, plans, &pulled);
+    let components = components_of(eqs, params, plans, &handles.rows(params));
     let solved = system::solve_planned(eqs, params, fixed, plans, Some(&components), options);
-    let revision = session.revision;
-    let mut held = Session::new(
-        session.id, pulled, revision, eqs, params, fixed, plans, weight_of,
-    );
+    let mut held = Session::new(0, handles, 0, eqs, params, fixed, plans, weight_of);
     let mut frame = frame(
-        eqs, params, fixed, plans, &mut held, revision, cursors, weight_of, options,
+        eqs, params, fixed, plans, &mut held, 0, handles, aim, weight_of, options,
     );
     frame.iterations += solved.iterations;
     frame
 }
 
 /// One frame of a drag: walk the predictor–corrector pair until the
-/// `cursors` (one per pulled parameter, in the order of
-/// [`Session::pulled`]) are reached or the walk stops gaining.
+/// `handles` are where `aim` has them or the walk stops gaining.
 ///
 /// `weight_of` says how reluctant each parameter is to move (see
 /// [`system::handle_map`]).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn frame<E: Equations + ?Sized>(
+pub(crate) fn frame<E: Equations + ?Sized, P: Pulled + ?Sized>(
     eqs: &E,
     params: &mut [f64],
     fixed: &[bool],
     plans: &Plans,
     session: &mut Session,
     revision: u64,
-    cursors: &[f64],
+    handles: &P,
+    aim: &Aim,
     weight_of: &dyn Fn(usize) -> f64,
     options: &CoreOptions,
 ) -> DragFrame {
-    session.refresh(revision, eqs, params, plans);
-    // A pulled parameter no constraint touches is free to go where the
-    // cursor is, and no solve is needed for it.
+    session.refresh(revision, eqs, params, plans, &handles.rows(params));
+    // A coordinate that is a parameter no constraint touches is free to go where
+    // the cursor is, and no solve is needed for it.
     let group = plans.merged(&session.components);
     let touched = system::touched_params(eqs, &group, params);
-    for (&p, &cursor) in session.pulled.iter().zip(cursors) {
-        if !fixed[p] && touched.binary_search(&p).is_err() {
-            params[p] = cursor;
+    for (k, &cursor) in aim.at.iter().enumerate() {
+        if let Some(p) = handles.parameter(k) {
+            if !fixed[p] && touched.binary_search(&p).is_err() {
+                params[p] = cursor;
+            }
         }
     }
 
-    let errors_at = |params: &[f64]| errors(&session.pulled, cursors, params);
+    let errors_at = |params: &[f64]| aim.errors(&handles.values(params));
+    let distance = |errors: &[f64]| aim.distance(errors, P::EACH);
     let symbolic = RefCell::new(session.symbolic.take());
-    let pulled = &session.pulled;
     let map_at = |at: &[f64]| {
         let mut symbolic = symbolic.borrow_mut();
-        system::handle_map(eqs, &group, at, fixed, pulled, weight_of, &mut symbolic)
+        let rows = handles.rows(at);
+        system::handle_map(eqs, &group, at, fixed, &rows, weight_of, &mut symbolic)
     };
-    let size = eqs.length_scale(&group, params, f64::INFINITY);
-    let scale = size.unwrap_or(1.0).max(1.0);
+    let scale = eqs.drag_scale(&group, params);
     let (cap, track_tol) = (ADVANCE * scale, TRACK_TOL * scale);
+    let components = Some(&session.components[..]);
+    let solve = |at: &mut [f64]| system::solve_planned(eqs, at, fixed, plans, components, options);
+    let place = |at: &[f64]| Place {
+        linear: Linear::of(eqs, &group, at, fixed),
+        params: at.to_vec(),
+    };
+    let follower = Followed {
+        eqs,
+        place: &place,
+        solve: &solve,
+        near: LEAP * scale,
+        here: None,
+        looked: false,
+        went: f64::INFINITY,
+        analysis: None,
+    };
+    let mut followed = eqs.is_followed().then_some(follower);
 
     let mut status = SolveStatus::Converged;
     let mut iterations = 0usize;
     let mut remaining = distance(&errors_at(params));
     let mut map: Option<HandleMap> = None;
+    // How far there was to go before a substep that gained next to nothing.
+    let mut before_last = None;
     if !group.is_empty() && remaining > track_tol {
-        map = Kept::take(&mut session.kept, &touched, params, weight_of).or_else(|| map_at(params));
+        map = Kept::take(eqs, &mut session.kept, &touched, params, weight_of)
+            .or_else(|| map_at(params));
     }
-    'walk: for _ in 0..MAX_SUBSTEPS {
+    for _ in 0..MAX_SUBSTEPS {
         if remaining <= track_tol {
             break;
         }
-        let Some(here) = map.as_ref() else {
+        let Some(at_here) = map.as_ref() else {
             break;
         };
-        let reach = Reach::of(here, MOBILE_MIN);
+        let reach = Reach::of(at_here, aim, MOBILE_MIN);
         if reach.directions.is_empty() {
             // The constraints hold every handle.
             break;
         }
+        let errors = errors_at(params);
+        // How far there is to go: of an assembly, the way that it can go. (A cursor is
+        // seldom in the plane that a part is on.)
+        let to_go = match followed {
+            Some(_) => numerics::norm(&reach.along(&errors)),
+            None => remaining,
+        };
+        let there = to_go <= track_tol.max(OUT_OF_REACH * remaining);
+        if there || before_last.is_some_and(|was| to_go > 0.5 * was) {
+            break;
+        }
         // Aim no further ahead than the linearisation carries.
-        let aim = (cap / remaining).min(1.0);
-        let wanted: Vec<f64> = errors_at(params).iter().map(|e| e * aim).collect();
+        let ahead = (cap / to_go).min(1.0);
+        let wanted: Vec<f64> = errors.iter().map(|e| e * ahead).collect();
         let pull = reach.along(&wanted);
-        let edges = Edges::near(&reach, params, PROBE * scale, &map_at);
+        let edges = Edges::near(&reach, PROBE * scale, &|step| {
+            let mut at = params.to_vec();
+            take(eqs, &mut at, step);
+            map_at(&at).map(|map| Reach::of(&map, aim, MATCH_FLOOR))
+        });
         let asked = wanted.iter().map(|e| e * e).sum::<f64>().sqrt();
         let whole = reach.damped(&pull, 0.0);
         let furthest = numerics::largest(&reach.combined(&whole)) * reach.reference;
@@ -544,9 +698,13 @@ pub(crate) fn frame<E: Equations + ?Sized>(
         if furthest > CARRY * asked {
             radius = radius.min(AMPLIFY * asked / reach.reference);
         }
-
+        if let Some(followed) = &mut followed {
+            followed.begin(params);
+            radius = radius.min(LONGER * followed.went);
+        }
         let mut accepted: Option<(f64, Option<HandleMap>)> = None;
         let mut turned = false;
+        let mut failed = None;
         for _ in 0..TRIES {
             let damping = reach.damping(&pull, radius);
             let mut shares = reach.damped(&pull, damping);
@@ -563,26 +721,21 @@ pub(crate) fn frame<E: Equations + ?Sized>(
                 break;
             }
             let saved: Vec<f64> = params.to_vec();
-            for (p, delta) in step {
-                params[p] += delta;
-            }
-            let solved = system::solve_planned(
-                eqs,
-                params,
-                fixed,
-                plans,
-                Some(&session.components),
-                options,
-            );
+            take(eqs, params, &step);
+            let solved = solve(params);
             iterations += solved.iterations;
-            status = status.max(solved.status);
-            if !solved.converged {
+            radius = tried * 0.5;
+            failed = (!solved.converged).then_some(solved.status);
+            if failed.is_some() {
                 // The hard constraints are what the sketch owes the host:
                 // this substep did not keep them, so it never happened.
                 params.copy_from_slice(&saved);
-                break 'walk;
+                if followed.is_some() {
+                    continue;
+                }
+                break;
             }
-            radius = tried * 0.5;
+            status = status.max(solved.status);
             // A step that would turn a watched quantity over is tried
             // again shorter, which is how a drag arrives at the edge of
             // its branch instead of crossing it.
@@ -597,10 +750,22 @@ pub(crate) fn frame<E: Equations + ?Sized>(
                 params.copy_from_slice(&saved);
                 continue;
             }
+            let after = match &mut followed {
+                Some(followed) => {
+                    let after = followed.after(&step, params, &mut iterations);
+                    turned = after.is_none();
+                    after
+                }
+                None => None,
+            };
+            if turned {
+                params.copy_from_slice(&saved);
+                continue;
+            }
             let next = map_at(params);
             if next
                 .as_ref()
-                .is_some_and(|next| reach.turned_round(&Reach::of(next, MATCH_FLOOR)))
+                .is_some_and(|next| reach.turned_round(&Reach::of(next, aim, MATCH_FLOOR)))
             {
                 params.copy_from_slice(&saved);
                 continue;
@@ -609,6 +774,9 @@ pub(crate) fn frame<E: Equations + ?Sized>(
             // side: the drag holds what it can tell apart.
             branch::carry_forward(&mut session.signature, &signs);
             accepted = Some((moved, next));
+            if let Some(followed) = &mut followed {
+                (followed.here, followed.went) = (after, tried);
+            }
             break;
         }
         let Some((moved, next)) = accepted else {
@@ -618,18 +786,23 @@ pub(crate) fn frame<E: Equations + ?Sized>(
                 // geometry stays on this one.
                 status = status.max(SolveStatus::BranchFlip);
             }
+            status = status.max(failed.unwrap_or(status));
             break;
         };
         map = next;
         let gained = remaining - moved;
         let before = remaining;
         remaining = moved;
+        before_last = None;
         if gained < before * GAIN_MIN {
             // Out of reach, or the linearisation has stopped paying.
-            break;
+            if followed.is_none() {
+                break;
+            }
+            before_last = Some(to_go);
         }
     }
-    session.kept = Kept::of(map, &touched, params);
+    session.kept = Kept::of(eqs, map, &touched, params);
     session.symbolic = symbolic.into_inner();
 
     let tracking_error = distance(&errors_at(params));
@@ -640,6 +813,76 @@ pub(crate) fn frame<E: Equations + ?Sized>(
         tracking_error,
         reached: tracking_error <= track_tol,
     }
+}
+
+/// A drag whose steps are to stay on their branch by the constraints themselves (see
+/// [`crate::follow`]).
+struct Followed<'a, E: ?Sized> {
+    eqs: &'a E,
+    place: &'a dyn Fn(&[f64]) -> Place,
+    solve: &'a dyn Fn(&mut [f64]) -> SolveResult,
+    /// How near a place is looked for where branches cross.
+    near: f64,
+    /// Where the substep begins.
+    here: Option<Place>,
+    /// Whether such a place has been looked for from there.
+    looked: bool,
+    /// How far the last substep went.
+    went: f64,
+    analysis: Option<Symbolic>,
+}
+
+impl<E: Equations + ?Sized> Followed<'_, E> {
+    /// A substep begins at `params`.
+    fn begin(&mut self, params: &[f64]) {
+        self.looked = false;
+        if self.here.is_none() {
+            self.here = Some((self.place)(params));
+        }
+    }
+
+    /// What is at `params`, where `step` and a solve have led, if that is on the same
+    /// branch or straight on over another.
+    fn after(&mut self, step: &Step, params: &[f64], iterations: &mut usize) -> Option<Place> {
+        let here = self.here.as_ref()?;
+        let there = (self.place)(params);
+        let stays = match here.linear.leads_to(&there.linear, &mut self.analysis) {
+            Change::Small(_) => true,
+            Change::Turned if !self.looked => {
+                self.looked = true;
+                let apart = |a: &[f64], b: &[f64]| self.eqs.apart(a, b);
+                let mut part = |by: f64| {
+                    let mut at = here.params.clone();
+                    let part: Vec<_> = step.iter().map(|&(c, d)| (c, by * d)).collect();
+                    take(self.eqs, &mut at, &part);
+                    let solved = (self.solve)(&mut at);
+                    *iterations += solved.iterations;
+                    solved.converged.then(|| (self.place)(&at))
+                };
+                follow::crosses(
+                    &apart,
+                    here,
+                    &there,
+                    self.near,
+                    &mut self.analysis,
+                    &mut part,
+                )
+            }
+            _ => false,
+        };
+        stays.then_some(there)
+    }
+}
+
+/// So much along each of some columns, ascending.
+type Step = [(usize, f64)];
+
+/// Takes `step` from `params`.
+fn take<E: Equations + ?Sized>(eqs: &E, params: &mut [f64], step: &Step) {
+    let (columns, by): (Vec<usize>, Vec<f64>) = step.iter().copied().unzip();
+    let space = eqs.step_space(&columns);
+    let saved = numerics::save(params, space.storage());
+    space.apply(params, &saved, &by);
 }
 
 /// One singular direction of a handle map.
@@ -667,15 +910,17 @@ struct Reach {
 }
 
 impl Reach {
-    /// The directions of `map` whose mobility is above `floor`.
-    fn of(map: &HandleMap, floor: f64) -> Self {
+    /// The directions of `map`, of what `aim` looks at, whose mobility is above
+    /// `floor`.
+    fn of(map: &HandleMap, aim: &Aim, floor: f64) -> Self {
         let reference = map.norms.iter().fold(0.0_f64, |m, &v| m.max(v));
         let mut directions = Vec::new();
-        let m = map.rows.len();
+        let rows = aim.rows(map);
+        let m = rows.len();
         if reference > 0.0 && m > 0 {
             let n = map.free.len();
             let gram: Vec<Vec<f64>> = (0..m)
-                .map(|i| (0..m).map(|j| dot(&map.rows[i], &map.rows[j])).collect())
+                .map(|i| (0..m).map(|j| dot(&rows[i], &rows[j])).collect())
                 .collect();
             let (values, vectors) = crate::freedom::symmetric_eigen(gram);
             for (k, &value) in values.iter().enumerate() {
@@ -685,7 +930,7 @@ impl Reach {
                 }
                 let toward: Vec<f64> = (0..m).map(|i| vectors[i][k]).collect();
                 let motion: Vec<f64> = (0..n)
-                    .map(|c| (0..m).map(|i| map.rows[i][c] * toward[i]).sum::<f64>() / sigma)
+                    .map(|c| (0..m).map(|i| rows[i][c] * toward[i]).sum::<f64>() / sigma)
                     .collect();
                 directions.push(Direction {
                     sigma,
@@ -778,12 +1023,17 @@ impl Reach {
         u
     }
 
-    /// The parameter step of the shares `shares`, as `(parameter, delta)`
-    /// for the parameters that move.
+    /// The step of the shares `shares`, as `(column, delta)` for the columns
+    /// that move.
     fn motion(&self, shares: &[f64]) -> Vec<(usize, f64)> {
+        self.in_columns(&self.combined(shares))
+    }
+
+    /// The same of a step in the scaled coordinates.
+    fn in_columns(&self, step: &[f64]) -> Vec<(usize, f64)> {
         self.free
             .iter()
-            .zip(&self.combined(shares))
+            .zip(step)
             .zip(&self.scales)
             .filter(|((_, &delta), _)| delta != 0.0 && delta.is_finite())
             .map(|((&p, &delta), &scale)| (p, delta * scale))
@@ -833,26 +1083,17 @@ struct Edges {
 impl Edges {
     /// The directions of `reach` within half again of [`EDGE`], with the
     /// slopes of their singular values taken by finite differences of
-    /// `probe` along each direction (nothing is taken when none is near).
-    fn near(
-        reach: &Reach,
-        params: &[f64],
-        probe: f64,
-        map_at: &dyn Fn(&[f64]) -> Option<HandleMap>,
-    ) -> Self {
+    /// `probe` along each direction (nothing is taken when none is near):
+    /// `after` is what is reached from where a step leads.
+    fn near(reach: &Reach, probe: f64, after: &dyn Fn(&Step) -> Option<Reach>) -> Self {
         let near: Vec<usize> = (0..reach.directions.len())
             .filter(|&i| reach.mobility(&reach.directions[i]) <= 1.5 * EDGE)
             .collect();
         let mut slopes = vec![vec![0.0_f64; reach.directions.len()]; near.len()];
         if !near.is_empty() {
             for (j, direction) in reach.directions.iter().enumerate() {
-                let mut at = params.to_vec();
-                for ((&p, &v), &scale) in
-                    reach.free.iter().zip(&direction.motion).zip(&reach.scales)
-                {
-                    at[p] += probe * v * scale;
-                }
-                let Some(there) = map_at(&at).map(|map| Reach::of(&map, MATCH_FLOOR)) else {
+                let step: Vec<f64> = direction.motion.iter().map(|v| probe * v).collect();
+                let Some(there) = after(&reach.in_columns(&step)) else {
                     continue;
                 };
                 for (e, &i) in near.iter().enumerate() {

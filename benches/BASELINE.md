@@ -889,6 +889,31 @@ By hand, one call each, at the solved pose, in ms. Before, of 100 and of 200 bod
 | `would_add`, the first and each after | 3 to 8, 2 to 5 | 13 to 59, 8 to 31 | 40 to 270, 26 to 133 |
 | `assembly_sensitivities` | 1.6 to 5.5 | 8 to 33 | 20 to 166 |
 
+## Assemblies on the move (2026-12-05)
+
+`rigid3d::Motion`: a frame of a tower of parallelograms (one freedom, redundant
+loops), back and forth between two places 0.02 rad apart, driven by its first arm
+and dragged by what is on top. Criterion, median of three rounds. The 2D drag
+frames, `assembly/solve_*` and `sketch/solve_chain` are within the noise of `7d35e48`
+(five alternating rounds; the planar assemblies no longer slow down over repeated
+solves, which these do not show).
+
+| Benchmark | time |
+|---|---:|
+| `assembly/drive_frame/3` | 126 µs |
+| `assembly/drive_frame/39` | 4.7 ms |
+| `assembly/drag_frame/3` | 300 µs |
+| `assembly/drag_frame/39` | 7.3 ms |
+
+By hand, median of 30 frames, in ms: a chain of hinges dragged by its end, a tower of
+parallelograms driven by its first arm.
+
+| Bodies | 4 | 13 | 40 | 100 | 301 |
+|---|---:|---:|---:|---:|---:|
+| chain, drag | 0.19 | 1.3 | 3.8 | 9.8 | 25 |
+| chain, drive | 0.11 | 0.68 | 2.7 | 4.9 | 15 |
+| tower, drive | 0.08 | 0.78 | 2.6 | 7.2 | 48 |
+
 ## Not covered yet
 
 - No automatic regression gate: nothing fails when these numbers get worse.

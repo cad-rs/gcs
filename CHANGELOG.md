@@ -418,6 +418,25 @@ through them from a host's side.
   Added).
 ### Added
 
+- **Assemblies on the move (rigid pose).** `rigid3d::Motion` keeps its own copy of an
+  assembly and of its poses, and moves it the way the assembly itself would:
+  `drive_to(&[(constraint, value)])` takes a `Drive`, or anything else with a value
+  (a distance, an angle, the gap of a mate), and several together, to other values
+  and the assembly along, through all that is between; `drag_to(&[(Grip, Cursor)])`
+  takes a point of a body to a point, or to a line of sight (`Cursor::On`), with the
+  rest as little as that takes. Each step is short enough to tell, by the constraints
+  linearised at both ends (`A⁺(B − A)` has to shrink what it is applied to), that it
+  is on the branch it began on. Driving a four-bar that all but folds, two of them on
+  one shaft, plain warm solves came out the other way round at 8 to 36 steps a turn;
+  `Motion` keeps to its own at any number of steps down to one, and stops where a
+  linkage goes no further to within `1e-7` (it used to fail with nothing said). A
+  parallelogram goes straight on through where it is flat, also when it stops there.
+  Of 5760 drives of random linkages (four-bars, slider-cranks, Watt and Stephenson
+  six-bars, RSSR and seven-bar loops in space) in 1 to 36 steps, none came out
+  elsewhere or stopped short of the end, against fine plain solves; of 69 000 frames
+  dragging them by a point of a coupler, none either. A four-bar: 0.1 ms a step, 0.2
+  ms a frame; 100 bodies: 5 and 10 ms. Parts that nothing holds trail behind the
+  hand, as on a table; limits stop a drive and a drag. (`tests/motion.rs`.)
 - **Other starts for loops that do not close (rigid pose).**
   `PoseSolveOptions::restarts` says how many times a cluster that does not converge
   is started again: first from where the mates that form no loop are met, and then
@@ -989,6 +1008,13 @@ through them from a host's side.
   account (`tests/dof_account.rs`).
 
 ### Fixed
+
+- **Repeated solves of an assembly in a plane no longer slow down a hundredfold.**
+  What is out of its plane comes to nothing by squaring at every iteration, and after
+  a few solves it was a number too small for a processor to be fast with (a drag
+  frame of a six-bar took 30 to 80 ms instead of 1). A pose that a step moves keeps no
+  coordinate below `1e-100`. Of 304 000 solves of the test suite, 367 came out
+  different, by `2e-41` or less.
 
 - **An arc's end taken to the top of its circle comes back the way it went.**
   With only its height (or its x) given, the end hardly moves along that at

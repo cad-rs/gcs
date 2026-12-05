@@ -245,6 +245,33 @@ round is said and not found: two planes face each other, a cylinder or a sphere 
 in front of a plane and outside of what is round, and a `flipped` mate is the other
 case of each.
 
+### Moving an assembly
+
+```rust
+use rcad_gcs::rigid3d::{Cursor, Grip, Motion};
+
+let mut motion = Motion::new(&assembly, positions, rotations);
+for k in 1..=360 {
+    let frame = motion.drive_to(&[(drive, k as f64 * TAU / 360.0)]);
+    if !frame.reached {
+        break;                                   // it goes no further than frame.values
+    }
+    let (positions, rotations) = motion.poses();
+}
+let tip = Grip { body: arm, point: p };
+motion.drag_to(&[(tip, Cursor::On { origin: eye, direction: ray })]);
+```
+
+A `Motion` goes from pose to pose the way the assembly would, where a solve finds
+the poses nearest to where it starts. A drive goes through every value between, by
+steps as short as it takes to tell that the constraints change bit by bit (a step
+over the place where a linkage all but folds comes out on its other way of being put
+together, and is as smooth as any), and where the assembly goes no further it stops
+there and says so. A parallelogram pressed flat goes straight on as one. A drag is
+the 2D one over the bodies, each measured by how far it goes: a part that nothing
+holds trails behind the hand. A cursor can be a line of sight, and the part is then
+where it is seen to be under it.
+
 ### Patterns, mirrors and groups
 
 A copy is an entity of its own that stays the image of another. One per

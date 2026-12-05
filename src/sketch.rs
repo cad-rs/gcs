@@ -8,7 +8,7 @@ use glam::DVec2;
 use crate::constraint::{Constraint, SHAPES, VARIABLE};
 use crate::copies::By;
 use crate::curve::{self, Curve};
-use crate::drag::{self, Drag, DragFrame};
+use crate::drag::{self, Aim, Drag, DragFrame};
 use crate::edit::{ConstraintState, SketchError};
 use crate::entity::{carried, Entity, EntityId, EntityKind, PointRef, CENTRED};
 use crate::expression::Expr;
@@ -1937,16 +1937,13 @@ impl Sketch {
     /// [`PointRef::param_indices`] gives for it). To drag one of them, drag
     /// a point that is coincident with it.
     pub fn begin_drag(&mut self, handles: &[PointRef]) -> Drag {
-        let mut pulled: Vec<usize> = Vec::with_capacity(handles.len() * 2);
         for handle in handles {
             debug_assert!(
                 handle.stored(&self.entities).is_some(),
                 "{handle:?} is derived, not stored: drag a point coincident with it"
             );
-            let (x, y) = handle.param_indices(&self.entities);
-            pulled.push(x);
-            pulled.push(y);
         }
+        let pulled = self.pulled(handles);
         let id = self.drags + 1;
         self.drags = id;
         let weights = self.param_weights();
@@ -1954,7 +1951,7 @@ impl Sketch {
         let eqs = self.equations();
         self.drag = Some(drag::Session::new(
             id,
-            pulled,
+            &pulled[..],
             self.revision,
             &eqs,
             &self.params,
@@ -1966,6 +1963,12 @@ impl Sketch {
             id,
             handles: handles.to_vec(),
         }
+    }
+
+    /// The parameters that `handles` are, x and y of each in turn.
+    fn pulled(&self, handles: &[PointRef]) -> Vec<usize> {
+        let each = handles.iter().map(|h| h.param_indices(&self.entities));
+        each.flat_map(<[usize; 2]>::from).collect()
     }
 
     /// One frame of a drag: `cursors[i]` is where `drag.handles()[i]`
@@ -2018,6 +2021,11 @@ impl Sketch {
             };
         }
         let flat: Vec<f64> = cursors.iter().flat_map(|&(x, y)| [x, y]).collect();
+        let aim = Aim {
+            at: &flat,
+            seen: None,
+        };
+        let pulled = self.pulled(drag.handles());
         let weights = self.param_weights();
         let plans = self.current_plans();
         let weight_of = |param: usize| weights[param];
@@ -2040,13 +2048,14 @@ impl Sketch {
             &plans,
             session,
             revision,
-            &flat,
+            &pulled[..],
+            &aim,
             &weight_of,
             &options,
         );
         match before {
             Some((start, session)) => {
-                self.stop_at_limits(frame, start, session, &flat, &weight_of, &options)
+                self.stop_at_limits(frame, start, session, &pulled, &aim, &weight_of, &options)
             }
             None => frame,
         }
@@ -2057,12 +2066,14 @@ impl Sketch {
     /// `start` and `session` the geometry and the drag before it. The limit
     /// passed the furthest is held at its end and the frame is done again
     /// from the start, until none is.
+    #[allow(clippy::too_many_arguments)]
     fn stop_at_limits(
         &mut self,
         mut frame: DragFrame,
         start: Vec<f64>,
         session: drag::Session,
-        cursors: &[f64],
+        pulled: &[usize],
+        aim: &Aim,
         weight_of: &dyn Fn(usize) -> f64,
         options: &CoreOptions,
     ) -> DragFrame {
@@ -2108,8 +2119,8 @@ impl Sketch {
                 &mut self.params,
                 &self.fixed,
                 &plans,
-                &session,
-                cursors,
+                pulled,
+                aim,
                 weight_of,
                 options,
             );
@@ -2118,7 +2129,7 @@ impl Sketch {
         }
         // Held by more than it can be: it stays where it was.
         self.params = start;
-        frame.tracking_error = session.distance_to(cursors, &self.params);
+        frame.tracking_error = drag::distance_to(pulled, aim, &self.params);
         frame.reached = false;
         frame
     }

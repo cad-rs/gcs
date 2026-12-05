@@ -21,7 +21,9 @@
 //!
 //! The assembly fixtures are a ground body plus rigid bodies: a **chain**
 //! (each body mated to the previous one) and a **star** (each body pinned
-//! to the ground), both a single connected cluster.
+//! to the ground), both a single connected cluster. The one that moves is a
+//! **tower** of parallelograms, each on top of the last and parallel to it: one
+//! freedom, and loops that say more than it takes.
 
 use std::hint::black_box;
 
@@ -30,7 +32,8 @@ use glam::{DQuat, DVec3};
 use rcad_gcs::constraint::Constraint;
 use rcad_gcs::entity::{EntityId, PointRef};
 use rcad_gcs::rigid3d::{
-    diagnose_assembly, Constraint as Mate, ConstraintSolver, ConstraintSystem,
+    diagnose_assembly, Constraint as Mate, ConstraintSolver, ConstraintSystem, Coordinate, Cursor,
+    Frame, Grip, Joint, Motion,
 };
 use rcad_gcs::space3d::constraint::SpaceConstraint;
 use rcad_gcs::space3d::SpaceSketch;
@@ -445,6 +448,35 @@ fn assembly_star(bodies: usize) -> ConstraintSystem {
     system
 }
 
+/// Ground plus three bodies a storey, two arms and what they carry, all arms turned
+/// to `angle`: the system, where the bodies are, and the drive of the first arm.
+fn assembly_tower(storeys: usize, angle: f64) -> (ConstraintSystem, Vec<DVec3>, Vec<DQuat>, usize) {
+    let (x, y) = (DVec3::X, DVec3::Y * 2.0);
+    let turned = DQuat::from_rotation_z(angle);
+    let at = |p| Frame::new(p, DQuat::IDENTITY);
+    let mut system = ground();
+    let (mut positions, mut rotations) = (vec![DVec3::ZERO], vec![DQuat::IDENTITY]);
+    let hinge = |a, p, b, q| Mate::joint(1, a, at(p), b, at(q), Joint::Revolute);
+    let first = system.add_constraint(hinge(0, DVec3::ZERO, 1, DVec3::ZERO));
+    for storey in 0..storeys {
+        let (left, right, rung) = (3 * storey + 1, 3 * storey + 2, 3 * storey + 3);
+        let below = if storey == 0 { 0 } else { left - 1 };
+        let base = turned * x * storey as f64;
+        positions.extend([base, base + y, base + turned * x]);
+        rotations.extend([turned, turned, DQuat::IDENTITY]);
+        system.num_components += 3;
+        if storey > 0 {
+            system.add_constraint(hinge(below, DVec3::ZERO, left, DVec3::ZERO));
+            system.add_constraint(Mate::parallel(2, left - 3, x, left, x));
+        }
+        system.add_constraint(hinge(below, y, right, DVec3::ZERO));
+        system.add_constraint(hinge(left, x, rung, DVec3::ZERO));
+        system.add_constraint(hinge(right, x, rung, y));
+    }
+    let drive = system.add_constraint(Mate::drive(3, first, Coordinate::Angle, angle));
+    (system, positions, rotations, drive)
+}
+
 /// A named assembly builder, parameterised by the number of bodies.
 type AssemblyFixture = (&'static str, fn(usize) -> ConstraintSystem);
 
@@ -465,6 +497,47 @@ fn bench_assembly(c: &mut Criterion) {
         }
         group.finish();
     }
+
+    // A frame of a motion, back and forth between two places (see the drag frames of
+    // the sketches): driven by its first arm, and dragged by what is on top.
+    let angles = [0.40, 0.42];
+    let mut group = c.benchmark_group("assembly/drive_frame");
+    group.sample_size(10);
+    for storeys in [1usize, 13] {
+        let (system, positions, rotations, drive) = assembly_tower(storeys, angles[0]);
+        let mut motion = Motion::new(&system, positions, rotations);
+        assert!(motion.drive_to(&[(drive, angles[1])]).reached);
+        let mut turn = 1;
+        group.bench_function(BenchmarkId::from_parameter(3 * storeys), |b| {
+            b.iter(|| {
+                turn = 1 - turn;
+                black_box(motion.drive_to(&[(drive, angles[turn])]))
+            })
+        });
+    }
+    group.finish();
+    let mut group = c.benchmark_group("assembly/drag_frame");
+    group.sample_size(10);
+    for storeys in [1usize, 13] {
+        let (mut system, positions, rotations, drive) = assembly_tower(storeys, angles[0]);
+        system.set_constraint_enabled(drive, false);
+        let grip = Grip {
+            body: 3 * storeys,
+            point: DVec3::ZERO,
+        };
+        let top = |angle| DQuat::from_rotation_z(angle) * DVec3::X * storeys as f64;
+        let cursors = angles.map(|angle| [(grip, Cursor::At(top(angle)))]);
+        let mut motion = Motion::new(&system, positions, rotations);
+        assert!(motion.drag_to(&cursors[1]).reached);
+        let mut turn = 1;
+        group.bench_function(BenchmarkId::from_parameter(3 * storeys), |b| {
+            b.iter(|| {
+                turn = 1 - turn;
+                black_box(motion.drag_to(&cursors[turn]))
+            })
+        });
+    }
+    group.finish();
 
     // Rank-revealing diagnosis at the solved pose.
     let mut group = c.benchmark_group("assembly/diagnose_star");

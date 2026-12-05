@@ -101,6 +101,23 @@ impl Default for PoseSolveOptions {
     }
 }
 
+impl PoseSolveOptions {
+    /// These options in the terms of the Newton core.
+    pub(crate) fn core(&self) -> CoreOptions {
+        CoreOptions {
+            tolerance: self.tolerance,
+            norm: ResidualNorm::L2,
+            max_iterations: self.max_iterations,
+            on_failure: self.on_failure,
+            lambda: self.lm_lambda.max(1e-16),
+            initial_step: self.damping,
+            // One polish step, as this family has always done.
+            polish_steps: 1,
+            polish_singular: true,
+        }
+    }
+}
+
 /// The former name of [`PoseSolveOptions`].
 #[deprecated(
     since = "0.2.0",
@@ -427,19 +444,8 @@ impl ConstraintSolver {
         self.solve_components_from(system, &components, None, positions, rots)
     }
 
-    /// This solver's options in the Newton core's terms.
     fn core_options(&self) -> CoreOptions {
-        CoreOptions {
-            tolerance: self.options.tolerance,
-            norm: ResidualNorm::L2,
-            max_iterations: self.options.max_iterations,
-            on_failure: self.options.on_failure,
-            lambda: self.options.lm_lambda.max(1e-16),
-            initial_step: self.options.damping,
-            // One polish step, as this family has always done.
-            polish_steps: 1,
-            polish_singular: true,
-        }
+        self.options.core()
     }
 
     /// The residuals and the Jacobian of a mate at the given poses, into the

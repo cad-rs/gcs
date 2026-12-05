@@ -147,6 +147,25 @@ pub(crate) trait Equations: SharedAcrossThreads {
         None
     }
 
+    /// The size of what a drag of the constraints `group` goes by: how far ahead
+    /// it looks, and how near to the cursor is there.
+    fn drag_scale(&self, group: &[usize], params: &[f64]) -> f64 {
+        let size = self.length_scale(group, params, f64::INFINITY);
+        size.unwrap_or(1.0).max(1.0)
+    }
+
+    /// Whether a drag is to see to it that its steps stay on their branch by the
+    /// constraints themselves (see [`crate::follow`]).
+    fn is_followed(&self) -> bool {
+        false
+    }
+
+    /// How far it is from one configuration to another, in the units of a step.
+    fn apart(&self, a: &[f64], b: &[f64]) -> f64 {
+        let off: Vec<f64> = a.iter().zip(b).map(|(a, b)| a - b).collect();
+        numerics::norm(&off)
+    }
+
     /// Equation `row` of constraint `index`, if its residual is exactly
     /// one parameter less another and a constant, or one parameter less a
     /// constant (see [`Alias`]): such an equation is eliminated before the
@@ -2080,6 +2099,21 @@ impl Spare {
     }
 }
 
+/// The Jacobian of the constraints `group` at `params` over those of their
+/// columns that `fixed` does not hold, and which those are.
+pub(crate) fn free_jacobian<E: Equations + ?Sized>(
+    eqs: &E,
+    group: &[usize],
+    params: &[f64],
+    fixed: &[bool],
+) -> (Vec<usize>, SparseJacobian) {
+    let mut scratch: Vec<SparseRow> = Vec::new();
+    let listing = Listing::new(eqs, group, params, &mut scratch);
+    let (assembly, mut j) = Assembly::lay_out(listing, fixed, Shape::default());
+    assembly.assemble(eqs, group, params, &mut j, &mut scratch);
+    (assembly.free, j)
+}
+
 /// The Jacobian of the constraints `group` by positions in `columns`
 /// (parameters, ascending); entries of other parameters are dropped.
 pub(crate) fn sparse_jacobian<E: Equations + ?Sized>(
@@ -2219,6 +2253,11 @@ impl Eliminated {
 /// determines to better than `1e-4` of the scale of the drawing.
 const DRAG_LAMBDA: f64 = 1.0e-8;
 
+/// The same in a family whose drags are followed ([`Equations::is_followed`]). Near a
+/// place where two branches cross the motion along the other is held by as little as
+/// one likes, and with the term above it counted as free from `1e-4` on.
+const FOLLOWED_LAMBDA: f64 = 1.0e-12;
+
 /// What a drag's cursors can move at one configuration.
 ///
 /// For each pulled parameter its row of `A = R P`, where `P` is the projector
@@ -2274,29 +2313,22 @@ pub(crate) fn handle_map<E: Equations + ?Sized>(
     group: &[usize],
     params: &[f64],
     fixed: &[bool],
-    pulled: &[usize],
+    pulled: &[SparseRow],
     weight_of: &dyn Fn(usize) -> f64,
     symbolic: &mut Option<Symbolic>,
 ) -> Option<HandleMap> {
     if pulled.is_empty() {
         return None;
     }
-    let mut scratch: Vec<SparseRow> = Vec::new();
-    let listing = Listing::new(eqs, group, params, &mut scratch);
-    let (assembly, mut j) = Assembly::lay_out(listing, fixed, Shape::default());
-    let (n, n_rows) = (assembly.free.len(), j.n_rows());
+    let (free, mut j) = free_jacobian(eqs, group, params, fixed);
+    let (n, n_rows) = (free.len(), j.n_rows());
     if n == 0 || n_rows == 0 {
         return None;
     }
-    assembly.assemble(eqs, group, params, &mut j, &mut scratch);
 
     // The scaled coordinates: column `k` of the Jacobian is divided by the
     // weight of its parameter.
-    let scales: Vec<f64> = assembly
-        .free
-        .iter()
-        .map(|&p| drag_scale(weight_of(p)))
-        .collect();
+    let scales: Vec<f64> = free.iter().map(|&p| drag_scale(weight_of(p))).collect();
     if scales.iter().any(|&s| s != 1.0) {
         numerics::scale_columns(&mut j, &scales);
     }
@@ -2314,11 +2346,14 @@ pub(crate) fn handle_map<E: Equations + ?Sized>(
             diagonal[c] += v * v;
         }
     }
+    // (Where the equations say nothing, all is free.)
     let largest = numerics::largest(&diagonal);
-    if largest <= 0.0 {
-        return None;
-    }
-    let lambda = DRAG_LAMBDA * largest;
+    let ridge = if eqs.is_followed() {
+        FOLLOWED_LAMBDA
+    } else {
+        DRAG_LAMBDA
+    };
+    let lambda = ridge * if largest > 0.0 { largest } else { 1.0 };
     if !symbolic.as_ref().is_some_and(|s| s.fits(&j)) {
         *symbolic = Some(Symbolic::of(&j));
     }
@@ -2328,22 +2363,28 @@ pub(crate) fn handle_map<E: Equations + ?Sized>(
     // scaled unit is in it (`Δpᵢ = uᵢ / wᵢ`): its row of `A = R P`.
     let mut rows: Vec<Vec<f64>> = Vec::with_capacity(pulled.len());
     let mut norms: Vec<f64> = Vec::with_capacity(pulled.len());
-    for p in pulled {
+    for pull in pulled {
         let mut row = vec![0.0_f64; n];
-        let mut norm = 0.0;
-        if let Ok(k) = assembly.free.binary_search(p) {
-            row[k] = lambda;
+        // (In units of what the first of them is scaled by.)
+        let mut unit = 0.0;
+        for &(p, v) in pull {
+            if let Ok(k) = free.binary_search(&p) {
+                unit = if unit == 0.0 { scales[k] } else { unit };
+                row[k] = v * (scales[k] / unit);
+            }
+        }
+        norms.push(numerics::norm(&row) * unit);
+        row.iter_mut().for_each(|v| *v *= lambda);
+        if unit != 0.0 {
             row = factors.solve(&row);
-            row.iter_mut().for_each(|v| *v *= scales[k]);
-            norm = scales[k];
+            row.iter_mut().for_each(|v| *v *= unit);
         }
         rows.push(row);
-        norms.push(norm);
     }
     Some(HandleMap {
         rows,
         norms,
-        free: assembly.free,
+        free,
         scales,
     })
 }
