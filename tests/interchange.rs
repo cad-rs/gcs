@@ -272,3 +272,45 @@ fn the_tool_replays_logs() {
     assert_eq!(code, Some(2));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// What `request` answers, JSON in and out: a solve, a diagnosis, and what
+/// cannot be answered, as an error with a message.
+#[test]
+fn requests_are_answered() {
+    use gcs::interchange::request;
+    let (sk, _) = rectangle();
+    let model = Model::Sketch {
+        sketch: Box::new(sk),
+    };
+    let doc: serde_json::Value = serde_json::from_str(&model.to_json().unwrap()).unwrap();
+    let with = |fields: serde_json::Value| {
+        let mut asked = serde_json::json!({ "format": FORMAT, "version": VERSION });
+        for (k, v) in fields.as_object().unwrap() {
+            asked[k] = v.clone();
+        }
+        let answer: serde_json::Value = serde_json::from_str(&request(&asked.to_string())).unwrap();
+        answer
+    };
+    let call = serde_json::to_value(Call::solve(SolveOptions::default())).unwrap();
+    let solved =
+        with(serde_json::json!({ "request": "solve", "model": doc["model"], "call": call }));
+    assert_eq!(solved["answer"], "solved", "{solved}");
+    assert_eq!(solved["outcome"]["converged"], true);
+    assert_eq!(solved["model"]["family"], "sketch");
+
+    let diagnosed = with(serde_json::json!({ "request": "diagnose", "model": solved["model"] }));
+    assert_eq!(diagnosed["answer"], "diagnosed", "{diagnosed}");
+    assert!(diagnosed["diagnosis"]["dof"].is_i64());
+    assert!(diagnosed["status"]["constraints"].is_array());
+
+    let poses = serde_json::to_value(Call::solve_poses(PoseSolveOptions::default())).unwrap();
+    let wrong =
+        with(serde_json::json!({ "request": "solve", "model": doc["model"], "call": poses }));
+    assert_eq!(wrong["answer"], "error");
+    assert!(
+        wrong["message"].as_str().unwrap().contains("solve_poses"),
+        "{wrong}"
+    );
+    let broken: serde_json::Value = serde_json::from_str(&request("{")).unwrap();
+    assert_eq!(broken["answer"], "error");
+}

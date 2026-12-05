@@ -2345,3 +2345,12 @@ SolveSpace 只有三次曲线：`CUBIC_LINE_TANGENT`、`CURVE_CURVE_TANGENT` 对
 ### 16.6 P8.5 示例（完成，2026-12-05）
 
 自己定的（按“怎么方便和正确怎么来”）：`examples/` 五个可运行的程序，`cargo test` 会编译它们，接口一改就会编译失败，不会过时：`rectangle`（2D 草图粗画、标注、求解、驱动尺寸、冗余与冲突及建议拿掉哪条）、`drag`（欠约束草图的拖拽会话，光标够不着时）、`workplane`（带工作平面的 3D 草图，统一编号的报告）、`four_bar`（四个零件和铰链的装配，驱动曲柄转一整圈）、`solve_log`（记录一次求解、写文件、读回逐位重放，要 `serde` 特性）。README 加了示例一节。不另做 mdbook：README、各模块文档（每个都带有测试的示例）和这些示例已经是指南，再写一本书只是把同样的话再说一遍。crates.io / docs.rs 发版：用户定了 0.2.0 先不发。
+
+### 16.7 P8.2 绑定：C 和 WebAssembly（完成，2026-12-05）
+
+自己定的：所有绑定都只是一个函数，`gcs::interchange::request`，JSON 进、JSON 出，建在 P8.1 的格式上（同一个信封、版本检查、逐位的数）。请求两种：求解（模型 + 调用）答以结果和求解后的模型；诊断（模型）答以诊断和状态；答不了的答以错误和说明。这样绑定都很薄，宿主语言里不用镜像一整套类型；代价是每次都过 JSON，拖拽每一帧都走一遍会慢，类型化的句柄留在 ROADMAP。
+
+- C：`bindings/c`（crate `gcs-c`，cdylib + staticlib），导出 `gcs_request` / `gcs_free`，手写的 `gcs.h`。求解器 panic 时用 `catch_unwind` 答成错误，不让它展开进宿主。本机没有 C 编译器，测试是 Rust 里按 C 的方式调指针（`tests/abi.rs`），另查头文件声明的签名。
+- WebAssembly：`bindings/wasm`（crate `gcs-wasm`，wasm-bindgen 0.2.130，和本机的 wasm-bindgen 命令行同版本），导出 `request`，wasm-bindgen 生成 JS 胶水和 TypeScript 类型；`bindings/wasm/test.mjs` 在 Node 26 里求解、诊断、拒绝坏请求，全过。release 产物 2.3 MB。
+- Python：本机没有 Python，没做；在那之前可以用 `ctypes` 调 C 库。npm 包没发（0.2.0 用户定先不发）。
+- 两个绑定是 workspace 成员；门禁的 clippy 和测试加 `--workspace`，另加一步：构建 wasm、跑 wasm-bindgen、用 Node 跑测试。

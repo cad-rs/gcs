@@ -1,0 +1,19 @@
+[package]
+name = "gcs-c"
+version = "0.2.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "The C ABI of the gcs geometric constraint solver: a JSON request in, a JSON answer out"
+repository = "https://github.com/cad-rs/gcs"
+publish = false
+
+[lib]
+name = "gcs_c"
+# A shared and a static library for C hosts; `rlib` for the tests.
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+gcs = { path = "../..", features = ["serde"] }
+
+[dev-dependencies]
+serde_json = "1.0"

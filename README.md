@@ -580,6 +580,18 @@ The solver knows nothing about a host's element ids, features, BRep or
 documents: a host translates its own model into `Constraint`s (and the 3D and
 assembly equivalents), solves, and reads the geometry and the reports back.
 
+### Other languages
+
+`gcs::interchange::request` answers a request with JSON in and JSON out (a
+solve, a diagnosis), and the bindings in `bindings/` are that one function:
+
+- **C** (`bindings/c`, `gcs.h`): `char *gcs_request(const char *)` and
+  `void gcs_free(char *)`; `cargo build -p gcs-c --release` makes a shared and a
+  static library.
+- **WebAssembly** (`bindings/wasm`): `request(text: string): string` for
+  JavaScript and TypeScript, made with `wasm-bindgen` (the commands are in
+  `bindings/wasm/src/lib.rs`; `bindings/wasm/test.mjs` runs it in Node).
+
 ### Files and solve logs
 
 With the `serde` feature, `gcs::interchange` writes a system as a versioned JSON

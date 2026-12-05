@@ -1,0 +1,17 @@
+[package]
+name = "gcs-wasm"
+version = "0.2.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "The WebAssembly binding of the gcs geometric constraint solver: a JSON request in, a JSON answer out"
+repository = "https://github.com/cad-rs/gcs"
+publish = false
+
+[lib]
+name = "gcs_wasm"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+gcs = { path = "../..", features = ["serde"] }
+# The same version as the `wasm-bindgen` tool that makes the JavaScript glue.
+wasm-bindgen = "=0.2.130"

@@ -43,6 +43,20 @@
 //!
 //! Reading checks the format and the version: a file of another version of the
 //! format is an error ([`Error::Version`]); older ones are not read.
+//!
+//! [`request`] answers requests in the same JSON, for hosts that are not written
+//! in Rust (the C and WebAssembly bindings in `bindings/` are this one function):
+//!
+//! ```json
+//! { "format": "gcs", "version": 1, "request": "solve", "model": { … }, "call": { "call": "solve", "options": { … } } }
+//! → { "format": "gcs", "version": 1, "answer": "solved", "outcome": { … }, "model": { … } }
+//!
+//! { "format": "gcs", "version": 1, "request": "diagnose", "model": { … } }
+//! → { "format": "gcs", "version": 1, "answer": "diagnosed", "diagnosis": { … }, "status": { … } }
+//! ```
+//!
+//! What cannot be answered is `{ "format": "gcs", "version": 1, "answer":
+//! "error", "message": "…" }`.
 
 use glam::{DQuat, DVec3};
 use serde::de::DeserializeOwned;
@@ -516,4 +530,88 @@ fn read<T: DeserializeOwned>(text: &str) -> Result<T, Error> {
         return Err(Error::Version(header.version));
     }
     Ok(serde_json::from_str::<File<T>>(text)?.body)
+}
+
+/// What [`request`] is asked.
+#[derive(Deserialize)]
+#[serde(tag = "request", rename_all = "snake_case")]
+enum Request {
+    Solve { model: Model, call: Call },
+    Diagnose { model: Model },
+}
+
+/// What [`request`] answers.
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "answer", rename_all = "snake_case")]
+enum Answer {
+    Solved {
+        outcome: Outcome,
+        model: Model,
+    },
+    Diagnosed {
+        diagnosis: crate::Diagnosis,
+        status: crate::status::Status,
+    },
+    Error {
+        message: String,
+    },
+}
+
+/// Answers the request `text`, JSON in and out (see the [module docs](self)):
+/// a solve, with the system as it is after it and what came of it, or a
+/// diagnosis and the status of the system. What cannot be answered (not JSON, of
+/// another format or version, a call the family has not, a number JSON cannot
+/// hold) is answered as an error with a message.
+pub fn request(text: &str) -> String {
+    let answer = match read::<Request>(text) {
+        Err(e) => Answer::Error {
+            message: e.to_string(),
+        },
+        Ok(Request::Solve { mut model, call }) => match model.apply(&call) {
+            Ok(outcome) => Answer::Solved { outcome, model },
+            Err(e) => Answer::Error {
+                message: e.to_string(),
+            },
+        },
+        Ok(Request::Diagnose { model }) => {
+            let (diagnosis, status) = model.diagnose();
+            Answer::Diagnosed { diagnosis, status }
+        }
+    };
+    let file = |body| File {
+        format: FORMAT.into(),
+        version: VERSION,
+        body,
+    };
+    write(&file(answer)).unwrap_or_else(|e| {
+        let message = format!("the answer cannot be written: {e}");
+        serde_json::to_string_pretty(&file(Answer::Error { message })).expect("plain text")
+    })
+}
+
+impl Model {
+    /// Its diagnosis and its status, as the family has them.
+    fn diagnose(&self) -> (crate::Diagnosis, crate::status::Status) {
+        match self {
+            Model::Sketch { sketch } => (sketch.diagnose(), sketch.status()),
+            Model::Space { sketch } => (sketch.diagnose(), sketch.status()),
+            Model::Assembly {
+                system,
+                positions,
+                rotations,
+            } => {
+                let d = crate::rigid3d::diagnose_assembly(system, positions, rotations);
+                let diagnosis = crate::Diagnosis {
+                    dof: d.dof,
+                    rank: d.rank,
+                    redundant: d.redundant,
+                    conflicting: d.conflicting,
+                    partially_redundant: d.partially_redundant,
+                    dependency_groups: d.dependency_groups,
+                };
+                let status = crate::rigid3d::assembly_status(system, positions, rotations);
+                (diagnosis, status)
+            }
+        }
+    }
 }

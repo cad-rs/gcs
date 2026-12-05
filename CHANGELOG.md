@@ -453,6 +453,14 @@ through them from a host's side.
   Added).
 ### Added
 
+- **C and WebAssembly bindings** (`bindings/c`, `bindings/wasm`, members of the
+  workspace) over `gcs::interchange::request`: a JSON request (a solve with its
+  call, or a diagnosis) in, a JSON answer out (the outcome and the system after,
+  or the diagnosis and the status), an error with a message for what cannot be
+  answered. The C library exports `gcs_request` and `gcs_free` (`gcs.h`); a panic
+  is answered as an error rather than unwound into the host. The WebAssembly one
+  exports `request`, with the TypeScript types `wasm-bindgen` makes, and is run in
+  Node by `bindings/wasm/test.mjs` (2.3 MB of WebAssembly, release build).
 - **Examples** (`examples/`): a 2D sketch dimensioned, changed and diagnosed; a drag;
   a 3D sketch with a workplane; a four-bar assembly driven a whole turn; a solve
   logged and replayed. `cargo test` builds them.

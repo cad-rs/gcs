@@ -373,5 +373,7 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   solve logs as versioned JSON in the shapes of the serde types. Not yet: a JSON
   Schema of them for hosts in other languages; logs of drags, of a `Motion` and of
   the queries (diagnosis, conflicts); systems with numbers that are not finite.
-- **C ABI / Python bindings** (PyO3) so the solver can be driven from
-  Python tooling.
+- **Bindings, beyond what there is.** C and WebAssembly take JSON requests
+  (`bindings/`). Not yet: Python (PyO3; meanwhile the C library through `ctypes`);
+  an npm package of the WebAssembly one; typed handles for the hosts that would
+  rather not go through JSON for every frame of a drag.

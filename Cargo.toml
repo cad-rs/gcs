@@ -68,7 +68,8 @@ required-features = ["serde"]
 # harder to check against the textbook form, not easier.
 needless_range_loop = "allow"
 
-# This crate is the workspace root: the empty table keeps `cargo` from
-# walking up into a parent workspace when it is vendored or checked out
-# inside another tree.
+# This crate is the workspace root, so that `cargo` does not walk up into a
+# parent workspace when it is vendored or checked out inside another tree. The
+# bindings for other languages are members.
 [workspace]
+members = ["bindings/c", "bindings/wasm"]
