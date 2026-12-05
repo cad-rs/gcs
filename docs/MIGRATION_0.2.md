@@ -80,6 +80,10 @@
 
 `Sketch::point_coords(PointRef::ArcStart(..))` 和 `ArcEnd` 以前返回圆心，现在返回端点本身。把返回值当圆心用的代码要改成 `PointRef::Center`；自己用圆心、半径、角度算端点的代码可以换成它。约束一直用的是正确的端点，求解结果不变。
 
+### 2.8 打开 `serde` 特性多带进 `serde_json`
+
+`serde` 特性现在会把 `serde_json`（开了 `float_roundtrip`）一起带进来，用于 `gcs::interchange` 的文件读写。草图里改过、还没走到的尺寸（跳变）现在会跟草图一起存下来（字段 `pending`，没有时不写），读回来的草图会像写出去的那个一样接着走。
+
 ## 3. 可以顺手换掉的旧做法
 
 ### 3.1 改尺寸不必重建
@@ -540,6 +544,15 @@ s.solve();                                // 一起解
 - 3D 约束把平面上的点固定在空间里时，垂直于平面的那个方程和平面本身重复，诊断报它冗余；固定到平面外则报冲突。
 - 删平面草图里的实体时，用 `SpaceSketch::remove_workplane_entity`，会连引用它的 3D 约束一起删；直接在 `workplane_mut` 上删，3D 约束还在，`validate()` 会报（`SketchError::Misfit`）。`validate()` 不查平面草图本身，那是平面草图自己的 `validate()`。
 - `auto_dimensions` 只给 3D 实体补尺寸（基准点也只认 3D 的点），平面上的要用平面草图自己的 `auto_dimensions`；平面已经定住的 3D 几何不会再补。
+
+### 3.33 存文件、记录求解、回放
+
+开 `serde` 特性后有 `gcs::interchange`：
+
+- 文档：`Model`（2D 草图 / 带工作平面的 3D 草图 / 装配加各零件位姿）的 `to_json()`、`Model::from_json()`。文件里写着 `"format": "gcs"` 和 `"version": 1`，读到别的版本直接报 `Error::Version`，不读旧版本。
+- 求解日志：在原来调求解的地方换成 `SolveLog::sketch(&mut sk, Call::solve(options))`（3D 用 `SolveLog::space`，装配用 `SolveLog::assembly(&system, positions, rotations, Call::solve_poses(options))`），返回的结果和直接调用逐位相同，另外给一份日志；求解出了问题时 `log.to_json()` 写成文件。
+- `gcs-replay 文件…`（`cargo install gcs --features serde`）重做每份日志里的求解，说是否逐位相同、哪里不同，并打印求解前的诊断；全部相同退出码 0，有不同 1，读不了 2。
+- 数会逐位写出、逐位读回；模型里有 NaN 或无穷大时写不出来（`Error::NotFinite`），先用 `validate()` 找出来。拖拽和查询（诊断、冲突）还不记。
 
 ## 4. 这一版没有动的
 

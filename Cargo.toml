@@ -25,9 +25,10 @@ include = [
 
 [features]
 default = []
-# Serializable constraint/sketch data types (off by default: the solver core
-# stays dependency-free beyond glam).
-serde = ["dep:serde", "glam/serde"]
+# Serializable constraint/sketch data types, the JSON documents and solve logs
+# of `gcs::interchange`, and the `gcs-replay` tool (off by default: the solver
+# core stays dependency-free beyond glam).
+serde = ["dep:serde", "dep:serde_json", "glam/serde"]
 # Solve the connected components of a system on several threads (rayon's
 # global pool). Results are bitwise those of the sequential solve.
 rayon = ["dep:rayon"]
@@ -35,17 +36,24 @@ rayon = ["dep:rayon"]
 [dependencies]
 glam = "0.29"
 serde = { version = "1.0", features = ["derive"], optional = true }
+# `float_roundtrip`: a number read back is the one written, to the last bit.
+serde_json = { version = "1.0", features = ["float_roundtrip"], optional = true }
 rayon = { version = "1.10", optional = true }
 
 [dev-dependencies]
 approx = "0.5"
-serde_json = "1.0"
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
 # Benchmarks only. Plotting and rayon are left out to keep the dev build small.
 criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
 
 [[bench]]
 name = "solve"
 harness = false
+
+[[bin]]
+name = "gcs-replay"
+path = "src/bin/gcs-replay.rs"
+required-features = ["serde"]
 
 [lints.clippy]
 # The dense kernels index several matrices with the same loop variable

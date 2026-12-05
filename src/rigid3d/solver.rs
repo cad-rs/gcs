@@ -55,7 +55,8 @@ pub struct PoseSolveResult {
 }
 
 /// Options of the rigid-pose solve.
-#[derive(Debug, Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PoseSolveOptions {
     /// Maximum iterations
     pub max_iterations: usize,

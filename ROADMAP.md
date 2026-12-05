@@ -363,8 +363,9 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
 
 ## 8. Interoperability
 
-- **A neutral constraint-system interchange format** (the serde types are the
-  starting point; a versioned JSON schema would let non-Rust hosts exchange
-  systems).
+- **Interchange, beyond what there is.** `gcs::interchange` writes systems and
+  solve logs as versioned JSON in the shapes of the serde types. Not yet: a JSON
+  Schema of them for hosts in other languages; logs of drags, of a `Motion` and of
+  the queries (diagnosis, conflicts); systems with numbers that are not finite.
 - **C ABI / Python bindings** (PyO3) so the solver can be driven from
   Python tooling.

@@ -1,0 +1,524 @@
+//! Systems in files: a versioned JSON document, and a log of a solve to replay.
+//!
+//! A **document** holds one system of one of the three families ([`Model`]): a
+//! 2D sketch, a 3D sketch (its workplanes with it), or an assembly with the poses
+//! of its bodies. It is written as
+//!
+//! ```json
+//! { "format": "gcs", "version": 1, "model": { "family": "sketch", "sketch": { … } } }
+//! ```
+//!
+//! A **solve log** ([`SolveLog`]) is what it takes to make a solve again: the
+//! system as it was before, the call that was made ([`Call`]: which solve, with
+//! which options), and what came of it ([`Outcome`]). A host makes one where it
+//! would make the call — [`SolveLog::sketch`], [`SolveLog::space`] and
+//! [`SolveLog::assembly`] make the call and log it — and writes it out when the
+//! solve did something it should not have. [`SolveLog::replay`] makes the same
+//! call on a copy of the system logged, and [`Outcome::same`] says whether it
+//! came out the same, to the last bit; the `gcs-replay` tool does both for a file.
+//!
+//! ```
+//! use gcs::constraint::Constraint;
+//! use gcs::interchange::{Call, SolveLog};
+//! use gcs::{Sketch, SolveOptions};
+//!
+//! let mut sk = Sketch::new();
+//! let line = sk.add_line(0.0, 0.0, 3.0, 1.0);
+//! sk.add_constraint(Constraint::Horizontal(line));
+//! let (result, log) = SolveLog::sketch(&mut sk, Call::solve(SolveOptions::default()));
+//! assert!(result.converged);
+//!
+//! let text = log.to_json().unwrap();
+//! let read = SolveLog::from_json(&text).unwrap();
+//! let (again, _) = read.replay().unwrap();
+//! assert!(again.same(&log.outcome));
+//! ```
+//!
+//! What is stored is everything a solve starts from: the parameters, the
+//! constraints and their states, priorities, limits and expressions, and a jump
+//! of a dimension that is still to be walked. A drag in progress is not: the
+//! calls logged are solves. Numbers are written to the last bit and read back so.
+//! JSON has no way to write a number that is not finite (NaN, an infinity), so a
+//! system with one cannot be written: [`Error::NotFinite`].
+//!
+//! Reading checks the format and the version: a file of another version of the
+//! format is an error ([`Error::Version`]); older ones are not read.
+
+use glam::{DQuat, DVec3};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+
+use crate::numerics::{SolveOptions, SolveResult, SolveStatus};
+use crate::rigid3d::{ConstraintSolver, ConstraintSystem, PoseSolveOptions, PoseSolveResult};
+use crate::space3d::SpaceSketch;
+use crate::Sketch;
+
+/// What the `format` of a file says.
+pub const FORMAT: &str = "gcs";
+
+/// The version of the format this writes and reads.
+pub const VERSION: u32 = 1;
+
+/// One system of one family (see the [module docs](self)).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "family", rename_all = "snake_case")]
+pub enum Model {
+    /// A 2D sketch.
+    Sketch { sketch: Box<Sketch> },
+    /// A 3D sketch, with its workplanes.
+    Space { sketch: Box<SpaceSketch> },
+    /// An assembly and the poses of its bodies, by component id.
+    Assembly {
+        system: ConstraintSystem,
+        positions: Vec<DVec3>,
+        rotations: Vec<DQuat>,
+    },
+}
+
+/// A solve that was made (see the [module docs](self)).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "call", rename_all = "snake_case")]
+pub enum Call {
+    /// `solve_with(options)` of a sketch, 2D or 3D.
+    Solve { options: SolveOptions },
+    /// `solve_selected_with(only, options)` of a sketch, 2D or 3D.
+    SolveSelected {
+        only: Option<Vec<usize>>,
+        options: SolveOptions,
+    },
+    /// `solve_incremental_with(changed, options)` of a 3D sketch.
+    SolveIncremental {
+        changed: Vec<usize>,
+        options: SolveOptions,
+    },
+    /// Of an assembly: [`ConstraintSolver::solve_components_from`] with
+    /// `options`, the poses logged and [`ConstraintSolver::components`],
+    /// `only` those (all, if none). [`ConstraintSolver::solve_from`] is this
+    /// with `only` none.
+    SolvePoses {
+        only: Option<Vec<usize>>,
+        options: PoseSolveOptions,
+    },
+}
+
+impl Call {
+    /// [`Call::Solve`].
+    pub fn solve(options: SolveOptions) -> Self {
+        Call::Solve { options }
+    }
+
+    /// [`Call::SolvePoses`] of every cluster.
+    pub fn solve_poses(options: PoseSolveOptions) -> Self {
+        Call::SolvePoses {
+            only: None,
+            options,
+        }
+    }
+
+    /// What it is called.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Call::Solve { .. } => "solve",
+            Call::SolveSelected { .. } => "solve_selected",
+            Call::SolveIncremental { .. } => "solve_incremental",
+            Call::SolvePoses { .. } => "solve_poses",
+        }
+    }
+}
+
+/// What came of a solve.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Outcome {
+    /// `converged` of a sketch, `success` of an assembly.
+    pub converged: bool,
+    pub status: SolveStatus,
+    pub iterations: usize,
+    /// The residual at the end: the RMS of a sketch's, the L2 norm of an
+    /// assembly's (its `error`).
+    pub residual: f64,
+    /// The highest priority level met (a 2D sketch's; zero elsewhere).
+    pub satisfied_level: u16,
+    /// Where the system is at the end ([`Model::numbers`]).
+    pub numbers: Vec<f64>,
+}
+
+impl Outcome {
+    /// Whether `other` is this, to the last bit of every number.
+    pub fn same(&self, other: &Outcome) -> bool {
+        self.differences(other).is_empty()
+    }
+
+    /// What of `other` is not this, in words; empty when it is the same.
+    pub fn differences(&self, other: &Outcome) -> Vec<String> {
+        let mut out = Vec::new();
+        if self.converged != other.converged {
+            out.push(format!(
+                "converged {} → {}",
+                self.converged, other.converged
+            ));
+        }
+        if self.status != other.status {
+            out.push(format!("status {:?} → {:?}", self.status, other.status));
+        }
+        if self.iterations != other.iterations {
+            out.push(format!(
+                "iterations {} → {}",
+                self.iterations, other.iterations
+            ));
+        }
+        if self.residual.to_bits() != other.residual.to_bits() {
+            out.push(format!(
+                "residual {:e} → {:e}",
+                self.residual, other.residual
+            ));
+        }
+        if self.satisfied_level != other.satisfied_level {
+            let (a, b) = (self.satisfied_level, other.satisfied_level);
+            out.push(format!("satisfied level {a} → {b}"));
+        }
+        if self.numbers.len() != other.numbers.len() {
+            let (a, b) = (self.numbers.len(), other.numbers.len());
+            out.push(format!("{a} numbers → {b}"));
+        } else {
+            let pairs = self.numbers.iter().zip(&other.numbers);
+            let apart: Vec<f64> = (pairs.filter(|(a, b)| a.to_bits() != b.to_bits()))
+                .map(|(a, b)| (a - b).abs())
+                .collect();
+            if let Some(most) = apart.iter().copied().reduce(f64::max) {
+                let n = apart.len();
+                out.push(format!("{n} numbers other, by up to {most:e}"));
+            }
+        }
+        out
+    }
+
+    fn of_sketch(result: &SolveResult, numbers: Vec<f64>) -> Self {
+        Outcome {
+            converged: result.converged,
+            status: result.status,
+            iterations: result.iterations,
+            residual: result.residual,
+            satisfied_level: result.satisfied_level,
+            numbers,
+        }
+    }
+
+    fn of_poses(result: &PoseSolveResult) -> Self {
+        Outcome {
+            converged: result.success,
+            status: result.status,
+            iterations: result.iterations,
+            residual: result.error,
+            satisfied_level: 0,
+            numbers: pose_numbers(&result.positions, &result.rotations),
+        }
+    }
+}
+
+/// What reading or writing a file can come to.
+#[derive(Debug)]
+pub enum Error {
+    /// Not JSON, or not of the shape of what was read.
+    Json(serde_json::Error),
+    /// Its `format` is not [`FORMAT`].
+    Format(String),
+    /// Its version of the format is not [`VERSION`].
+    Version(u32),
+    /// What was to be written would not read back as itself: it has a number
+    /// that is not finite, which JSON has no way to write.
+    NotFinite,
+    /// A call that the family of the model has not (an assembly's on a sketch,
+    /// a sketch's on an assembly).
+    Call {
+        family: &'static str,
+        call: &'static str,
+    },
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Error::Json(e) => write!(f, "{e}"),
+            Error::Format(found) => write!(f, "a file of format {found:?}, not {FORMAT:?}"),
+            Error::Version(found) => {
+                write!(
+                    f,
+                    "version {found} of the format; this reads version {VERSION}"
+                )
+            }
+            Error::NotFinite => f.write_str("a number that is not finite, which JSON cannot hold"),
+            Error::Call { family, call } => write!(f, "a {call} call on a model of a {family}"),
+        }
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Error::Json(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
+impl From<serde_json::Error> for Error {
+    fn from(e: serde_json::Error) -> Self {
+        Error::Json(e)
+    }
+}
+
+/// The parameters of a 3D sketch and of each of its workplanes in turn.
+fn space_numbers(sketch: &SpaceSketch) -> Vec<f64> {
+    sketch.plain_params()
+}
+
+/// Per body `x y z` of its position, then `x y z w` of its rotation.
+fn pose_numbers(positions: &[DVec3], rotations: &[DQuat]) -> Vec<f64> {
+    let each = positions.iter().zip(rotations);
+    let flat = each.flat_map(|(p, q)| p.to_array().into_iter().chain(q.to_array()));
+    flat.collect()
+}
+
+impl Model {
+    /// Which family it is of.
+    pub fn family(&self) -> &'static str {
+        match self {
+            Model::Sketch { .. } => "sketch",
+            Model::Space { .. } => "space",
+            Model::Assembly { .. } => "assembly",
+        }
+    }
+
+    /// Where it is: the parameters of a 2D sketch; those of a 3D sketch and of
+    /// each of its workplanes in turn; of an assembly, per body `x y z` of its
+    /// position and then `x y z w` of its rotation.
+    pub fn numbers(&self) -> Vec<f64> {
+        match self {
+            Model::Sketch { sketch } => sketch.params_snapshot(),
+            Model::Space { sketch } => space_numbers(sketch),
+            Model::Assembly {
+                positions,
+                rotations,
+                ..
+            } => pose_numbers(positions, rotations),
+        }
+    }
+
+    /// It as a document (see the [module docs](self)).
+    pub fn to_json(&self) -> Result<String, Error> {
+        write(&File {
+            format: FORMAT.into(),
+            version: VERSION,
+            body: Document {
+                model: self.clone(),
+            },
+        })
+    }
+
+    /// The model of a document.
+    pub fn from_json(text: &str) -> Result<Self, Error> {
+        Ok(read::<Document>(text)?.model)
+    }
+
+    /// Make `call` on it; what came of it.
+    fn apply(&mut self, call: &Call) -> Result<Outcome, Error> {
+        let family = self.family();
+        let wrong = || Error::Call {
+            family,
+            call: call.name(),
+        };
+        Ok(match self {
+            Model::Sketch { sketch } => {
+                let result = solve_sketch(sketch, call).ok_or_else(wrong)?;
+                Outcome::of_sketch(&result, sketch.params_snapshot())
+            }
+            Model::Space { sketch } => {
+                let result = solve_space(sketch, call).ok_or_else(wrong)?;
+                Outcome::of_sketch(&result, space_numbers(sketch))
+            }
+            Model::Assembly {
+                system,
+                positions,
+                rotations,
+            } => {
+                let result = solve_poses(system, positions, rotations, call).ok_or_else(wrong)?;
+                (*positions, *rotations) = (result.positions.clone(), result.rotations.clone());
+                Outcome::of_poses(&result)
+            }
+        })
+    }
+}
+
+fn solve_sketch(sketch: &mut Sketch, call: &Call) -> Option<SolveResult> {
+    Some(match call {
+        Call::Solve { options } => sketch.solve_with(options),
+        Call::SolveSelected { only, options } => {
+            sketch.solve_selected_with(only.as_deref(), options)
+        }
+        Call::SolveIncremental { .. } | Call::SolvePoses { .. } => return None,
+    })
+}
+
+fn solve_space(sketch: &mut SpaceSketch, call: &Call) -> Option<SolveResult> {
+    Some(match call {
+        Call::Solve { options } => sketch.solve_with(options),
+        Call::SolveSelected { only, options } => {
+            sketch.solve_selected_with(only.as_deref(), options)
+        }
+        Call::SolveIncremental { changed, options } => {
+            sketch.solve_incremental_with(changed, options)
+        }
+        Call::SolvePoses { .. } => return None,
+    })
+}
+
+fn solve_poses(
+    system: &ConstraintSystem,
+    positions: &[DVec3],
+    rotations: &[DQuat],
+    call: &Call,
+) -> Option<PoseSolveResult> {
+    let Call::SolvePoses { only, options } = call else {
+        return None;
+    };
+    let solver = ConstraintSolver::with_options(options.clone());
+    let components = ConstraintSolver::components(system);
+    let (positions, rotations) = (positions.to_vec(), rotations.to_vec());
+    let only = only.as_deref();
+    Some(solver.solve_components_from(system, &components, only, positions, rotations))
+}
+
+/// A solve as it was made (see the [module docs](self)).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SolveLog {
+    /// The system as it was before the solve.
+    pub model: Model,
+    pub call: Call,
+    pub outcome: Outcome,
+}
+
+impl SolveLog {
+    /// Make `call` on `sketch`, as `sketch.solve_with(…)` and the others would,
+    /// and log it.
+    ///
+    /// Panics on [`Call::SolveIncremental`] and [`Call::SolvePoses`], which a 2D
+    /// sketch has not.
+    pub fn sketch(sketch: &mut Sketch, call: Call) -> (SolveResult, SolveLog) {
+        let model = Model::Sketch {
+            sketch: Box::new(sketch.clone()),
+        };
+        let result = solve_sketch(sketch, &call).expect("a call that a 2D sketch has");
+        let outcome = Outcome::of_sketch(&result, sketch.params_snapshot());
+        let log = SolveLog {
+            model,
+            call,
+            outcome,
+        };
+        (result, log)
+    }
+
+    /// [`SolveLog::sketch`] of a 3D sketch. Panics on [`Call::SolvePoses`].
+    pub fn space(sketch: &mut SpaceSketch, call: Call) -> (SolveResult, SolveLog) {
+        let model = Model::Space {
+            sketch: Box::new(sketch.clone()),
+        };
+        let result = solve_space(sketch, &call).expect("a call that a 3D sketch has");
+        let outcome = Outcome::of_sketch(&result, space_numbers(sketch));
+        let log = SolveLog {
+            model,
+            call,
+            outcome,
+        };
+        (result, log)
+    }
+
+    /// Make `call` (a [`Call::SolvePoses`]) on `system` from the poses
+    /// `positions` and `rotations`, and log it.
+    ///
+    /// Panics on another call, which an assembly has not.
+    pub fn assembly(
+        system: &ConstraintSystem,
+        positions: Vec<DVec3>,
+        rotations: Vec<DQuat>,
+        call: Call,
+    ) -> (PoseSolveResult, SolveLog) {
+        let result = solve_poses(system, &positions, &rotations, &call)
+            .expect("a call that an assembly has");
+        let log = SolveLog {
+            model: Model::Assembly {
+                system: system.clone(),
+                positions,
+                rotations,
+            },
+            call,
+            outcome: Outcome::of_poses(&result),
+        };
+        (result, log)
+    }
+
+    /// Make the call again on a copy of the system logged: what comes of it,
+    /// and the system after.
+    pub fn replay(&self) -> Result<(Outcome, Model), Error> {
+        let mut model = self.model.clone();
+        let outcome = model.apply(&self.call)?;
+        Ok((outcome, model))
+    }
+
+    /// It as a file (see the [module docs](self)).
+    pub fn to_json(&self) -> Result<String, Error> {
+        write(&File {
+            format: FORMAT.into(),
+            version: VERSION,
+            body: self.clone(),
+        })
+    }
+
+    /// The log of a file.
+    pub fn from_json(text: &str) -> Result<Self, Error> {
+        read::<SolveLog>(text)
+    }
+}
+
+/// A file: what it is, and what it holds.
+#[derive(Serialize, Deserialize)]
+struct File<T> {
+    format: String,
+    version: u32,
+    #[serde(flatten)]
+    body: T,
+}
+
+/// What a document holds.
+#[derive(Clone, Serialize, Deserialize)]
+struct Document {
+    model: Model,
+}
+
+/// What a file says it is.
+#[derive(Deserialize)]
+struct Header {
+    format: String,
+    version: u32,
+}
+
+fn write<T: Serialize + DeserializeOwned>(file: &File<T>) -> Result<String, Error> {
+    let text = serde_json::to_string_pretty(file)?;
+    // A number JSON cannot hold is written as `null`, which does not read back
+    // as a number.
+    let back: File<T> = serde_json::from_str(&text).map_err(|_| Error::NotFinite)?;
+    if serde_json::to_string_pretty(&back)? != text {
+        return Err(Error::NotFinite);
+    }
+    Ok(text)
+}
+
+fn read<T: DeserializeOwned>(text: &str) -> Result<T, Error> {
+    let header: Header = serde_json::from_str(text)?;
+    if header.format != FORMAT {
+        return Err(Error::Format(header.format));
+    }
+    if header.version != VERSION {
+        return Err(Error::Version(header.version));
+    }
+    Ok(serde_json::from_str::<File<T>>(text)?.body)
+}

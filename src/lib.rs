@@ -64,6 +64,8 @@ pub mod expression;
 mod follow;
 pub mod freedom;
 pub mod graph;
+#[cfg(feature = "serde")]
+pub mod interchange;
 mod jump;
 mod limits;
 pub mod mobility;

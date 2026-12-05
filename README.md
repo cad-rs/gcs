@@ -567,6 +567,22 @@ The solver knows nothing about a host's element ids, features, BRep or
 documents: a host translates its own model into `Constraint`s (and the 3D and
 assembly equivalents), solves, and reads the geometry and the reports back.
 
+### Files and solve logs
+
+With the `serde` feature, `gcs::interchange` writes a system as a versioned JSON
+document, and logs a solve so that it can be made again:
+
+```rust
+let (result, log) = SolveLog::sketch(&mut sk, Call::solve(SolveOptions::default()));
+if !result.converged {
+    std::fs::write("solve.json", log.to_json()?)?;   // the system, the call, what came of it
+}
+```
+
+`gcs-replay solve.json` (`cargo install gcs --features serde`) makes the solve
+again, says whether it came out the same to the last bit, and prints a diagnosis
+of the system: what a host sends with a report of a solve that went wrong.
+
 ## Development
 
 ```sh

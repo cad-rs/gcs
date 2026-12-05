@@ -4069,3 +4069,34 @@ fn a_dimension_taken_back_takes_the_sketch_back() {
         &failures[..failures.len().min(8)]
     );
 }
+
+/// Every case, logged as it is solved, written out and read back, is solved
+/// again the same to the last bit; and so is the solve after a dimension is
+/// changed, which has a jump to walk (P8.1).
+#[cfg(feature = "serde")]
+#[test]
+fn every_case_replays_from_its_log() {
+    use gcs::interchange::{Call, SolveLog};
+    let replayed = |log: &SolveLog, id: &str| {
+        let text = log.to_json().expect("written");
+        let read = SolveLog::from_json(&text).expect("read back");
+        let (again, _) = read.replay().expect("replayed");
+        let differences = log.outcome.differences(&again);
+        assert!(differences.is_empty(), "{id}: {differences:?}");
+    };
+    let options = gcs::SolveOptions::default();
+    let cases = generate_all();
+    for case in &cases {
+        let mut sk = (case.build)();
+        let (_, log) = SolveLog::sketch(&mut sk, Call::solve(options.clone()));
+        replayed(&log, &case.id);
+        let dimension =
+            (0..sk.constraints().len()).find(|&c| sk.constraints()[c].value().is_some());
+        if let Some(c) = dimension {
+            let value = sk.constraints()[c].value().unwrap();
+            sk.set_constraint_value(c, value * 1.5 + 0.25);
+            let (_, log) = SolveLog::sketch(&mut sk, Call::solve(options.clone()));
+            replayed(&log, &case.id);
+        }
+    }
+}

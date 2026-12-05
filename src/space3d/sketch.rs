@@ -74,10 +74,12 @@ pub struct SpaceSketch {
     revision: u64,
     /// Per dimension slot a host has changed since the last solve that
     /// arrived: the value that solve met (see [`crate::jump`]). What a
-    /// solve that cannot reach the new value walks from. Not part of what
-    /// a sketch is worth storing — the values themselves are stored, and
-    /// a sketch read back has no jump in progress.
-    #[cfg_attr(feature = "serde", serde(skip))]
+    /// solve that cannot reach the new value walks from. Stored with the
+    /// sketch, so that one read back goes on as this one would.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Vec::is_empty")
+    )]
     pub(crate) pending: Vec<(usize, f64)>,
     /// The workplanes, each with a 2D sketch on it (see
     /// [`crate::space3d::workplane`]).

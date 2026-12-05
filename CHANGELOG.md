@@ -40,6 +40,10 @@ through them from a host's side.
 
 ### Changed
 
+- **The `serde` feature brings `serde_json`** (with `float_roundtrip`), for the
+  files of `gcs::interchange`. A sketch that has a dimension still to walk to
+  stores that with it (`pending`, left out when there is none), so one read back
+  goes on as the one written would.
 - **The crate is called `gcs`**, and so is its library path. It is a project of its
   own: no other code base is named in it. A host that keeps its import paths can
   depend on it under the name it had, with `package = "gcs"`. The licence texts
@@ -428,6 +432,21 @@ through them from a host's side.
   Added).
 ### Added
 
+- **Systems in files, and solves to replay** (`serde` feature).
+  `gcs::interchange`: a document holds one system of one family (`Model`: a 2D
+  sketch, a 3D sketch with its workplanes, or an assembly with its poses) as JSON
+  with a format name and a version; a solve log (`SolveLog`) holds the system as it
+  was, the call that was made (`Call`: a solve, a localized or an incremental one,
+  a solve of poses, with its options) and what came of it (`Outcome`).
+  `SolveLog::sketch`, `space` and `assembly` make the call and log it;
+  `SolveLog::replay` makes it again on a copy, and `Outcome::same` says whether
+  it came out the same, to the last bit. The tool `gcs-replay` does that for log
+  files and prints a diagnosis of the system (`cargo install gcs --features
+  serde`). Numbers are written to the last bit and read back so; a system with a
+  number that is not finite is not written (`Error::NotFinite`), and a file of
+  another version is not read (`Error::Version`). Every case of the 2D corpus, and
+  again after a dimension is changed, and of the assembly corpus replays from its
+  log bit for bit. (`tests/interchange.rs`.)
 - **Workplanes (3D geometric).** `SpaceSketch::add_workplane(origin, normal,
   x_axis)` puts a plane in space, held where it is, with a 2D `Sketch` on it that
   has all a 2D sketch has (`workplane`, `workplane_mut`; `workplanes()` with each

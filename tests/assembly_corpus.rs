@@ -1729,3 +1729,30 @@ fn sensitivities_are_given_exactly_for_determined_dimensions() {
     println!("assembly sensitivities: {determined} determined, {free} not");
     assert!(determined > 0 && free > 0);
 }
+
+/// Every case, logged as it is solved, written out and read back, is solved
+/// again the same to the last bit (P8.1).
+#[cfg(feature = "serde")]
+#[test]
+fn every_case_replays_from_its_log() {
+    use gcs::interchange::{Call, SolveLog};
+    let options = PoseSolveOptions {
+        tolerance: 1.0e-12,
+        ..PoseSolveOptions::default()
+    };
+    for case in generate_all() {
+        let system = (case.build)();
+        let (pos, rot) = ConstraintSolver::seed_fixed(&system);
+        let call = Call::solve_poses(options.clone());
+        let (result, log) = SolveLog::assembly(&system, pos.clone(), rot.clone(), call);
+        let direct = tight_solver().solve_from(&system, pos, rot);
+        assert_eq!(result.positions, direct.positions, "{}", case.id);
+        let text = log.to_json().expect("written");
+        let (again, _) = SolveLog::from_json(&text)
+            .expect("read")
+            .replay()
+            .expect("replayed");
+        let differences = log.outcome.differences(&again);
+        assert!(differences.is_empty(), "{}: {differences:?}", case.id);
+    }
+}
