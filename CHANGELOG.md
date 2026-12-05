@@ -418,6 +418,17 @@ through them from a host's side.
   Added).
 ### Added
 
+- **Distances between entities, mirror images in a plane, cones and tori (3D
+  geometric).** `SpaceConstraint::{PointLineDistance, LineLineDistance,
+  PlanePlaneDistance}` (the last two signed: along `d1 × d2`, and along the first
+  plane's normal), `SymmetricPlane`, the entities `SpaceEntityKind::{Cone, Torus}`
+  (`SpaceSketch::add_cone`, `add_torus`) with `PointOnCone`, `ConeAngle`,
+  `PointOnTorus`, `TorusMajorRadius`, `TorusMinorRadius`, and the points
+  `SpacePointRef::{ConeApex, TorusCenter}`. A cone is the half its axis points
+  into. Each has an analytic Jacobian, checked against differences; a cone has six
+  freedoms and a torus seven (the length their axis is stored at is no freedom);
+  `freedoms()` names a cone's angle (`Measure::Angle`, new) and a torus's radii, and
+  `auto_dimensions` offers them. (`tests/space3d_shapes.rs`.)
 - **Assemblies on the move (rigid pose).** `rigid3d::Motion` keeps its own copy of an
   assembly and of its poses, and moves it the way the assembly itself would:
   `drive_to(&[(constraint, value)])` takes a `Drive`, or anything else with a value

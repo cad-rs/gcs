@@ -168,6 +168,39 @@ pub enum SpaceConstraint {
         distance: f64,
     },
 
+    /// Distance from a point to the infinite line through the ends of a line
+    /// equals `distance`. (1 equation)
+    ///
+    /// It has no slope where it is nothing: a point on a line is
+    /// [`SpaceConstraint::PointOnLine`].
+    PointLineDistance {
+        point: SpacePointRef,
+        line: SpaceEntityId,
+        distance: f64,
+    },
+
+    /// Distance between two lines along the one line square to both equals
+    /// `distance`, signed by the direction of `d1 × d2` (the directions from
+    /// start to end): nothing where they cross. (1 equation)
+    ///
+    /// Two parallel lines have no such line, and this has no slope where they
+    /// are: the distance between them is a [`SpaceConstraint::PointLineDistance`]
+    /// from an end of one to the other.
+    LineLineDistance {
+        l1: SpaceEntityId,
+        l2: SpaceEntityId,
+        distance: f64,
+    },
+
+    /// How far the second plane is from the first along the first's normal
+    /// equals `distance`, signed: of two parallel planes, the distance between
+    /// them. (1 equation)
+    PlanePlaneDistance {
+        p1: SpaceEntityId,
+        p2: SpaceEntityId,
+        distance: f64,
+    },
+
     // ── Cylinder constraints ─────────────────────────────────────────────────
     /// Two Cylinder/Sphere entities share the same center. (3 equations)
     Concentric3D(SpaceEntityId, SpaceEntityId),
@@ -196,6 +229,31 @@ pub enum SpaceConstraint {
         plane: SpaceEntityId,
         sphere: SpaceEntityId,
     },
+
+    // ── Cones and tori ───────────────────────────────────────────────────────
+    /// A point lies on a cone: on the half of it that its axis points into.
+    /// (1 equation: the distance from the surface, near it)
+    PointOnCone {
+        point: SpacePointRef,
+        cone: SpaceEntityId,
+    },
+
+    /// The angle between a cone's axis and its side equals `angle` (radians).
+    /// (1 equation)
+    ConeAngle { cone: SpaceEntityId, angle: f64 },
+
+    /// A point lies on a torus. (1 equation: the distance from the surface)
+    PointOnTorus {
+        point: SpacePointRef,
+        torus: SpaceEntityId,
+    },
+
+    /// The radius of the circle the middle of a torus goes round equals
+    /// `radius`. (1 equation)
+    TorusMajorRadius { torus: SpaceEntityId, radius: f64 },
+
+    /// The radius of the tube of a torus equals `radius`. (1 equation)
+    TorusMinorRadius { torus: SpaceEntityId, radius: f64 },
 
     // ── Circle/arc constraints (3D-3) ────────────────────────────────────────
     /// A point lies on a circle: it is in the circle's plane and at the
@@ -260,6 +318,14 @@ pub enum SpaceConstraint {
         p1: SpacePointRef,
         p2: SpacePointRef,
         line: SpaceEntityId,
+    },
+
+    /// Two points are mirror images in a plane: the second is where the first
+    /// is reflected to. (3 equations)
+    SymmetricPlane {
+        p1: SpacePointRef,
+        p2: SpacePointRef,
+        plane: SpaceEntityId,
     },
 
     /// A point coincides with one endpoint of an arc (the frame's start
@@ -344,6 +410,7 @@ impl SpaceConstraint {
             | SpaceConstraint::Concentric3D(..)
             | SpaceConstraint::Midpoint { .. }
             | SpaceConstraint::Symmetric { .. }
+            | SpaceConstraint::SymmetricPlane { .. }
             | SpaceConstraint::PointAtArcEndpoint { .. }
             | SpaceConstraint::SplineEndpoint { .. }
             | SpaceConstraint::SplineControlPointMidpoint { .. }
@@ -398,6 +465,44 @@ impl SpaceConstraint {
             }
             SpaceConstraint::Symmetric { p1, p2, line } => {
                 symmetric(params, at(p1), at(p2), &entities[*line], out);
+            }
+            SpaceConstraint::SymmetricPlane { p1, p2, plane } => {
+                let (n, offset) = (normal(plane), param(plane, 3));
+                let (len, _) = guarded_norm(n);
+                let across = (n.dot(at(p1)) - offset) / len;
+                (at(p2) - at(p1) + n * (2.0 * across / len)).write_to_slice(out);
+            }
+            SpaceConstraint::PointLineDistance {
+                point,
+                line: l,
+                distance,
+            } => {
+                out[0] = line_distance(at(point), triple(l, 0), line(l)) - distance;
+            }
+            SpaceConstraint::LineLineDistance { l1, l2, distance } => {
+                let (a1, a2) = (triple(l1, 0), triple(l2, 0));
+                out[0] = skew_distance(a2 - a1, line(l1), line(l2)) - distance;
+            }
+            SpaceConstraint::PlanePlaneDistance { p1, p2, distance } => {
+                let foot = plane_foot(normal(p2), param(p2, 3));
+                out[0] = plane_distance(normal(p1), param(p1, 3), foot) - distance;
+            }
+            SpaceConstraint::PointOnCone { point, cone } => {
+                let near = Round::of(params, &entities[*cone], at(point));
+                let angle = param(cone, 6);
+                out[0] = near.across * angle.cos() - near.along * angle.sin();
+            }
+            SpaceConstraint::ConeAngle { cone, angle } => out[0] = param(cone, 6) - angle,
+            SpaceConstraint::PointOnTorus { point, torus } => {
+                let near = Round::of(params, &entities[*torus], at(point));
+                let tube = (near.across - param(torus, 6)).hypot(near.along);
+                out[0] = tube - param(torus, 7);
+            }
+            SpaceConstraint::TorusMajorRadius { torus, radius } => {
+                out[0] = param(torus, 6) - radius;
+            }
+            SpaceConstraint::TorusMinorRadius { torus, radius } => {
+                out[0] = param(torus, 7) - radius;
             }
 
             // ── Lines ────────────────────────────────────────────────────────
@@ -666,6 +771,89 @@ impl SpaceConstraint {
             ),
             SpaceConstraint::Symmetric { p1, p2, line } => {
                 symmetric_jacobian(params, place(p1), place(p2), &entities[*line], out);
+            }
+            SpaceConstraint::SymmetricPlane { p1, p2, plane } => {
+                // r = p2 − p1 + 2 s n̂, s the signed distance of p1.
+                let (n, offset, a) = (normal(plane), param(plane, 3), at(p1));
+                let (len, _) = guarded_norm(n);
+                let unit = n / len;
+                let across = (n.dot(a) - offset) / len;
+                let by_normal = (a - unit * across) / len;
+                for (k, row) in out.iter_mut().enumerate() {
+                    let axis = DVec3::AXES[k];
+                    push(row, place(p1), unit * (2.0 * unit[k]) - axis);
+                    push(row, place(p2), axis);
+                    let turned = (axis - unit * unit[k]) * (2.0 * across / len);
+                    push(row, index(plane, 0), by_normal * (2.0 * unit[k]) + turned);
+                    row.push((index(plane, 3), -2.0 * unit[k] / len));
+                }
+            }
+            SpaceConstraint::PointLineDistance { point, line: l, .. } => {
+                let (by_at, by_dir) = line_distance_gradient(at(point), triple(l, 0), line(l));
+                push(&mut out[0], place(point), by_at);
+                push_line(&mut out[0], l, by_dir);
+                push(&mut out[0], index(l, 0), -by_at);
+            }
+            SpaceConstraint::LineLineDistance { l1, l2, .. } => {
+                let w = triple(l2, 0) - triple(l1, 0);
+                let (by_w, by_d1, by_d2) = skew_distance_gradient(w, line(l1), line(l2));
+                push_line(&mut out[0], l1, by_d1);
+                push(&mut out[0], index(l1, 0), -by_w);
+                push_line(&mut out[0], l2, by_d2);
+                push(&mut out[0], index(l2, 0), by_w);
+            }
+            SpaceConstraint::PlanePlaneDistance { p1, p2, .. } => {
+                let (n1, d1, n2, d2) = (normal(p1), param(p1, 3), normal(p2), param(p2, 3));
+                let foot = plane_foot(n2, d2);
+                let (len, d_len) = guarded_norm(n1);
+                let s = plane_distance(n1, d1, foot);
+                push(
+                    &mut out[0],
+                    index(p1, 0),
+                    foot / len - n1 * (s * 2.0) * d_len / len,
+                );
+                out[0].push((index(p1, 3), -1.0 / len));
+                let (by_normal, by_offset) = plane_foot_gradient(n2, d2, n1 / len);
+                push(&mut out[0], index(p2, 0), by_normal);
+                out[0].push((index(p2, 3), by_offset));
+            }
+            SpaceConstraint::PointOnCone { point, cone } => {
+                let near = Round::of(params, &entities[*cone], at(point));
+                let (cos, sin) = (param(cone, 6).cos(), param(cone, 6).sin());
+                let by_at = near.out * cos - near.axis * sin;
+                push(&mut out[0], place(point), by_at);
+                push(&mut out[0], index(cone, 0), -by_at);
+                let by_axis = near.out * (-(near.along * cos + near.across * sin) / near.length);
+                push(&mut out[0], index(cone, 3), by_axis);
+                out[0].push((index(cone, 6), -(near.across * sin + near.along * cos)));
+            }
+            SpaceConstraint::ConeAngle { cone, .. } => out[0].push((index(cone, 6), 1.0)),
+            SpaceConstraint::PointOnTorus { point, torus } => {
+                let near = Round::of(params, &entities[*torus], at(point));
+                let off = near.across - param(torus, 6);
+                let tube = off.hypot(near.along);
+                let (by_across, by_along) = if tube > SOLVER_NORM_TOL {
+                    (off / tube, near.along / tube)
+                } else {
+                    (0.0, 0.0)
+                };
+                let by_at = near.out * by_across + near.axis * by_along;
+                push(&mut out[0], place(point), by_at);
+                push(&mut out[0], index(torus, 0), -by_at);
+                let turned = by_along * near.across - by_across * near.along;
+                push(
+                    &mut out[0],
+                    index(torus, 3),
+                    near.out * (turned / near.length),
+                );
+                out[0].push((index(torus, 6), -by_across));
+                out[0].push((index(torus, 7), -1.0));
+            }
+            SpaceConstraint::TorusMajorRadius { torus, .. } => {
+                out[0].push((index(torus, 6), 1.0));
+            }
+            SpaceConstraint::TorusMinorRadius { torus, .. } => {
+                out[0].push((index(torus, 7), 1.0));
             }
 
             // ── Lines ────────────────────────────────────────────────────────
@@ -1017,10 +1205,13 @@ const CYLINDER: &[SpaceEntityKind] = &[SpaceEntityKind::Cylinder];
 const CURVE: &[SpaceEntityKind] = &[SpaceEntityKind::SpaceCircle, SpaceEntityKind::SpaceArc];
 const ARC: &[SpaceEntityKind] = &[SpaceEntityKind::SpaceArc];
 const SPLINE: &[SpaceEntityKind] = &[SpaceEntityKind::SpaceSpline];
+const CONE: &[SpaceEntityKind] = &[SpaceEntityKind::Cone];
+const TORUS: &[SpaceEntityKind] = &[SpaceEntityKind::Torus];
 /// What `Concentric3D` accepts: every kind whose first three parameters are
 /// a centre (or, for the cylinder, the axis point it uses as one).
 const CENTERED: &[SpaceEntityKind] = &[
     SpaceEntityKind::Sphere,
+    SpaceEntityKind::Torus,
     SpaceEntityKind::Cylinder,
     SpaceEntityKind::SpaceCircle,
     SpaceEntityKind::SpaceArc,
@@ -1094,6 +1285,21 @@ impl SpaceConstraint {
             SpaceConstraint::Symmetric { p1, p2, line } => {
                 vec![point(p1), point(p2), (*line, LINE)]
             }
+            SpaceConstraint::SymmetricPlane { p1, p2, plane } => {
+                vec![point(p1), point(p2), (*plane, PLANE)]
+            }
+            SpaceConstraint::PointLineDistance { point: p, line, .. } => {
+                vec![point(p), (*line, LINE)]
+            }
+            SpaceConstraint::LineLineDistance { l1, l2, .. } => vec![(*l1, LINE), (*l2, LINE)],
+            SpaceConstraint::PlanePlaneDistance { p1, p2, .. } => {
+                vec![(*p1, PLANE), (*p2, PLANE)]
+            }
+            SpaceConstraint::PointOnCone { point: p, cone } => vec![point(p), (*cone, CONE)],
+            SpaceConstraint::ConeAngle { cone, .. } => vec![(*cone, CONE)],
+            SpaceConstraint::PointOnTorus { point: p, torus } => vec![point(p), (*torus, TORUS)],
+            SpaceConstraint::TorusMajorRadius { torus, .. }
+            | SpaceConstraint::TorusMinorRadius { torus, .. } => vec![(*torus, TORUS)],
             SpaceConstraint::PointAtArcEndpoint { point: p, arc, .. } => {
                 vec![point(p), (*arc, ARC)]
             }
@@ -1141,14 +1347,20 @@ impl SpaceConstraint {
         match self {
             SpaceConstraint::PointDistance { distance, .. }
             | SpaceConstraint::PointDistanceAlongDir { distance, .. }
-            | SpaceConstraint::PointPlaneDistance { distance, .. } => Some(*distance),
+            | SpaceConstraint::PointPlaneDistance { distance, .. }
+            | SpaceConstraint::PointLineDistance { distance, .. }
+            | SpaceConstraint::LineLineDistance { distance, .. }
+            | SpaceConstraint::PlanePlaneDistance { distance, .. } => Some(*distance),
             SpaceConstraint::LineLength { length, .. } => Some(*length),
             SpaceConstraint::SphereRadius { radius, .. }
             | SpaceConstraint::CylinderRadius { radius, .. }
-            | SpaceConstraint::CircleRadius { radius, .. } => Some(*radius),
+            | SpaceConstraint::CircleRadius { radius, .. }
+            | SpaceConstraint::TorusMajorRadius { radius, .. }
+            | SpaceConstraint::TorusMinorRadius { radius, .. } => Some(*radius),
             SpaceConstraint::AngleLineLine { angle_rad, .. }
             | SpaceConstraint::AnglePlanePlane { angle_rad, .. }
             | SpaceConstraint::AngleLinePlane { angle_rad, .. } => Some(*angle_rad),
+            SpaceConstraint::ConeAngle { angle, .. } => Some(*angle),
             _ => None,
         }
     }
@@ -1160,14 +1372,20 @@ impl SpaceConstraint {
         match self {
             SpaceConstraint::PointDistance { distance, .. }
             | SpaceConstraint::PointDistanceAlongDir { distance, .. }
-            | SpaceConstraint::PointPlaneDistance { distance, .. } => *distance = value,
+            | SpaceConstraint::PointPlaneDistance { distance, .. }
+            | SpaceConstraint::PointLineDistance { distance, .. }
+            | SpaceConstraint::LineLineDistance { distance, .. }
+            | SpaceConstraint::PlanePlaneDistance { distance, .. } => *distance = value,
             SpaceConstraint::LineLength { length, .. } => *length = value,
             SpaceConstraint::SphereRadius { radius, .. }
             | SpaceConstraint::CylinderRadius { radius, .. }
-            | SpaceConstraint::CircleRadius { radius, .. } => *radius = value,
+            | SpaceConstraint::CircleRadius { radius, .. }
+            | SpaceConstraint::TorusMajorRadius { radius, .. }
+            | SpaceConstraint::TorusMinorRadius { radius, .. } => *radius = value,
             SpaceConstraint::AngleLineLine { angle_rad, .. }
             | SpaceConstraint::AnglePlanePlane { angle_rad, .. }
             | SpaceConstraint::AngleLinePlane { angle_rad, .. } => *angle_rad = value,
+            SpaceConstraint::ConeAngle { angle, .. } => *angle = value,
             _ => return false,
         }
         true
@@ -1213,8 +1431,9 @@ impl SpaceConstraint {
     /// The angle constraints compare cosines (sines for line–plane), so
     /// they cannot tell an angle from its mirror image; the measurement is
     /// the principal value — `[0, π]` between two lines or two planes,
-    /// `[0, π/2]` between a line and a plane. `PointPlaneDistance` is
-    /// unsigned; `PointDistanceAlongDir` is signed, from `p2` to `p1`.
+    /// `[0, π/2]` between a line and a plane. `PointPlaneDistance` and
+    /// `PointLineDistance` are unsigned; `PointDistanceAlongDir` is signed, from
+    /// `p2` to `p1`, and so are `LineLineDistance` and `PlanePlaneDistance`.
     pub fn measure(&self, params: &[f64], entities: &[SpaceEntity]) -> Option<f64> {
         let at = |p: &SpacePointRef| point(params, entities, p);
         let line = |id: &SpaceEntityId| line_dir(params, &entities[*id]);
@@ -1249,6 +1468,26 @@ impl SpaceConstraint {
             SpaceConstraint::PointPlaneDistance { point, plane, .. } => {
                 let offset = params[entities[*plane].param(3)];
                 Some(plane_distance(normal(plane), offset, at(point)).abs())
+            }
+            SpaceConstraint::PointLineDistance { point, line: l, .. } => {
+                let start = vec3(params, entities[*l].param(0));
+                Some(line_distance(at(point), start, line(l)))
+            }
+            SpaceConstraint::LineLineDistance { l1, l2, .. } => {
+                let start = |l: &SpaceEntityId| vec3(params, entities[*l].param(0));
+                Some(skew_distance(start(l2) - start(l1), line(l1), line(l2)))
+            }
+            SpaceConstraint::PlanePlaneDistance { p1, p2, .. } => {
+                let offset = |p: &SpaceEntityId| params[entities[*p].param(3)];
+                let foot = plane_foot(normal(p2), offset(p2));
+                Some(plane_distance(normal(p1), offset(p1), foot))
+            }
+            SpaceConstraint::ConeAngle { cone, .. } => Some(params[entities[*cone].param(6)]),
+            SpaceConstraint::TorusMajorRadius { torus, .. } => {
+                Some(params[entities[*torus].param(6)])
+            }
+            SpaceConstraint::TorusMinorRadius { torus, .. } => {
+                Some(params[entities[*torus].param(7)])
             }
             _ => None,
         }
@@ -1514,6 +1753,99 @@ fn plane_distance_gradient(normal: DVec3, offset: f64, at: DVec3) -> PlaneDistan
     }
 }
 
+/// The distance of `at` from the line through `start` along `along`.
+fn line_distance(at: DVec3, start: DVec3, along: DVec3) -> f64 {
+    (at - start).cross(along).length() / guarded_norm(along).0
+}
+
+/// The gradients of a [`line_distance`] over `at` (`start` moves it the other
+/// way) and over `along`. Nothing on the line itself, where it has none.
+fn line_distance_gradient(at: DVec3, start: DVec3, along: DVec3) -> (DVec3, DVec3) {
+    let (w, (len, _)) = (at - start, guarded_norm(along));
+    let c = w.cross(along);
+    let size = c.length();
+    let c = if size > SOLVER_NORM_TOL {
+        c / size
+    } else {
+        DVec3::ZERO
+    };
+    let by_at = along.cross(c) / len;
+    (by_at, c.cross(w) / len - along * (size / (len * len * len)))
+}
+
+/// How far a point `w` from the start of one line, along `d1`, is from the
+/// start of another, along `d2`, along the line square to both: `w · n̂` with
+/// `n = d1 × d2`.
+fn skew_distance(w: DVec3, d1: DVec3, d2: DVec3) -> f64 {
+    let n = d1.cross(d2);
+    w.dot(n) / guarded_norm(n).0
+}
+
+/// The gradients of a [`skew_distance`] over `w`, `d1` and `d2`.
+fn skew_distance_gradient(w: DVec3, d1: DVec3, d2: DVec3) -> (DVec3, DVec3, DVec3) {
+    let n = d1.cross(d2);
+    let size = n.length();
+    if size <= SOLVER_NORM_TOL {
+        return (DVec3::ZERO, DVec3::ZERO, DVec3::ZERO);
+    }
+    let unit = n / size;
+    let by_n = (w - unit * w.dot(unit)) / size;
+    (unit, d2.cross(by_n), by_n.cross(d1))
+}
+
+/// The point of the plane `normal · x = offset` nearest to the origin.
+fn plane_foot(normal: DVec3, offset: f64) -> DVec3 {
+    let (len, _) = guarded_norm(normal);
+    normal * (offset / (len * len))
+}
+
+/// What `toward ·` [`plane_foot`] changes by with the normal and the offset.
+fn plane_foot_gradient(normal: DVec3, offset: f64, toward: DVec3) -> (DVec3, f64) {
+    let (len, _) = guarded_norm(normal);
+    let square = len * len;
+    let by_normal = (toward - normal * (2.0 * normal.dot(toward) / square)) * (offset / square);
+    (by_normal, normal.dot(toward) / square)
+}
+
+/// Where a point is next to the axis of a cone or a torus: the first three
+/// parameters of `e` a point on it, the next three its direction.
+struct Round {
+    /// How far along the axis, and how far from it.
+    along: f64,
+    across: f64,
+    /// The direction of the axis, and the one square to it towards the point.
+    axis: DVec3,
+    out: DVec3,
+    /// The length of the axis vector.
+    length: f64,
+}
+
+impl Round {
+    fn of(params: &[f64], e: &SpaceEntity, at: DVec3) -> Self {
+        let (along_axis, (length, _)) = (
+            vec3(params, e.param(3)),
+            guarded_norm(vec3(params, e.param(3))),
+        );
+        let axis = along_axis / length;
+        let w = at - vec3(params, e.param(0));
+        let along = w.dot(axis);
+        let off = w - axis * along;
+        let across = off.length();
+        let out = if across > SOLVER_NORM_TOL {
+            off / across
+        } else {
+            DVec3::ZERO
+        };
+        Self {
+            along,
+            across,
+            axis,
+            out,
+            length,
+        }
+    }
+}
+
 /// The part of the way from the axis point of cylinder `e` to `at` that is
 /// square to the axis, the length of the rest, and that of the axis vector.
 fn off_axis(params: &[f64], e: &SpaceEntity, at: DVec3) -> (DVec3, f64, f64) {
@@ -1667,7 +1999,7 @@ mod jacobian_tests {
 
     /// Fixture entities: index 0/1 points, 2/3 lines, 4/5 planes,
     /// 6/7 spheres, 8/9 cylinders, 10/11 circles, 12/13 arcs, 14 a cubic
-    /// spline.
+    /// spline, 15 a cone, 16 a torus.
     fn fixture() -> (Vec<f64>, Vec<SpaceEntity>) {
         let params = vec![
             0.3, -0.7, 1.1, // point 0
@@ -1685,6 +2017,8 @@ mod jacobian_tests {
             0.7, 0.2, -1.1, 1.3, // arc 12
             -1.3, -0.5, 0.8, 0.9, // arc 13
             0.1, 0.2, -0.3, 1.2, 1.6, 0.4, 2.3, 1.1, 1.5, 3.4, -0.2, 0.6, // spline 14
+            -0.8, 0.5, -1.4, 0.4, -0.3, 1.1, 0.5, // cone 15
+            0.9, -1.2, 0.3, 0.2, 0.7, 0.9, 1.6, 0.4, // torus 16
         ];
         let frame = |normal: glam::DVec3, x: glam::DVec3, a0: f64, a1: f64| {
             SpaceFrame3::sanitized(normal, x, a0, a1)
@@ -1736,6 +2070,8 @@ mod jacobian_tests {
                 ),
             ),
             SpaceEntity::with_control_points(SpaceEntityKind::SpaceSpline, 64, 4),
+            SpaceEntity::new(SpaceEntityKind::Cone, 76),
+            SpaceEntity::new(SpaceEntityKind::Torus, 83),
         ];
         (params, entities)
     }
@@ -1744,7 +2080,9 @@ mod jacobian_tests {
     /// points. A variant added to `residuals` without a matching
     /// `jacobian` arm cannot compile; a wrong derivative fails here.
     fn all_variants() -> Vec<SpaceConstraint> {
-        use SpacePointRef::{ArcCenter, CircleCenter, LineEnd, LineStart, Point, SphereCenter};
+        use SpacePointRef::{
+            ArcCenter, CircleCenter, ConeApex, LineEnd, LineStart, Point, SphereCenter, TorusCenter,
+        };
         vec![
             SpaceConstraint::Coincident(Point(0), Point(1)),
             SpaceConstraint::Fixed {
@@ -1980,6 +2318,76 @@ mod jacobian_tests {
             SpaceConstraint::PointOnSpline {
                 point: SphereCenter(7),
                 spline: 14,
+            },
+            SpaceConstraint::PointLineDistance {
+                point: Point(0),
+                line: 3,
+                distance: 0.7,
+            },
+            SpaceConstraint::PointLineDistance {
+                point: LineEnd(2),
+                line: 3,
+                distance: 0.7,
+            },
+            SpaceConstraint::LineLineDistance {
+                l1: 2,
+                l2: 3,
+                distance: 0.4,
+            },
+            SpaceConstraint::PlanePlaneDistance {
+                p1: 4,
+                p2: 5,
+                distance: 1.1,
+            },
+            SpaceConstraint::PlanePlaneDistance {
+                p1: 5,
+                p2: 4,
+                distance: -0.3,
+            },
+            SpaceConstraint::SymmetricPlane {
+                p1: Point(0),
+                p2: Point(1),
+                plane: 4,
+            },
+            SpaceConstraint::SymmetricPlane {
+                p1: LineStart(3),
+                p2: SphereCenter(6),
+                plane: 5,
+            },
+            SpaceConstraint::PointOnCone {
+                point: Point(0),
+                cone: 15,
+            },
+            SpaceConstraint::PointOnCone {
+                point: Point(1),
+                cone: 15,
+            },
+            SpaceConstraint::ConeAngle {
+                cone: 15,
+                angle: 0.6,
+            },
+            SpaceConstraint::PointOnTorus {
+                point: Point(0),
+                torus: 16,
+            },
+            SpaceConstraint::PointOnTorus {
+                point: LineEnd(3),
+                torus: 16,
+            },
+            SpaceConstraint::TorusMajorRadius {
+                torus: 16,
+                radius: 1.5,
+            },
+            SpaceConstraint::TorusMinorRadius {
+                torus: 16,
+                radius: 0.3,
+            },
+            SpaceConstraint::Concentric3D(16, 6),
+            SpaceConstraint::Coincident(ConeApex(15), TorusCenter(16)),
+            SpaceConstraint::PointDistance {
+                p1: ConeApex(15),
+                p2: Point(1),
+                distance: 1.0,
             },
         ]
     }

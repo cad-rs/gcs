@@ -15,6 +15,7 @@
 | 闭包或 `()` 块以 `sk.add_constraint(…)` 结尾时报类型不匹配 | 三个容器的 `add_constraint` 现在返回约束下标 `usize` | 在调用后加分号 |
 | 用了 `numerics::newton_solve_with_jacobian` | 它的一个参数类型本来就是库内私有的，现在函数也改成私有 | 用 `newton_solve` / `newton_solve_with` |
 | 对 `SolveStatus` 做穷尽 `match` 的地方报缺少分支 | 新增了状态 `ConvergedToPrecision`（见 2.1） | 把它和 `Converged` 归为一类处理；判断成败请用 `converged` / `success` 字段 |
+| 对 `SpaceEntityKind`、`SpacePointRef`、`SpaceConstraint`、`freedom::Measure` 做穷尽 `match` 的地方报缺少分支 | 3D 草图加了圆锥、圆环、几种距离和关于平面的对称（见 3.31） | 补上 `Cone`、`Torus`、`ConeApex`、`TorusCenter`、新约束和 `Measure::Angle` 的分支 |
 | 对 `EntityKind`、`PointRef`、2D `Constraint`、`SketchError` 做穷尽 `match` 的地方报缺少分支；`Entity { kind, param_start }` 字面量报缺字段 | 加了接触点和曲线在一点处的关系（见 3.18） | 补上 `Contact`、`OnCurve`、`TangentAt` / `NormalAt` / `AngleAt`、`ContactWithoutCurve` 几个分支；`Entity` 用 `Entity::new` 建 |
 | 用了常量 `numerics::LINE_SEARCH_RELAX`、`LINE_SEARCH_STEPS` | 减半线搜索换成了信赖域，这两个常量随之删除 | 没有对应物；它们只是内部步长控制的参数 |
 | 宿主自己的类型对 `glam` 向量派生 serde 时报 `Serialize` 未实现 | 0.1.0 无条件打开了 `glam/serde`，宿主可能在不知情的情况下依赖了它 | 打开本库的 `serde` 特性，或在宿主自己的 `Cargo.toml` 里给 `glam` 开 `serde` |
@@ -511,6 +512,12 @@ let (positions, rotations) = motion.poses();
 - 角度驱动走的是全程：从 6.2 到 0.1 会倒着转回去，要接着往前转就给 6.4。
 
 另外一处行为改动：装配求解每步更新位姿时，小于 1e-100 的坐标分量直接置零。平面机构反复求解时出平面的分量会越来越小，变成 CPU 算得极慢的次正规数，拖拽一帧要慢几十倍。测试集里 30 万次求解有 367 次结果不同，最多差 2e-41，状态和迭代次数都不变。
+
+### 3.31 3D 草图：实体间距离、关于平面对称、圆锥和圆环
+
+- 距离：`PointLineDistance`（点到直线，不带符号）、`LineLineDistance`（两条不平行直线沿公垂线的距离，按 `d1 × d2` 的方向带符号，相交处为 0）、`PlanePlaneDistance`（第二个平面离第一个平面多远，沿第一个的法向，带符号，用于平行平面）。两条平行线之间的距离请用 `PointLineDistance`，从一条的端点到另一条；距离为 0 的点在线上请用 `PointOnLine`：这些地方距离没有斜率。
+- `SymmetricPlane { p1, p2, plane }`：第二个点是第一个点关于平面的镜像。
+- 圆锥 `add_cone(顶点, 轴向, 半角)`：只有轴指向的那一半；`PointOnCone`、`ConeAngle`、顶点 `SpacePointRef::ConeApex`。圆环 `add_torus(中心, 轴向, 大半径, 小半径)`：`PointOnTorus`、`TorusMajorRadius`、`TorusMinorRadius`、中心 `TorusCenter`。轴向向量的长度不算自由度：自由的圆锥 6 个，圆环 7 个。
 
 ## 4. 这一版没有动的
 

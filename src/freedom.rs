@@ -59,6 +59,8 @@ pub enum Measure {
     /// How far an offset is from the curve it is of. (Where it starts and ends
     /// are [`Measure::Start`] and [`Measure::End`].)
     Distance,
+    /// The angle between the axis of a cone and its side.
+    Angle,
 }
 
 /// One way a 2D entity can move (see the [module docs](self)).
@@ -730,6 +732,28 @@ pub(crate) fn frame_3d(kind: crate::space3d::SpaceEntityKind, p: &[f64]) -> Fram
                 rotations: turning(at(0), &[0], &[3]),
                 measures: vec![(Measure::Radius, unit(n, 6))],
                 gauge: vec![slide, scale],
+            }
+        }
+        Cone | Torus => {
+            // A point and the direction of the axis; the direction rescaled is
+            // the same shape.
+            let axis = at(3).normalize_or_zero();
+            let mut scale = vec![0.0; n];
+            scale[3..6].copy_from_slice(&axis.to_array());
+            let measures = if kind == Cone {
+                vec![(Measure::Angle, unit(n, 6))]
+            } else {
+                vec![
+                    (Measure::MajorRadius, unit(n, 6)),
+                    (Measure::MinorRadius, unit(n, 7)),
+                ]
+            };
+            Frame {
+                reference: at(0),
+                translations: moving(&[0]),
+                rotations: turning(at(0), &[0], &[3]),
+                measures,
+                gauge: vec![scale],
             }
         }
         SpaceSpline => {

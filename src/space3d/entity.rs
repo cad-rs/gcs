@@ -10,6 +10,8 @@
 //! | Plane       | `[0]`=nx, `[1]`=ny, `[2]`=nz, `[3]`=d (distance from origin)  |
 //! | Sphere      | `[0]`=cx, `[1]`=cy, `[2]`=cz, `[3]`=r                          |
 //! | Cylinder    | `[0..3]`=axis point, `[3..6]`=axis direction, `[6]`=radius  |
+//! | Cone        | `[0..3]`=apex, `[3..6]`=axis direction, `[6]`=half-angle     |
+//! | Torus       | `[0..3]`=centre, `[3..6]`=axis direction, `[6]`=major radius, `[7]`=minor radius |
 //! | SpaceCircle | `[0]`=cx, `[1]`=cy, `[2]`=cz, `[3]`=r, plus a fixed frame      |
 //! | SpaceArc    | `[0]`=cx, `[1]`=cy, `[2]`=cz, `[3]`=r, plus a fixed frame      |
 //!
@@ -44,6 +46,13 @@ pub enum SpaceEntityKind {
     /// A Bezier spline: `3 * num_control_points` parameters (each control
     /// point is a world-space (x, y, z) triple).
     SpaceSpline,
+    /// A cone: its apex, the direction of its axis into it, and the angle
+    /// between the axis and its side. One half of it: the other side of the
+    /// apex is another cone.
+    Cone,
+    /// A torus: its centre, the direction of its axis, the radius of the circle
+    /// the middle of its tube goes round and the radius of the tube.
+    Torus,
 }
 
 impl SpaceEntityKind {
@@ -63,6 +72,8 @@ impl SpaceEntityKind {
             SpaceEntityKind::SpaceCircle => 4,
             SpaceEntityKind::SpaceArc => 4,
             SpaceEntityKind::SpaceSpline => 0,
+            SpaceEntityKind::Cone => 7,
+            SpaceEntityKind::Torus => 8,
         }
     }
 
@@ -269,7 +280,8 @@ pub(crate) fn collapse_tolerance(params: &[f64]) -> f64 {
 
 /// Whether an entity has collapsed: a line of no length, a plane normal or
 /// cylinder axis of no length, a sphere, cylinder, circle or arc of no
-/// radius. `p` is the entity's own parameters and `tiny` what counts as
+/// radius, a cone or a torus without an axis or a torus without a tube. `p` is
+/// the entity's own parameters and `tiny` what counts as
 /// zero (see [`collapse_tolerance`]).
 ///
 /// Such a configuration satisfies equations that the geometry it stands
@@ -287,6 +299,8 @@ pub(crate) fn has_collapsed(kind: SpaceEntityKind, p: &[f64], tiny: f64) -> bool
             p[3].abs() < tiny
         }
         SpaceEntityKind::Cylinder => norm(&p[3..6]) < tiny || p[6].abs() < tiny,
+        SpaceEntityKind::Cone => norm(&p[3..6]) < tiny,
+        SpaceEntityKind::Torus => norm(&p[3..6]) < tiny || p[7].abs() < tiny,
         SpaceEntityKind::SpacePoint | SpaceEntityKind::SpaceSpline => false,
     }
 }
@@ -308,6 +322,10 @@ pub enum SpacePointRef {
     CircleCenter(SpaceEntityId),
     /// The center of a `SpaceArc` entity (params `[0,1,2]`).
     ArcCenter(SpaceEntityId),
+    /// The apex of a `Cone` entity (params `[0,1,2]`).
+    ConeApex(SpaceEntityId),
+    /// The centre of a `Torus` entity (params `[0,1,2]`).
+    TorusCenter(SpaceEntityId),
 }
 
 impl SpacePointRef {
@@ -319,7 +337,9 @@ impl SpacePointRef {
             | SpacePointRef::LineEnd(id)
             | SpacePointRef::SphereCenter(id)
             | SpacePointRef::CircleCenter(id)
-            | SpacePointRef::ArcCenter(id) => id,
+            | SpacePointRef::ArcCenter(id)
+            | SpacePointRef::ConeApex(id)
+            | SpacePointRef::TorusCenter(id) => id,
         }
     }
 
@@ -336,6 +356,8 @@ impl SpacePointRef {
             SpacePointRef::CircleCenter(_) | SpacePointRef::ArcCenter(_) => {
                 &[SpaceEntityKind::SpaceCircle, SpaceEntityKind::SpaceArc]
             }
+            SpacePointRef::ConeApex(_) => &[SpaceEntityKind::Cone],
+            SpacePointRef::TorusCenter(_) => &[SpaceEntityKind::Torus],
         }
     }
 

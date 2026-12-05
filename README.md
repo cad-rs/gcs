@@ -531,9 +531,10 @@ tells which of each body's six coordinates can still move.
   variable. Copy keeps an entity the mirrored, moved or turned image of
   another, Rigid a group of them one body. Offset keeps a curve at a distance
   from another.
-- **3D geometric** (43): point / line / plane / sphere / cylinder /
-  circle / arc / spline incidence, distance / length / angle / radius
-  families, tangency, symmetry, midpoint.
+- **3D geometric** (52): point / line / plane / sphere / cylinder / cone /
+  torus / circle / arc / spline incidence, distances (point to point, line or
+  plane, line to line, plane to plane), length / angle / radius families,
+  tangency, symmetry about a line or a plane, midpoint.
 - **3D rigid pose** (15): Fixed (± orientation), Coincident, Distance,
   Angle, Parallel, Perpendicular, Concentric, PointOnPlane, Lock; Joint
   (revolute, prismatic, cylindrical, ball, planar, universal, screw), Drive, the

@@ -184,6 +184,29 @@ impl SpaceSketch {
         self.push_entity(SpaceEntityKind::Cylinder, &[cx, cy, cz, ax, ay, az, r])
     }
 
+    /// Add a cone: its apex, the direction of its axis into it, and the angle
+    /// between the axis and its side (radians).
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_cone(&mut self, apex: [f64; 3], axis: [f64; 3], angle: f64) -> SpaceEntityId {
+        let [x, y, z] = apex;
+        let [ax, ay, az] = axis;
+        self.push_entity(SpaceEntityKind::Cone, &[x, y, z, ax, ay, az, angle])
+    }
+
+    /// Add a torus: its centre, the direction of its axis, the radius of the
+    /// circle the middle of its tube goes round and the radius of the tube.
+    pub fn add_torus(
+        &mut self,
+        centre: [f64; 3],
+        axis: [f64; 3],
+        major: f64,
+        minor: f64,
+    ) -> SpaceEntityId {
+        let [x, y, z] = centre;
+        let [ax, ay, az] = axis;
+        self.push_entity(SpaceEntityKind::Torus, &[x, y, z, ax, ay, az, major, minor])
+    }
+
     /// Add a circle entity (center, radius) over an explicit in-plane frame.
     ///
     /// The frame is fixed metadata (datum orientation), so the circle has
@@ -679,10 +702,11 @@ impl SpaceSketch {
     /// [`crate::Sketch::auto_dimensions`]): a datum (the first point that
     /// cannot move, else the first point, `Fixed` first if it can move);
     /// then entity by entity a line's length, a sphere's, cylinder's,
-    /// circle's or arc's radius, a plane's normal and its distance from the
-    /// datum, and the x, y and z distances of its points from the datum.
-    /// Nothing here dimensions a cylinder's axis or a spline's control
-    /// points: freedoms of those are left.
+    /// circle's or arc's radius, the angle of a cone, the radii of a torus, a
+    /// plane's normal and its distance from the datum, and the x, y and z
+    /// distances of its points (an apex and a centre among them) from the datum.
+    /// Nothing here dimensions the axis of a cylinder, a cone or a torus, or a
+    /// spline's control points: freedoms of those are left.
     pub fn auto_dimensions(&self, datum: Option<SpacePointRef>) -> Vec<SpaceConstraint> {
         let eqs = self.equations();
         let mut space =
@@ -703,6 +727,8 @@ impl SpaceSketch {
                 SpaceEntityKind::Sphere => vec![SpacePointRef::SphereCenter(e)],
                 SpaceEntityKind::SpaceCircle => vec![SpacePointRef::CircleCenter(e)],
                 SpaceEntityKind::SpaceArc => vec![SpacePointRef::ArcCenter(e)],
+                SpaceEntityKind::Cone => vec![SpacePointRef::ConeApex(e)],
+                SpaceEntityKind::Torus => vec![SpacePointRef::TorusCenter(e)],
                 _ => Vec::new(),
             }
         };
@@ -766,6 +792,29 @@ impl SpaceSketch {
                     }),
                     &mut space,
                 ),
+                SpaceEntityKind::Cone => offer(
+                    measured(SpaceConstraint::ConeAngle {
+                        cone: e,
+                        angle: 0.0,
+                    }),
+                    &mut space,
+                ),
+                SpaceEntityKind::Torus => {
+                    offer(
+                        measured(SpaceConstraint::TorusMajorRadius {
+                            torus: e,
+                            radius: 0.0,
+                        }),
+                        &mut space,
+                    );
+                    offer(
+                        measured(SpaceConstraint::TorusMinorRadius {
+                            torus: e,
+                            radius: 0.0,
+                        }),
+                        &mut space,
+                    )
+                }
                 SpaceEntityKind::Cylinder => offer(
                     measured(SpaceConstraint::CylinderRadius {
                         cylinder: e,

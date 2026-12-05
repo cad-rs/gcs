@@ -100,7 +100,8 @@ impl Gauge for SpaceGauge<'_> {
     }
 }
 
-/// Representation-gauge directions of the cylinders.
+/// Representation-gauge directions of the cylinders, and of the axes of cones
+/// and tori, which are rescaled the same way.
 ///
 /// A cylinder is stored as an axis point `p`, an axis direction `a` and a
 /// radius. Moving `p` along the axis and rescaling `a` both describe the
@@ -120,7 +121,8 @@ fn cylinder_gauge_vectors(
 ) -> Vec<SparseRow> {
     let mut out = Vec::new();
     for e in entities {
-        if e.kind != SpaceEntityKind::Cylinder {
+        let round = matches!(e.kind, SpaceEntityKind::Cone | SpaceEntityKind::Torus);
+        if e.kind != SpaceEntityKind::Cylinder && !round {
             continue;
         }
         let point = [e.param(0), e.param(1), e.param(2)];
@@ -131,7 +133,13 @@ fn cylinder_gauge_vectors(
             continue;
         }
         let unit = [ax / len, ay / len, az / len];
-        for moved in [point, axis] {
+        // (A cone's apex and a torus's centre are where they are.)
+        let moving = if round {
+            &[axis][..]
+        } else {
+            &[point, axis][..]
+        };
+        for moved in moving {
             if moved.iter().all(|&i| !fixed[i]) {
                 out.push(moved.iter().copied().zip(unit).collect());
             }
