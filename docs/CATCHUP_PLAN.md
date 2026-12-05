@@ -2377,3 +2377,7 @@ SolveSpace 只有三次曲线：`CUBIC_LINE_TANGENT`、`CURVE_CURVE_TANGENT` 对
 **测试**（都先在旧代码上失败）：语料 `off_the_solution_only_the_conflicts_conflict`（2D 和装配各一个：每例三档漂移，诊断和状态都只在冲突例里报冲突；旧代码 2D 在 `redundant-distance-implied-0` 失败，装配在 `shaft-axis0` 失败）；`tests/unsolved.rs` 6 个（分析里的三个用例、3D、装配、两个分量一真一假；旧代码失败 5 个，真冲突那个本来就对）。what-if 的语料对照 2D 28 118 / 28 118、装配 2 683 / 2 683、3D 129 / 129。
 
 剩下：没有斜率的起点（见上）；一个真冲突每次 `diagnose()` 都要失败求解一次，宿主在求解失败后紧接着诊断会重复这次求解（没有缓存）；what-if 冲突的裁决变慢，大草图上没量。
+
+### 16.9 对标分析 §6 的三件小事（2026-12-05）
+
+- **CI 覆盖绑定**：clippy 和两次测试加 `--workspace`（`gcs-c`、`gcs-wasm` 原来不编、不 lint、不测）；wasm 任务另外构建 `gcs-wasm`、装 crate 钉住的 wasm-bindgen 0.2.130 命令行、生成胶水、用 Node 22 跑 `bindings/wasm/test.mjs`。和本地门禁第 2、3、4、8 步一样。本机没有 `gh`，远端跑没跑通要推送后看。

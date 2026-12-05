@@ -27,16 +27,16 @@ jobs:
       - name: fmt
         run: cargo fmt --all -- --check
       - name: clippy
-        run: cargo clippy --all-targets --all-features -- -D warnings
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - name: test (all features)
-        run: cargo test --all-features
+        run: cargo test --workspace --all-features
       - name: test (default features)
-        run: cargo test
+        run: cargo test --workspace
       - name: doc
         run: cargo doc --no-deps --all-features
 
   wasm:
-    name: wasm32 check
+    name: wasm32 check and binding
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -45,3 +45,12 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
       - run: cargo check --target wasm32-unknown-unknown
+      # The binding itself: built, given its JavaScript glue by the
+      # wasm-bindgen tool of the version the crate pins, and run in Node.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
+      - run: cargo build -p gcs-wasm --target wasm32-unknown-unknown --release
+      - run: wasm-bindgen --target nodejs --out-dir bindings/wasm/pkg target/wasm32-unknown-unknown/release/gcs_wasm.wasm
+      - run: node bindings/wasm/test.mjs
