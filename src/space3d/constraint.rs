@@ -373,6 +373,38 @@ pub enum SpaceConstraint {
 }
 
 impl SpaceConstraint {
+    /// The points it names, to be changed.
+    pub(crate) fn points_mut(&mut self) -> Vec<&mut SpacePointRef> {
+        match self {
+            SpaceConstraint::Coincident(p1, p2)
+            | SpaceConstraint::PointDistance { p1, p2, .. }
+            | SpaceConstraint::PointDistanceAlongDir { p1, p2, .. }
+            | SpaceConstraint::Symmetric { p1, p2, .. }
+            | SpaceConstraint::SymmetricPlane { p1, p2, .. } => vec![p1, p2],
+            SpaceConstraint::Fixed { point, .. }
+            | SpaceConstraint::PointOnLine { point, .. }
+            | SpaceConstraint::PointOnPlane { point, .. }
+            | SpaceConstraint::PointOnSphere { point, .. }
+            | SpaceConstraint::PointPlaneDistance { point, .. }
+            | SpaceConstraint::PointLineDistance { point, .. }
+            | SpaceConstraint::PointOnCylinder { point, .. }
+            | SpaceConstraint::PointOnCone { point, .. }
+            | SpaceConstraint::PointOnTorus { point, .. }
+            | SpaceConstraint::PointOnCircle { point, .. }
+            | SpaceConstraint::PointOnArc { point, .. }
+            | SpaceConstraint::Midpoint { point, .. }
+            | SpaceConstraint::PointAtArcEndpoint { point, .. }
+            | SpaceConstraint::PointOnSpline { point, .. }
+            | SpaceConstraint::SplineEndpoint { point, .. } => vec![point],
+            _ => Vec::new(),
+        }
+    }
+
+    /// The points it names.
+    pub(crate) fn points(&self) -> Vec<SpacePointRef> {
+        self.clone().points_mut().into_iter().map(|p| *p).collect()
+    }
+
     // ── Convenience constructors ─────────────────────────────────────────────
 
     pub fn fix_point(point: impl Into<SpacePointRef>, x: f64, y: f64, z: f64) -> Self {
@@ -1221,7 +1253,17 @@ impl SpaceConstraint {
     /// Every entity this constraint refers to, each with the entity kinds
     /// that reference is valid for. An entity referred to twice is listed
     /// twice.
+    ///
+    /// A point of a workplane is on no entity of the 3D sketch, and is not
+    /// among them.
     pub fn references(&self) -> Vec<(SpaceEntityId, &'static [SpaceEntityKind])> {
+        // (Only a point of a workplane is of no kind of the 3D sketch.)
+        let mut all = self.entity_references();
+        all.retain(|(_, kinds)| !kinds.is_empty());
+        all
+    }
+
+    fn entity_references(&self) -> Vec<(SpaceEntityId, &'static [SpaceEntityKind])> {
         let point = |p: &SpacePointRef| (p.entity(), p.expected_kinds());
         match self {
             SpaceConstraint::Coincident(p1, p2) => vec![point(p1), point(p2)],

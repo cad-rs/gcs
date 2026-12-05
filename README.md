@@ -6,7 +6,7 @@ Newton-Raphson least-squares core, three constraint families.
 | Family | Module | Unknowns | Typical use |
 |--------|--------|----------|-------------|
 | 2D sketch | [`sketch`](src/sketch.rs) | flat `(x, y)` parameter vector | sketcher constraints + dimensions |
-| 3D geometric | [`space3d`](src/space3d) | flat `(x, y, z)` parameter vector | points / lines / planes / spheres / cylinders / circles / arcs / Bezier splines in space |
+| 3D geometric | [`space3d`](src/space3d) | flat `(x, y, z)` parameter vector | points / lines / planes / spheres / cylinders / cones / tori / circles / arcs / Bezier splines in space, and 2D sketches on workplanes |
 | 3D rigid pose | [`rigid3d`](src/rigid3d) | per-body 6-DoF (translation + quaternion manifold) | assembly mate solving, kinematic posing |
 
 ## How it solves
@@ -193,6 +193,25 @@ curve has. Either side can be dimensioned or dragged, or the distance left to be
 found. Where the outline goes on smoothly the offset does, at a corner its
 pieces go on until they meet, and a piece that there is nothing left of is told
 by `SolveStatus::BranchFlip`.
+
+### Workplanes
+
+```rust
+let top = s.add_workplane([0.0, 0.0, 2.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+let q = s.workplane_mut(top).add_point(1.0, 0.5);        // a 2D sketch, all of it
+s.add_constraint(SpaceConstraint::Coincident(
+    SpacePointRef::LineEnd(line),
+    SpacePointRef::on(top, PointRef::Point(q)),
+));
+s.solve();
+```
+
+A 3D sketch can have planes, each with a 2D sketch on it, and its constraints can
+name the points of those. A plane none of them does is solved as its sketch would
+be alone, bit for bit; the rest is solved together, with the priorities and limits
+of the planes. A report numbers the 3D constraints first and then those of each
+plane in turn (`constraint_slot` says which a number is), and the entities the
+same way.
 
 ### Joints
 

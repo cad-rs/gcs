@@ -9,9 +9,9 @@ plan (P0–P8) are in [docs/CATCHUP_PLAN.md](docs/CATCHUP_PLAN.md) (in Chinese).
 Phases P0 (baseline fixes), P1 (one pipeline for the three families, an
 editable model), P4 (diagnosis), P5 (dragging and staying on a branch), P6
 (the 2D vocabulary) and P7.2 to P7.6 (joints, mates, large assemblies, motion,
-the standard mechanisms) are done, P2 and P3 (the numerical core, elimination and
-decomposition) in part, P7.1 (3D sketches) not yet; see the changelog and, for what a host has to
-change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
+the standard mechanisms) and P7.1 (3D sketches: workplanes, cones and tori,
+distances) are done, P2 and P3 (the numerical core, elimination and decomposition)
+in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
 
 ## 1. Numerical core
 
@@ -211,6 +211,11 @@ change, [docs/MIGRATION_0.2.md](docs/MIGRATION_0.2.md) (in Chinese).
   out with the spline leaving its joint the other way, as `BranchFlip`.
 - **3D geometric (`space3d`):** torus and B-spline surface incidence, more
   plane/angle families, distance-to-surface.
+- **Workplanes, beyond what there is:** a plane that moves (with freedoms of its
+  own, or on a plane entity of the 3D sketch); a drag on a plane's sketch that
+  follows the 3D constraints on its points; on a plane solved with the 3D sketch,
+  variables without a value set from the geometry before the solve, and a witness
+  that tells `Singular` from `Redundant` in `status()`.
 - **Which constraint is named.** Of constraints that repeat each other,
   `redundant` and `conflicting` name the one that was added last where it takes
   enough part in the relation to be a pivot: 96% of the time in the test suite.

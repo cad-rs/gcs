@@ -7,7 +7,8 @@
 //! The 3D family mirrors the 2D solver's capabilities: an analytic Jacobian
 //! ([`constraint::SpaceConstraint::jacobian`]), connected-component
 //! decomposition ([`graph`]), rank-revealing diagnosis ([`diagnosis`]), and
-//! per-component localized solves ([`solver::solve_components`]).
+//! per-component localized solves ([`solver::solve_components`]). A sketch can
+//! have planes with 2D sketches on them, solved with it ([`workplane`]).
 //!
 //! # Quick start
 //!
@@ -34,6 +35,7 @@ pub mod entity;
 pub mod graph;
 pub mod sketch;
 pub mod solver;
+pub mod workplane;
 
 pub use constraint::SpaceConstraint;
 pub use diagnosis::{diagnose as diagnose_space, SpaceDiagnosis};
@@ -41,3 +43,4 @@ pub use entity::{SpaceEntity, SpaceEntityId, SpaceEntityKind, SpaceFrame3, Space
 pub use graph::constraint_components;
 pub use sketch::{SpaceDofReport, SpaceSketch, SpaceSketchError, SpaceWhatIf};
 pub use solver::{solve_components, solve_space};
+pub use workplane::{Slot, Workplane, WorkplaneId};

@@ -1113,8 +1113,35 @@ impl Sketch {
         entities.any(|(id, e)| self.is_entity_removed(id) && e.params().contains(&index))
     }
 
+    /// The states of the constraints with those of a priority above `level`
+    /// suppressed.
+    pub(crate) fn states_up_to(&self, level: u16) -> Vec<ConstraintState> {
+        let state = |i: usize| match self.constraint_state(i) {
+            ConstraintState::Active if self.constraint_priority(i) > level => {
+                ConstraintState::Suppressed
+            }
+            state => state,
+        };
+        (0..self.constraints.len()).map(state).collect()
+    }
+
+    /// The constraints of this sketch in the states `states`, as the pipeline
+    /// sees them.
+    pub(crate) fn equations_with<'a>(
+        &'a self,
+        states: &'a [ConstraintState],
+    ) -> SketchEquations<'a> {
+        SketchEquations::with_states(
+            &self.entities,
+            &self.constraints,
+            states,
+            &self.ranges,
+            &self.expressions,
+        )
+    }
+
     /// The enforced constraints of this sketch, as the pipeline sees them.
-    fn equations(&self) -> SketchEquations<'_> {
+    pub(crate) fn equations(&self) -> SketchEquations<'_> {
         self.equations_of(&self.constraints)
     }
 
@@ -1286,7 +1313,7 @@ impl Sketch {
     /// The priority levels above zero that some active constraint has,
     /// ascending; empty when the sketch has none, which is the ordinary
     /// case and keeps the ordinary solve.
-    fn soft_levels(&self) -> Vec<u16> {
+    pub(crate) fn soft_levels(&self) -> Vec<u16> {
         let mut levels: Vec<u16> = (0..self.constraints.len())
             .filter(|&i| self.constraint_state(i) == ConstraintState::Active)
             .map(|i| self.constraint_priority(i))
@@ -1301,14 +1328,8 @@ impl Sketch {
     /// from the geometry as it stands. The plans of the whole sketch do
     /// not describe this system, so this one is laid out afresh.
     fn solve_up_to(&mut self, level: u16, options: &SolveOptions) -> SolveResult {
-        let states: Vec<ConstraintState> = (0..self.constraints.len())
-            .map(|i| match self.constraint_state(i) {
-                ConstraintState::Active if self.constraint_priority(i) > level => {
-                    ConstraintState::Suppressed
-                }
-                state => state,
-            })
-            .collect();
+        let states = self.states_up_to(level);
+        // (Of the fields, so that the parameters can be lent apart.)
         let eqs = SketchEquations::with_states(
             &self.entities,
             &self.constraints,

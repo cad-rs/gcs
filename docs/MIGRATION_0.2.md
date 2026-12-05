@@ -16,6 +16,7 @@
 | 用了 `numerics::newton_solve_with_jacobian` | 它的一个参数类型本来就是库内私有的，现在函数也改成私有 | 用 `newton_solve` / `newton_solve_with` |
 | 对 `SolveStatus` 做穷尽 `match` 的地方报缺少分支 | 新增了状态 `ConvergedToPrecision`（见 2.1） | 把它和 `Converged` 归为一类处理；判断成败请用 `converged` / `success` 字段 |
 | 对 `SpaceEntityKind`、`SpacePointRef`、`SpaceConstraint`、`freedom::Measure` 做穷尽 `match` 的地方报缺少分支 | 3D 草图加了圆锥、圆环、几种距离和关于平面的对称（见 3.31） | 补上 `Cone`、`Torus`、`ConeApex`、`TorusCenter`、新约束和 `Measure::Angle` 的分支 |
+| 对 `SpacePointRef` 做穷尽 `match` 的地方报缺少 `OnWorkplane` | 3D 约束可以引用工作平面上 2D 草图的点（见 3.32） | 补上分支。它不是 3D 实体上的点：`entity()` 是平面草图里的实体编号，`references()` 不列它，`param_indices` / `point_coords` 遇到它会 panic；位置用 `SpaceSketch::point_position` |
 | 对 `EntityKind`、`PointRef`、2D `Constraint`、`SketchError` 做穷尽 `match` 的地方报缺少分支；`Entity { kind, param_start }` 字面量报缺字段 | 加了接触点和曲线在一点处的关系（见 3.18） | 补上 `Contact`、`OnCurve`、`TangentAt` / `NormalAt` / `AngleAt`、`ContactWithoutCurve` 几个分支；`Entity` 用 `Entity::new` 建 |
 | 用了常量 `numerics::LINE_SEARCH_RELAX`、`LINE_SEARCH_STEPS` | 减半线搜索换成了信赖域，这两个常量随之删除 | 没有对应物；它们只是内部步长控制的参数 |
 | 宿主自己的类型对 `glam` 向量派生 serde 时报 `Serialize` 未实现 | 0.1.0 无条件打开了 `glam/serde`，宿主可能在不知情的情况下依赖了它 | 打开本库的 `serde` 特性，或在宿主自己的 `Cargo.toml` 里给 `glam` 开 `serde` |
@@ -518,6 +519,26 @@ let (positions, rotations) = motion.poses();
 - 距离：`PointLineDistance`（点到直线，不带符号）、`LineLineDistance`（两条不平行直线沿公垂线的距离，按 `d1 × d2` 的方向带符号，相交处为 0）、`PlanePlaneDistance`（第二个平面离第一个平面多远，沿第一个的法向，带符号，用于平行平面）。两条平行线之间的距离请用 `PointLineDistance`，从一条的端点到另一条；距离为 0 的点在线上请用 `PointOnLine`：这些地方距离没有斜率。
 - `SymmetricPlane { p1, p2, plane }`：第二个点是第一个点关于平面的镜像。
 - 圆锥 `add_cone(顶点, 轴向, 半角)`：只有轴指向的那一半；`PointOnCone`、`ConeAngle`、顶点 `SpacePointRef::ConeApex`。圆环 `add_torus(中心, 轴向, 大半径, 小半径)`：`PointOnTorus`、`TorusMajorRadius`、`TorusMinorRadius`、中心 `TorusCenter`。轴向向量的长度不算自由度：自由的圆锥 6 个，圆环 7 个。
+
+### 3.32 3D 草图：工作平面
+
+```rust
+let top = s.add_workplane([0.0, 0.0, 2.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]); // 原点、法向、x 轴
+let plane = s.workplane_mut(top);         // &mut Sketch：2D 的全套接口
+let q = plane.add_point(1.0, 0.5);
+s.add_constraint(SpaceConstraint::Coincident(
+    SpacePointRef::LineEnd(line),
+    SpacePointRef::on(top, PointRef::Point(q)),
+));
+s.solve();                                // 一起解
+```
+
+- 平面是固定的基准面：原点和两根互相垂直的单位轴，x 轴取给的方向在平面上的投影，y = 法向 × x。平面上的点 `(x, y)` 在空间里是 `原点 + x·轴₀ + y·轴₁`（`workplanes()[k].to_space`）。
+- 求解：没有 3D 约束引用其中点的平面，由它自己的 `Sketch::solve_with` 解，结果和单独一个 2D 草图逐位相同（优先级、限位、变量、尺寸跳变的行走都在）；3D 约束和它们引用到的平面一起解，平面的优先级和限位照样起作用，两边改的尺寸都会走过去。和单独的 2D 草图不同的两处：一起解的平面上，没有值的变量不会先按几何取值；在平面草图上拖拽只拖那个 2D 草图，不管引用它的点的 3D 约束。
+- 报告只有一份，接着编号：`diagnose()`、`status()`、`conflicts()`、`components()`、`sensitivities()`、`dof_analysis()`、`solve_incremental()` 里，先是 3D 约束 0..n，平面上的约束按平面顺序接在后面；实体同理（`status().entities`、`freedoms()`）。`constraint_slot(i)` / `entity_slot(i)` 换算成 `Slot::Space(k)` 或 `Slot::Workplane { workplane, index }`。编号在报告那一刻有效：往前面的草图里加东西，后面的编号就往后挪。没有工作平面的草图，编号和结果都和以前一样。
+- 3D 约束把平面上的点固定在空间里时，垂直于平面的那个方程和平面本身重复，诊断报它冗余；固定到平面外则报冲突。
+- 删平面草图里的实体时，用 `SpaceSketch::remove_workplane_entity`，会连引用它的 3D 约束一起删；直接在 `workplane_mut` 上删，3D 约束还在，`validate()` 会报（`SketchError::Misfit`）。`validate()` 不查平面草图本身，那是平面草图自己的 `validate()`。
+- `auto_dimensions` 只给 3D 实体补尺寸（基准点也只认 3D 的点），平面上的要用平面草图自己的 `auto_dimensions`；平面已经定住的 3D 几何不会再补。
 
 ## 4. 这一版没有动的
 

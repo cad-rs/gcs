@@ -390,8 +390,28 @@ pub(crate) fn solve_equations(
     only: Option<&[usize]>,
     options: &SolveOptions,
 ) -> SolveResult {
-    let entities = eqs.entities;
     let signature = crate::branch::of_system(eqs, params);
+    let mut result =
+        solve_space_components(eqs, eqs.entities, params, fixed, components, only, options);
+    // On another branch than it started on: a tangency to the other side
+    // of its plane, an axis turned end for end (see [`crate::branch`]).
+    // The solution found is kept; it is a drag that puts such a thing
+    // back.
+    crate::branch::flag_turn_over(eqs, params, &signature, &mut result.status);
+    result
+}
+
+/// [`solve_equations`] of any equations on the 3D entities `entities`, the
+/// branch not watched.
+pub(crate) fn solve_space_components<E: Equations + ?Sized>(
+    eqs: &E,
+    entities: &[SpaceEntity],
+    params: &mut [f64],
+    fixed: &[bool],
+    components: &[Vec<usize>],
+    only: Option<&[usize]>,
+    options: &SolveOptions,
+) -> SolveResult {
     let before: Vec<f64> = params.to_vec();
     // Plane representation is pinned only for the planes the solved
     // components touched (bitwise guarantee for untouched components).
@@ -406,12 +426,16 @@ pub(crate) fn solve_equations(
     );
     // A component that only met its equations by collapsing geometry has
     // not solved them: that component is a failed solve.
-    reject_collapsed(eqs, params, &before, components, only, &mut result, options);
-    // On another branch than it started on: a tangency to the other side
-    // of its plane, an axis turned end for end (see [`crate::branch`]).
-    // The solution found is kept; it is a drag that puts such a thing
-    // back.
-    crate::branch::flag_turn_over(eqs, params, &signature, &mut result.status);
+    reject_collapsed(
+        eqs,
+        entities,
+        params,
+        &before,
+        components,
+        only,
+        &mut result,
+        options,
+    );
     result
 }
 
@@ -430,8 +454,10 @@ pub(crate) fn solve_equations(
 /// here. A piece that was already collapsed before the solve is left
 /// alone: nothing was broken by this solve, and a host that authored it
 /// that way keeps what it had.
-fn reject_collapsed(
-    eqs: &SpaceEquations<'_>,
+#[allow(clippy::too_many_arguments)]
+fn reject_collapsed<E: Equations + ?Sized>(
+    eqs: &E,
+    entities: &[SpaceEntity],
     params: &mut [f64],
     before: &[f64],
     components: &[Vec<usize>],
@@ -439,7 +465,6 @@ fn reject_collapsed(
     result: &mut SolveResult,
     options: &SolveOptions,
 ) {
-    let entities = eqs.entities;
     let tiny = crate::space3d::entity::collapse_tolerance(params);
     let was_tiny = crate::space3d::entity::collapse_tolerance(before);
     let mut collapsed = false;

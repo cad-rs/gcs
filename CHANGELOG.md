@@ -40,6 +40,12 @@ through them from a host's side.
 
 ### Changed
 
+- **`SpacePointRef::OnWorkplane`**, a point of the sketch on a workplane, is a
+  variant more. It is a point of no entity of the 3D sketch: `entity()` is the
+  entity of the plane's sketch, `SpaceConstraint::references` leaves it out, and
+  `param_indices` and `point_coords` panic for it (`SpaceSketch::point_position`
+  has its place). Of a 3D sketch with workplanes, `topology_revision` counts theirs
+  too, and `drift_free_params` drifts their parameters after its own.
 - **The diagnosis names what was added last.** Of several constraints that repeat or
   contradict each other, `redundant` and `conflicting` name one, and which was the
   choice of a pivot: by the sizes of the rows, as often the first as the last. It is
@@ -418,6 +424,24 @@ through them from a host's side.
   Added).
 ### Added
 
+- **Workplanes (3D geometric).** `SpaceSketch::add_workplane(origin, normal,
+  x_axis)` puts a plane in space, held where it is, with a 2D `Sketch` on it that
+  has all a 2D sketch has (`workplane`, `workplane_mut`; `workplanes()` with each
+  plane's `origin`, `axes`, `normal` and `to_space`). A 3D constraint names a point
+  of that sketch as `SpacePointRef::on(workplane, point)`, and `point_position` says
+  where any point is in space. One solve: a plane no 3D constraint names a point of
+  is solved by its own sketch, bit for bit as it would be alone; the 3D constraints
+  and the planes they name points of are solved together, with the priorities and
+  the limits of those planes, and a jump of a dimension of either walked. One
+  numbering in every report (`diagnose`, `status`, `conflicts`, `components`,
+  `freedoms`, `sensitivities`, `dof_analysis`, `solve_incremental`): the 3D
+  constraints first, then those of each plane in turn, and the entities the same
+  way; `constraint_slot` and `entity_slot` say where a number is
+  (`space3d::Slot`). An entity of a plane moves in space in `freedoms()`, along the
+  plane and about its normal. `remove_workplane_entity` takes the 3D constraints on
+  it along, and `validate` reports a point of a plane that is not there
+  (`SketchError::Misfit`). A sketch without workplanes solves and reports as it did,
+  bit for bit. (`tests/workplanes.rs`.)
 - **Distances between entities, mirror images in a plane, cones and tori (3D
   geometric).** `SpaceConstraint::{PointLineDistance, LineLineDistance,
   PlanePlaneDistance}` (the last two signed: along `d1 × d2`, and along the first

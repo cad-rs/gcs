@@ -1,0 +1,584 @@
+//! Workplanes (P7.1): 2D sketches on planes of a 3D sketch, solved with it, and
+//! reported on in one numbering.
+
+use glam::DVec3;
+use rcad_gcs::constraint::Constraint;
+use rcad_gcs::entity::{EntityId, PointRef};
+use rcad_gcs::space3d::constraint::SpaceConstraint;
+use rcad_gcs::space3d::entity::SpacePointRef::{self, LineEnd, LineStart, Point};
+use rcad_gcs::space3d::{Slot, SpaceSketch};
+use rcad_gcs::{ConstraintStatus, Motion3, Sketch, SketchError, SolveStatus, Verdict};
+
+fn at(s: &SpaceSketch, p: SpacePointRef) -> DVec3 {
+    let (x, y, z) = s.point_position(p).unwrap();
+    DVec3::new(x, y, z)
+}
+
+fn solved(s: &mut SpaceSketch) {
+    let r = s.solve();
+    assert!(r.converged, "{r:?}");
+    assert_eq!(r.status, SolveStatus::Converged, "{r:?}");
+    let d = s.diagnose();
+    assert!(d.conflicting.is_empty(), "{d:?}");
+}
+
+/// A rectangle with horizontal and vertical sides, its width driven by a signed
+/// x distance, so that asking for the other sign asks for it inside out (as in
+/// `tests/jump.rs`). Returns the sketch, the corner across from the origin and
+/// the width dimension.
+fn driven_rectangle(width: f64, height: f64) -> (Sketch, PointRef, usize) {
+    let mut sk = Sketch::new();
+    let origin = sk.add_point(0.0, 0.0);
+    let bottom = sk.add_line(0.0, 0.0, width, 0.0);
+    let right = sk.add_line(width, 0.0, width, height);
+    let top = sk.add_line(width, height, 0.0, height);
+    let left = sk.add_line(0.0, height, 0.0, 0.0);
+    sk.add_constraint(Constraint::fix_point(origin, 0.0, 0.0));
+    sk.add_constraint(Constraint::Coincident(
+        PointRef::LineStart(bottom),
+        PointRef::Point(origin),
+    ));
+    for (end, start) in [(bottom, right), (right, top), (top, left), (left, bottom)] {
+        sk.add_constraint(Constraint::Coincident(
+            PointRef::LineEnd(end),
+            PointRef::LineStart(start),
+        ));
+    }
+    sk.add_constraint(Constraint::Horizontal(bottom));
+    sk.add_constraint(Constraint::Horizontal(top));
+    sk.add_constraint(Constraint::Vertical(right));
+    sk.add_constraint(Constraint::Vertical(left));
+    sk.add_constraint(Constraint::distance_y(
+        PointRef::LineEnd(right),
+        PointRef::LineStart(right),
+        height,
+    ));
+    let width_dim = sk.add_constraint(Constraint::distance_x(
+        PointRef::LineEnd(bottom),
+        PointRef::Point(origin),
+        width,
+    ));
+    (sk, PointRef::LineEnd(right), width_dim)
+}
+
+/// A line in space from a held point to a point on a circle on a plane: the
+/// end is where the plane has the point, and the circle and the point on it
+/// keep their freedoms.
+#[test]
+fn a_line_ends_on_a_circle_on_a_plane() {
+    for (origin, normal, x_axis) in [
+        ([0.0, 0.0, 2.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]),
+        // Leaning, its x asked for off the plane.
+        ([1.0, -0.5, 0.3], [0.3, 1.0, 1.0], [1.0, 0.0, 0.4]),
+    ] {
+        let mut s = SpaceSketch::new();
+        let wp = s.add_workplane(origin, normal, x_axis);
+        let frame = &s.workplanes()[wp];
+        let n = DVec3::from(normal).normalize();
+        assert!((frame.normal() - n).length() < 1e-12);
+        let [x, y] = frame.axes();
+        assert!(x.dot(y).abs() < 1e-15 && x.dot(n).abs() < 1e-15);
+        assert!((x.cross(y) - n).length() < 1e-12, "right-handed");
+
+        let plane = s.workplane_mut(wp);
+        let circle = plane.add_circle(0.5, 0.0, 1.0);
+        let on = plane.add_point(1.2, 0.8);
+        plane.add_constraint(Constraint::PointOnCircle {
+            point: PointRef::Point(on),
+            circle,
+        });
+        let line = s.add_line(0.0, 0.0, 0.0, 1.0, 1.0, 1.0);
+        s.add_constraint(SpaceConstraint::fix_point(LineStart(line), 0.0, 0.0, 0.0));
+        let point = SpacePointRef::on(wp, PointRef::Point(on));
+        s.add_constraint(SpaceConstraint::Coincident(LineEnd(line), point));
+        // 6 + 3 + 2 parameters, 3 + 3 + 1 equations.
+        assert_eq!(s.dof(), 4);
+        assert_eq!(s.structural_dof_estimate(), 4);
+        solved(&mut s);
+
+        let end = at(&s, LineEnd(line));
+        assert!((end - at(&s, point)).length() < 1e-9);
+        let frame = &s.workplanes()[wp];
+        assert!((end - frame.origin()).dot(n).abs() < 1e-9, "on the plane");
+        let centre = s.workplane(wp).point_coords(PointRef::Center(circle));
+        let r = s.workplane(wp).params_snapshot()[s.workplane(wp).entity_param_range(circle)][2];
+        assert!(((end - frame.to_space(centre)).length() - r).abs() < 1e-9);
+        assert_eq!(s.dof(), 4);
+    }
+}
+
+/// A workplane no 3D constraint names a point of is solved by its own sketch,
+/// to the last bit: a jump through zero walked, as it is in 2D.
+#[test]
+fn a_plane_on_its_own_is_solved_as_its_sketch_is() {
+    let (rectangle, corner, width) = driven_rectangle(4.0, 3.0);
+    let mut alone = rectangle.clone();
+    assert!(alone.solve().converged);
+    alone.set_constraint_value(width, -4.0);
+    let by_itself = alone.solve();
+    assert_eq!(by_itself.status, SolveStatus::Converged, "walked, as in 2D");
+
+    let mut s = SpaceSketch::new();
+    let p = s.add_point(1.0, 2.0, 3.0);
+    s.add_constraint(SpaceConstraint::fix_point(p, 0.0, 0.0, 0.0));
+    let wp = s.add_workplane([0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]);
+    *s.workplane_mut(wp) = rectangle;
+    assert!(s.solve().converged);
+    s.workplane_mut(wp).set_constraint_value(width, -4.0);
+    let r = s.solve();
+    assert!(r.converged, "{r:?}");
+    assert_eq!(r.status, SolveStatus::Converged);
+    assert_eq!(s.workplane(wp).params_snapshot(), alone.params_snapshot());
+    assert!((s.workplane(wp).point_coords(corner).x + 4.0).abs() < 1e-9);
+    assert_eq!(at(&s, Point(p)), DVec3::ZERO);
+}
+
+/// The same jump, on a plane a 3D constraint names a point of, is walked
+/// together with the 3D sketch; a localized solve does not walk it.
+#[test]
+fn a_jump_on_a_joined_plane_is_walked() {
+    let (rectangle, corner, width) = driven_rectangle(4.0, 3.0);
+    let mut s = SpaceSketch::new();
+    let wp = s.add_workplane([0.0, 0.0, 1.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    *s.workplane_mut(wp) = rectangle;
+    // A post standing on the corner.
+    let post = s.add_line(4.0, 3.0, 1.0, 4.0, 3.0, 3.0);
+    let on = SpacePointRef::on(wp, corner);
+    s.add_constraint(SpaceConstraint::Coincident(LineStart(post), on));
+    s.add_constraint(SpaceConstraint::LineParallelToDir {
+        line: post,
+        dx: 0.0,
+        dy: 0.0,
+        dz: 1.0,
+    });
+    s.add_constraint(SpaceConstraint::LineLength {
+        line: post,
+        length: 2.0,
+    });
+    assert_eq!(s.dof(), 0);
+    solved(&mut s);
+
+    let mut local = s.clone();
+    s.workplane_mut(wp).set_constraint_value(width, -4.0);
+    let r = s.solve();
+    assert_eq!(r.status, SolveStatus::Converged, "{r:?}");
+    assert!((at(&s, LineStart(post)) - DVec3::new(-4.0, 3.0, 1.0)).length() < 1e-9);
+    assert!((at(&s, LineEnd(post)) - DVec3::new(-4.0, 3.0, 3.0)).length() < 1e-9);
+
+    local.workplane_mut(wp).set_constraint_value(width, -4.0);
+    let r = local.solve_selected(None);
+    assert_eq!(r.status, SolveStatus::BranchFlip, "{r:?}");
+}
+
+/// On a plane joined to the 3D sketch the priorities of its constraints still
+/// hold: a level that cannot be met is left out, the one below kept.
+#[test]
+fn a_joined_plane_keeps_its_priorities() {
+    let mut s = SpaceSketch::new();
+    let wp = s.add_workplane([0.0, 0.0, 2.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let plane = s.workplane_mut(wp);
+    let q = plane.add_point(0.5, 0.5);
+    let r = plane.add_point(0.0, 0.0);
+    let toward = plane.add_constraint(Constraint::fix_point(r, 3.0, 3.0));
+    let onto = plane.add_constraint(Constraint::Coincident(
+        PointRef::Point(r),
+        PointRef::Point(q),
+    ));
+    plane.set_constraint_priority(toward, 1);
+    plane.set_constraint_priority(onto, 2);
+    s.add_constraint(SpaceConstraint::fix_point(
+        SpacePointRef::on(wp, PointRef::Point(q)),
+        1.0,
+        0.0,
+        2.0,
+    ));
+    let result = s.solve();
+    assert!(result.converged, "{result:?}");
+    assert_eq!(result.satisfied_level, 1);
+    let r_at = at(&s, SpacePointRef::on(wp, PointRef::Point(r)));
+    assert!((r_at - DVec3::new(3.0, 3.0, 2.0)).length() < 1e-9, "{r_at}");
+    let q_at = at(&s, SpacePointRef::on(wp, PointRef::Point(q)));
+    assert!((q_at - DVec3::new(1.0, 0.0, 2.0)).length() < 1e-9, "{q_at}");
+}
+
+/// On a plane joined to the 3D sketch a limit still holds: a point a 3D line
+/// pulls along it stops where the distance it is limited to ends.
+#[test]
+fn a_joined_plane_keeps_its_limits() {
+    let mut s = SpaceSketch::new();
+    let wp = s.add_workplane([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let plane = s.workplane_mut(wp);
+    let a = plane.add_point(0.0, 0.0);
+    let b = plane.add_point(3.0, 1.5);
+    plane.add_constraint(Constraint::fix_point(a, 0.0, 0.0));
+    let link = plane.add_constraint(Constraint::point_distance(a, b, 1.5));
+    assert!(plane.set_constraint_limits(link, Some((1.5, 2.0))));
+    let rail = s.add_line(-5.0, 1.5, 0.0, 5.0, 1.5, 0.0);
+    s.fix_entity(rail);
+    s.add_constraint(SpaceConstraint::PointOnLine {
+        point: SpacePointRef::on(wp, PointRef::Point(b)),
+        line: rail,
+    });
+    let result = s.solve();
+    assert!(result.converged, "{result:?}");
+    let b_at = s.workplane(wp).point_coords(PointRef::Point(b));
+    assert!((b_at.y - 1.5).abs() < 1e-9, "on the rail: {b_at}");
+    assert!(b_at.length() < 2.0 + 1e-9, "within the limit: {b_at}");
+    assert!(b_at.length() > 1.5 - 1e-9, "within the limit: {b_at}");
+}
+
+/// The reports number the constraints of the 3D sketch first and then those of
+/// each workplane, the entities the same way; what is said twice across them is
+/// named in that numbering, and a 3D constraint that would take a point of a
+/// plane off it conflicts with the plane.
+#[test]
+fn the_reports_number_the_planes_after_the_space() {
+    let mut s = SpaceSketch::new();
+    let free = s.add_point(5.0, 5.0, 5.0);
+    let one = s.add_workplane([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let two = s.add_workplane([0.0, 0.0, 4.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let q = s.workplane_mut(one).add_point(1.0, 0.0);
+    let held = s
+        .workplane_mut(one)
+        .add_constraint(Constraint::fix_point(q, 1.0, 0.0));
+    let line = s.workplane_mut(two).add_line(0.0, 0.0, 1.0, 1.0);
+    s.workplane_mut(two)
+        .add_constraint(Constraint::Horizontal(line));
+    s.workplane_mut(two)
+        .add_constraint(Constraint::LineLength { line, length: 2.0 });
+    let again = s.add_constraint(SpaceConstraint::fix_point(
+        SpacePointRef::on(one, PointRef::Point(q)),
+        1.0,
+        0.0,
+        0.0,
+    ));
+    // The numbering: one 3D constraint, then one of the first plane, then two
+    // of the second.
+    assert_eq!(s.constraint_slot(0), Some(Slot::Space(again)));
+    assert_eq!(
+        s.constraint_slot(1),
+        Some(Slot::Workplane {
+            workplane: one,
+            index: held
+        })
+    );
+    assert_eq!(
+        s.constraint_slot(3),
+        Some(Slot::Workplane {
+            workplane: two,
+            index: 1
+        })
+    );
+    assert_eq!(s.constraint_slot(4), None);
+    assert_eq!(s.entity_slot(0), Some(Slot::Space(free)));
+    assert_eq!(
+        s.entity_slot(2),
+        Some(Slot::Workplane {
+            workplane: two,
+            index: line
+        })
+    );
+    assert_eq!(s.entity_slot(3), None);
+
+    // Said twice, where it is: the later of the two is named, and that the
+    // point is on its plane the plane said first.
+    solved(&mut s);
+    let d = s.diagnose();
+    assert_eq!(d.redundant, [0, 1], "{d:?}");
+    assert!(d.conflicting.is_empty(), "{d:?}");
+    assert_eq!(d.dependency_groups, [vec![0], vec![0, 1]], "{d:?}");
+    // The free point 3, the line on the second plane 4 − 2.
+    assert_eq!(d.dof, 3 + 2);
+    let account = s.dof_analysis();
+    assert_eq!(
+        (account.free_params, account.equations),
+        (3 + 2 + 4, 3 + 2 + 2)
+    );
+    assert_eq!(account.rank, 4, "{account:?}");
+    assert_eq!(account.dof, 5);
+    let status = s.status();
+    assert_eq!(status.constraints.len(), 4);
+    assert_eq!(status.constraints[0], ConstraintStatus::Redundant);
+    assert_eq!(status.constraints[1], ConstraintStatus::Redundant);
+    assert_eq!(status.constraints[2], ConstraintStatus::Met);
+    use rcad_gcs::EntityStatus::{OverDefined, UnderDefined};
+    assert_eq!(
+        status.entities,
+        [Some(UnderDefined), Some(OverDefined), Some(UnderDefined)]
+    );
+    assert_eq!(s.components(), [vec![0, 1], vec![2, 3]]);
+
+    // Off the plane.
+    s.replace_constraint(
+        again,
+        SpaceConstraint::fix_point(SpacePointRef::on(one, PointRef::Point(q)), 1.0, 0.0, 0.5),
+    );
+    let d = s.diagnose();
+    assert_eq!(d.conflicting, [0], "{d:?}");
+    assert_eq!(s.status().constraints[0], ConstraintStatus::Conflicting);
+    assert!(!s.solve().converged);
+    let conflicts = s.conflicts();
+    assert_eq!(conflicts.len(), 1, "{conflicts:?}");
+    assert_eq!(conflicts[0].constraints, [0]);
+}
+
+/// What a dimension across the 3D sketch and a plane follows, what an addition
+/// would do, and what a reference dimension measures.
+#[test]
+fn what_follows_and_what_would_be_added() {
+    let mut s = SpaceSketch::new();
+    let wp = s.add_workplane([0.0, 0.0, 2.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let plane = s.workplane_mut(wp);
+    let circle = plane.add_circle(0.0, 0.0, 1.0);
+    let q = plane.add_point(0.9, 0.1);
+    plane.add_constraint(Constraint::fix_point(PointRef::Center(circle), 0.0, 0.0));
+    let radius = plane.add_constraint(Constraint::Radius {
+        circle,
+        radius: 1.0,
+    });
+    plane.add_constraint(Constraint::PointOnCircle {
+        point: PointRef::Point(q),
+        circle,
+    });
+    plane.add_constraint(Constraint::distance_y(
+        PointRef::Point(q),
+        PointRef::Center(circle),
+        0.0,
+    ));
+    let o = s.add_point(0.0, 0.0, 0.0);
+    s.add_constraint(SpaceConstraint::fix_point(o, 0.0, 0.0, 0.0));
+    let on = SpacePointRef::on(wp, PointRef::Point(q));
+    let reach = s.add_constraint(SpaceConstraint::PointDistance {
+        p1: Point(o),
+        p2: on,
+        distance: 1.0,
+    });
+    s.set_constraint_enabled(reach, false);
+    solved(&mut s);
+    assert_eq!(s.dof(), 0);
+
+    // A reference dimension measures across.
+    assert!((s.measure(reach).unwrap() - 5f64.sqrt()).abs() < 1e-9);
+    let unlisted = SpaceConstraint::PointDistance {
+        p1: Point(o),
+        p2: on,
+        distance: 0.0,
+    };
+    assert!((s.measure_constraint(&unlisted).unwrap() - 5f64.sqrt()).abs() < 1e-9);
+
+    // It follows the radius on the plane: d √(r² + 4) / dr = r / √(r² + 4).
+    let by = s.sensitivities(&unlisted).unwrap();
+    let radius_slot = s.constraints.len() + radius;
+    for &(c, d) in &by {
+        let want = if c == radius_slot {
+            1.0 / 5f64.sqrt()
+        } else {
+            0.0
+        };
+        assert!((d - want).abs() < 1e-6, "{by:?}");
+    }
+    assert!(by.iter().any(|&(c, _)| c == radius_slot), "{by:?}");
+
+    // Holding it again is redundant; more than that conflicts.
+    let again = s
+        .what_if()
+        .would_add(&SpaceConstraint::fix_point(on, 1.0, 0.0, 2.0));
+    assert_eq!(again.verdict, Verdict::Redundant);
+    assert_eq!(again.removes, 0);
+    let off = s
+        .what_if()
+        .would_add(&SpaceConstraint::fix_point(on, 1.0, 0.0, 2.5));
+    assert_eq!(off.verdict, Verdict::Conflicting);
+    // A free point of the plane, held in space where it is: two freedoms go,
+    // the third equation is the plane's own.
+    let free = s.workplane_mut(wp).add_point(3.0, 1.0);
+    let at_free = SpacePointRef::on(wp, PointRef::Point(free));
+    let hold = s
+        .what_if()
+        .would_add(&SpaceConstraint::fix_point(at_free, 3.0, 1.0, 2.0));
+    assert_eq!(hold.verdict, Verdict::Redundant);
+    assert_eq!(hold.removes, 2);
+    assert_eq!(s.dof(), 2);
+}
+
+/// The freedoms of an entity of a plane are in space: it slides along the
+/// plane and turns about its normal.
+#[test]
+fn the_freedoms_of_a_plane_are_in_space() {
+    let mut s = SpaceSketch::new();
+    let wp = s.add_workplane([1.0, 2.0, 3.0], [0.0, 1.0, 1.0], [1.0, 0.0, 0.0]);
+    let line = s.workplane_mut(wp).add_line(0.0, 0.0, 2.0, 0.0);
+    s.workplane_mut(wp)
+        .add_constraint(Constraint::LineLength { line, length: 2.0 });
+    let n = s.workplanes()[wp].normal();
+    let freedoms = s.freedoms();
+    assert_eq!(freedoms.len(), 1);
+    let of = freedoms[0].as_ref().unwrap();
+    assert_eq!(of.motions.len(), 3, "{of:?}");
+    let mut turns = 0;
+    for m in &of.motions {
+        match m {
+            Motion3::Translate { direction } => assert!(direction.dot(n).abs() < 1e-12),
+            Motion3::Rotate { axis, point } => {
+                turns += 1;
+                assert!((axis.cross(n)).length() < 1e-12);
+                let mid = s.workplanes()[wp].to_space(glam::DVec2::new(1.0, 0.0));
+                assert!((*point - mid).length() < 1e-9, "{point}");
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+    assert_eq!(turns, 1);
+}
+
+/// What the 3D sketch still needs dimensioned, when a point of a plane holds
+/// one end of a line: the other end alone.
+#[test]
+fn auto_dimensions_know_what_a_plane_holds() {
+    let mut s = SpaceSketch::new();
+    let wp = s.add_workplane([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let q = s.workplane_mut(wp).add_point(1.0, 1.0);
+    s.workplane_mut(wp)
+        .add_constraint(Constraint::fix_point(q, 1.0, 1.0));
+    let line = s.add_line(1.0, 1.0, 0.0, 2.0, 3.0, 4.0);
+    s.add_constraint(SpaceConstraint::Coincident(
+        LineStart(line),
+        SpacePointRef::on(wp, PointRef::Point(q)),
+    ));
+    assert_eq!(s.dof(), 3);
+    let offered = s.auto_dimensions(None);
+    assert_eq!(offered.len(), 3, "{offered:?}");
+    for c in offered {
+        s.add_constraint(c);
+    }
+    assert_eq!(s.dof(), 0);
+    solved(&mut s);
+}
+
+/// A localized solve and an incremental one of a sketch with workplanes go by
+/// the components of the whole, in the numbering of reports.
+#[test]
+fn localized_solves_go_by_the_whole() {
+    let mut s = SpaceSketch::new();
+    let wp = s.add_workplane([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let circle = s.workplane_mut(wp).add_circle(0.0, 0.0, 1.0);
+    s.workplane_mut(wp)
+        .add_constraint(Constraint::fix_point(PointRef::Center(circle), 0.0, 0.0));
+    let radius = s.workplane_mut(wp).add_constraint(Constraint::Radius {
+        circle,
+        radius: 1.0,
+    });
+    let q = s.workplane_mut(wp).add_point(1.0, 0.0);
+    s.workplane_mut(wp)
+        .add_constraint(Constraint::PointOnCircle {
+            point: PointRef::Point(q),
+            circle,
+        });
+    let p = s.add_point(1.0, 0.0, 0.0);
+    s.add_constraint(SpaceConstraint::Coincident(
+        Point(p),
+        SpacePointRef::on(wp, PointRef::Point(q)),
+    ));
+    let elsewhere = s.add_point(7.0, 7.0, 7.0);
+    let pinned = s.add_constraint(SpaceConstraint::fix_point(elsewhere, 7.0, 7.0, 7.0));
+    solved(&mut s);
+    assert_eq!(s.components().len(), 2, "{:?}", s.components());
+
+    let radius_slot = s.constraints.len() + radius;
+    s.workplane_mut(wp).set_constraint_value(radius, 2.0);
+    s.replace_constraint(pinned, SpaceConstraint::fix_point(elsewhere, 8.0, 7.0, 7.0));
+    let r = s.solve_incremental(&[radius_slot]);
+    assert!(r.converged, "{r:?}");
+    assert!((at(&s, Point(p)).length() - 2.0).abs() < 1e-9);
+    assert_eq!(at(&s, Point(elsewhere)), DVec3::splat(7.0), "not solved");
+    let ordinal = s
+        .components()
+        .iter()
+        .position(|g| g.contains(&pinned))
+        .unwrap();
+    assert!(s.solve_selected(Some(&[ordinal])).converged);
+    assert_eq!(at(&s, Point(elsewhere)), DVec3::new(8.0, 7.0, 7.0));
+}
+
+/// A point of a workplane that is not there is a defect of the model; an
+/// entity of a plane removed takes the 3D constraints on it along.
+#[test]
+fn points_of_planes_that_are_not_there() {
+    let mut s = SpaceSketch::new();
+    let p = s.add_point(0.0, 0.0, 0.0);
+    let wp = s.add_workplane([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let q: EntityId = s.workplane_mut(wp).add_point(1.0, 0.0);
+    let r = s.workplane_mut(wp).add_point(2.0, 0.0);
+    let on_r = s
+        .workplane_mut(wp)
+        .add_constraint(Constraint::fix_point(r, 2.0, 0.0));
+    let good = s.add_constraint(SpaceConstraint::Coincident(
+        Point(p),
+        SpacePointRef::on(wp, PointRef::Point(q)),
+    ));
+    let far = s.add_constraint(SpaceConstraint::Coincident(
+        Point(p),
+        SpacePointRef::on(wp + 1, PointRef::Point(q)),
+    ));
+    let wrong = s.add_constraint(SpaceConstraint::PointDistance {
+        p1: Point(p),
+        p2: SpacePointRef::on(wp, PointRef::LineEnd(q)),
+        distance: 1.0,
+    });
+    let errors = s.validate().unwrap_err();
+    let named: Vec<usize> = (errors.iter())
+        .map(|e| match e {
+            SketchError::Misfit { constraint, .. } => *constraint,
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(named, [far, wrong]);
+    s.remove_constraint(far);
+    s.remove_constraint(wrong);
+    assert!(s.validate().is_ok());
+
+    let at_r = s.add_constraint(SpaceConstraint::PointDistance {
+        p1: Point(p),
+        p2: SpacePointRef::on(wp, PointRef::Point(r)),
+        distance: 1.0,
+    });
+    let removed = s.remove_workplane_entity(wp, r);
+    assert_eq!(removed, [at_r, s.constraints.len() + on_r]);
+    assert!(s.validate().is_ok());
+    assert_eq!(s.constraint_state(good), rcad_gcs::ConstraintState::Active);
+}
+
+/// A sketch with workplanes is stored and read back whole.
+#[cfg(feature = "serde")]
+#[test]
+fn a_sketch_with_workplanes_is_stored() {
+    let mut s = SpaceSketch::new();
+    let wp = s.add_workplane([0.0, 0.0, 2.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let circle = s.workplane_mut(wp).add_circle(0.0, 0.0, 1.0);
+    let q = s.workplane_mut(wp).add_point(0.5, 0.5);
+    s.workplane_mut(wp)
+        .add_constraint(Constraint::PointOnCircle {
+            point: PointRef::Point(q),
+            circle,
+        });
+    let p = s.add_point(0.0, 0.0, 0.0);
+    s.add_constraint(SpaceConstraint::Coincident(
+        Point(p),
+        SpacePointRef::on(wp, PointRef::Point(q)),
+    ));
+    let text = serde_json::to_string(&s).unwrap();
+    let mut back: SpaceSketch = serde_json::from_str(&text).unwrap();
+    assert_eq!(back.workplanes().len(), 1);
+    assert!(s.solve().converged);
+    assert!(back.solve().converged);
+    assert_eq!(back.params_snapshot(), s.params_snapshot());
+    assert_eq!(
+        back.workplane(wp).params_snapshot(),
+        s.workplane(wp).params_snapshot()
+    );
+    // A sketch stored before there were workplanes has none.
+    let mut old: serde_json::Value = serde_json::to_value(SpaceSketch::new()).unwrap();
+    old.as_object_mut().unwrap().remove("workplanes");
+    let old: SpaceSketch = serde_json::from_value(old).unwrap();
+    assert!(old.workplanes().is_empty());
+}

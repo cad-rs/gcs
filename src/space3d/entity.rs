@@ -326,12 +326,34 @@ pub enum SpacePointRef {
     ConeApex(SpaceEntityId),
     /// The centre of a `Torus` entity (params `[0,1,2]`).
     TorusCenter(SpaceEntityId),
+    /// A point of the 2D sketch on a workplane of the 3D sketch (see
+    /// [`crate::space3d::SpaceSketch::add_workplane`]): where it is in space is
+    /// where the plane has it.
+    OnWorkplane {
+        workplane: crate::space3d::WorkplaneId,
+        point: crate::entity::PointRef,
+    },
 }
 
 impl SpacePointRef {
-    /// The entity this reference points into.
+    /// A point of the sketch on workplane `workplane`.
+    pub fn on(workplane: crate::space3d::WorkplaneId, point: crate::entity::PointRef) -> Self {
+        SpacePointRef::OnWorkplane { workplane, point }
+    }
+
+    /// The workplane and the point of its sketch, of a point on one.
+    pub fn workplane(&self) -> Option<(crate::space3d::WorkplaneId, crate::entity::PointRef)> {
+        match *self {
+            SpacePointRef::OnWorkplane { workplane, point } => Some((workplane, point)),
+            _ => None,
+        }
+    }
+
+    /// The entity this reference points into: of a point of a workplane, the
+    /// entity of its own sketch (see [`SpacePointRef::workplane`]).
     pub fn entity(&self) -> SpaceEntityId {
         match *self {
+            SpacePointRef::OnWorkplane { point, .. } => point.entity(),
             SpacePointRef::Point(id)
             | SpacePointRef::LineStart(id)
             | SpacePointRef::LineEnd(id)
@@ -358,18 +380,26 @@ impl SpacePointRef {
             }
             SpacePointRef::ConeApex(_) => &[SpaceEntityKind::Cone],
             SpacePointRef::TorusCenter(_) => &[SpaceEntityKind::Torus],
+            SpacePointRef::OnWorkplane { .. } => &[],
         }
     }
 
-    /// The current coordinates of the referenced point.
+    /// The current coordinates of the referenced point, of an entity of the 3D
+    /// sketch (one of a workplane panics: see
+    /// [`crate::space3d::SpaceSketch::point_position`]).
     pub fn point_coords(&self, params: &[f64], entities: &[SpaceEntity]) -> (f64, f64, f64) {
         let (x, y, z) = self.param_indices(entities);
         (params[x], params[y], params[z])
     }
 
     /// Return the (x_param_idx, y_param_idx, z_param_idx) absolute indices
-    /// into the sketch parameter vector.
+    /// into the sketch parameter vector, of a point of an entity of the 3D
+    /// sketch. A point of a workplane has none: it panics.
     pub fn param_indices(&self, entities: &[SpaceEntity]) -> (usize, usize, usize) {
+        assert!(
+            self.workplane().is_none(),
+            "{self:?} is a point of a workplane, not of an entity of the 3D sketch"
+        );
         let first = match self {
             SpacePointRef::LineEnd(_) => 3,
             _ => 0,

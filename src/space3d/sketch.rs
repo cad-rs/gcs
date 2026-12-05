@@ -11,7 +11,9 @@ use crate::space3d::entity::{
     SpaceEntity, SpaceEntityId, SpaceEntityKind, SpaceFrame3, SpacePointRef,
 };
 use crate::space3d::solver::SpaceEquations;
+use crate::space3d::workplane::{Workplane, WorkplaneId};
 use crate::system::{self, Equations as _};
+use crate::{EntityId, Sketch};
 
 /// A defect found by [`SpaceSketch::validate`].
 pub type SpaceSketchError = SketchError<SpaceEntityKind>;
@@ -40,8 +42,10 @@ pub struct SpaceDofReport {
 
 /// A 3D geometric constraint sketch.
 ///
-/// Holds a flat parameter vector and a list of 3D entities and constraints.
-/// Call [`SpaceSketch::solve`] to run the Newton-Raphson solver.
+/// Holds a flat parameter vector and a list of 3D entities and constraints,
+/// and the workplanes with a 2D sketch on each (see
+/// [`crate::space3d::workplane`]). Call [`SpaceSketch::solve`] to run the
+/// Newton-Raphson solver.
 ///
 /// Entity ids and constraint indices are stable: removing something leaves
 /// its slot behind instead of shifting what comes after it. Edit through
@@ -58,7 +62,7 @@ pub struct SpaceSketch {
     /// Constraint slots, including suppressed and removed ones (see
     /// [`SpaceSketch::constraint_state`]).
     pub constraints: Vec<SpaceConstraint>,
-    fixed: Vec<bool>,
+    pub(crate) fixed: Vec<bool>,
     /// The state of each constraint slot (a missing entry means active).
     #[cfg_attr(feature = "serde", serde(default))]
     states: Vec<ConstraintState>,
@@ -74,7 +78,11 @@ pub struct SpaceSketch {
     /// a sketch is worth storing — the values themselves are stored, and
     /// a sketch read back has no jump in progress.
     #[cfg_attr(feature = "serde", serde(skip))]
-    pending: Vec<(usize, f64)>,
+    pub(crate) pending: Vec<(usize, f64)>,
+    /// The workplanes, each with a 2D sketch on it (see
+    /// [`crate::space3d::workplane`]).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub(crate) workplanes: Vec<Workplane>,
 }
 
 impl Default for SpaceSketch {
@@ -123,6 +131,7 @@ impl SpaceSketch {
             removed: Vec::new(),
             revision: 0,
             pending: Vec::new(),
+            workplanes: Vec::new(),
         }
     }
 
@@ -319,6 +328,87 @@ impl SpaceSketch {
         id
     }
 
+    // ── Workplanes ────────────────────────────────────────────────────────────
+
+    /// Add a workplane: the plane through `origin` across `normal`, held where
+    /// it is, with an empty 2D sketch on it (see [`crate::space3d::workplane`]).
+    /// The x of that sketch is along `x_axis`, or as near to it as is across
+    /// `normal`; its y is the normal turned a quarter turn about the x, so that
+    /// x, y and the normal are a right-handed frame.
+    pub fn add_workplane(
+        &mut self,
+        origin: [f64; 3],
+        normal: [f64; 3],
+        x_axis: [f64; 3],
+    ) -> WorkplaneId {
+        let (origin, normal, x_axis) = (origin.into(), normal.into(), x_axis.into());
+        self.workplanes.push(Workplane::new(origin, normal, x_axis));
+        self.revision += 1;
+        self.workplanes.len() - 1
+    }
+
+    /// The workplanes, in the order they were added.
+    pub fn workplanes(&self) -> &[Workplane] {
+        &self.workplanes
+    }
+
+    /// The 2D sketch on workplane `id`.
+    pub fn workplane(&self, id: WorkplaneId) -> &Sketch {
+        &self.workplanes[id].sketch
+    }
+
+    /// The 2D sketch on workplane `id`, to change: everything a 2D sketch has.
+    /// A 3D constraint on one of its points is not changed with it: an entity
+    /// removed here is still named by the 3D constraints on its points, which
+    /// [`SpaceSketch::validate`] then reports
+    /// ([`SpaceSketch::remove_workplane_entity`] removes them too).
+    pub fn workplane_mut(&mut self, id: WorkplaneId) -> &mut Sketch {
+        &mut self.workplanes[id].sketch
+    }
+
+    /// Delete entity `id` of the sketch on workplane `workplane`, together with
+    /// every constraint that refers to it, of that sketch and of this one.
+    /// Returns the indices of the constraints removed with it in the numbering
+    /// of reports (see [`SpaceSketch::constraint_slot`]), ascending.
+    pub fn remove_workplane_entity(&mut self, workplane: WorkplaneId, id: EntityId) -> Vec<usize> {
+        let before = self.constraints.len()
+            + (self.workplanes[..workplane].iter())
+                .map(|w| w.sketch.constraints.len())
+                .sum::<usize>();
+        let mut removed: Vec<usize> = Vec::new();
+        for c in 0..self.constraints.len() {
+            let on = |p: &SpacePointRef| {
+                p.workplane()
+                    .is_some_and(|(w, q)| w == workplane && q.entity() == id)
+            };
+            if self.constraint_state(c) != ConstraintState::Removed
+                && self.constraints[c].points().iter().any(on)
+            {
+                self.set_state(c, ConstraintState::Removed);
+                removed.push(c);
+            }
+        }
+        let plane = self.workplanes[workplane].sketch.remove_entity(id);
+        removed.extend(plane.into_iter().map(|c| before + c));
+        removed
+    }
+
+    /// Where `point` is: a point of an entity of this sketch, or of the sketch
+    /// on one of its workplanes, in space. `None` for a point there is not (of
+    /// a workplane: nor of an entity removed from it).
+    pub fn point_position(&self, point: SpacePointRef) -> Option<(f64, f64, f64)> {
+        if let Some((workplane, at)) = point.workplane() {
+            let w = self.workplanes.get(workplane).filter(|w| w.has(at))?;
+            let (x, y) = at.point_coords(&w.sketch.params, &w.sketch.entities);
+            return Some(w.to_space(glam::DVec2::new(x, y)).into());
+        }
+        let e = self.entities.get(point.entity())?;
+        if !point.expected_kinds().contains(&e.kind) {
+            return None;
+        }
+        Some(point.point_coords(&self.params, &self.entities))
+    }
+
     // ── Constraint management ─────────────────────────────────────────────────
 
     /// Add a constraint. Returns its index, which stays valid for the life
@@ -397,6 +487,9 @@ impl SpaceSketch {
     /// What dimensional constraint `index` measures in the current
     /// geometry, whatever its state (see [`SpaceConstraint::measure`]).
     pub fn measure(&self, index: usize) -> Option<f64> {
+        if on_workplanes(&self.constraints[index]) {
+            return self.measure_with_planes(Some(index), &self.constraints[index]);
+        }
         self.constraints[index].measure(&self.params, &self.entities)
     }
 
@@ -457,8 +550,12 @@ impl SpaceSketch {
     /// suppressed or replaced, a parameter fixed. Changing a dimension value
     /// or moving geometry leaves it alone, so anything derived from the
     /// structure alone (the components, for one) can be kept while it holds.
+    ///
+    /// The sketches of the workplanes count: a change to one of them changes it
+    /// too.
     pub fn topology_revision(&self) -> u64 {
-        self.revision
+        let planes = self.workplanes.iter().map(|w| w.sketch.topology_revision());
+        self.revision + planes.sum::<u64>()
     }
 
     // ── Model check ──────────────────────────────────────────────────────────
@@ -466,8 +563,10 @@ impl SpaceSketch {
     /// Check the model for defects that would make a solve meaningless or
     /// panic: constraints referring to entities that do not exist, were
     /// removed, or are of the wrong kind; spline control points that do not
-    /// exist; and values or parameters that are not finite. Removed
-    /// constraints are not checked.
+    /// exist; points of workplanes that are not there
+    /// ([`SketchError::Misfit`]); and values or parameters that are not finite.
+    /// Removed constraints are not checked. The sketch on a workplane has a
+    /// check of its own ([`crate::Sketch::validate`]).
     pub fn validate(&self) -> Result<(), Vec<SpaceSketchError>> {
         let mut errors = Vec::new();
         for (index, value) in self.params.iter().enumerate() {
@@ -518,6 +617,7 @@ impl SpaceSketch {
                 errors.push(SketchError::NonFiniteValue { constraint });
             }
         }
+        self.workplane_point_errors(&mut errors);
         if errors.is_empty() {
             Ok(())
         } else {
@@ -613,11 +713,22 @@ impl SpaceSketch {
     /// Apply a deterministic seeded random drift of amplitude `amp` to the
     /// FREE parameters only — masked (fixed) parameters are untouched, so
     /// the drift probe never silently re-positions fixed geometry.
+    ///
+    /// Those of the sketches of the workplanes drift too, after those of this
+    /// one.
     pub fn drift_free_params(&mut self, amp: f64, seed: u64) {
         let mut next = crate::numerics::uniform(seed);
         for (i, v) in self.params.iter_mut().enumerate() {
             if !self.fixed[i] {
                 *v += (next() * 2.0 - 1.0) * amp;
+            }
+        }
+        for w in &mut self.workplanes {
+            let sketch = &mut w.sketch;
+            for (v, &fixed) in sketch.params.iter_mut().zip(&sketch.fixed) {
+                if !fixed {
+                    *v += (next() * 2.0 - 1.0) * amp;
+                }
             }
         }
     }
@@ -635,7 +746,13 @@ impl SpaceSketch {
     /// [`crate::space3d::graph`]). The solver runs per component; localized
     /// re-solve = solving only the components an edit landed in. Suppressed
     /// and removed constraints belong to no component.
+    ///
+    /// With workplanes, the constraints are those of the numbering of reports
+    /// (see [`crate::space3d::workplane`]).
     pub fn components(&self) -> Vec<Vec<usize>> {
+        if !self.workplanes.is_empty() {
+            return self.components_with_planes();
+        }
         system::components(&self.equations(), &self.params)
     }
 
@@ -643,7 +760,13 @@ impl SpaceSketch {
     /// parameters (true DOF, redundant / conflicting constraint indices,
     /// dependency groups). Suppressed and removed constraints take no
     /// part. See [`crate::space3d::diagnosis`].
+    ///
+    /// With workplanes, it is the diagnosis of the whole, the constraints those
+    /// of the numbering of reports (see [`crate::space3d::workplane`]).
     pub fn diagnose(&self) -> crate::space3d::diagnosis::SpaceDiagnosis {
+        if !self.workplanes.is_empty() {
+            return self.diagnose_with_planes();
+        }
         let eqs = self.equations();
         system::diagnose(&eqs, &self.params, &self.fixed, &eqs.gauge())
     }
@@ -651,13 +774,23 @@ impl SpaceSketch {
     /// What `constraint` (a dimension, not necessarily in the sketch)
     /// measures in the current geometry (see [`SpaceConstraint::measure`]).
     pub fn measure_constraint(&self, constraint: &SpaceConstraint) -> Option<f64> {
+        if on_workplanes(constraint) {
+            return self.measure_with_planes(None, constraint);
+        }
         constraint.measure(&self.params, &self.entities)
     }
 
     /// How the driven dimension `driven` follows the driving ones (see
     /// [`crate::sensitivity`] and [`crate::Sketch::sensitivities`]), over
     /// the gauge's effective columns.
+    ///
+    /// With workplanes, the driving dimensions are those of the numbering of
+    /// reports (see [`crate::space3d::workplane`]), those of the planes among
+    /// them.
     pub fn sensitivities(&self, driven: &SpaceConstraint) -> Option<Vec<(usize, f64)>> {
+        if !self.workplanes.is_empty() {
+            return self.sensitivities_with_planes(driven);
+        }
         if driven.equation_count() != 1 {
             return None;
         }
@@ -707,10 +840,19 @@ impl SpaceSketch {
     /// distances of its points (an apex and a centre among them) from the datum.
     /// Nothing here dimensions the axis of a cylinder, a cone or a torus, or a
     /// spline's control points: freedoms of those are left.
+    ///
+    /// The entities are those of this sketch, and `datum` is a point of one of
+    /// them (one of a workplane is not taken): what a workplane's sketch still
+    /// needs, its own [`crate::Sketch::auto_dimensions`] says. What the 3D
+    /// constraints on the points of workplanes hold is held here.
     pub fn auto_dimensions(&self, datum: Option<SpacePointRef>) -> Vec<SpaceConstraint> {
-        let eqs = self.equations();
-        let mut space =
-            crate::autodim::NullBasis::of(&eqs, &self.params, &self.fixed, &eqs.gauge());
+        let mut space = if self.workplanes.is_empty() {
+            let eqs = self.equations();
+            crate::autodim::NullBasis::of(&eqs, &self.params, &self.fixed, &eqs.gauge())
+        } else {
+            self.null_basis_with_planes()
+        };
+        let datum = datum.filter(|d| d.workplane().is_none());
         let mut out = Vec::new();
         if space.dimension() == 0 {
             return out;
@@ -876,11 +1018,18 @@ impl SpaceSketch {
     /// A what-if probe of the sketch at its current parameters (see
     /// [`crate::whatif`] and [`crate::Sketch::what_if`]).
     pub fn what_if(&self) -> SpaceWhatIf<'_> {
+        if !self.workplanes.is_empty() {
+            return SpaceWhatIf {
+                sketch: self,
+                probe: None,
+            };
+        }
         let eqs = self.equations();
         let gauge = eqs.gauge();
+        let probe = crate::whatif::Probe::new(eqs, self.params.clone(), self.fixed.clone(), gauge);
         SpaceWhatIf {
             sketch: self,
-            probe: crate::whatif::Probe::new(eqs, self.params.clone(), self.fixed.clone(), gauge),
+            probe: Some(probe),
         }
     }
 
@@ -892,24 +1041,29 @@ impl SpaceSketch {
     /// geometry that was collapsed before, as the host drew it, does not.
     /// A test whose solve stalls is tried again from a start nudged off
     /// the sketch, as in 2D.
+    ///
+    /// With workplanes, the constraints are those of the numbering of reports
+    /// (see [`crate::space3d::workplane`]).
     pub fn conflicts(&self) -> Vec<crate::conflict::Conflict> {
-        let active: Vec<usize> = (0..self.constraints.len())
-            .filter(|&c| self.constraint_state(c) == ConstraintState::Active)
+        let planes = self.workplanes.iter().map(|w| w.sketch.constraints.len());
+        let count = self.constraints.len() + planes.sum::<usize>();
+        let active: Vec<usize> = (0..count)
+            .filter(|&c| self.slot_state(c) == ConstraintState::Active)
             .collect();
-        let size = crate::numerics::extent(&self.params);
+        let size = crate::numerics::extent(&self.plain_params());
         let fails = |on: &[usize]| {
             let mut t = self.clone();
             for &c in &active {
                 if on.binary_search(&c).is_err() {
-                    t.set_constraint_enabled(c, false);
+                    t.set_slot_enabled(c, false);
                 }
             }
-            let start = t.params.clone();
+            let start = t.plain_params();
             let r = t.solve();
             if r.converged || !crate::conflict::worth_retrying(r.status) {
                 return !r.converged;
             }
-            t.params = start;
+            t.set_plain_params(&start);
             t.drift_free_params(crate::conflict::NUDGE * size, crate::conflict::NUDGE_SEED);
             !t.solve().converged
         };
@@ -921,7 +1075,14 @@ impl SpaceSketch {
     /// [`crate::freedom`] and [`crate::Sketch::freedoms`]). A plane's
     /// normal length and a cylinder's axis point sliding along its axis are
     /// the way they are stored, not motions.
+    ///
+    /// With workplanes, the entities are those of the numbering of reports (see
+    /// [`crate::space3d::workplane`]), and the motions of one of a workplane are
+    /// in space: its turns are about the plane's normal.
     pub fn freedoms(&self) -> Vec<Option<crate::freedom::EntityFreedom<crate::freedom::Motion3>>> {
+        if !self.workplanes.is_empty() {
+            return self.freedoms_with_planes();
+        }
         let eqs = self.equations();
         let spaces = crate::status::motion_spaces(
             &eqs,
@@ -946,7 +1107,15 @@ impl SpaceSketch {
     /// under-defined only by a physical motion: a plane's normal length
     /// and a cylinder's axis point sliding along its axis are the way they
     /// are stored, not freedoms.
+    ///
+    /// With workplanes, the entities and the constraints are those of the
+    /// numbering of reports (see [`crate::space3d::workplane`]). A constraint of
+    /// a workplane that is removable only where the geometry stands is
+    /// [`crate::ConstraintStatus::Redundant`] here: no witness is looked for.
     pub fn status(&self) -> crate::status::Status {
+        if !self.workplanes.is_empty() {
+            return self.status_with_planes();
+        }
         let eqs = self.equations();
         let movable = crate::status::movable_entities(
             &eqs,
@@ -1012,7 +1181,17 @@ impl SpaceSketch {
     /// solve that did not converge had nothing, so the geometry stays at
     /// the furthest configuration the walk reached and `converged` is
     /// `false` — what the host sees is how far their value got.
+    ///
+    /// With workplanes (see [`crate::space3d::workplane`]), a workplane that no
+    /// active 3D constraint names a point of is solved by its own sketch's
+    /// [`crate::Sketch::solve_with`], and the rest together, a jump of a
+    /// dimension of either walked as above. The result is that of all of it:
+    /// converged if every part did, the largest residual, the iterations of
+    /// all, the most serious status, and the highest priority level met.
     pub fn solve_with(&mut self, options: &SolveOptions) -> SolveResult {
+        if !self.workplanes.is_empty() {
+            return self.solve_planes(options);
+        }
         crate::jump::solve(self, options)
     }
 
@@ -1037,12 +1216,17 @@ impl SpaceSketch {
     ///
     /// A localized solve does not walk a dimension jump the way
     /// [`SpaceSketch::solve_with`] does: it solves what is selected,
-    /// once.
+    /// once. With workplanes it solves the components of the whole, the
+    /// constraints of the workplanes in them all at once, whatever their
+    /// priority (as a 2D localized solve does).
     pub fn solve_selected_with(
         &mut self,
         only: Option<&[usize]>,
         options: &SolveOptions,
     ) -> SolveResult {
+        if !self.workplanes.is_empty() {
+            return self.solve_planes_selected(only, options);
+        }
         let result = self.solve_selected_inner(only, options);
         if crate::jump::arrived(&result) {
             // Whatever a host changed has been met: nothing to walk.
@@ -1081,11 +1265,18 @@ impl SpaceSketch {
     }
 
     /// [`SpaceSketch::solve_incremental`] with explicit [`SolveOptions`].
+    ///
+    /// With workplanes, `changed_constraints` are in the numbering of reports
+    /// (see [`crate::space3d::workplane`]), and what is solved is solved as by
+    /// [`SpaceSketch::solve_selected_with`].
     pub fn solve_incremental_with(
         &mut self,
         changed_constraints: &[usize],
         options: &SolveOptions,
     ) -> SolveResult {
+        if !self.workplanes.is_empty() {
+            return self.solve_planes_incremental(changed_constraints, options);
+        }
         let eqs = SpaceEquations::with_states(&self.entities, &self.constraints, &self.states);
         let components = system::components(&eqs, &self.params);
         let selected: Vec<usize> = components
@@ -1131,7 +1322,14 @@ impl SpaceSketch {
     /// No factorisation, but only an estimate: it counts raw storage
     /// parameters (a plane has four for three physical freedoms, a cylinder
     /// seven for five) and treats every equation as independent.
+    ///
+    /// With workplanes, of the parameters and constraints of the workplanes as
+    /// well.
     pub fn structural_dof_estimate(&self) -> i64 {
+        if !self.workplanes.is_empty() {
+            let (free, equations) = self.count_with_planes();
+            return free.len() as i64 - equations as i64;
+        }
         let free = self.fixed.iter().filter(|&&f| !f).count() as i64;
         free - self.active_equation_count() as i64
     }
@@ -1139,10 +1337,17 @@ impl SpaceSketch {
     /// Detailed DOF analysis: free parameters, equations, Jacobian rank,
     /// the true DOF, the count-based estimate, and the free parameter
     /// indices.
+    ///
+    /// With workplanes, of the parameters and constraints of the workplanes as
+    /// well: a parameter index counts those of this sketch first, then those of
+    /// each workplane's sketch in turn.
     pub fn dof_analysis(&self) -> SpaceDofReport {
-        let free_param_indices: Vec<usize> =
-            (0..self.params.len()).filter(|&i| !self.fixed[i]).collect();
-        let equations = self.active_equation_count();
+        let (free_param_indices, equations) = if self.workplanes.is_empty() {
+            let free = (0..self.params.len()).filter(|&i| !self.fixed[i]).collect();
+            (free, self.active_equation_count())
+        } else {
+            self.count_with_planes()
+        };
         let diagnosis = self.diagnose();
         SpaceDofReport {
             free_params: free_param_indices.len(),
@@ -1159,7 +1364,9 @@ impl SpaceSketch {
 /// [`crate::WhatIf`]). Made by [`SpaceSketch::what_if`].
 pub struct SpaceWhatIf<'a> {
     sketch: &'a SpaceSketch,
-    probe: crate::whatif::Probe<SpaceEquations<'a>, crate::space3d::diagnosis::SpaceGauge<'a>>,
+    /// None with workplanes: each addition is then asked of the whole.
+    probe:
+        Option<crate::whatif::Probe<SpaceEquations<'a>, crate::space3d::diagnosis::SpaceGauge<'a>>>,
 }
 
 impl SpaceWhatIf<'_> {
@@ -1169,9 +1376,17 @@ impl SpaceWhatIf<'_> {
     /// axis slide takes a rank but no freedom.
     pub fn would_add(&self, constraint: &SpaceConstraint) -> crate::whatif::Addition {
         let sk = self.sketch;
+        let Some(probe) = &self.probe else {
+            return sk.would_add_with_planes(constraint);
+        };
         let mut constraints = sk.constraints.clone();
         constraints.push(constraint.clone());
         let with = SpaceEquations::with_states(&sk.entities, &constraints, &sk.states);
-        self.probe.would_add(&with, &sk.fixed, sk.constraints.len())
+        probe.would_add(&with, &sk.fixed, sk.constraints.len())
     }
+}
+
+/// Whether `constraint` names a point of a workplane.
+fn on_workplanes(constraint: &SpaceConstraint) -> bool {
+    constraint.points().iter().any(|p| p.workplane().is_some())
 }
