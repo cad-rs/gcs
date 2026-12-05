@@ -1457,6 +1457,247 @@ impl Sketch {
         status
     }
 
+    /// Puts constraint `index` on its other branch, and every other
+    /// constraint on the branch it is on (the sides a solve keeps and a drag
+    /// does not cross, see
+    /// [`SolveStatus::BranchFlip`](crate::SolveStatus::BranchFlip)): what a
+    /// host offers as "flip". A tangency goes to the other side of its line,
+    /// a horizontal or vertical line points the other way, the second line
+    /// of an angle, a parallel or a perpendicular runs the other way round
+    /// (the angle `θ + π`), a symmetric pair changes sides.
+    ///
+    /// `None` when the constraint is not active, or has no other branch
+    /// that a flip reaches: a distance, a coincidence, a point on a curve.
+    /// A dimension whose side is part of its value (a signed distance, the
+    /// side of [`Constraint::CircleLineDistance`]) is flipped by changing the
+    /// value.
+    ///
+    /// It gets there as a dimension jump does ([`Sketch::solve_with`]), on a copy of
+    /// the sketch in which the constraint is a dimension that says how far
+    /// the other branch is: an angle is turned half a turn (a parallel, a
+    /// perpendicular, a horizontal or vertical line, a tangency of curves at
+    /// a point first become the angle they hold), a tangent circle's centre
+    /// is taken from the radius off its line on one side to the radius on
+    /// the other, each point of a symmetric pair from its distance off the
+    /// mirror on one side to the same on the other. The copy is solved
+    /// straight there first, and walked a step at a time only when that does
+    /// not arrive; every stop must keep the other constraints' branches. A
+    /// half turn goes first the way that ends nearer the angle the
+    /// constraint stands for (so that a flip back retraces a flip), and the
+    /// other way when that one cannot get there. Then the sketch is solved
+    /// from where the copy is. When the copy cannot get there, or the sketch
+    /// does not solve from there, the sketch is left as it was and the result
+    /// says why (a [`SolveStatus::BranchFlip`](crate::SolveStatus::BranchFlip)
+    /// when another constraint would have turned over); the iterations count
+    /// both.
+    pub fn flip(&mut self, index: usize) -> Option<SolveResult> {
+        self.flip_with(index, &SolveOptions::default())
+    }
+
+    /// [`Sketch::flip`] with explicit [`SolveOptions`].
+    pub fn flip_with(&mut self, index: usize, options: &SolveOptions) -> Option<SolveResult> {
+        if self.constraint_state(index) != ConstraintState::Active {
+            return None;
+        }
+        let transit = self.transit(index)?;
+        let walk = |to: f64| {
+            let mut t = self.clone();
+            t.replace_constraint(index, transit.instead.clone());
+            for (c, to) in transit.extra.iter().cloned() {
+                let slot = t.add_constraint(c);
+                if let Some(to) = to {
+                    t.set_constraint_value(slot, to);
+                }
+            }
+            t.set_constraint_value(index, to);
+            let result = t.solve_with(options);
+            (t, result)
+        };
+        // A half turn either way round: one may be open and the other not
+        // (the line swings past something it may not cross).
+        let (mut t, mut on_the_way) = walk(transit.to);
+        if let Some(to) = transit.back.filter(|_| !crate::jump::arrived(&on_the_way)) {
+            let (other, again) = walk(to);
+            if crate::jump::arrived(&again) {
+                (t, on_the_way) = (other, again);
+            } else {
+                on_the_way.iterations += again.iterations;
+            }
+        }
+        if !crate::jump::arrived(&on_the_way) {
+            return Some(on_the_way);
+        }
+        let (params, pending) = (self.params.clone(), std::mem::take(&mut self.pending));
+        self.params = t.params;
+        let mut result = self.solve_with(options);
+        if !crate::jump::arrived(&result) {
+            (self.params, self.pending) = (params, pending);
+        }
+        result.iterations += on_the_way.iterations;
+        Some(result)
+    }
+
+    /// How [`Sketch::flip`] gets constraint `index` to its other branch;
+    /// `None` when it has none that a flip reaches.
+    fn transit(&self, index: usize) -> Option<Transit> {
+        use std::f64::consts::{FRAC_PI_2, PI};
+        let along = |line: EntityId| {
+            self.point_coords(PointRef::LineEnd(line))
+                - self.point_coords(PointRef::LineStart(line))
+        };
+        let tangent = |point: PointRef| curve::jet_at(point, &self.params, &self.entities).d1;
+        // Half a turn on from `from`, the angle `instead` holds now: first
+        // the way that ends nearer `home`, the angle the constraint stands
+        // for, so that a flip back retraces a flip rather than going on
+        // round. (Both ways can be open and end on solutions no branch tells
+        // apart: a bisector that the half turn takes on round to its reverse.)
+        let turned = |instead: Constraint, from: f64, home: f64| {
+            let (on, back) = (from + PI, from - PI);
+            let (to, back) = if (back - home).abs() < (on - home).abs() {
+                (back, on)
+            } else {
+                (on, back)
+            };
+            Transit {
+                instead,
+                extra: Vec::new(),
+                to,
+                back: Some(back),
+            }
+        };
+        let half = |minus: bool| if minus { PI } else { 0.0 };
+        let quarter = |minus: bool| if minus { -FRAC_PI_2 } else { FRAC_PI_2 };
+        // The signed distance of `point` from `line` (left positive).
+        let off = |point: PointRef, line: EntityId| {
+            let height = Constraint::PointLineDistance {
+                point,
+                line,
+                distance: 0.0,
+            };
+            let from = height.measure(&self.params, &self.entities)?;
+            (from != 0.0).then_some(Constraint::PointLineDistance {
+                point,
+                line,
+                distance: from,
+            })
+        };
+        // Whether direction `b` runs along the angle `angle` from `a` (the
+        // branch witness of an angle) or against it.
+        let runs = |angle: f64, a: DVec2, b: DVec2| {
+            angle.cos() * a.dot(b) + angle.sin() * a.perp_dot(b) >= 0.0
+        };
+        // An angle held as `instead` with the value the geometry runs along:
+        // its own, or that plus a half turn where it runs against it.
+        let angle = |mut instead: Constraint, angle: f64, along: bool| {
+            let from = if along { angle } else { angle + PI };
+            instead.set_value(from);
+            turned(instead, from, angle)
+        };
+        let c = self.constraints[index].clone();
+        Some(match c {
+            Constraint::Angle { l1, l2, angle_rad } => {
+                angle(c, angle_rad, runs(angle_rad, along(l1), along(l2)))
+            }
+            Constraint::LineAngle { line, angle_rad } => {
+                angle(c, angle_rad, runs(angle_rad, DVec2::X, along(line)))
+            }
+            Constraint::AngleAt { a, b, angle_rad } => {
+                angle(c, angle_rad, runs(angle_rad, tangent(a), tangent(b)))
+            }
+            Constraint::Parallel(l1, l2) => {
+                let from = half(along(l1).dot(along(l2)) < 0.0);
+                turned(
+                    Constraint::Angle {
+                        l1,
+                        l2,
+                        angle_rad: from,
+                    },
+                    from,
+                    0.0,
+                )
+            }
+            Constraint::Perpendicular(l1, l2) => {
+                let from = quarter(along(l1).perp_dot(along(l2)) < 0.0);
+                turned(
+                    Constraint::Angle {
+                        l1,
+                        l2,
+                        angle_rad: from,
+                    },
+                    from,
+                    0.0,
+                )
+            }
+            Constraint::Horizontal(line) => {
+                let from = half(along(line).x < 0.0);
+                turned(
+                    Constraint::LineAngle {
+                        line,
+                        angle_rad: from,
+                    },
+                    from,
+                    0.0,
+                )
+            }
+            Constraint::Vertical(line) => {
+                let from = quarter(along(line).y < 0.0);
+                turned(
+                    Constraint::LineAngle {
+                        line,
+                        angle_rad: from,
+                    },
+                    from,
+                    0.0,
+                )
+            }
+            Constraint::TangentAt { a, b } => {
+                let from = half(tangent(a).dot(tangent(b)) < 0.0);
+                turned(
+                    Constraint::AngleAt {
+                        a,
+                        b,
+                        angle_rad: from,
+                    },
+                    from,
+                    0.0,
+                )
+            }
+            Constraint::NormalAt { a, b } => {
+                let from = quarter(tangent(a).perp_dot(tangent(b)) < 0.0);
+                turned(
+                    Constraint::AngleAt {
+                        a,
+                        b,
+                        angle_rad: from,
+                    },
+                    from,
+                    0.0,
+                )
+            }
+            Constraint::Tangent { circle, line } => {
+                let height = off(PointRef::Center(circle), line)?;
+                Transit {
+                    to: -height.value()?,
+                    instead: height,
+                    extra: Vec::new(),
+                    back: None,
+                }
+            }
+            // Each point to the same distance off the mirror on the other
+            // side: the symmetry itself would hold its first point's side.
+            Constraint::Symmetric { p1, p2, line } => {
+                let (one, other) = (off(p1, line)?, off(p2, line)?);
+                Transit {
+                    to: -one.value()?,
+                    instead: one,
+                    extra: vec![(other.clone(), Some(-other.value()?))],
+                    back: None,
+                }
+            }
+            _ => return None,
+        })
+    }
+
     /// The constraints that conflict, as minimal sets with a suggestion
     /// each (see [`crate::conflict`]): for every connected component that
     /// does not solve from where the sketch stands, nor, when that solve
@@ -2332,6 +2573,19 @@ fn leave_group(
     }
     group.retain(|id| !gone.contains(id));
     *shape = left;
+}
+
+/// How [`Sketch::flip`] walks a constraint to its other branch: on a copy of
+/// the sketch with `instead` in its place and `extra` beside it, the value
+/// of `instead` is taken to `to` (or else to `back`, a half turn the other
+/// way round), and that of each of `extra` to what it is paired with (or
+/// kept, where that is `None`). `instead` has no branch of its own that the
+/// walk crosses, so the constraint's own branch is not held against it.
+struct Transit {
+    instead: Constraint,
+    extra: Vec<(Constraint, Option<f64>)>,
+    to: f64,
+    back: Option<f64>,
 }
 
 /// A what-if probe of a [`Sketch`] as it stands (see [`crate::whatif`]):

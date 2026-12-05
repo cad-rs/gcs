@@ -377,6 +377,24 @@ such a frame still counts as converged. A solve reports the same status
 when a dimension change comes out mirrored, and keeps the solution it
 found.
 
+To put a constraint on its other side on purpose, `sk.flip(c)`: a tangency
+goes to the other side of its line, a horizontal or vertical line points
+the other way, the second line of an angle, a parallel or a perpendicular
+runs the other way round, a symmetric pair changes sides — and every other
+constraint keeps the side it is on. A second flip undoes the first. When
+the other side cannot be reached without turning something else over (one
+side of a rectangle cannot point the other way on its own), the sketch is
+left as it was and the result says `BranchFlip`; a constraint with no side
+(a distance, a coincidence) gives `None`.
+
+```rust
+if let Some(result) = sk.flip(tangency) {
+    if result.status != gcs::SolveStatus::Converged {
+        // grey out "flip": it would turn something else over
+    }
+}
+```
+
 Nor will a drag pull a linkage through the end of its reach. Where the
 dragged points lose a direction of motion — an arm pulled straight, a
 four-bar at a dead point — the geometry could come off on either side and

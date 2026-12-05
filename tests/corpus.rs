@@ -3401,6 +3401,84 @@ fn off_the_solution_only_the_conflicts_conflict() {
     }
 }
 
+/// Every constraint of every solved case that has a side, flipped (P9.2):
+/// a flip that gets there moves the geometry and a solve after it stays; one
+/// that does not (it would turn another constraint over) leaves the sketch
+/// as it was; and where nothing is left free, a second flip brings the
+/// sketch back (an arc's angle may come back a whole turn on). The
+/// rectangle families repeat themselves: the smallest of each are enough.
+#[test]
+fn every_flip_is_undone_by_another() {
+    use std::collections::BTreeMap;
+    use std::f64::consts::TAU;
+    let mut arrived: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+    let apart = |a: &[f64], b: &[f64]| {
+        let turns = |d: f64| (d - (d / TAU).round() * TAU).abs();
+        a.iter()
+            .zip(b)
+            .map(|(a, b)| turns(a - b))
+            .fold(0.0, f64::max)
+    };
+    for case in generate_all() {
+        let repeated = case.id.starts_with("rect-k") && !case.id.starts_with("rect-k1-");
+        if matches!(case.expect, Expect::Conflict) || repeated {
+            continue;
+        }
+        let mut sk = (case.build)();
+        assert!(sk.solve().converged, "{}", case.id);
+        let (start, tol) = (sk.params_snapshot(), round_trip_tol(case.family));
+        let fixed = sk.diagnose().dof == 0;
+        for c in 0..sk.constraints().len() {
+            let mut f = sk.clone();
+            let Some(r) = f.flip(c) else { continue };
+            let kind = format!("{:?}", sk.constraints()[c]);
+            let kind = kind.split([' ', '(', '{']).next().unwrap().to_string();
+            let count = arrived.entry(kind).or_default();
+            count.0 += 1;
+            if r.status != gcs::SolveStatus::Converged {
+                assert_eq!(f.params_snapshot(), start, "{} c{c}: failed", case.id);
+                continue;
+            }
+            count.1 += 1;
+            let flipped = f.params_snapshot();
+            assert!(
+                apart(&flipped, &start) > 1e-6,
+                "{} c{c}: nothing moved",
+                case.id
+            );
+            let mut again = f.clone();
+            let status = again.solve().status;
+            assert_eq!(status, gcs::SolveStatus::Converged, "{} c{c}", case.id);
+            let on = apart(&again.params_snapshot(), &flipped);
+            assert!(on <= tol, "{} c{c}: moved on {on:e}", case.id);
+            if fixed {
+                let back = f.flip(c).expect("a side to flip back");
+                let status = back.status;
+                assert_eq!(status, gcs::SolveStatus::Converged, "{} c{c}", case.id);
+                let off = apart(&f.params_snapshot(), &start);
+                assert!(off <= tol, "{} c{c}: flipped back {off:e} off", case.id);
+            }
+        }
+    }
+    println!("flips (tried, arrived): {arrived:?}");
+    // Each kind of the corpus with a side gets somewhere.
+    let kinds = [
+        "Angle",
+        "AngleAt",
+        "Horizontal",
+        "LineAngle",
+        "Tangent",
+        "TangentAt",
+    ];
+    for kind in kinds
+        .into_iter()
+        .chain(["Vertical", "NormalAt", "Parallel"])
+    {
+        let some = arrived.get(kind).is_some_and(|&(_, a)| a > 0);
+        assert!(some, "{kind}: {arrived:?}");
+    }
+}
+
 /// Candidate constraints on the first few points, lines and circles of a
 /// sketch, of every kind, each dimension at what it measures and off it.
 fn what_if_candidates(sk: &Sketch) -> Vec<Constraint> {

@@ -1,0 +1,320 @@
+//! Putting a constraint on its other branch on request (P9.2):
+//! `Sketch::flip`.
+//!
+//! A solve keeps the branch the geometry is drawn on, and says so when it
+//! comes out on another (`tests/branch.rs`). A flip is the host asking for
+//! the other one: a tangency on the other side of its line, a horizontal
+//! line pointing the other way, an angle's line run against it. Every other
+//! constraint keeps its branch, and a second flip undoes the first. The 2D
+//! corpus flips every constraint that has a side
+//! (`every_flip_is_undone_by_another` in `tests/corpus.rs`); these are the
+//! kinds one by one, what cannot be flipped, and a flip that has to fail.
+
+use gcs::constraint::Constraint::*;
+use gcs::entity::{EntityId, PointRef};
+use gcs::{Sketch, SolveStatus};
+use glam::DVec2;
+
+const EXACT: f64 = 1e-9;
+
+fn near(a: DVec2, b: DVec2, what: &str) {
+    assert!((a - b).length() <= EXACT, "{what}: {a} against {b}");
+}
+
+/// Flips constraint `c`, which gets there (`Converged`: a `BranchFlip`, which
+/// is converged too, says another constraint turned over).
+fn flipped(sk: &mut Sketch, c: usize) {
+    let r = sk.flip(c).expect("a side to flip");
+    assert_eq!(r.status, SolveStatus::Converged, "{r:?}");
+}
+
+/// Flips constraint `c` of the solved `sk`: it arrives, the geometry moves,
+/// a solve after it stays, and a second flip brings the sketch back.
+fn flips_and_back(sk: &mut Sketch, c: usize) {
+    assert!(sk.solve().converged);
+    let start = sk.params_snapshot();
+    let r = sk.flip(c).expect("a side to flip");
+    assert_eq!(r.status, SolveStatus::Converged, "{r:?}");
+    let flipped = sk.params_snapshot();
+    assert_ne!(flipped, start);
+    let again = sk.solve();
+    assert_eq!(again.status, SolveStatus::Converged);
+    assert_eq!(sk.params_snapshot(), flipped, "a solve after a flip stays");
+    let back = sk.flip(c).expect("a side to flip back");
+    assert_eq!(back.status, SolveStatus::Converged, "{back:?}");
+    let off = (sk.params_snapshot().iter().zip(&start))
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0, f64::max);
+    assert!(off <= EXACT, "flipped back {off:e} off");
+}
+
+/// A line of length 4 from a held point, horizontal.
+fn horizontal() -> (Sketch, EntityId) {
+    let mut sk = Sketch::new();
+    let line = sk.add_line(1.0, 2.0, 5.0, 2.0);
+    sk.add_constraint(gcs::Constraint::fix_point(
+        PointRef::LineStart(line),
+        1.0,
+        2.0,
+    ));
+    sk.add_constraint(LineLength { line, length: 4.0 });
+    sk.add_constraint(Horizontal(line));
+    (sk, line)
+}
+
+#[test]
+fn a_horizontal_line_points_the_other_way() {
+    let (mut sk, line) = horizontal();
+    assert!(sk.solve().converged);
+    flipped(&mut sk, 2);
+    near(
+        sk.point_coords(PointRef::LineEnd(line)),
+        DVec2::new(-3.0, 2.0),
+        "end",
+    );
+    let (mut sk, _) = horizontal();
+    flips_and_back(&mut sk, 2);
+}
+
+#[test]
+fn a_vertical_line_points_the_other_way() {
+    let mut sk = Sketch::new();
+    let line = sk.add_line(1.0, 2.0, 1.0, 5.0);
+    sk.add_constraint(gcs::Constraint::fix_point(
+        PointRef::LineStart(line),
+        1.0,
+        2.0,
+    ));
+    sk.add_constraint(LineLength { line, length: 3.0 });
+    sk.add_constraint(Vertical(line));
+    assert!(sk.solve().converged);
+    flipped(&mut sk, 2);
+    near(
+        sk.point_coords(PointRef::LineEnd(line)),
+        DVec2::new(1.0, -1.0),
+        "end",
+    );
+    flips_and_back(&mut sk, 2);
+}
+
+/// A circle of radius 1 over a held line along +x, its centre at x = 2.
+fn tangency(radius_held: bool) -> (Sketch, EntityId) {
+    let mut sk = Sketch::new();
+    let line = sk.add_line(-5.0, 0.0, 5.0, 0.0);
+    sk.fix_entity(line);
+    let circle = sk.add_circle(2.0, 1.0, 1.0);
+    sk.add_constraint(Tangent { circle, line });
+    let o = sk.add_point(0.0, 0.0);
+    sk.fix_entity(o);
+    sk.add_constraint(DistanceX {
+        p1: PointRef::Center(circle),
+        p2: PointRef::Point(o),
+        distance: 2.0,
+    });
+    if radius_held {
+        sk.add_constraint(Radius {
+            circle,
+            radius: 1.0,
+        });
+    }
+    (sk, circle)
+}
+
+#[test]
+fn a_tangent_circle_goes_to_the_other_side_of_its_line() {
+    let (mut sk, circle) = tangency(true);
+    assert!(sk.solve().converged);
+    flipped(&mut sk, 0);
+    near(
+        sk.point_coords(PointRef::Center(circle)),
+        DVec2::new(2.0, -1.0),
+        "centre",
+    );
+    flips_and_back(&mut sk, 0);
+    // A free radius stays what it was: the circle is not shrunk through
+    // the line and out the other side.
+    let (mut sk, circle) = tangency(false);
+    assert!(sk.solve().converged);
+    flipped(&mut sk, 0);
+    near(
+        sk.point_coords(PointRef::Center(circle)),
+        DVec2::new(2.0, -1.0),
+        "centre",
+    );
+    assert!((sk.entity_params(circle)[2] - 1.0).abs() <= EXACT);
+}
+
+/// Two lines from a held point at `angle` (or held parallel or square),
+/// the first held along +x and both of length 3.
+fn pair(relation: gcs::Constraint) -> Sketch {
+    let mut sk = Sketch::new();
+    let a = sk.add_line(0.0, 0.0, 3.0, 0.0);
+    sk.fix_entity(a);
+    let b = sk.add_line(0.0, 0.0, 2.0, 2.0);
+    sk.add_constraint(gcs::Constraint::fix_point(PointRef::LineStart(b), 0.0, 0.0));
+    sk.add_constraint(LineLength {
+        line: b,
+        length: 3.0,
+    });
+    let _ = (a, b);
+    sk.add_constraint(relation);
+    sk
+}
+
+#[test]
+fn an_angle_s_line_runs_against_it() {
+    let mut sk = pair(Angle {
+        l1: 0,
+        l2: 1,
+        angle_rad: 0.7,
+    });
+    assert!(sk.solve().converged);
+    flipped(&mut sk, 2);
+    let end = DVec2::from_angle(0.7 + std::f64::consts::PI) * 3.0;
+    near(sk.point_coords(PointRef::LineEnd(1)), end, "end");
+    // The value is the host's still: the geometry is at it plus a half turn.
+    assert_eq!(sk.constraints()[2].value(), Some(0.7));
+    flips_and_back(&mut sk, 2);
+}
+
+#[test]
+fn a_parallel_and_a_perpendicular_turn_round() {
+    let mut sk = pair(Parallel(0, 1));
+    assert!(sk.solve().converged);
+    flipped(&mut sk, 2);
+    near(
+        sk.point_coords(PointRef::LineEnd(1)),
+        DVec2::new(-3.0, 0.0),
+        "end",
+    );
+    flips_and_back(&mut sk, 2);
+    let mut sk = pair(Perpendicular(0, 1));
+    assert!(sk.solve().converged);
+    near(
+        sk.point_coords(PointRef::LineEnd(1)),
+        DVec2::new(0.0, 3.0),
+        "end",
+    );
+    flipped(&mut sk, 2);
+    near(
+        sk.point_coords(PointRef::LineEnd(1)),
+        DVec2::new(0.0, -3.0),
+        "end",
+    );
+    flips_and_back(&mut sk, 2);
+}
+
+#[test]
+fn a_symmetric_pair_changes_sides() {
+    let mut sk = Sketch::new();
+    let mirror = sk.add_line(0.0, -5.0, 0.0, 5.0);
+    sk.fix_entity(mirror);
+    let p = sk.add_point(-2.0, 1.0);
+    let q = sk.add_point(2.0, 1.0);
+    sk.add_constraint(Symmetric {
+        p1: PointRef::Point(p),
+        p2: PointRef::Point(q),
+        line: mirror,
+    });
+    let o = sk.add_point(0.0, 0.0);
+    sk.fix_entity(o);
+    sk.add_constraint(gcs::Constraint::point_distance(p, o, 5f64.sqrt()));
+    sk.add_constraint(DistanceY {
+        p1: PointRef::Point(p),
+        p2: PointRef::Point(o),
+        distance: 1.0,
+    });
+    assert!(sk.solve().converged);
+    flipped(&mut sk, 0);
+    near(
+        sk.point_coords(PointRef::Point(p)),
+        DVec2::new(2.0, 1.0),
+        "p",
+    );
+    near(
+        sk.point_coords(PointRef::Point(q)),
+        DVec2::new(-2.0, 1.0),
+        "q",
+    );
+    flips_and_back(&mut sk, 0);
+}
+
+/// One horizontal side of a rectangle cannot point the other way without the
+/// vertical sides turning over too: the flip fails, says so, and leaves the
+/// sketch as it was.
+#[test]
+fn a_flip_that_would_turn_another_over_fails_and_moves_nothing() {
+    let mut sk = Sketch::new();
+    let corners = [(0.0, 0.0), (4.0, 0.0), (4.0, 3.0), (0.0, 3.0)];
+    let sides: Vec<EntityId> = (0..4)
+        .map(|k| {
+            let (a, b) = (corners[k], corners[(k + 1) % 4]);
+            sk.add_line(a.0, a.1, b.0, b.1)
+        })
+        .collect();
+    for k in 0..4 {
+        sk.add_constraint(Coincident(
+            PointRef::LineEnd(sides[k]),
+            PointRef::LineStart(sides[(k + 1) % 4]),
+        ));
+    }
+    let top = sk.add_constraint(Horizontal(sides[2]));
+    sk.add_constraint(Horizontal(sides[0]));
+    sk.add_constraint(Vertical(sides[1]));
+    sk.add_constraint(Vertical(sides[3]));
+    sk.add_constraint(gcs::Constraint::fix_point(
+        PointRef::LineStart(sides[0]),
+        0.0,
+        0.0,
+    ));
+    sk.add_constraint(LineLength {
+        line: sides[0],
+        length: 4.0,
+    });
+    sk.add_constraint(LineLength {
+        line: sides[1],
+        length: 3.0,
+    });
+    assert!(sk.solve().converged);
+    let before = sk.params_snapshot();
+    let r = sk.flip(top).expect("a horizontal has a side");
+    assert!(!r.converged || r.status == SolveStatus::BranchFlip, "{r:?}");
+    assert_eq!(sk.params_snapshot(), before);
+}
+
+#[test]
+fn what_has_no_side_is_not_flipped() {
+    let (mut sk, line) = horizontal();
+    assert!(sk.solve().converged);
+    // A fixed point, a length.
+    assert!(sk.flip(0).is_none());
+    assert!(sk.flip(1).is_none());
+    // A suppressed constraint takes no part.
+    sk.set_constraint_enabled(2, false);
+    assert!(sk.flip(2).is_none());
+    let _ = line;
+}
+
+/// A half turn one way round passes over something the sketch may not, the
+/// other does not: a line turning about its held start must keep its end
+/// three away from a point straight above the start, which turning
+/// anticlockwise takes it right over. The flip goes clockwise.
+#[test]
+fn a_half_turn_blocked_one_way_goes_the_other() {
+    let (mut sk, line) = horizontal();
+    let above = sk.add_point(1.0, 6.0);
+    sk.fix_entity(above);
+    let keep = sk.add_constraint(gcs::Constraint::point_distance(
+        above,
+        PointRef::LineEnd(line),
+        32f64.sqrt(),
+    ));
+    assert!(sk.set_constraint_limits(keep, Some((3.0, f64::INFINITY))));
+    assert!(sk.solve().converged);
+    flipped(&mut sk, 2);
+    near(
+        sk.point_coords(PointRef::LineEnd(line)),
+        DVec2::new(-3.0, 2.0),
+        "end",
+    );
+}

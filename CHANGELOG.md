@@ -10,6 +10,25 @@ are allowed with an entry here).
 Phase P9 of [docs/CATCHUP_PLAN.md](docs/CATCHUP_PLAN.md): choosing between
 the solutions of a sketch.
 
+### Added
+
+- **`Sketch::flip(c)` (and `flip_with`) puts a constraint on its other side.**
+  A tangency goes to the other side of its line, a horizontal or vertical
+  line points the other way, the second line of an angle, a parallel, a
+  perpendicular or a tangency of curves at a point runs the other way round,
+  a symmetric pair changes sides; every other constraint keeps its side, and
+  a second flip undoes the first. It gets there as a dimension jump does: on
+  a copy where the constraint is a dimension that says how far the other
+  side is (an angle turned half a turn, a centre's or a point's distance from
+  a line taken to minus itself), solved straight there or walked a step at a
+  time, the half turn first the way that ends nearer the angle the
+  constraint stands for. One that cannot get there without turning another
+  constraint over leaves the sketch as it was and says `BranchFlip`; one with
+  no side gives `None`. In the 2D corpus every flip that gets there stays on
+  the next solve, and on a sketch with nothing left free a second flip
+  brings it back (to 1e-5 in the tangency family, to the last digits
+  elsewhere). 2D only for now.
+
 ### Changed
 
 - **A circle tangent to a line is tangent on whichever side it is drawn.**
