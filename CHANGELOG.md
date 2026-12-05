@@ -1350,6 +1350,18 @@ through them from a host's side.
 
 ### Internal
 
+- **Property tests** (`tests/properties.rs`, `proptest`): on 2D sketches, 3D
+  sketches and assemblies drawn at random, a solve that converges meets every
+  constraint and stays where it is when solved again, the same solve twice is the
+  same to the last bit, a constraint `status()` calls redundant can go without the
+  solution moving, and degenerate geometry (points on each other, lines of no
+  length, coordinates of a million next to ones of a billionth) is reported, never
+  a panic. The cases are the same on every run; `GCS_PROPTEST_SEED=<n>` explores
+  twenty times as many others. They found that the debug-build check of the
+  analytic Jacobian against differences raised false alarms where the residual is
+  not differentiable (the tip of a cone, a line next to no length): it now judges
+  only where the differences agree at a step a sixty-fourth as long and at a point
+  next to the one checked.
 - A review of the whole crate took 3 200 of 28 400 lines out of `src/`
   without changing a result: the solves, diagnoses and public queries of the
   test suite are the same to the last bit. The 2D and 3D equations are

@@ -590,6 +590,7 @@ cargo fmt --all -- --check
 cargo clippy --all-targets --all-features -- -D warnings
 cargo test --all-features     # about a minute; most of it is the assembly corpus
 cargo bench                   # criterion benchmarks, see benches/BASELINE.md
+GCS_PROPTEST_SEED=7 cargo test --all-features --test properties   # other random cases, 20× as many
 ```
 
 ## Status and roadmap

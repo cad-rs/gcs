@@ -342,14 +342,20 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
 
 ## 6. Testing and assurance
 
-- **Property-based tests** (`proptest` / `quickcheck`) for invariants:
-  convergence implies residual < tol; a solved system re-solved is a fixed
-  point; removing a redundant row does not move the solution.
+- **Property-based tests, beyond what there is.** `tests/properties.rs` checks
+  the invariants on systems drawn at random, the same cases on every run; with
+  `GCS_PROPTEST_SEED=<n>` other cases find what is left: a 2D solve that meets an
+  angle or a tangency by shrinking a line or a circle to nothing reports it
+  converged (3D counts that a failure; doing the same in 2D has to leave an offset
+  piece that vanishes as `BranchFlip`, see docs/CATCHUP_PLAN.md §16.3); such a
+  solution solved again can move; the tangency at a point of its circle has no
+  direction where that point is the centre; and the debug check of the Jacobian
+  still misjudges a few rows next to a line of no length.
 - **Differential testing** against FreeCAD's planegcs (the 2D corpus is
   exported for it: `tests/corpus/planegcs_export.json`) and, for rigid pose, against
   OndselSolver.
-- **Fuzzing** the residual/Jacobian paths with degenerate geometry
-  (coincident points, zero-length edges, parallel planes).
+- **Fuzzing** the residual/Jacobian paths with degenerate geometry beyond the
+  property tests' degenerate sketches (`cargo-fuzz` wants nightly and libFuzzer).
 
 ## 7. Documentation and community
 

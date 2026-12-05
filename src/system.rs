@@ -1676,6 +1676,26 @@ fn debug_check_jacobian<E: Equations + ?Sized>(
         1.0e-4 * (1.0 + fd.abs()) + 4.0 * f64::EPSILON * size[row] / (2.0 * numerics::FD_H)
     };
 
+    // A point next to this one, every free parameter moved by a few steps: where
+    // the differences there are not those here, the residual is not
+    // differentiable here (the tip of a cone, as a tangency is at the centre of
+    // its circle), and no difference can judge the value the analytic Jacobian
+    // takes there.
+    let mut nearby = params.to_vec();
+    for (k, &p) in free.iter().enumerate() {
+        let by = 16.0 * numerics::fd_step(nearby[p]);
+        nearby[p] += if k % 2 == 0 { by } else { -by };
+    }
+    let difference_nearby = |param: usize, row: usize| {
+        let mut there = nearby.clone();
+        let (here, h) = (there[param], numerics::fd_step(there[param]));
+        there[param] = here + h;
+        let above = eval_residuals(eqs, group, &there)[row];
+        there[param] = here - h;
+        let below = eval_residuals(eqs, group, &there)[row];
+        (above - below) / ((here + h) - (here - h))
+    };
+
     for (ci, &param) in free.iter().enumerate() {
         let off: Vec<usize> = (0..n_eq)
             .filter(|&ri| (analytic[ri][ci] - j_fd[ri][ci]).abs() > allowed(ri, j_fd[ri][ci]))
@@ -1683,14 +1703,20 @@ fn debug_check_jacobian<E: Equations + ?Sized>(
         if off.is_empty() {
             continue;
         }
-        // The second difference, and the two sides it is made of.
+        // The second difference, and the two sides it is made of; and the
+        // difference over a step much shorter, which tells a residual that is
+        // smooth at the size of the steps from one with a corner nearer than
+        // that (a line next to no length), where no step can judge.
         let here = params[param];
         let h = 0.5 * numerics::fd_step(here);
         let (above, below) = (here + h, here - h);
+        let fine = numerics::fd_step(here) / 64.0;
+        let (fine_above, fine_below) = (here + fine, here - fine);
         let mut at = |x: f64| {
             params[param] = x;
             eval_residuals(eqs, group, params)
         };
+        let (f_fine_above, f_fine_below) = (at(fine_above), at(fine_below));
         let (f_above, f_below, f_here) = (at(above), at(below), at(here));
         for ri in off {
             let (va, vf) = (analytic[ri][ci], j_fd[ri][ci]);
@@ -1699,9 +1725,16 @@ fn debug_check_jacobian<E: Equations + ?Sized>(
             let up = (f_above[ri] - f_here[ri]) / (above - here);
             let down = (f_here[ri] - f_below[ri]) / (here - below);
             let corner = (up - down).abs() > 4.0 * limit;
+            let closer = (f_fine_above[ri] - f_fine_below[ri]) / (fine_above - fine_below);
+            // (Its rounding, over its shorter step.)
+            let noise = 4.0 * f64::EPSILON * size[ri] / (fine_above - fine_below);
+            let smooth = (closer - vf).abs() <= limit + noise
+                && (difference_nearby(param, ri) - vf).abs() <= limit + noise;
             let extrapolated = (4.0 * half - vf) / 3.0;
-            let wrong =
-                !corner && (va - extrapolated).abs() > limit && (half - vf).abs() <= 0.25 * limit;
+            let wrong = smooth
+                && !corner
+                && (va - extrapolated).abs() > limit
+                && (half - vf).abs() <= 0.25 * limit;
             assert!(
                 !wrong,
                 "analytic Jacobian drifts from finite differences at row {ri} col {ci}: {va} vs {vf}"
