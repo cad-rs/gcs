@@ -33,10 +33,16 @@ const FD_EPS: f64 = 1e-7;
 /// Result of solving.
 #[derive(Debug, Clone)]
 pub struct PoseSolveResult {
-    /// Whether every cluster that was solved converged.
+    /// Whether every cluster that was solved converged: ended with its
+    /// residuals below the tolerance, or as exact as the numbers they are
+    /// computed from allow ([`SolveStatus::ConvergedToPrecision`]).
+    ///
+    /// [`SolveStatus::BranchFlip`] also leaves this `true`: the poses are a
+    /// solution, assembled the other way round from the side a mate was on.
     pub success: bool,
     /// Why the solve ended: the most severe status among the clusters that
-    /// were solved ([`SolveStatus::Converged`] exactly when `success`).
+    /// were solved. `success` exactly when it is [`SolveStatus::Converged`],
+    /// [`SolveStatus::ConvergedToPrecision`] or [`SolveStatus::BranchFlip`].
     pub status: SolveStatus,
     /// L2 norm of the residuals of the whole system at the returned poses.
     pub error: f64,
