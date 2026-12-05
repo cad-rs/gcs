@@ -561,6 +561,19 @@ tells which of each body's six coordinates can still move.
   between two joints; Mate between two faces (planes, cylinders, spheres):
   touching or a gap apart, concentric, at an angle.
 
+## Examples
+
+`cargo run --example <name>`; `cargo test` builds them all, so they keep up with
+the API.
+
+| Example | What it shows |
+|---|---|
+| [`rectangle`](examples/rectangle.rs) | a 2D sketch drawn roughly, dimensioned and solved; a dimension driven; a repeated dimension (redundant) and a contradicting one (a conflict, and what to take out) |
+| [`drag`](examples/drag.rs) | a drag session on an under-defined 2D sketch, the cursor out of reach |
+| [`workplane`](examples/workplane.rs) | a 3D sketch with a 2D sketch on a plane, 3D constraints on its points, one numbering of the reports |
+| [`four_bar`](examples/four_bar.rs) | an assembly of four bodies and hinges, its crank driven a whole turn |
+| [`solve_log`](examples/solve_log.rs) | a solve logged to a file and replayed to the last bit (`--features serde`) |
+
 ## Using it from an application
 
 The solver knows nothing about a host's element ids, features, BRep or

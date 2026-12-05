@@ -357,9 +357,11 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
 
 ## 7. Documentation and community
 
-- **A `mdbook`** with a worked guide: model a sketch, diagnose a conflict,
-  drive an assembly; per-family examples (today the README carries one 2D
-  example and doc-tests).
+- **A guide, beyond what there is.** The README, the module documentation
+  (each with a worked example that is tested) and `examples/` (one per family, a
+  drag and a solve log) are the guide; a separate book would say the same again.
+  Not yet: a walk-through of embedding the solver in an editor (undo, ids of the
+  host's own, what to show of a diagnosis).
 - **`CHANGELOG.md` discipline** and an explicit semver policy
   (0.x: breaking changes allowed with a changelog entry).
 - **Publish to crates.io** + docs.rs (the manifest already carries the

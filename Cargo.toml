@@ -15,6 +15,7 @@ include = [
     "src/**/*",
     "tests/**/*",
     "benches/**/*",
+    "examples/**/*",
     "README.md",
     "ROADMAP.md",
     "CHANGELOG.md",
@@ -51,6 +52,10 @@ criterion = { version = "0.8", default-features = false, features = ["cargo_benc
 [[bench]]
 name = "solve"
 harness = false
+
+[[example]]
+name = "solve_log"
+required-features = ["serde"]
 
 [[bin]]
 name = "gcs-replay"

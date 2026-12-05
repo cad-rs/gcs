@@ -453,6 +453,9 @@ through them from a host's side.
   Added).
 ### Added
 
+- **Examples** (`examples/`): a 2D sketch dimensioned, changed and diagnosed; a drag;
+  a 3D sketch with a workplane; a four-bar assembly driven a whole turn; a solve
+  logged and replayed. `cargo test` builds them.
 - **Systems in files, and solves to replay** (`serde` feature).
   `gcs::interchange`: a document holds one system of one family (`Model`: a 2D
   sketch, a 3D sketch with its workplanes, or an assembly with its poses) as JSON
