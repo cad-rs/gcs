@@ -239,11 +239,10 @@ fn a_symmetric_pair_changes_sides() {
     flips_and_back(&mut sk, 0);
 }
 
-/// One horizontal side of a rectangle cannot point the other way without the
-/// vertical sides turning over too: the flip fails, says so, and leaves the
-/// sketch as it was.
-#[test]
-fn a_flip_that_would_turn_another_over_fails_and_moves_nothing() {
+/// A rectangle 4 by 3 from a held corner at the origin, its sides running
+/// round anticlockwise; returns the sketch, its sides, and the constraints
+/// that hold the bottom and the top horizontal.
+fn rectangle() -> (Sketch, Vec<EntityId>, usize, usize) {
     let mut sk = Sketch::new();
     let corners = [(0.0, 0.0), (4.0, 0.0), (4.0, 3.0), (0.0, 3.0)];
     let sides: Vec<EntityId> = (0..4)
@@ -259,14 +258,11 @@ fn a_flip_that_would_turn_another_over_fails_and_moves_nothing() {
         ));
     }
     let top = sk.add_constraint(Horizontal(sides[2]));
-    sk.add_constraint(Horizontal(sides[0]));
+    let bottom = sk.add_constraint(Horizontal(sides[0]));
     sk.add_constraint(Vertical(sides[1]));
     sk.add_constraint(Vertical(sides[3]));
-    sk.add_constraint(gcs::Constraint::fix_point(
-        PointRef::LineStart(sides[0]),
-        0.0,
-        0.0,
-    ));
+    let corner = PointRef::LineStart(sides[0]);
+    sk.add_constraint(gcs::Constraint::fix_point(corner, 0.0, 0.0));
     sk.add_constraint(LineLength {
         line: sides[0],
         length: 4.0,
@@ -275,11 +271,93 @@ fn a_flip_that_would_turn_another_over_fails_and_moves_nothing() {
         line: sides[1],
         length: 3.0,
     });
-    assert!(sk.solve().converged);
+    assert_eq!(sk.solve().status, SolveStatus::Converged);
+    (sk, sides, bottom, top)
+}
+
+/// One horizontal side of a rectangle cannot point the other way without the
+/// other turning over too: the flip fails, says so, and leaves the sketch as
+/// it was.
+#[test]
+fn a_flip_that_would_turn_another_over_fails_and_moves_nothing() {
+    let (mut sk, _, _, top) = rectangle();
     let before = sk.params_snapshot();
     let r = sk.flip(top).expect("a horizontal has a side");
     assert!(!r.converged || r.status == SolveStatus::BranchFlip, "{r:?}");
     assert_eq!(sk.params_snapshot(), before);
+}
+
+/// The two together can: the rectangle turned through zero width to the
+/// other side of its held corner. And back.
+#[test]
+fn what_cannot_flip_alone_flips_together() {
+    let (mut sk, sides, bottom, top) = rectangle();
+    let before = sk.params_snapshot();
+    let r = sk.flip_all(&[top, bottom]).expect("both have a side");
+    assert_eq!(r.status, SolveStatus::Converged, "{r:?}");
+    near(
+        sk.point_coords(PointRef::LineEnd(sides[0])),
+        DVec2::new(-4.0, 0.0),
+        "corner",
+    );
+    near(
+        sk.point_coords(PointRef::LineEnd(sides[1])),
+        DVec2::new(-4.0, 3.0),
+        "corner",
+    );
+    let back = sk.flip_all(&[bottom, top]).expect("both have a side");
+    assert_eq!(back.status, SolveStatus::Converged, "{back:?}");
+    let off = (sk.params_snapshot().iter().zip(&before))
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0, f64::max);
+    assert!(off <= EXACT, "back {off:e} off");
+    // Nothing to flip, nothing done; a constraint named twice, or one with
+    // no side, is no flip.
+    let none = sk.flip_all(&[]).expect("nothing to flip");
+    assert_eq!((none.status, none.iterations), (SolveStatus::Converged, 0));
+    assert!(sk.flip_all(&[top, top]).is_none());
+    assert!(sk.flip_all(&[top, 0]).is_none());
+}
+
+/// The sides a sketch is meant to have, kept and put back: geometry moved by
+/// hand to the mirror image solves where it is (every constraint holds
+/// there), and putting the sides back mirrors it again.
+#[test]
+fn a_sketch_is_put_back_to_the_sides_it_was_meant_to_have() {
+    let (mut sk, sides, _, _) = rectangle();
+    let meant = sk.sides();
+    let drawn = sk.params_snapshot();
+    // The same rectangle on the other side of its held corner.
+    let mut mirrored = drawn.clone();
+    for (k, p) in mirrored.iter_mut().enumerate() {
+        if k % 2 == 0 {
+            *p = -*p;
+        }
+    }
+    sk.set_params(mirrored);
+    assert_eq!(sk.solve().status, SolveStatus::Converged);
+    assert_ne!(sk.sides(), meant);
+    let r = sk.restore_sides(&meant).expect("something to put back");
+    assert_eq!(r.status, SolveStatus::Converged, "{r:?}");
+    assert_eq!(sk.sides(), meant);
+    near(
+        sk.point_coords(PointRef::LineEnd(sides[0])),
+        DVec2::new(4.0, 0.0),
+        "corner",
+    );
+    // Nothing is left to put back.
+    assert!(sk.restore_sides(&meant).is_none());
+}
+
+/// The sides are kept with the document.
+#[cfg(feature = "serde")]
+#[test]
+fn sides_go_to_a_file_and_back() {
+    let (sk, _, _, _) = rectangle();
+    let sides = sk.sides();
+    let text = serde_json::to_string(&sides).expect("written");
+    let read: gcs::Sides = serde_json::from_str(&text).expect("read back");
+    assert_eq!(read, sides);
 }
 
 #[test]

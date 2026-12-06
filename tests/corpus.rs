@@ -3479,6 +3479,43 @@ fn every_flip_is_undone_by_another() {
     }
 }
 
+/// Every case drawn off its solution by a drift as large as itself and
+/// solved again: where that comes out with a constraint on another side
+/// than the solved case had, putting the sides back gets there, every side
+/// as it was (P9.4). Most such solves come out on the case's own sides
+/// already, the drift having turned something over first that the solve
+/// turned back.
+#[test]
+fn a_rough_solve_is_put_back_to_the_sides_it_was_meant_to_have() {
+    let (mut turned, mut put_back) = (0, 0);
+    for case in generate_all() {
+        if matches!(case.expect, Expect::Conflict) {
+            continue;
+        }
+        let mut sk = (case.build)();
+        if !sk.solve().converged {
+            continue;
+        }
+        let meant = sk.sides();
+        sk.drift_free_params(3.0, 0x5EED ^ case.id.len() as u64);
+        if sk.solve().status != gcs::SolveStatus::BranchFlip {
+            continue;
+        }
+        turned += 1;
+        let before = sk.params_snapshot();
+        match sk.restore_sides(&meant) {
+            None => assert_eq!(sk.params_snapshot(), before, "{}", case.id),
+            Some(r) => {
+                assert_eq!(r.status, gcs::SolveStatus::Converged, "{}: {r:?}", case.id);
+                assert_eq!(sk.sides(), meant, "{}", case.id);
+                put_back += 1;
+            }
+        }
+    }
+    println!("rough solves that turned over: {turned}, put back: {put_back}");
+    assert!(turned > 100 && put_back > 0, "{turned} {put_back}");
+}
+
 /// Candidate constraints on the first few points, lines and circles of a
 /// sketch, of every kind, each dimension at what it measures and off it.
 fn what_if_candidates(sk: &Sketch) -> Vec<Constraint> {

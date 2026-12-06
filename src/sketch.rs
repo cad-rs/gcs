@@ -1497,30 +1497,93 @@ impl Sketch {
 
     /// [`Sketch::flip`] with explicit [`SolveOptions`].
     pub fn flip_with(&mut self, index: usize, options: &SolveOptions) -> Option<SolveResult> {
-        if self.constraint_state(index) != ConstraintState::Active
-            || self.constraint_limits(index).is_some()
-        {
-            return None;
-        }
-        let transit = self.transit(index)?;
-        let walk = |to: f64| {
-            let mut t = self.clone();
-            t.replace_constraint(index, transit.instead.clone());
-            for (c, to) in transit.extra.iter().cloned() {
-                let slot = t.add_constraint(c);
-                if let Some(to) = to {
-                    t.set_constraint_value(slot, to);
-                }
+        self.flip_all_with(&[index], options)
+    }
+
+    /// [`Sketch::flip`] of several constraints at once: each to its other
+    /// branch, every other constraint on the branch it is on. What cannot be
+    /// flipped one at a time can be together: one horizontal side of a
+    /// rectangle cannot point the other way on its own, the two together
+    /// can (the rectangle turned through zero width). `None` when one of
+    /// them is not active, is a limit, has no branch a flip reaches, or is
+    /// named twice; `Some` with an empty list does nothing and says so
+    /// (`Converged`, no iterations).
+    pub fn flip_all(&mut self, indices: &[usize]) -> Option<SolveResult> {
+        self.flip_all_with(indices, &SolveOptions::default())
+    }
+
+    /// [`Sketch::flip_all`] with explicit [`SolveOptions`].
+    pub fn flip_all_with(
+        &mut self,
+        indices: &[usize],
+        options: &SolveOptions,
+    ) -> Option<SolveResult> {
+        let mut transits = Vec::with_capacity(indices.len());
+        for (k, &index) in indices.iter().enumerate() {
+            let usable = self.constraint_state(index) == ConstraintState::Active
+                && self.constraint_limits(index).is_none()
+                && !indices[..k].contains(&index);
+            if !usable {
+                return None;
             }
-            t.set_constraint_value(index, to);
+            transits.push((index, self.transit(index)?));
+        }
+        if transits.is_empty() {
+            return Some(SolveResult {
+                converged: true,
+                residual: 0.0,
+                iterations: 0,
+                status: crate::SolveStatus::Converged,
+                satisfied_level: 0,
+            });
+        }
+        let walk = |targets: &[f64]| {
+            let mut t = self.clone();
+            for (index, transit) in &transits {
+                t.replace_constraint(*index, transit.instead.clone());
+            }
+            for ((index, transit), &to) in transits.iter().zip(targets) {
+                for (c, to) in transit.extra.iter().cloned() {
+                    let slot = t.add_constraint(c);
+                    if let Some(to) = to {
+                        t.set_constraint_value(slot, to);
+                    }
+                }
+                t.set_constraint_value(*index, to);
+            }
             let result = t.solve_with(options);
             (t, result)
         };
         // A half turn either way round: one may be open and the other not
-        // (the line swings past something it may not cross).
-        let (mut t, mut on_the_way) = walk(transit.to);
-        if let Some(to) = transit.back.filter(|_| !crate::jump::arrived(&on_the_way)) {
-            let (other, again) = walk(to);
+        // (the line swings past something it may not cross), and several
+        // that turn together go the same way round (the sides of a rectangle
+        // turned through zero width shear it, both one way). So: each the
+        // way it prefers; all anticlockwise; all clockwise; each the other
+        // way. (Any other mix is not tried.)
+        let pick = |choose: &dyn Fn(f64, f64) -> f64| -> Vec<f64> {
+            let each = transits.iter().map(|(_, transit)| match transit.back {
+                Some(back) => choose(transit.to, back),
+                None => transit.to,
+            });
+            each.collect()
+        };
+        let mut tries: Vec<Vec<f64>> = Vec::new();
+        for targets in [
+            pick(&|to, _| to),
+            pick(&f64::max),
+            pick(&f64::min),
+            pick(&|_, back| back),
+        ] {
+            if !tries.contains(&targets) {
+                tries.push(targets);
+            }
+        }
+        let (mut t, mut on_the_way) = walk(&tries[0]);
+        for targets in &tries[1..] {
+            if crate::jump::arrived(&on_the_way) {
+                break;
+            }
+            let (other, again) = walk(targets);
             if crate::jump::arrived(&again) {
                 (t, on_the_way) = (other, again);
             } else {
@@ -1528,6 +1591,57 @@ impl Sketch {
             }
         }
         Some(self.take_from(&t, on_the_way, options))
+    }
+
+    /// Which side every constraint that has one is on, as it stands: a
+    /// snapshot to put the sketch back to with [`Sketch::restore_sides`].
+    /// It can be kept with the document (with feature `serde`): the sides a
+    /// host means a sketch to have, whatever its geometry comes to.
+    pub fn sides(&self) -> Sides {
+        let eqs = self.equations();
+        let signature = |c| crate::branch::signature(&eqs, &[c], &self.params);
+        Sides {
+            signs: (0..self.constraints.len()).map(signature).collect(),
+        }
+    }
+
+    /// Flips back, all together ([`Sketch::flip_all`]), every constraint
+    /// that is on another side than in `sides`: what a host does after a
+    /// solve from geometry drawn roughly, or moved by hand, comes out with
+    /// something turned over
+    /// ([`SolveStatus::BranchFlip`](crate::SolveStatus::BranchFlip)), to have
+    /// the sketch it drew. A constraint added since the snapshot, or one
+    /// whose side has no flip (an inner tangency's which-is-inside, a
+    /// circle's radius through zero), is left as it is. `None` when nothing
+    /// is to be flipped back.
+    pub fn restore_sides(&mut self, sides: &Sides) -> Option<SolveResult> {
+        self.restore_sides_with(sides, &SolveOptions::default())
+    }
+
+    /// [`Sketch::restore_sides`] with explicit [`SolveOptions`].
+    pub fn restore_sides_with(
+        &mut self,
+        sides: &Sides,
+        options: &SolveOptions,
+    ) -> Option<SolveResult> {
+        let now = self.sides();
+        // (The first sign of a constraint is the side a flip changes.)
+        let turned = |c: usize| match (sides.signs[c].first(), now.signs[c].first()) {
+            (Some(&was), Some(&is)) => was != 0 && is != 0 && was != is,
+            _ => false,
+        };
+        let flippable = |c: usize| {
+            self.constraint_state(c) == ConstraintState::Active
+                && self.constraint_limits(c).is_none()
+                && self.transit(c).is_some()
+        };
+        let back: Vec<usize> = (0..sides.signs.len().min(now.signs.len()))
+            .filter(|&c| turned(c) && flippable(c))
+            .collect();
+        if back.is_empty() {
+            return None;
+        }
+        self.flip_all_with(&back, options)
     }
 
     /// Turns the points `a`, `b`, `c` the other way round — `c` to its
@@ -2639,6 +2753,16 @@ fn leave_group(
     }
     group.retain(|id| !gone.contains(id));
     *shape = left;
+}
+
+/// Which side every constraint of a sketch that has one is on (see
+/// [`Sketch::sides`]), to put it back to with [`Sketch::restore_sides`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Sides {
+    /// Per constraint slot, the signs of its branch witnesses: 1 or −1 for a
+    /// side, 0 for none (a configuration on the boundary between two).
+    signs: Vec<Vec<i8>>,
 }
 
 /// How [`Sketch::flip`] walks a constraint to its other branch: on a copy of

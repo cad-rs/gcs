@@ -388,7 +388,11 @@ left as it was and the result says `BranchFlip`; a constraint with no side
 (a distance, a coincidence) gives `None`. A branch that no constraint has a
 side for — which way a four-bar linkage is put together — is crossed with
 `sk.flip_turn(a, b, c)`, which turns three points the other way round: `c`
-to its mirror image across the line through `a` and `b`.
+to its mirror image across the line through `a` and `b`. Several flip
+together with `sk.flip_all(&[top, bottom])` (a rectangle turned through
+zero width), and `sk.sides()` is a snapshot of every side, to keep with the
+document and put back with `sk.restore_sides(&sides)` after a solve from
+rough geometry has turned something over.
 
 ```rust
 if let Some(result) = sk.flip(tangency) {

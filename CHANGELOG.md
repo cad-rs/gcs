@@ -37,6 +37,19 @@ the solutions of a sketch.
   is put together (measured, 284 jumps of a crank to any angle and every
   drive in steps of up to 45° kept it), so there was no way across. `None`
   for three points in a line.
+- **`Sketch::flip_all(&[c, …])` flips several constraints at once, and
+  `Sketch::sides()` / `restore_sides(&sides)` keep the sides a sketch is meant
+  to have.** What cannot be flipped alone can be together: one horizontal side
+  of a rectangle cannot point the other way on its own, the two together
+  can (several half turns go the same way round). `sides()` is a snapshot of
+  which side every constraint is on (`Sides`, serialisable with `serde`);
+  `restore_sides` flips back together whatever is on another side since. In
+  the 2D corpus drawn off by a drift as large as each case and solved, 122
+  of 479 solves came out turned over against where they started, but 120 of
+  those were on the solved case's own sides already (the drift had turned
+  things over first); the other 2 were put back. Putting a rough drawing's
+  own sides back is refused where those are no solution's: 96 of the 120
+  rectangle cases were drawn with both sides of a rectangle pointing up.
 
 ### Changed
 

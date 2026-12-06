@@ -94,7 +94,7 @@ pub use entity::{Entity, EntityId, EntityKind, PointRef};
 pub use expression::Expr;
 pub use freedom::{EntityFreedom, Measure, Motion2, Motion3};
 pub use numerics::{FailurePolicy, SolveOptions, SolveResult, SolveStatus};
-pub use sketch::{DofReport, Sketch, WhatIf};
+pub use sketch::{DofReport, Sides, Sketch, WhatIf};
 pub use space3d::SpaceSketch;
 pub use spline::Spline;
 pub use status::{ConstraintStatus, EntityStatus, Status};
