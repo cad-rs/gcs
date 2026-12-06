@@ -3832,7 +3832,15 @@ fn diagnosed_addition(sk: &Sketch, before: &gcs::Diagnosis, c: &Constraint) -> g
     }
 }
 
+/// (28 118 candidates, each conflicting one checked by a solve, twice — by
+/// the probe and by the diagnosis it is compared with: five minutes in a
+/// debug build, nine seconds optimised. The gate and CI run it with
+/// `cargo test --release --test corpus`.)
 #[test]
+#[cfg_attr(
+    debug_assertions,
+    ignore = "slow unoptimised: cargo test --release --test corpus"
+)]
 fn would_add_matches_the_diagnosis() {
     use std::collections::BTreeMap;
     use std::time::{Duration, Instant};

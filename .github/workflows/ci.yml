@@ -32,6 +32,9 @@ jobs:
         run: cargo test --workspace --all-features
       - name: test (default features)
         run: cargo test --workspace
+      # What is too slow unoptimised, and the 2D corpus again with it.
+      - name: test (optimised corpus)
+        run: cargo test --release --all-features --test corpus
       - name: doc
         run: cargo doc --no-deps --all-features
 
