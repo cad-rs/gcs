@@ -1169,3 +1169,511 @@ fn a_solve_on_the_corner_of_an_internal_tangency_fails_instead_of_panicking() {
         "the value the host asked for is still the value"
     );
 }
+
+// ── a corpus drawn by families, with labels and gates on rates ────────────────
+
+/// What a case of the generated corpus is, by how it is built.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Expect {
+    /// Converges, nothing left free, no conflict.
+    Solve,
+    /// Converges, something left free, no conflict.
+    Under,
+    /// The diagnosis names a conflict before any solve.
+    Conflict,
+    /// Converges, a redundant constraint named, no conflict.
+    Redundant,
+}
+
+impl Expect {
+    fn as_str(self) -> &'static str {
+        match self {
+            Expect::Solve => "solve",
+            Expect::Under => "under",
+            Expect::Conflict => "conflict",
+            Expect::Redundant => "redundant",
+        }
+    }
+}
+
+struct Case {
+    id: String,
+    family: &'static str,
+    expect: Expect,
+    build: Box<dyn Fn() -> SpaceSketch>,
+}
+
+/// Each family in its four labels, at three sizes; the free geometry drawn
+/// off its solution.
+fn generate() -> Vec<Case> {
+    use Expect::*;
+    let mut cases: Vec<Case> = Vec::new();
+    let mut push =
+        |family: &'static str, expect: Expect, k: usize, build: Box<dyn Fn() -> SpaceSketch>| {
+            cases.push(Case {
+                id: format!("{}-{family}-{k}", expect.as_str()),
+                family,
+                expect,
+                build,
+            });
+        };
+    for k in 0..3usize {
+        let s = 1.0 + 0.5 * k as f64;
+
+        // A tetrahedron: a fixed base triangle and an apex held by its
+        // distances to the base's corners.
+        let base = [
+            (0.0, 0.0, 0.0),
+            (3.0 * s, 0.0, 0.0),
+            (1.0 * s, 2.5 * s, 0.0),
+        ];
+        let apex = (1.2 * s, 0.9 * s, 2.0 * s);
+        let tetra = move |ties: usize| {
+            let mut sk = SpaceSketch::new();
+            let corners: Vec<usize> = base
+                .iter()
+                .map(|&(x, y, z)| sk.add_point(x, y, z))
+                .collect();
+            for &c in &corners {
+                sk.fix_entity(c);
+            }
+            let p = sk.add_point(apex.0 + 0.3, apex.1 - 0.2, apex.2 + 0.4);
+            for (&c, &at) in corners.iter().zip(&base).take(ties) {
+                sk.add_constraint(SpaceConstraint::point_distance(p, c, dist(apex, at)));
+            }
+            (sk, p, corners)
+        };
+        push("tetra", Solve, k, Box::new(move || tetra(3).0));
+        push("tetra", Under, k, Box::new(move || tetra(2).0));
+        push(
+            "tetra",
+            Conflict,
+            k,
+            Box::new(move || {
+                let (mut sk, p, corners) = tetra(3);
+                sk.add_constraint(SpaceConstraint::point_distance(
+                    p,
+                    corners[0],
+                    dist(apex, base[0]) + 1.0,
+                ));
+                sk
+            }),
+        );
+        // A fourth distance, to a fixed point off the base, that the apex
+        // already has: consistent, and a dependency only on the solution.
+        push(
+            "tetra",
+            Redundant,
+            k,
+            Box::new(move || {
+                let (mut sk, p, _) = tetra(3);
+                let far = (2.0 * s, 2.0 * s, -s);
+                let q = sk.add_point(far.0, far.1, far.2);
+                sk.fix_entity(q);
+                sk.add_constraint(SpaceConstraint::point_distance(p, q, dist(apex, far)));
+                sk
+            }),
+        );
+
+        // A line from a fixed start, along a direction, of a length.
+        let dir = [(1.0, 0.0, 0.0), (1.0, 1.0, 0.0), (1.0, 2.0, 2.0)][k];
+        let line_dir = move |length: bool| {
+            let mut sk = SpaceSketch::new();
+            let line = sk.add_line(1.0, 1.0, 1.0, 2.5, 2.0, 1.5);
+            sk.add_constraint(SpaceConstraint::fix_point(
+                SpacePointRef::LineStart(line),
+                1.0,
+                1.0,
+                1.0,
+            ));
+            sk.add_constraint(SpaceConstraint::LineParallelToDir {
+                line,
+                dx: dir.0,
+                dy: dir.1,
+                dz: dir.2,
+            });
+            if length {
+                sk.add_constraint(SpaceConstraint::LineLength {
+                    line,
+                    length: 2.0 * s,
+                });
+            }
+            (sk, line)
+        };
+        push("line-dir", Solve, k, Box::new(move || line_dir(true).0));
+        push("line-dir", Under, k, Box::new(move || line_dir(false).0));
+        push(
+            "line-dir",
+            Conflict,
+            k,
+            Box::new(move || {
+                let (mut sk, line) = line_dir(true);
+                sk.add_constraint(SpaceConstraint::LineParallelToDir {
+                    line,
+                    dx: dir.1,
+                    dy: -dir.0,
+                    dz: 0.5,
+                });
+                sk
+            }),
+        );
+        push(
+            "line-dir",
+            Redundant,
+            k,
+            Box::new(move || {
+                let (mut sk, line) = line_dir(true);
+                sk.add_constraint(SpaceConstraint::LineParallelToDir {
+                    line,
+                    dx: -dir.0,
+                    dy: -dir.1,
+                    dz: -dir.2,
+                });
+                sk
+            }),
+        );
+
+        // A point on a fixed plane z = h, put by its offsets from a fixed
+        // point of the plane along x and y.
+        let h = 0.5 * k as f64;
+        let plane_point = move |both: bool| {
+            let mut sk = SpaceSketch::new();
+            let plane = sk.add_plane(0.0, 0.0, 1.0, h);
+            sk.fix_entity(plane);
+            let o = sk.add_point(0.0, 0.0, h);
+            sk.fix_entity(o);
+            let p = sk.add_point(1.0 * s, 0.5, h + 0.3);
+            sk.add_constraint(SpaceConstraint::PointOnPlane {
+                point: p.into(),
+                plane,
+            });
+            sk.add_constraint(SpaceConstraint::PointDistanceAlongDir {
+                p1: p.into(),
+                p2: o.into(),
+                dx: 1.0,
+                dy: 0.0,
+                dz: 0.0,
+                distance: 2.0 * s,
+            });
+            if both {
+                sk.add_constraint(SpaceConstraint::PointDistanceAlongDir {
+                    p1: p.into(),
+                    p2: o.into(),
+                    dx: 0.0,
+                    dy: 1.0,
+                    dz: 0.0,
+                    distance: 1.0,
+                });
+            }
+            (sk, p, plane)
+        };
+        push(
+            "plane-point",
+            Solve,
+            k,
+            Box::new(move || plane_point(true).0),
+        );
+        push(
+            "plane-point",
+            Under,
+            k,
+            Box::new(move || plane_point(false).0),
+        );
+        push(
+            "plane-point",
+            Conflict,
+            k,
+            Box::new(move || {
+                let (mut sk, p, plane) = plane_point(true);
+                sk.add_constraint(SpaceConstraint::PointPlaneDistance {
+                    point: p.into(),
+                    plane,
+                    distance: 2.0,
+                });
+                sk
+            }),
+        );
+        push(
+            "plane-point",
+            Redundant,
+            k,
+            Box::new(move || {
+                let (mut sk, p, plane) = plane_point(true);
+                sk.add_constraint(SpaceConstraint::PointOnPlane {
+                    point: p.into(),
+                    plane,
+                });
+                sk
+            }),
+        );
+
+        // A sphere: its centre fixed and its radius.
+        let sphere = move |radius: bool| {
+            let mut sk = SpaceSketch::new();
+            let ball = sk.add_sphere(1.0, -1.0, 0.5 * k as f64, 1.3 * s);
+            sk.add_constraint(SpaceConstraint::fix_point(
+                SpacePointRef::SphereCenter(ball),
+                1.0,
+                -1.0,
+                2.0,
+            ));
+            if radius {
+                sk.add_constraint(SpaceConstraint::SphereRadius {
+                    sphere: ball,
+                    radius: s,
+                });
+            }
+            (sk, ball)
+        };
+        push("sphere", Solve, k, Box::new(move || sphere(true).0));
+        push("sphere", Under, k, Box::new(move || sphere(false).0));
+        push(
+            "sphere",
+            Conflict,
+            k,
+            Box::new(move || {
+                let (mut sk, ball) = sphere(true);
+                sk.add_constraint(SpaceConstraint::SphereRadius {
+                    sphere: ball,
+                    radius: s + 0.5,
+                });
+                sk
+            }),
+        );
+        push(
+            "sphere",
+            Redundant,
+            k,
+            Box::new(move || {
+                let (mut sk, ball) = sphere(true);
+                sk.add_constraint(SpaceConstraint::SphereRadius {
+                    sphere: ball,
+                    radius: s,
+                });
+                sk
+            }),
+        );
+
+        // Two lines from a fixed point at an angle, the second held to the
+        // fixed plane z = 0 that the first lies in.
+        let theta = [0.6, 1.1, 2.0][k];
+        let angle = move |in_plane: bool| {
+            let mut sk = SpaceSketch::new();
+            let first = sk.add_line(0.0, 0.0, 0.0, 3.0, 0.0, 0.0);
+            sk.fix_entity(first);
+            let second = sk.add_line(0.0, 0.0, 0.0, 1.0, 1.6, 0.4);
+            sk.add_constraint(SpaceConstraint::fix_point(
+                SpacePointRef::LineStart(second),
+                0.0,
+                0.0,
+                0.0,
+            ));
+            sk.add_constraint(SpaceConstraint::LineLength {
+                line: second,
+                length: 2.0 * s,
+            });
+            sk.add_constraint(SpaceConstraint::AngleLineLine {
+                l1: first,
+                l2: second,
+                angle_rad: theta,
+            });
+            if in_plane {
+                let plane = sk.add_plane(0.0, 0.0, 1.0, 0.0);
+                sk.fix_entity(plane);
+                sk.add_constraint(SpaceConstraint::PointOnPlane {
+                    point: SpacePointRef::LineEnd(second),
+                    plane,
+                });
+            }
+            (sk, first, second)
+        };
+        push("angle", Solve, k, Box::new(move || angle(true).0));
+        push("angle", Under, k, Box::new(move || angle(false).0));
+        push(
+            "angle",
+            Conflict,
+            k,
+            Box::new(move || {
+                let (mut sk, first, second) = angle(true);
+                sk.add_constraint(SpaceConstraint::AngleLineLine {
+                    l1: first,
+                    l2: second,
+                    angle_rad: theta + 0.3,
+                });
+                sk
+            }),
+        );
+        push(
+            "angle",
+            Redundant,
+            k,
+            Box::new(move || {
+                let (mut sk, first, second) = angle(true);
+                sk.add_constraint(SpaceConstraint::AngleLineLine {
+                    l1: first,
+                    l2: second,
+                    angle_rad: theta,
+                });
+                sk
+            }),
+        );
+
+        // A point and its mirror image in the fixed plane x = c.
+        let c = 0.5 + 0.5 * k as f64;
+        let original = (c + 1.0 * s, 0.7, -0.4);
+        let mirror = move |held: bool| {
+            let mut sk = SpaceSketch::new();
+            let plane = sk.add_plane(1.0, 0.0, 0.0, c);
+            sk.fix_entity(plane);
+            let p = sk.add_point(original.0, original.1, original.2);
+            let q = sk.add_point(c - 0.6 * s, 0.9, -0.1);
+            if held {
+                sk.add_constraint(SpaceConstraint::fix_point(
+                    p, original.0, original.1, original.2,
+                ));
+            }
+            sk.add_constraint(SpaceConstraint::SymmetricPlane {
+                p1: p.into(),
+                p2: q.into(),
+                plane,
+            });
+            (sk, q)
+        };
+        let image = (2.0 * c - original.0, original.1, original.2);
+        push("mirror", Solve, k, Box::new(move || mirror(true).0));
+        push("mirror", Under, k, Box::new(move || mirror(false).0));
+        push(
+            "mirror",
+            Conflict,
+            k,
+            Box::new(move || {
+                let (mut sk, q) = mirror(true);
+                sk.add_constraint(SpaceConstraint::fix_point(
+                    q,
+                    image.0 + 0.5,
+                    image.1,
+                    image.2,
+                ));
+                sk
+            }),
+        );
+        push(
+            "mirror",
+            Redundant,
+            k,
+            Box::new(move || {
+                let (mut sk, q) = mirror(true);
+                sk.add_constraint(SpaceConstraint::fix_point(q, image.0, image.1, image.2));
+                sk
+            }),
+        );
+    }
+    cases
+}
+
+fn manifest() -> serde_json::Value {
+    let cases: Vec<serde_json::Value> = generate()
+        .iter()
+        .map(|c| serde_json::json!({ "id": c.id, "family": c.family, "expect": c.expect.as_str() }))
+        .collect();
+    serde_json::json!({ "cases": cases })
+}
+
+fn manifest_path() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/space3d_corpus/manifest.json")
+}
+
+#[test]
+#[ignore]
+fn write_space3d_corpus_manifest() {
+    let text = serde_json::to_string_pretty(&manifest()).expect("written");
+    std::fs::create_dir_all(manifest_path().parent().unwrap()).expect("folder");
+    std::fs::write(manifest_path(), text + "\n").expect("manifest");
+}
+
+#[test]
+fn space3d_manifest_matches_generated() {
+    let text =
+        std::fs::read_to_string(manifest_path()).expect("tests/space3d_corpus/manifest.json");
+    let recorded: serde_json::Value = serde_json::from_str(&text).expect("a manifest");
+    assert_eq!(
+        recorded,
+        manifest(),
+        "regenerate with write_space3d_corpus_manifest"
+    );
+}
+
+/// Every case of the generated corpus as labelled, the rates exact: the
+/// diagnosis before any solve names a conflict exactly in the conflict cases,
+/// what can be solved is, what is redundant is named, what is left free has
+/// freedoms and what is not has none, and a fully held case drawn a little off
+/// its solution comes back to it.
+#[test]
+fn space3d_corpus_metrics_within_thresholds() {
+    let cases = generate();
+    let (mut n_conflict, mut flagged, mut false_conflicts) = (0, 0, 0);
+    let (mut solvable, mut converged, mut wrong_dof, mut missed_redundant) = (0, 0, 0, 0);
+    let (mut round_trips, mut drifted_away) = (0, 0);
+    for case in &cases {
+        let mut sk = (case.build)();
+        let before = sk.diagnose();
+        let named = !before.conflicting.is_empty();
+        if case.expect == Expect::Conflict {
+            n_conflict += 1;
+            if named {
+                flagged += 1;
+            } else {
+                println!("MISSED CONFLICT {}: {before:?}", case.id);
+            }
+            continue;
+        }
+        if named {
+            false_conflicts += 1;
+            println!("FALSE CONFLICT {}: {:?}", case.id, before.conflicting);
+        }
+        solvable += 1;
+        let r = sk.solve();
+        if r.converged {
+            converged += 1;
+        } else {
+            println!("NOT CONVERGED {}: {r:?}", case.id);
+            continue;
+        }
+        let after = sk.diagnose();
+        let dof_right = match case.expect {
+            Expect::Under => after.dof > 0,
+            _ => after.dof == 0,
+        };
+        if !dof_right {
+            wrong_dof += 1;
+            println!("DOF {} on {}", after.dof, case.id);
+        }
+        if case.expect == Expect::Redundant && after.redundant.is_empty() {
+            missed_redundant += 1;
+            println!("REDUNDANT MISSED {}: {after:?}", case.id);
+        }
+        if matches!(case.expect, Expect::Solve | Expect::Redundant) {
+            let solved = sk.params.clone();
+            sk.drift_free_params(0.05, 0x5EED ^ case.id.len() as u64);
+            round_trips += 1;
+            let back = sk.solve();
+            let off = (sk.params.iter().zip(&solved))
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0, f64::max);
+            if !back.converged || off > 1e-9 {
+                drifted_away += 1;
+                println!("ROUND TRIP {}: {back:?}, {off:e} off", case.id);
+            }
+        }
+    }
+    println!(
+        "space3d corpus: {} cases | conflicts named {flagged}/{n_conflict}, false {false_conflicts} | converged {converged}/{solvable} | wrong dof {wrong_dof} | redundant missed {missed_redundant} | round trips {round_trips}, drifted away {drifted_away}",
+        cases.len()
+    );
+    assert_eq!(flagged, n_conflict, "a conflict escaped the diagnosis");
+    assert_eq!(false_conflicts, 0, "a conflict named where there is none");
+    assert_eq!(converged, solvable, "a solvable case did not converge");
+    assert_eq!(wrong_dof, 0, "freedoms not as built");
+    assert_eq!(missed_redundant, 0, "a redundant constraint not named");
+    assert_eq!(drifted_away, 0, "a held case did not come back");
+}

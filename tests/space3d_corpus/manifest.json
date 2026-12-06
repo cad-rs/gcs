@@ -1,0 +1,364 @@
+{
+  "cases": [
+    {
+      "expect": "solve",
+      "family": "tetra",
+      "id": "solve-tetra-0"
+    },
+    {
+      "expect": "under",
+      "family": "tetra",
+      "id": "under-tetra-0"
+    },
+    {
+      "expect": "conflict",
+      "family": "tetra",
+      "id": "conflict-tetra-0"
+    },
+    {
+      "expect": "redundant",
+      "family": "tetra",
+      "id": "redundant-tetra-0"
+    },
+    {
+      "expect": "solve",
+      "family": "line-dir",
+      "id": "solve-line-dir-0"
+    },
+    {
+      "expect": "under",
+      "family": "line-dir",
+      "id": "under-line-dir-0"
+    },
+    {
+      "expect": "conflict",
+      "family": "line-dir",
+      "id": "conflict-line-dir-0"
+    },
+    {
+      "expect": "redundant",
+      "family": "line-dir",
+      "id": "redundant-line-dir-0"
+    },
+    {
+      "expect": "solve",
+      "family": "plane-point",
+      "id": "solve-plane-point-0"
+    },
+    {
+      "expect": "under",
+      "family": "plane-point",
+      "id": "under-plane-point-0"
+    },
+    {
+      "expect": "conflict",
+      "family": "plane-point",
+      "id": "conflict-plane-point-0"
+    },
+    {
+      "expect": "redundant",
+      "family": "plane-point",
+      "id": "redundant-plane-point-0"
+    },
+    {
+      "expect": "solve",
+      "family": "sphere",
+      "id": "solve-sphere-0"
+    },
+    {
+      "expect": "under",
+      "family": "sphere",
+      "id": "under-sphere-0"
+    },
+    {
+      "expect": "conflict",
+      "family": "sphere",
+      "id": "conflict-sphere-0"
+    },
+    {
+      "expect": "redundant",
+      "family": "sphere",
+      "id": "redundant-sphere-0"
+    },
+    {
+      "expect": "solve",
+      "family": "angle",
+      "id": "solve-angle-0"
+    },
+    {
+      "expect": "under",
+      "family": "angle",
+      "id": "under-angle-0"
+    },
+    {
+      "expect": "conflict",
+      "family": "angle",
+      "id": "conflict-angle-0"
+    },
+    {
+      "expect": "redundant",
+      "family": "angle",
+      "id": "redundant-angle-0"
+    },
+    {
+      "expect": "solve",
+      "family": "mirror",
+      "id": "solve-mirror-0"
+    },
+    {
+      "expect": "under",
+      "family": "mirror",
+      "id": "under-mirror-0"
+    },
+    {
+      "expect": "conflict",
+      "family": "mirror",
+      "id": "conflict-mirror-0"
+    },
+    {
+      "expect": "redundant",
+      "family": "mirror",
+      "id": "redundant-mirror-0"
+    },
+    {
+      "expect": "solve",
+      "family": "tetra",
+      "id": "solve-tetra-1"
+    },
+    {
+      "expect": "under",
+      "family": "tetra",
+      "id": "under-tetra-1"
+    },
+    {
+      "expect": "conflict",
+      "family": "tetra",
+      "id": "conflict-tetra-1"
+    },
+    {
+      "expect": "redundant",
+      "family": "tetra",
+      "id": "redundant-tetra-1"
+    },
+    {
+      "expect": "solve",
+      "family": "line-dir",
+      "id": "solve-line-dir-1"
+    },
+    {
+      "expect": "under",
+      "family": "line-dir",
+      "id": "under-line-dir-1"
+    },
+    {
+      "expect": "conflict",
+      "family": "line-dir",
+      "id": "conflict-line-dir-1"
+    },
+    {
+      "expect": "redundant",
+      "family": "line-dir",
+      "id": "redundant-line-dir-1"
+    },
+    {
+      "expect": "solve",
+      "family": "plane-point",
+      "id": "solve-plane-point-1"
+    },
+    {
+      "expect": "under",
+      "family": "plane-point",
+      "id": "under-plane-point-1"
+    },
+    {
+      "expect": "conflict",
+      "family": "plane-point",
+      "id": "conflict-plane-point-1"
+    },
+    {
+      "expect": "redundant",
+      "family": "plane-point",
+      "id": "redundant-plane-point-1"
+    },
+    {
+      "expect": "solve",
+      "family": "sphere",
+      "id": "solve-sphere-1"
+    },
+    {
+      "expect": "under",
+      "family": "sphere",
+      "id": "under-sphere-1"
+    },
+    {
+      "expect": "conflict",
+      "family": "sphere",
+      "id": "conflict-sphere-1"
+    },
+    {
+      "expect": "redundant",
+      "family": "sphere",
+      "id": "redundant-sphere-1"
+    },
+    {
+      "expect": "solve",
+      "family": "angle",
+      "id": "solve-angle-1"
+    },
+    {
+      "expect": "under",
+      "family": "angle",
+      "id": "under-angle-1"
+    },
+    {
+      "expect": "conflict",
+      "family": "angle",
+      "id": "conflict-angle-1"
+    },
+    {
+      "expect": "redundant",
+      "family": "angle",
+      "id": "redundant-angle-1"
+    },
+    {
+      "expect": "solve",
+      "family": "mirror",
+      "id": "solve-mirror-1"
+    },
+    {
+      "expect": "under",
+      "family": "mirror",
+      "id": "under-mirror-1"
+    },
+    {
+      "expect": "conflict",
+      "family": "mirror",
+      "id": "conflict-mirror-1"
+    },
+    {
+      "expect": "redundant",
+      "family": "mirror",
+      "id": "redundant-mirror-1"
+    },
+    {
+      "expect": "solve",
+      "family": "tetra",
+      "id": "solve-tetra-2"
+    },
+    {
+      "expect": "under",
+      "family": "tetra",
+      "id": "under-tetra-2"
+    },
+    {
+      "expect": "conflict",
+      "family": "tetra",
+      "id": "conflict-tetra-2"
+    },
+    {
+      "expect": "redundant",
+      "family": "tetra",
+      "id": "redundant-tetra-2"
+    },
+    {
+      "expect": "solve",
+      "family": "line-dir",
+      "id": "solve-line-dir-2"
+    },
+    {
+      "expect": "under",
+      "family": "line-dir",
+      "id": "under-line-dir-2"
+    },
+    {
+      "expect": "conflict",
+      "family": "line-dir",
+      "id": "conflict-line-dir-2"
+    },
+    {
+      "expect": "redundant",
+      "family": "line-dir",
+      "id": "redundant-line-dir-2"
+    },
+    {
+      "expect": "solve",
+      "family": "plane-point",
+      "id": "solve-plane-point-2"
+    },
+    {
+      "expect": "under",
+      "family": "plane-point",
+      "id": "under-plane-point-2"
+    },
+    {
+      "expect": "conflict",
+      "family": "plane-point",
+      "id": "conflict-plane-point-2"
+    },
+    {
+      "expect": "redundant",
+      "family": "plane-point",
+      "id": "redundant-plane-point-2"
+    },
+    {
+      "expect": "solve",
+      "family": "sphere",
+      "id": "solve-sphere-2"
+    },
+    {
+      "expect": "under",
+      "family": "sphere",
+      "id": "under-sphere-2"
+    },
+    {
+      "expect": "conflict",
+      "family": "sphere",
+      "id": "conflict-sphere-2"
+    },
+    {
+      "expect": "redundant",
+      "family": "sphere",
+      "id": "redundant-sphere-2"
+    },
+    {
+      "expect": "solve",
+      "family": "angle",
+      "id": "solve-angle-2"
+    },
+    {
+      "expect": "under",
+      "family": "angle",
+      "id": "under-angle-2"
+    },
+    {
+      "expect": "conflict",
+      "family": "angle",
+      "id": "conflict-angle-2"
+    },
+    {
+      "expect": "redundant",
+      "family": "angle",
+      "id": "redundant-angle-2"
+    },
+    {
+      "expect": "solve",
+      "family": "mirror",
+      "id": "solve-mirror-2"
+    },
+    {
+      "expect": "under",
+      "family": "mirror",
+      "id": "under-mirror-2"
+    },
+    {
+      "expect": "conflict",
+      "family": "mirror",
+      "id": "conflict-mirror-2"
+    },
+    {
+      "expect": "redundant",
+      "family": "mirror",
+      "id": "redundant-mirror-2"
+    }
+  ]
+}

@@ -384,6 +384,10 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   splines yet. A failing case is stored (`tests/properties.proptest-regressions`)
   and replayed first by every run after, so one found exploring stays a test
   once the file is committed.
+- **The 3D sketch corpus** is 72 generated cases in six families with gates
+  on rates (`tests/space3d_corpus.rs`), beside the handwritten tests there.
+  Left: it is small next to the 2D corpus (514) and the assembly one (373);
+  no cylinders, cones, tori, splines or workplanes in it, nor drags.
 - **A gate on performance.** `tests/work.rs` fails when a benchmark fixture
   takes more Newton iterations than `benches/work.json` records. Left: time
   itself is not gated (a slower iteration, a dearer factorisation, the

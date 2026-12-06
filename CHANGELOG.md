@@ -92,6 +92,16 @@ priorities and keep to a budget.
   `benches/work.json`; one that takes more than a tenth (or one) more fails.
   Counts, not times: they are the same on every machine, so the gate holds
   in CI. Halving the solver's first step, tried, fails it.
+- **A 3D sketch corpus by families, with labels and gates on rates**, as the 2D
+  and assembly corpora have (`tests/space3d_corpus.rs`, manifest in
+  `tests/space3d_corpus/manifest.json`): six families (a tetrahedron's apex, a
+  line along a direction, a point on a plane, a sphere, an angle between lines,
+  a mirror image in a plane), each solvable, under-defined, conflicting and
+  redundant, at three sizes, 72 cases, the free geometry drawn off its
+  solution. Gated exactly: the diagnosis before a solve names a conflict in
+  the 18 conflicting cases and in no other, the 54 others converge with the
+  freedoms they were built with and the redundant ones named, and the 36 held
+  ones drawn a little off come back to the last bit.
 - **A failing property case is stored** in
   `tests/properties.proptest-regressions` and replayed first by every run
   after: one found exploring with `GCS_PROPTEST_SEED` stays a test once the
