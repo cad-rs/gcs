@@ -508,7 +508,8 @@ impl<'a> RigidEquations<'a> {
                     between.keep(*coordinate, range, positions, rots, &mut seen.rj);
                 }
                 Rule::Mate(mated) => {
-                    mated.hold(positions, rots, self.limited, &mut seen.rj);
+                    let free = |body: usize| !self.held[alone.bodies[body]];
+                    mated.hold(positions, rots, self.limited, free, &mut seen.rj);
                     // Between two faces of one body it is what it is.
                     if count == 1 {
                         seen.rj.j.iter_mut().for_each(|row| row.fill(0.0));

@@ -663,7 +663,7 @@ impl ConstraintSolver {
             }
             ConstraintKind::Mate { .. } => {
                 if let Some(mated) = kind.mated() {
-                    mated.hold(positions, rots, false, rj);
+                    mated.hold(positions, rots, false, |_| false, rj);
                 }
             }
             ConstraintKind::Symmetric { .. } => {

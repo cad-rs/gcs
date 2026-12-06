@@ -64,7 +64,10 @@ fn placed(face: Face, r: &PoseSolveResult, body: usize) -> (DVec3, Option<DVec3>
     let (pos, rot) = (r.positions[body], r.rotations[body]);
     let (at, along) = match face {
         Face::Plane { origin, normal } => (origin, Some(normal)),
-        Face::Cylinder { origin, axis, .. } => (origin, Some(axis)),
+        Face::Cylinder { origin, axis, .. } | Face::Cone { origin, axis, .. } => {
+            (origin, Some(axis))
+        }
+        Face::Torus { center, axis, .. } => (center, Some(axis)),
         Face::Sphere { center, .. } => (center, None),
     };
     let along = along.map(|d| (rot * d).normalize());

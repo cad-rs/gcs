@@ -46,6 +46,30 @@ impl Spread {
             sphere(self.vec(2.0), radius),
         ]
     }
+
+    /// Faces of every kind, a cone and a torus between the cylinder and the
+    /// sphere, of sizes that go with `radius`.
+    fn all_faces(&mut self, radius: f64) -> [Face; 5] {
+        let [flat, bar, ball] = self.faces(radius);
+        let (cone, torus) = (self.vec(1.0), self.vec(1.0));
+        [
+            flat,
+            bar,
+            Face::Cone {
+                origin: self.vec(2.0),
+                axis: cone,
+                radius,
+                angle: 0.5,
+            },
+            Face::Torus {
+                center: self.vec(2.0),
+                axis: torus,
+                major_radius: radius + 1.5,
+                minor_radius: 0.8 * radius,
+            },
+            ball,
+        ]
+    }
 }
 
 fn plane(origin: DVec3, normal: DVec3) -> Face {
@@ -62,6 +86,24 @@ fn cylinder(origin: DVec3, axis: DVec3, radius: f64) -> Face {
 
 fn sphere(center: DVec3, radius: f64) -> Face {
     Face::Sphere { center, radius }
+}
+
+fn cone(origin: DVec3, axis: DVec3, radius: f64, angle: f64) -> Face {
+    Face::Cone {
+        origin,
+        axis,
+        radius,
+        angle,
+    }
+}
+
+fn torus(center: DVec3, axis: DVec3, major_radius: f64, minor_radius: f64) -> Face {
+    Face::Torus {
+        center,
+        axis,
+        major_radius,
+        minor_radius,
+    }
 }
 
 /// The ground and a body, with mates between them.
@@ -86,18 +128,31 @@ fn solve(s: &ConstraintSystem, pos: DVec3, rot: DQuat) -> PoseSolveResult {
     ConstraintSolver::new().solve_from(s, vec![O, pos], vec![DQuat::IDENTITY, rot])
 }
 
-/// A face in the world: its kind, where it is, its direction, its radius.
-fn placed(face: Face, r: &PoseSolveResult, body: usize) -> (usize, DVec3, DVec3, f64) {
+/// A face in the world: its kind, where it is, its direction, its radius and,
+/// for a cone its angle, for a torus the radius of its tube.
+fn placed(face: Face, r: &PoseSolveResult, body: usize) -> (usize, DVec3, DVec3, [f64; 2]) {
     let at = |p: DVec3| r.positions[body] + r.rotations[body] * p;
     let along = |d: DVec3| (r.rotations[body] * d).normalize();
     match face {
-        Face::Plane { origin, normal } => (0, at(origin), along(normal), 0.0),
+        Face::Plane { origin, normal } => (0, at(origin), along(normal), [0.0; 2]),
         Face::Cylinder {
             origin,
             axis,
             radius,
-        } => (1, at(origin), along(axis), radius),
-        Face::Sphere { center, radius } => (2, at(center), O, radius),
+        } => (1, at(origin), along(axis), [radius, 0.0]),
+        Face::Cone {
+            origin,
+            axis,
+            radius,
+            angle,
+        } => (2, at(origin), along(axis), [radius, angle]),
+        Face::Torus {
+            center,
+            axis,
+            major_radius,
+            minor_radius,
+        } => (3, at(center), along(axis), [major_radius, minor_radius]),
+        Face::Sphere { center, radius } => (4, at(center), O, [radius, 0.0]),
     }
 }
 
@@ -126,35 +181,65 @@ fn off(a: Face, b: Face, relation: Relation, flipped: bool, r: &PoseSolveResult)
     if a.0 > b.0 {
         (a, b) = (b, a);
     }
-    let ((i, p, u, ra), (k, q, v, rb)) = (a, b);
+    let ((i, p, u, [ra, sa]), (k, q, v, [rb, sb])) = (a, b);
+    let w = q - p;
     let across = |d: DVec3| (d - u * u.dot(d)).length();
     let side = if flipped { -1.0 } else { 1.0 };
     // Outside of each other, or the smaller inside.
-    let round = |far: f64, gap: f64| {
+    let round = |far: f64, ra: f64, gap: f64| {
         if flipped {
             (far - ((ra - rb).abs() - gap)).abs()
         } else {
             (far - (ra + rb + gap)).abs()
         }
     };
+    // Across an axis, the way most against a direction.
+    let against = |d: DVec3, axis: DVec3| (axis * axis.dot(d) - d).normalize();
     match (relation, i, k) {
         (Relation::Touch { gap }, 0, 0) => {
             assert_eq!(asked, (0, 0));
-            (u.dot(q - p) - gap).abs() + (u + v * side).length()
+            (u.dot(w) - gap).abs() + (u + v * side).length()
         }
-        (Relation::Touch { gap }, 0, 1) => (side * u.dot(q - p) - rb - gap).abs() + u.dot(v).abs(),
-        (Relation::Touch { gap }, 0, _) => (side * u.dot(q - p) - rb - gap).abs(),
-        (Relation::Touch { gap }, 1, 1) => round(across(q - p), gap) + u.cross(v).length(),
-        (Relation::Touch { gap }, 1, _) => round(across(q - p), gap),
-        (Relation::Touch { gap }, _, _) => round((q - p).length(), gap),
-        (Relation::Concentric, 1, 1) => across(q - p) + (u - v * side).length(),
-        (Relation::Concentric, 1, _) => across(q - p),
-        (Relation::Concentric, _, _) => (q - p).length(),
+        (Relation::Touch { gap }, 0, 1) => (side * u.dot(w) - rb - gap).abs() + u.dot(v).abs(),
+        // The side of the cone nearest the plane runs along it, `gap` from it.
+        (Relation::Touch { gap }, 0, 2) => {
+            let e = against(u * side, v);
+            let along = v * sb.cos() + e * sb.sin();
+            (side * u.dot(w + e * rb) - gap).abs() + u.dot(along).abs()
+        }
+        // As does the nearest of the circle in the tube.
+        (Relation::Touch { gap }, 0, 3) => {
+            let e = against(u * side, v);
+            (side * u.dot(w + e * rb) - sb - gap).abs()
+        }
+        (Relation::Touch { gap }, 0, 4) => (side * u.dot(w) - rb - gap).abs(),
+        (Relation::Touch { gap }, 1, 1) => round(across(w), ra, gap) + u.cross(v).length(),
+        (Relation::Touch { gap }, 1, 4) => round(across(w), ra, gap),
+        // How far the one is outside of the other, square to their sides.
+        (Relation::Touch { gap }, 2, 2) => {
+            let apart = (rb - ra) * sa.cos() - u.dot(w) * sa.sin();
+            across(w) + (u - v).length() + (apart - side * gap).abs()
+        }
+        // How far the centre is outside of the side nearest it.
+        (Relation::Touch { gap }, 2, 4) => {
+            let e = -against(w, u);
+            let out = e * sa.cos() - u * sa.sin();
+            (side * (w - e * ra).dot(out) - rb - gap).abs()
+        }
+        (Relation::Touch { gap }, 3, 4) => {
+            let far = (across(w) - ra).hypot(u.dot(w));
+            round(far, sa, gap)
+        }
+        (Relation::Touch { gap }, 4, 4) => round(w.length(), ra, gap),
+        (Relation::Concentric, 1..=3, 1..=3) => across(w) + (u - v * side).length(),
+        (Relation::Concentric, 1 | 2, 4) => across(w),
+        (Relation::Concentric, 3, 4) => (across(w) - ra).abs() + u.dot(w).abs(),
+        (Relation::Concentric, 4, 4) => w.length(),
         (Relation::Angle { angle }, _, _) => {
             let v = v * side;
             (u.cross(v).length().atan2(u.dot(v)) - angle).abs()
         }
-        (Relation::TouchWithin { .. } | Relation::AngleWithin { .. }, _, _) => unreachable!(),
+        _ => unreachable!("{relation:?} {i} {k}"),
     }
 }
 
@@ -201,6 +286,55 @@ fn a_face_goes_to_a_face_from_anywhere() {
     }
     println!("{checked} mates, {most} iterations at most, {all} in all");
     assert!(checked == 2720 && most <= 40 && all <= 4 * checked);
+}
+
+/// Every mate of a cone or a torus, from any pose, with the faces in either
+/// order: with each other, and with planes, cylinders and spheres. Across the
+/// axis of a cone from a ball, and from a torus lying flat on a plane, the
+/// nearest of the face jumps, and a solve that went there would stay.
+#[test]
+fn a_cone_or_a_torus_goes_to_a_face_from_anywhere() {
+    let mut g = Spread(7);
+    let relations = [
+        Relation::Touch { gap: 0.0 },
+        Relation::Touch { gap: 0.2 },
+        Relation::Concentric,
+        Relation::Angle { angle: 0.7 },
+    ];
+    let (mut checked, mut most, mut all) = (0, 0, 0);
+    for relation in relations {
+        for (i, k) in (0..5).flat_map(|i| (0..5).map(move |k| (i, k))) {
+            // Cones and tori, with whatever.
+            if ![i, k].iter().any(|kind| (2..=3).contains(kind)) {
+                continue;
+            }
+            for flipped in [false, true] {
+                for _ in 0..40 {
+                    let (a, b) = (g.all_faces(0.5)[i], g.all_faces(1.3)[k]);
+                    let mates = [(a, b, relation, flipped)];
+                    let s = mated(&mates);
+                    let count = s.constraints[1].dof_removed();
+                    if count == 0 {
+                        assert!(s.validate().is_err());
+                        continue;
+                    }
+                    let r = solve(&s, g.vec(4.0), g.turn(PI));
+                    let what = format!("{relation:?} {flipped} {a:?} {b:?}");
+                    assert_eq!(r.status, SolveStatus::Converged, "{what}");
+                    most = most.max(r.iterations);
+                    all += r.iterations;
+                    let off = off(a, b, relation, flipped, &r);
+                    assert!(off < 2e-6, "{what}: {off}");
+                    let d = diagnose_assembly(&s, &r.positions, &r.rotations);
+                    assert_eq!(d.dof, 6 - count as i64, "{what}");
+                    assert!(d.conflicting.is_empty() && d.redundant.is_empty(), "{what}");
+                    checked += 1;
+                }
+            }
+        }
+    }
+    println!("{checked} mates, {most} iterations at most, {all} in all");
+    assert!(checked == 3360 && most <= 40 && all <= 4 * checked);
 }
 
 /// A gap and an angle are dimensions: read, and changed from where things are.
@@ -414,6 +548,26 @@ fn the_model_check_knows_what_is_no_mate() {
         );
     }
     assert_eq!(error(flat, sphere(O, -1.0), touch), none);
+    // A cone opens by less than a quarter turn, a torus is round a circle; and
+    // they touch only planes, spheres, and a cone another as wide.
+    let (taper, ring) = (cone(O, Z, 1.0, 0.3), torus(O, Z, 2.0, 0.5));
+    assert_eq!(error(flat, taper, touch), None);
+    assert_eq!(error(flat, ring, touch), None);
+    for bad in [
+        cone(O, Z, 1.0, 0.0),
+        cone(O, Z, 1.0, PI / 2.0),
+        cone(O, Z, -1.0, 0.3),
+        torus(O, Z, 0.0, 0.5),
+        torus(O, Z, 2.0, -0.5),
+    ] {
+        assert_eq!(error(flat, bad, touch), none, "{bad:?}");
+    }
+    for (a, b) in [(taper, bar), (ring, bar), (taper, ring), (ring, ring)] {
+        assert_eq!(error(a, b, touch), none, "{a:?} {b:?}");
+    }
+    assert_eq!(error(taper, cone(O, Z, 1.0, 0.4), touch), none);
+    assert_eq!(error(taper, ball, Relation::Angle { angle: 1.0 }), none);
+    assert_eq!(error(flat, ring, Relation::Concentric), none);
     let infinite = Some(vec![AssemblyError::NonFiniteValue { constraint }]);
     assert_eq!(error(flat, sphere(O, f64::NAN), touch), infinite);
     assert_eq!(error(flat, plane(X * f64::INFINITY, Z), touch), infinite);
@@ -461,6 +615,18 @@ fn mates_are_stored_and_read_back() {
             plane(O, Z),
             plane(X, Z),
             Relation::AngleWithin { min: 0.1, max: 0.4 },
+            false,
+        ),
+        (
+            cone(O, Z, 1.0, 0.1),
+            sphere(X, 0.5),
+            Relation::Touch { gap: 0.0 },
+            true,
+        ),
+        (
+            torus(O, Z, 2.0, 0.5),
+            cylinder(X, Z, 0.5),
+            Relation::Concentric,
             false,
         ),
     ]);
@@ -523,6 +689,111 @@ fn an_edge_and_a_vertex_mate_as_faces() {
     assert_eq!(r.status, SolveStatus::Converged);
     let (_, at, _, _) = placed(vertex, &r, 1);
     assert!(at.x.abs() < 1e-9 && at.z.abs() < 1e-9, "{at}");
+}
+
+/// A ball in a conical seat: held to the axis, as high as it touches the
+/// sides, free only to turn; let go of the axis, it leans on a side.
+#[test]
+fn a_ball_sits_in_a_conical_seat() {
+    let seat = cone(O, Z, 0.0, PI / 4.0);
+    let ball = sphere(O, 1.0);
+    let inside = (seat, ball, Relation::Touch { gap: 0.0 }, true);
+    let s = mated(&[inside, (seat, ball, Relation::Concentric, false)]);
+    let r = solve(&s, DVec3::new(0.3, -0.2, 3.0), DQuat::from_rotation_x(0.4));
+    assert_eq!(r.status, SolveStatus::Converged);
+    // As far from the sides as its radius: √2 above the apex.
+    let at = r.positions[1];
+    assert!((at - Z * 2f64.sqrt()).length() < 1e-9, "{at}");
+    assert_eq!(diagnose_assembly(&s, &r.positions, &r.rotations).dof, 3);
+    let s = mated(&[inside]);
+    let r = solve(&s, DVec3::new(0.5, 0.2, 3.0), DQuat::IDENTITY);
+    assert_eq!(r.status, SolveStatus::Converged);
+    let at = r.positions[1];
+    let leaning = (at.z - at.truncate().length()) / 2f64.sqrt();
+    assert!((leaning - 1.0).abs() < 1e-9, "{at}");
+    assert_eq!(diagnose_assembly(&s, &r.positions, &r.rotations).dof, 5);
+}
+
+/// A taper in its socket: on its axis, as deep in as the socket is as wide,
+/// free only to turn about it. Cones that open as wide only lie on each other.
+#[test]
+fn a_taper_seats_in_its_socket() {
+    let angle = 0.05;
+    let socket = cone(O, Z, 1.0, angle);
+    let taper = cone(O, Z, 0.9, angle);
+    let seated = |gap| mated(&[(socket, taper, Relation::Touch { gap }, true)]);
+    let s = seated(0.0);
+    let r = solve(&s, DVec3::new(0.2, 0.1, 0.5), DQuat::from_rotation_y(0.2));
+    assert_eq!(r.status, SolveStatus::Converged);
+    let deep = -0.1 / angle.tan();
+    assert!(
+        (r.positions[1] - Z * deep).length() < 1e-9,
+        "{}",
+        r.positions[1]
+    );
+    let along = r.rotations[1] * Z;
+    assert!((along - Z).length() < 1e-9, "{along}");
+    assert_eq!(diagnose_assembly(&s, &r.positions, &r.rotations).dof, 1);
+    // With room all round, it stops short by as much over the sine.
+    let r = solve(&seated(0.01), Z, DQuat::IDENTITY);
+    assert_eq!(r.status, SolveStatus::Converged);
+    let short = r.positions[1].z - deep;
+    assert!((short - 0.01 / angle.sin()).abs() < 1e-9, "{short}");
+    let other = cone(O, Z, 0.9, 0.06);
+    let s = mated(&[(socket, other, Relation::Touch { gap: 0.0 }, true)]);
+    assert_eq!(
+        s.validate(),
+        Err(vec![AssemblyError::NoSuchMate { constraint: 1 }])
+    );
+}
+
+/// A ball in the groove of a race, a torus about the race's axis: inside the
+/// tube, against its wall; of the groove's own size, on the circle in the
+/// middle of the tube.
+#[test]
+fn a_ball_runs_in_the_groove_of_a_race() {
+    let groove = torus(O, Z, 3.0, 0.52);
+    let in_tube = |ball: DVec3| (ball.truncate().length() - 3.0).hypot(ball.z);
+    let s = mated(&[(groove, sphere(O, 0.5), Relation::Touch { gap: 0.0 }, true)]);
+    let r = solve(&s, DVec3::new(2.5, 0.8, 0.3), DQuat::IDENTITY);
+    assert_eq!(r.status, SolveStatus::Converged);
+    let off = in_tube(r.positions[1]);
+    assert!((off - 0.02).abs() < 1e-9, "{off}");
+    assert_eq!(diagnose_assembly(&s, &r.positions, &r.rotations).dof, 5);
+    let s = mated(&[(groove, sphere(O, 0.52), Relation::Concentric, false)]);
+    let r = solve(&s, DVec3::new(-1.0, 2.5, 0.4), DQuat::IDENTITY);
+    assert_eq!(r.status, SolveStatus::Converged);
+    assert!(in_tube(r.positions[1]) < 1e-9, "{}", r.positions[1]);
+    assert_eq!(diagnose_assembly(&s, &r.positions, &r.rotations).dof, 4);
+}
+
+/// Round things on the ground: a wheel upright on its tyre, a coin leaning on
+/// its edge (a torus with a tube of nothing), a cone lying on its side.
+#[test]
+fn a_wheel_a_coin_and_a_cone_stand_on_the_ground() {
+    let ground = plane(O, Z);
+    let on = |face| (ground, face, Relation::Touch { gap: 0.0 }, false);
+    let at = |face, angle| (ground, face, Relation::Angle { angle }, false);
+    let tyre = torus(O, X, 2.0, 0.5);
+    let s = mated(&[on(tyre), at(tyre, PI / 2.0)]);
+    let r = solve(&s, DVec3::new(0.4, 0.3, 3.0), DQuat::from_rotation_y(0.3));
+    assert_eq!(r.status, SolveStatus::Converged);
+    assert!((r.positions[1].z - 2.5).abs() < 1e-9, "{}", r.positions[1]);
+    assert_eq!(diagnose_assembly(&s, &r.positions, &r.rotations).dof, 4);
+    let coin = torus(O, Z, 1.0, 0.0);
+    let s = mated(&[on(coin), at(coin, 0.5)]);
+    let r = solve(&s, DVec3::new(0.1, 0.2, 1.0), DQuat::from_rotation_x(0.8));
+    assert_eq!(r.status, SolveStatus::Converged);
+    let up = r.positions[1].z - 0.5f64.sin();
+    assert!(up.abs() < 1e-9, "{}", r.positions[1]);
+    let spike = cone(O, X, 0.0, 0.3);
+    let s = mated(&[on(spike)]);
+    let r = solve(&s, DVec3::new(0.2, 0.1, 0.7), DQuat::from_rotation_z(0.5));
+    assert_eq!(r.status, SolveStatus::Converged);
+    // The apex on the ground, the axis rising at the cone's angle.
+    let rising = (r.rotations[1] * X).z;
+    assert!(r.positions[1].z.abs() < 1e-9 && (rising - 0.3f64.sin()).abs() < 1e-9);
+    assert_eq!(diagnose_assembly(&s, &r.positions, &r.rotations).dof, 4);
 }
 
 /// The gap of two planes with a range: it stays where it is inside, and what

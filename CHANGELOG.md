@@ -135,6 +135,34 @@ priorities and keep to a budget.
   (4 of 1200 failed the other way). (A host that matches on `ConstraintKind` or
   `ConstraintType` meets one more variant.)
 
+- **Cones and tori as faces of mates**: `Face::Cone { origin, axis, radius,
+  angle }` (the radius at `origin`, widening along the axis at `angle`, more
+  than nothing and less than a quarter turn; with a radius of nothing `origin`
+  is the apex) and `Face::Torus { center, axis, major_radius, minor_radius }`
+  (with a tube of nothing it is a circle: a round edge). A cone lies on a
+  plane by a side (two equations), a torus rests on one (one), a ball is
+  outside of a cone or, `flipped`, in its seat (one), outside of a torus's
+  tube or in its groove (one), and two cones that open as wide lie one in the
+  other on one axis, a taper in its socket (five, the gap square to their
+  sides). With cylinders and each other they are `Concentric` on one axis, a
+  sphere on a cone's axis or on the circle in the middle of a torus's tube (a
+  ball in a groove of its own size); `Angle` is between their axes and planes'
+  normals. A cone does not touch a cylinder, nor a torus anything round, nor
+  two cones of two angles: `NoSuchMate`. Measured from random poses, every
+  pair with a cone or a torus, both ways round, either way flipped (3360 in
+  `tests/mates.rs`, and 20 160 over six seeds): all converge, in at most 51
+  iterations and 3.8 on average, the freedoms as said and no false conflict
+  or redundancy. On the way there 58 of 3360 stalled: a gap from a cone to a
+  ball's centre has a crease along the axis, and from a plane to a torus where
+  it lies flat, where the nearest of the face jumps across; a step that would
+  have to go past it to close the gap falls short however short it is
+  taken. Where the least step of the row would take more than half the way
+  there, the row is given to the solver changed by the least step that closes
+  the gap and takes half the way, of the bodies that move (its value is the
+  same, and at the solution it is the row): 0 stall. (Going all the way to the
+  crease leaves 1, and not counting that the ground does not move 10.) (A host
+  that matches on `Face` meets two more variants.)
+
 ### Internal
 
 - **A gate on the work the benchmarks take** (`tests/work.rs`): the Newton

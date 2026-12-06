@@ -249,8 +249,10 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
 - **Which constraint is named.** Of constraints that repeat each other,
   `redundant` and `conflicting` name the one that was added last where it takes
   enough part in the relation to be a pivot: 96% of the time in the test suite.
-- **Rigid pose (`rigid3d`):** cams, two cylinders that touch crosswise, cones
-  and tori as faces, sub-assemblies, interference. A symmetric mate whose mirror is the free body
+- **Rigid pose (`rigid3d`):** cams, two cylinders that touch crosswise, a cone
+  or a torus touching a cylinder or each other (but for two cones as wide, one
+  in the other), the off-axis line contact of two cones as wide,
+  sub-assemblies, interference. A symmetric mate whose mirror is the free body
   between two planes comes together from 98% of random starts within the
   default 100 iterations (all of them within 2000); with a face's body free it
   is all of them, as it is for points. A width mate is the middle of two faces mated to the middle of

@@ -195,6 +195,18 @@ impl Moving {
         Self::of(size, (p, x), (q, y))
     }
 
+    /// What the two change by, multiplied out over every translation and
+    /// rotation of those of the two bodies that are `free` and added up.
+    pub(crate) fn inner(&self, other: &Moving, free: [bool; 2]) -> f64 {
+        let by = |(t, r): &(DVec3, [f64; 3]), (u, s): &(DVec3, [f64; 3])| {
+            t.dot(*u) + r.iter().zip(s).map(|(a, b)| a * b).sum::<f64>()
+        };
+        (0..2)
+            .filter(|&k| free[k])
+            .map(|k| by(&self.by[k], &other.by[k]))
+            .sum()
+    }
+
     /// The angle whose tangent is `s` over `c`.
     fn angle(s: Moving, c: Moving) -> Self {
         let square = s.value * s.value + c.value * c.value;

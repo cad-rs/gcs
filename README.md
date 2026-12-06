@@ -262,7 +262,11 @@ A mate names a face of either body and how the two lie to each other: `Touch` wi
 a gap, which can be changed like any dimension, `Concentric`, or `Angle`. Which way
 round is said and not found: two planes face each other, a cylinder or a sphere is
 in front of a plane and outside of what is round, and a `flipped` mate is the other
-case of each. An edge is a cylinder of no radius and a vertex a sphere of none, so
+case of each. A cone (`Face::Cone`, its radius at a point of the axis and the angle
+it opens at) lies on a plane by a side, holds a ball in its seat, and takes a taper
+of its angle; a torus (`Face::Torus`) rests on a plane, holds a ball in its groove,
+and with a tube of nothing is a round edge; both are `Concentric` with what has an
+axis. An edge is a cylinder of no radius and a vertex a sphere of none, so
 they mate as faces do; and a width mate — a tab centred in a groove — is the middle
 of the tab's sides mated to the middle of the groove's walls:
 
