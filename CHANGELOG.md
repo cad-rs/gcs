@@ -106,6 +106,9 @@ priorities and keep to a budget.
   iterations; the diagnosis counts the freedoms as said, with no false
   conflict or redundancy. The model check gives `NoRange` for ends the wrong
   way round. (A host that matches on `Relation` meets two more variants.)
+  A slot mate is two mates, now that there are these and `Face::middle`: the
+  pin's axis touching the middle of the slot's walls, and its gap from the end
+  of the slot within the slot's length (tested in `tests/mates.rs`).
 - **An open end of a limit is stored**: a joint `Limit`, or a mate's range, with
   an infinite end was written to JSON as `null` and could not be read back.
   Now an infinite end is stored as nothing and read back as the infinity it

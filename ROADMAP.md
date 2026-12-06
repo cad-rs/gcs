@@ -250,14 +250,15 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   `redundant` and `conflicting` name the one that was added last where it takes
   enough part in the relation to be a pivot: 96% of the time in the test suite.
 - **Rigid pose (`rigid3d`):** symmetric mates (three bodies: a constraint of
-  this family names two), slot mates (a pin's axis across a slot's line), cams,
+  this family names two), cams,
   two cylinders that touch crosswise, cones and tori as faces, one option and one result type for the families (`SolveOptions`
   and `PoseSolveOptions`, `SolveResult` and `PoseSolveResult`), sub-assemblies,
   interference. A width mate is the middle of two faces mated to the middle of
   two others (`Face::middle`); an edge is a cylinder of no radius and a vertex
   a sphere of none. A gap or an angle with a range is `TouchWithin` and
   `AngleWithin`, and is held at an end as a joint limit is: where the solve
-  comes out, not on the way there. A ball joint has
+  comes out, not on the way there. A slot mate is two mates: the pin's axis on
+  the middle of the walls, and a range from the slot's end. A ball joint has
   no coordinates, so a cone that it stays in cannot be said. A limit is on where a
   solve comes out, not on the way there.
 - **Offsets (2D), beyond what there is:** the loops an offset has where its curve

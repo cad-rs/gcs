@@ -276,7 +276,9 @@ A gap or an angle may have a range in place of a value — `TouchWithin { min, m
 `AngleWithin { min, max }`: what else the mate says holds, the gap is free inside the
 range and held at the end it would pass, as a joint limit is, in a solve and in a
 drag. An end may be infinite: a ball kept above a floor is a sphere on a plane with
-the gap from nothing up.
+the gap from nothing up. A slot mate is two of these: the pin's axis (a cylinder of no
+radius) touching the middle of the slot's walls, and its gap from the end of the slot
+within the slot's length.
 
 ### Moving an assembly
 

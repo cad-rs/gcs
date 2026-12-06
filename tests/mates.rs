@@ -686,3 +686,32 @@ fn a_drag_stops_at_the_end_of_a_gap() {
         pos[1]
     );
 }
+
+/// A slot mate is two mates: the pin's axis on the middle of the slot's walls,
+/// and its distance from the end of the slot within the slot's length.
+#[test]
+fn a_pin_slides_in_a_slot() {
+    let y = DVec3::Y;
+    let walls = (plane(-y * 0.5, y), plane(y * 0.5, -y));
+    let middle = Face::middle(walls.0, walls.1).expect("parallel walls");
+    let (end, axis) = (plane(O, X), cylinder(O, Z, 0.0));
+    let along = Relation::TouchWithin { min: 0.0, max: 4.0 };
+    let s = mated(&[
+        (middle, axis, Relation::Touch { gap: 0.0 }, false),
+        (end, axis, along, false),
+    ]);
+    for (from, to) in [(5.0, 4.0), (2.0, 2.0), (-1.0, 0.0)] {
+        let tilt = DQuat::from_rotation_x(0.2) * DQuat::from_rotation_y(0.3);
+        let r = solve(&s, DVec3::new(from, 0.3, 0.7), tilt);
+        assert_eq!(r.status, SolveStatus::Converged, "{from}");
+        let (_, at, dir, _) = placed(axis, &r, 1);
+        assert!(
+            at.y.abs() < 1e-9 && (at.x - to).abs() < 1e-9,
+            "{from}: {at}"
+        );
+        assert!(dir.cross(Z).length() < 1e-9, "{from}: {dir}");
+    }
+    // It slides along the slot and along its own axis, and turns about it.
+    let r = solve(&s, DVec3::new(2.0, 0.0, 0.0), DQuat::IDENTITY);
+    assert_eq!(diagnose_assembly(&s, &r.positions, &r.rotations).dof, 3);
+}
