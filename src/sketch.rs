@@ -105,6 +105,10 @@ pub struct Sketch {
     /// How many drags have been begun: the session a [`Drag`] token names.
     #[cfg_attr(feature = "serde", serde(skip))]
     drags: u64,
+    /// The plans of the sketch as a drag holds it, its weak dimensions let
+    /// go (see [`Sketch::set_constraint_priority`]).
+    #[cfg_attr(feature = "serde", serde(skip))]
+    weak_plans: PlanCache,
 }
 
 /// The components of a sketch and what each one's solve needs that depends
@@ -157,6 +161,7 @@ impl Sketch {
             pending: Vec::new(),
             drag: None,
             drags: 0,
+            weak_plans: PlanCache::default(),
         }
     }
 
@@ -2338,8 +2343,16 @@ impl Sketch {
     ///
     /// Levels need not be consecutive; only their order matters. A
     /// suppressed or removed constraint keeps its level and takes no part
-    /// either way. A drag does not read levels: while one runs, every
-    /// active constraint is kept (see the [`crate::drag`] module).
+    /// either way.
+    ///
+    /// A dimension of a level above zero is a weak one to a drag (the
+    /// unlocked dimension of a sketcher): while a drag runs it is not held,
+    /// the geometry follows the cursor as far as the rest lets it, and when
+    /// the drag ends it takes the value it measures (see
+    /// [`Sketch::end_drag`]). Every other constraint is kept while a drag
+    /// runs: one of level zero, a soft relation that has no value (a soft
+    /// horizontal stays horizontal), a dimension whose value an expression
+    /// gives, a limit.
     ///
     /// `false`, changing nothing, for an index that is not a slot.
     pub fn set_constraint_priority(&mut self, index: usize, level: u16) -> bool {
@@ -2349,8 +2362,52 @@ impl Sketch {
         if self.priorities.len() < self.constraints.len() {
             self.priorities.resize(self.constraints.len(), 0);
         }
-        self.priorities[index] = level;
+        if self.priorities[index] != level {
+            self.priorities[index] = level;
+            // (What a drag holds has changed with it.)
+            self.revision += 1;
+        }
         true
+    }
+
+    /// The dimensions a drag lets go: active, of priority above zero, with a
+    /// value of their own (not one an expression gives), and not a limit.
+    fn weak_dimensions(&self) -> Vec<usize> {
+        (0..self.constraints.len())
+            .filter(|&c| {
+                self.constraint_state(c) == ConstraintState::Active
+                    && self.constraint_priority(c) > 0
+                    && self.constraints[c].value().is_some()
+                    && self.constraint_expression(c).is_none()
+                    && self.constraint_limits(c).is_none()
+            })
+            .collect()
+    }
+
+    /// The states of the constraints as a drag holds them, and the plans for
+    /// those: as they are, but the weak dimensions let go.
+    fn drag_view(&mut self) -> (Vec<ConstraintState>, Arc<system::Plans>) {
+        let weak = self.weak_dimensions();
+        let mut states = self.states.clone();
+        if weak.is_empty() {
+            return (states, self.current_plans());
+        }
+        states.resize(self.constraints.len(), ConstraintState::Active);
+        for c in weak {
+            states[c] = ConstraintState::Suppressed;
+        }
+        let key = self.plan_key();
+        let eqs = SketchEquations::with_states(
+            &self.entities,
+            &self.constraints,
+            &states,
+            &self.ranges,
+            &self.expressions,
+        );
+        let plans = self
+            .weak_plans
+            .get(key, || system::Plans::new(&eqs, &self.params));
+        (states, plans)
     }
 
     /// The priority level of constraint `index` (see
@@ -2544,8 +2601,14 @@ impl Sketch {
         let id = self.drags + 1;
         self.drags = id;
         let weights = self.param_weights();
-        let plans = self.current_plans();
-        let eqs = self.equations();
+        let (states, plans) = self.drag_view();
+        let eqs = SketchEquations::with_states(
+            &self.entities,
+            &self.constraints,
+            &states,
+            &self.ranges,
+            &self.expressions,
+        );
         self.drag = Some(drag::Session::new(
             id,
             &pulled[..],
@@ -2559,6 +2622,7 @@ impl Sketch {
         Drag {
             id,
             handles: handles.to_vec(),
+            budget: None,
         }
     }
 
@@ -2624,13 +2688,13 @@ impl Sketch {
         };
         let pulled = self.pulled(drag.handles());
         let weights = self.param_weights();
-        let plans = self.current_plans();
+        let (states, plans) = self.drag_view();
         let weight_of = |param: usize| weights[param];
         let options = CoreOptions::from(options);
         let eqs = SketchEquations::with_states(
             &self.entities,
             &self.constraints,
-            &self.states,
+            &states,
             &self.ranges,
             &self.expressions,
         );
@@ -2649,11 +2713,12 @@ impl Sketch {
             &aim,
             &weight_of,
             &options,
+            drag.budget,
         );
         match before {
-            Some((start, session)) => {
-                self.stop_at_limits(frame, start, session, &pulled, &aim, &weight_of, &options)
-            }
+            Some((start, session)) => self.stop_at_limits(
+                frame, start, session, &states, &pulled, &aim, &weight_of, &options,
+            ),
             None => frame,
         }
     }
@@ -2669,6 +2734,7 @@ impl Sketch {
         mut frame: DragFrame,
         start: Vec<f64>,
         session: drag::Session,
+        states: &[ConstraintState],
         pulled: &[usize],
         aim: &Aim,
         weight_of: &dyn Fn(usize) -> f64,
@@ -2681,7 +2747,7 @@ impl Sketch {
             let eqs = SketchEquations::with_states(
                 &self.entities,
                 &constraints,
-                &self.states,
+                states,
                 &ranges,
                 &self.expressions,
             );
@@ -2706,7 +2772,7 @@ impl Sketch {
             let eqs = SketchEquations::with_states(
                 &self.entities,
                 &constraints,
-                &self.states,
+                states,
                 &ranges,
                 &self.expressions,
             );
@@ -2732,7 +2798,10 @@ impl Sketch {
     }
 
     /// End the drag and solve the whole sketch once more, from where the
-    /// drag left it.
+    /// drag left it. A weak dimension (one of a priority above zero, which
+    /// the drag did not hold: see [`Sketch::set_constraint_priority`]) first
+    /// takes the value it measures there, so the solve keeps what the drag
+    /// made of it.
     ///
     /// A token from a drag that is over ends nothing; the solve happens
     /// either way.
@@ -2749,6 +2818,15 @@ impl Sketch {
             .is_some_and(|session| session.id == drag.id)
         {
             self.drag = None;
+            // A weak dimension takes what the drag made of it.
+            for c in self.weak_dimensions() {
+                let (Some(was), Some(is)) = (self.constraints[c].value(), self.measure(c)) else {
+                    continue;
+                };
+                if (is - was).abs() > 1e-9 * was.abs().max(1.0) {
+                    self.constraints[c].set_value(is);
+                }
+            }
         }
         self.solve_with(options)
     }

@@ -351,7 +351,14 @@ while it runs; beginning a drag ends any drag already running.
 The predictor's linear algebra is sparse, so a frame of forty free
 rectangles in one component (642 parameters) takes about a quarter of a
 millisecond; where the constraints make the corrector iterate, a frame
-costs what those solves cost (see `benches/BASELINE.md`).
+costs what those solves cost (see `benches/BASELINE.md`). A frame can be
+held to a budget: `sk.begin_drag(&[p]).within(15)` gives each frame 15
+Newton iterations, after which it takes no further step toward the cursor
+and stops where the last one left it, on a solution, catching up over the
+frames that follow (on a grid of 800 parameters, 34 ms a frame without a
+budget, 8 ms with that one, the point at most 0.003 behind the cursor).
+The budget is in iterations, not time, so that a drag is the same on every
+machine and in WebAssembly.
 
 How much each entity would rather not move is `set_entity_weight(id, w)`
 (one by default): a frame minimises `Σ (weight · distance)²` over the
@@ -437,8 +444,10 @@ and stops at the first level it cannot meet, leaving the geometry where the
 level below put it. So a sketch can ask for something that may not be
 possible without its solve failing, and `satisfied_level` says how far it
 got. Levels need not be consecutive; a sketch with none solves exactly as
-before and reports level 0. A drag does not read levels: while one runs,
-every active constraint is kept.
+before and reports level 0. To a drag, a dimension of a level above zero is
+weak, as an unlocked dimension is in a sketcher: it gives way to the cursor
+and, when the drag ends, takes the value it measures; everything else is
+kept while the drag runs.
 
 ## Degrees of freedom and diagnosis
 

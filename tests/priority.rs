@@ -261,3 +261,82 @@ fn a_level_is_added_to_the_ones_below() {
     assert!(sk.diagnose().conflicting.is_empty());
     let _ = Horizontal(a);
 }
+
+/// A rectangle 4 by 3 from a held corner, its width a dimension of priority
+/// `level`, its height held; returns the sketch, the dragged corner and the
+/// width.
+fn weak_width(level: u16) -> (Sketch, PointRef, usize) {
+    let mut sk = Sketch::new();
+    let c = [(0.0, 0.0), (4.0, 0.0), (4.0, 3.0), (0.0, 3.0)];
+    let sides: Vec<usize> = (0..4)
+        .map(|k| sk.add_line(c[k].0, c[k].1, c[(k + 1) % 4].0, c[(k + 1) % 4].1))
+        .collect();
+    for k in 0..4 {
+        sk.add_constraint(Coincident(
+            PointRef::LineEnd(sides[k]),
+            PointRef::LineStart(sides[(k + 1) % 4]),
+        ));
+    }
+    sk.add_constraint(Horizontal(sides[0]));
+    sk.add_constraint(Horizontal(sides[2]));
+    sk.add_constraint(Vertical(sides[1]));
+    sk.add_constraint(Vertical(sides[3]));
+    sk.add_constraint(Constraint::fix_point(
+        PointRef::LineStart(sides[0]),
+        0.0,
+        0.0,
+    ));
+    sk.add_constraint(LineLength {
+        line: sides[1],
+        length: 3.0,
+    });
+    let width = sk.add_constraint(LineLength {
+        line: sides[0],
+        length: 4.0,
+    });
+    assert!(sk.set_constraint_priority(width, level));
+    assert!(sk.solve().converged);
+    (sk, PointRef::LineEnd(sides[0]), width)
+}
+
+/// A dimension of a level above zero gives way to a drag, as an unlocked one
+/// does in a sketcher, and takes what the drag made of it; one of level zero
+/// holds the drag.
+#[test]
+fn a_weak_dimension_gives_way_to_a_drag() {
+    for (level, reach) in [(0u16, 4.0), (1, 6.0)] {
+        let (mut sk, corner, width) = weak_width(level);
+        let drag = sk.begin_drag(&[corner]);
+        let mut frame = None;
+        for k in 1..=10 {
+            frame = Some(sk.drag_to(&drag, &[(4.0 + 0.2 * k as f64, 0.0)]));
+        }
+        assert_eq!(frame.unwrap().reached, level > 0, "{level}");
+        let end = sk.end_drag(drag);
+        assert!(end.converged, "{level}: {end:?}");
+        assert!((sk.point_coords(corner).x - reach).abs() < 1e-6, "{level}");
+        let value = sk.constraints()[width].value().unwrap();
+        assert!((value - reach).abs() < 1e-6, "{level}: width {value}");
+        assert_eq!(end.satisfied_level, level, "the width holds after");
+    }
+}
+
+/// A soft relation, which has no value to take, is kept while a drag runs.
+#[test]
+fn a_soft_relation_is_kept_by_a_drag() {
+    let (mut sk, corner, width) = weak_width(0);
+    sk.set_constraint_enabled(width, false);
+    let side = match sk.constraints()[4] {
+        Horizontal(line) => line,
+        _ => unreachable!("the bottom is horizontal"),
+    };
+    assert!(sk.set_constraint_priority(4, 1));
+    let drag = sk.begin_drag(&[corner]);
+    sk.drag_to(&drag, &[(6.0, 1.0)]);
+    let (a, b) = (
+        sk.point_coords(PointRef::LineStart(side)),
+        sk.point_coords(PointRef::LineEnd(side)),
+    );
+    assert!((a.y - b.y).abs() < 1e-9, "the soft horizontal held");
+    sk.end_drag(drag);
+}

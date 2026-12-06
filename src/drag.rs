@@ -239,12 +239,34 @@ pub struct Drag {
     pub(crate) id: u64,
     /// The dragged points, in the order their cursors are given.
     pub(crate) handles: Vec<PointRef>,
+    /// How many Newton iterations a frame may begin a step after (see
+    /// [`Drag::within`]); none when there is no budget.
+    pub(crate) budget: Option<usize>,
 }
 
 impl Drag {
     /// The points this drag moves, in the order their cursors are given.
     pub fn handles(&self) -> &[PointRef] {
         &self.handles
+    }
+
+    /// The same drag, each of its frames given a budget of `iterations`
+    /// Newton iterations. A frame walks towards its cursor in steps, each
+    /// solved in full; once a frame has spent its budget it takes no further
+    /// step, and stops where the last one left it — on a solution of the
+    /// constraints, short of the cursor (`reached` is false) — and the next
+    /// frame goes on from there. So a frame costs at most its budget and one
+    /// step more, and the drag catches up with the cursor over the frames
+    /// that follow. The first step of a frame is always taken.
+    ///
+    /// The budget is in iterations rather than time so that a drag is the
+    /// same on every machine and in WebAssembly, which has no clock of its
+    /// own: an iteration costs about what one Newton step of the components
+    /// being dragged costs (0.4 ms on a grid of 800 parameters, measured),
+    /// which a host can time once and divide its frame time by.
+    pub fn within(mut self, iterations: usize) -> Drag {
+        self.budget = Some(iterations);
+        self
     }
 }
 
@@ -580,7 +602,7 @@ pub(crate) fn frame_held<E: Equations + ?Sized, P: Pulled + ?Sized>(
     let solved = system::solve_planned(eqs, params, fixed, plans, Some(&components), options);
     let mut held = Session::new(0, handles, 0, eqs, params, fixed, plans, weight_of);
     let mut frame = frame(
-        eqs, params, fixed, plans, &mut held, 0, handles, aim, weight_of, options,
+        eqs, params, fixed, plans, &mut held, 0, handles, aim, weight_of, options, None,
     );
     frame.iterations += solved.iterations;
     frame
@@ -603,6 +625,7 @@ pub(crate) fn frame<E: Equations + ?Sized, P: Pulled + ?Sized>(
     aim: &Aim,
     weight_of: &dyn Fn(usize) -> f64,
     options: &CoreOptions,
+    budget: Option<usize>,
 ) -> DragFrame {
     session.refresh(revision, eqs, params, plans, &handles.rows(params));
     // A coordinate that is a parameter no constraint touches is free to go where
@@ -656,7 +679,7 @@ pub(crate) fn frame<E: Equations + ?Sized, P: Pulled + ?Sized>(
             .or_else(|| map_at(params));
     }
     for _ in 0..MAX_SUBSTEPS {
-        if remaining <= track_tol {
+        if remaining <= track_tol || budget.is_some_and(|most| iterations >= most) {
             break;
         }
         let Some(at_here) = map.as_ref() else {

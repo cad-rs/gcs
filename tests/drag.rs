@@ -1575,3 +1575,61 @@ fn a_frame_after_the_host_changed_the_sketch_starts_afresh() {
         sk.end_drag(drag);
     }
 }
+
+/// A frame given a budget of Newton iterations stops when it has spent it,
+/// on a solution of the constraints and short of its cursor; the frames
+/// that follow catch up. A grid of points held by the distances along its
+/// edges, its middle point dragged, needs several steps a frame.
+#[test]
+fn a_frame_on_a_budget_stops_on_a_solution_and_catches_up() {
+    let n = 7usize;
+    let mut spent = Vec::new();
+    for budget in [None, Some(2usize)] {
+        let mut sk = Sketch::new();
+        let ids: Vec<usize> = (0..n * n)
+            .map(|k| sk.add_point((k % n) as f64, (k / n) as f64))
+            .collect();
+        for r in 0..n {
+            for c in 0..n {
+                let here = ids[r * n + c];
+                if c + 1 < n {
+                    sk.add_constraint(Constraint::point_distance(here, ids[r * n + c + 1], 1.0));
+                }
+                if r + 1 < n {
+                    sk.add_constraint(Constraint::point_distance(here, ids[(r + 1) * n + c], 1.0));
+                }
+            }
+        }
+        sk.add_constraint(Constraint::fix_point(ids[0], 0.0, 0.0));
+        sk.add_constraint(Constraint::distance_x(ids[1], ids[0], 1.0));
+        sk.add_constraint(Constraint::distance_y(ids[n], ids[0], 1.0));
+        assert!(sk.solve().converged);
+        let middle = PointRef::Point(ids[n * (n / 2) + n / 2]);
+        let start = sk.point_coords(middle);
+        let mut drag = sk.begin_drag(&[middle]);
+        if let Some(most) = budget {
+            drag = drag.within(most);
+        }
+        let mut iterations = 0;
+        let to = |k: u32| (start.x + 0.08 * k as f64, start.y + 0.05 * k as f64);
+        for k in 1..=10 {
+            let frame = sk.drag_to(&drag, &[to(k)]);
+            assert!(frame.residual < 1e-9, "{budget:?}: {frame:?}");
+            iterations += frame.iterations;
+        }
+        // The cursor stops: the frames close in on it, each a step (or more).
+        let mut lag = f64::INFINITY;
+        for _ in 0..40 {
+            let now = sk.drag_to(&drag, &[to(10)]).tracking_error;
+            assert!(now <= lag, "{budget:?}: fell back from {lag} to {now}");
+            lag = now;
+            if lag < 1e-6 {
+                break;
+            }
+        }
+        assert!(lag < 1e-6, "{budget:?}: still {lag} behind");
+        assert!(sk.end_drag(drag).converged);
+        spent.push(iterations);
+    }
+    assert!(spent[1] < spent[0], "{spent:?}");
+}

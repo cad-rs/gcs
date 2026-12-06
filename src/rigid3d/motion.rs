@@ -611,7 +611,7 @@ impl Motion {
         let plans = &hold.plans;
         let (one, options) = (&|_| 1.0, &self.options);
         let mut frame = drag::frame(
-            &eqs, params, fixed, plans, session, 0, &handles, aim, one, options,
+            &eqs, params, fixed, plans, session, 0, &handles, aim, one, options, None,
         );
         let Some((was, start, before)) = limited else {
             return frame;

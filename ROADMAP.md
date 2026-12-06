@@ -298,10 +298,13 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   predictor moved; `begin_drag` takes the first handle map (0.6–0.9 ms
   on those 642 columns, against about 0.1 before); a frame solves at
   the full tolerance throughout, with no coarse pass while the cursor
-  moves; a soft constraint (a priority level) is not read by a drag at
-  all — every active constraint is kept while one runs, so a wish that
-  cannot be met fails every frame instead of being pulled toward like the
-  cursor is, which is where the two belong together; and the
+  moves (a frame can be given a budget of iterations, `Drag::within`, and
+  stops on a solution short of its cursor when it has spent it); a soft
+  dimension gives way to a drag and takes the value it measures at the end
+  (a weak dimension), but a soft relation is kept while a drag runs, so a
+  wish that cannot be met still fails every frame; a constraint added while
+  a drag runs makes the next frame work the structure out again (2.0 ms
+  against 0.65 on forty rectangles), which is what a new constraint needs; and the
   3D-geometric and rigid-pose families have no entry points (the handle
   map is family-generic, `system::handle_map`, but takes no gauge, so 3D
   needs its effective columns before it can use it). Assemblies are dragged by

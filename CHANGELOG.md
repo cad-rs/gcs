@@ -8,9 +8,20 @@ are allowed with an entry here).
 ## Unreleased
 
 Phase P9 of [docs/CATCHUP_PLAN.md](docs/CATCHUP_PLAN.md): choosing between
-the solutions of a sketch.
+the solutions of a sketch; and from the gap analysis, drags that read
+priorities and keep to a budget.
 
 ### Added
+
+- **A drag frame can be given a budget: `Drag::within(iterations)`.** A frame
+  walks toward its cursor in steps, each solved in full; once it has spent
+  its budget of Newton iterations it takes no further step, stops on a
+  solution short of the cursor (`reached` false), and the frames after
+  catch up. The budget is in iterations rather than time so that a drag is
+  the same on every machine and in WebAssembly. On a grid of 800 parameters
+  a frame took 34 ms without a budget, 17 ms with one of 30 and 8 ms with 15,
+  the dragged point at most 0.0001 and 0.003 behind its cursor and on it
+  again within two frames of the cursor stopping.
 
 - **`Sketch::flip(c)` (and `flip_with`) puts a constraint on its other side.**
   A tangency goes to the other side of its line, a horizontal or vertical
@@ -75,6 +86,15 @@ the solutions of a sketch.
 
 ### Changed
 
+- **A dimension of a priority above zero is a weak one to a drag.** It was
+  held while a drag ran as firmly as one of level zero (a rectangle's width
+  of priority 1 held its corner 2 short of the cursor); now a drag lets it
+  go, as a sketcher does an unlocked dimension, and `end_drag` sets it to
+  what it measures before the final solve, so the sketch keeps what the drag
+  made of it. A soft relation without a value (a soft horizontal), a
+  dimension an expression gives the value of, and a limit are kept as
+  before. Changing a priority now moves the topology revision (what a drag
+  holds has changed with it).
 - **A circle tangent to a line is tangent on whichever side it is drawn.**
   `Constraint::Tangent` had the circle on the line's right only, its residual
   `(C − P) × d / |d| − r`: a circle drawn on the left was moved across the
