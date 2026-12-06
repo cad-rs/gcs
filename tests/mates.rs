@@ -434,3 +434,59 @@ fn mates_are_stored_and_read_back() {
     let back: ConstraintSystem = serde_json::from_str(&json).unwrap();
     assert_eq!(back, s);
 }
+
+/// A width mate: a tab of width 1 centred in a groove from x = 1 to x = 3 of
+/// the ground, the middle of its sides mated to the middle of the walls.
+#[test]
+fn a_tab_is_centred_in_a_groove() {
+    let walls = (
+        plane(DVec3::new(1.0, 0.0, 0.0), X),
+        plane(DVec3::new(3.0, 0.0, 0.0), -X),
+    );
+    let sides = (
+        plane(DVec3::new(-0.5, 0.0, 0.0), -X),
+        plane(DVec3::new(0.5, 0.0, 0.0), X),
+    );
+    let groove = Face::middle(walls.0, walls.1).expect("parallel walls");
+    let tab = Face::middle(sides.0, sides.1).expect("parallel sides");
+    let s = mated(&[(groove, tab, Relation::Touch { gap: 0.0 }, false)]);
+    let r = solve(&s, DVec3::new(0.3, 1.0, -2.0), DQuat::from_rotation_z(0.4));
+    assert_eq!(r.status, SolveStatus::Converged);
+    // Centred: each side as far from its wall, the sides square to x.
+    let (_, left, n, _) = placed(sides.0, &r, 1);
+    let (_, right, _, _) = placed(sides.1, &r, 1);
+    assert!(
+        (left.x - 1.5).abs() < 1e-9 && (right.x - 2.5).abs() < 1e-9,
+        "{left} {right}"
+    );
+    assert!(n.cross(X).length() < 1e-9, "{n}");
+    // The width mate takes the move across and the two turns off x.
+    let d = diagnose_assembly(&s, &r.positions, &r.rotations);
+    assert_eq!(d.dof, 3);
+    // Not parallel, or not of a kind: no middle.
+    assert_eq!(Face::middle(walls.0, plane(O, Z)), None);
+    assert_eq!(Face::middle(walls.0, cylinder(O, Z, 1.0)), None);
+}
+
+/// An edge is a cylinder of no radius, a vertex a sphere of none: an edge
+/// lies on a face, a vertex on an edge.
+#[test]
+fn an_edge_and_a_vertex_mate_as_faces() {
+    let edge = cylinder(DVec3::new(0.0, 1.0, 0.0), X, 0.0);
+    let s = mated(&[(plane(O, Z), edge, Relation::Touch { gap: 0.0 }, false)]);
+    let r = solve(&s, DVec3::new(0.2, 0.3, 1.5), DQuat::from_rotation_y(0.5));
+    assert_eq!(r.status, SolveStatus::Converged);
+    let (_, at, along, _) = placed(edge, &r, 1);
+    assert!(at.z.abs() < 1e-9 && along.z.abs() < 1e-9, "{at} {along}");
+    let vertex = sphere(DVec3::new(1.0, 2.0, 0.5), 0.0);
+    let s = mated(&[(
+        cylinder(O, DVec3::Y, 0.0),
+        vertex,
+        Relation::Touch { gap: 0.0 },
+        false,
+    )]);
+    let r = solve(&s, DVec3::new(0.7, -0.4, 0.9), DQuat::from_rotation_x(0.3));
+    assert_eq!(r.status, SolveStatus::Converged);
+    let (_, at, _, _) = placed(vertex, &r, 1);
+    assert!(at.x.abs() < 1e-9 && at.z.abs() < 1e-9, "{at}");
+}

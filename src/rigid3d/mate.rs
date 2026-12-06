@@ -91,6 +91,58 @@ impl Face {
         self.parts().1
     }
 
+    /// The face midway between two faces of one body: of two parallel planes,
+    /// the plane halfway across, running the way the first does; of two
+    /// cylinders with parallel axes, the line halfway between the axes (a
+    /// cylinder of no radius); of two spheres, the point halfway between their
+    /// centres (a sphere of no radius). `None` for two of different kinds, or
+    /// not parallel.
+    ///
+    /// It is what a width mate is: a tab centred in a groove is the middle of
+    /// the tab's two sides mated to the middle of the groove's two walls, the
+    /// planes touching with no gap. A face of no radius is an edge or a vertex
+    /// already: a cylinder of radius nothing is the line, a sphere the point.
+    pub fn middle(a: Face, b: Face) -> Option<Face> {
+        let parallel = |u: DVec3, v: DVec3| {
+            let (u, v) = (u.normalize_or_zero(), v.normalize_or_zero());
+            u != DVec3::ZERO && v != DVec3::ZERO && u.cross(v).length() <= 1e-9
+        };
+        match (a, b) {
+            (
+                Face::Plane { origin, normal },
+                Face::Plane {
+                    origin: o,
+                    normal: m,
+                },
+            ) if parallel(normal, m) => {
+                let n = normal.normalize();
+                Some(Face::Plane {
+                    origin: origin + n * (n.dot(o - origin) / 2.0),
+                    normal,
+                })
+            }
+            (
+                Face::Cylinder { origin, axis, .. },
+                Face::Cylinder {
+                    origin: o, axis: w, ..
+                },
+            ) if parallel(axis, w) => {
+                let along = axis.normalize();
+                let across = (o - origin) - along * along.dot(o - origin);
+                Some(Face::Cylinder {
+                    origin: origin + across / 2.0,
+                    axis,
+                    radius: 0.0,
+                })
+            }
+            (Face::Sphere { center, .. }, Face::Sphere { center: c, .. }) => Some(Face::Sphere {
+                center: (center + c) / 2.0,
+                radius: 0.0,
+            }),
+            _ => None,
+        }
+    }
+
     /// Planes before cylinders before spheres.
     fn order(&self) -> usize {
         match self {

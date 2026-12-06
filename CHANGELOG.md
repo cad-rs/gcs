@@ -84,6 +84,15 @@ priorities and keep to a budget.
   way two faces or axes run, and every mate goes to it from any pose (2 720
   of 2 720 in `tests/mates.rs`); flipping one is toggling that and solving.
 
+- **`Face::middle(a, b)`: the face midway between two of a body**, a width mate
+  made of it: of two parallel planes the plane halfway, of two parallel
+  cylinders the line between their axes, of two spheres the point between
+  their centres. A tab centred in a groove is the middle of its sides mated to
+  the middle of the walls, the planes touching with no gap; that takes the
+  move across and the two turns off it (three freedoms). An edge or a vertex
+  as a face was there already, a cylinder or a sphere of no radius, and is now
+  tested and said.
+
 ### Internal
 
 - **A gate on the work the benchmarks take** (`tests/work.rs`): the Newton

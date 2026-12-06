@@ -262,7 +262,15 @@ A mate names a face of either body and how the two lie to each other: `Touch` wi
 a gap, which can be changed like any dimension, `Concentric`, or `Angle`. Which way
 round is said and not found: two planes face each other, a cylinder or a sphere is
 in front of a plane and outside of what is round, and a `flipped` mate is the other
-case of each.
+case of each. An edge is a cylinder of no radius and a vertex a sphere of none, so
+they mate as faces do; and a width mate — a tab centred in a groove — is the middle
+of the tab's sides mated to the middle of the groove's walls:
+
+```rust
+let groove = Face::middle(left_wall, right_wall).unwrap();
+let tab = Face::middle(left_side, right_side).unwrap();
+let centred = Constraint::mate(7, base, groove, slider, tab, Relation::Touch { gap: 0.0 });
+```
 
 ### Moving an assembly
 
