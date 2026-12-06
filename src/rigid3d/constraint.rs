@@ -61,6 +61,9 @@ pub enum ConstraintType {
 /// Points and directions are in the local frame of the body they belong to;
 /// the solver carries them to world space with the body's pose. Directions
 /// need not be unit length: they are normalized where they are used.
+// Each variant's documentation says what its fields are, which a line on
+// each field would only say again.
+#[allow(missing_docs)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ConstraintKind {
@@ -1109,33 +1112,59 @@ impl Constraint {
 pub enum AssemblyError {
     /// A constraint refers to a component the system does not have.
     ComponentOutOfRange {
+        /// Index of the constraint.
         constraint: usize,
+        /// The component it refers to.
         component: ComponentId,
     },
     /// A constraint refers to a component that has been removed.
     ComponentRemoved {
+        /// Index of the constraint.
         constraint: usize,
+        /// The removed component.
         component: ComponentId,
     },
     /// A drive, a gear, a rack or a limit names a constraint that is not
     /// there, has been removed or is no joint, or one without the coordinate it
     /// is about.
-    NoSuchCoordinate { constraint: usize, joint: usize },
+    NoSuchCoordinate {
+        /// Index of the constraint.
+        constraint: usize,
+        /// The constraint it names as its joint.
+        joint: usize,
+    },
     /// A gear without teeth.
-    NoTeeth { constraint: usize },
+    NoTeeth {
+        /// Index of the constraint.
+        constraint: usize,
+    },
     /// A limit whose ends are the wrong way round, or no numbers.
-    NoRange { constraint: usize },
+    NoRange {
+        /// Index of the constraint.
+        constraint: usize,
+    },
     /// A mate of two faces that its relation says nothing of: concentric with a
     /// plane, at an angle to a sphere; or of one with a radius below nothing.
-    NoSuchMate { constraint: usize },
+    NoSuchMate {
+        /// Index of the constraint.
+        constraint: usize,
+    },
     /// A point, direction, distance, angle or rotation is NaN or infinite.
-    NonFiniteValue { constraint: usize },
+    NonFiniteValue {
+        /// Index of the constraint.
+        constraint: usize,
+    },
     /// A direction or a rotation of zero length.
-    ZeroLength { constraint: usize },
+    ZeroLength {
+        /// Index of the constraint.
+        constraint: usize,
+    },
     /// Both sides of the constraint are on one component, so moving the
     /// component cannot change whether it holds.
     SameComponent {
+        /// Index of the constraint.
         constraint: usize,
+        /// The component both sides are on.
         component: ComponentId,
     },
 }

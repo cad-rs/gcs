@@ -47,6 +47,9 @@
 //! assert!(result.converged);
 //! ```
 
+#![forbid(unsafe_code)]
+#![deny(missing_docs)]
+
 mod alias;
 mod autodim;
 mod branch;

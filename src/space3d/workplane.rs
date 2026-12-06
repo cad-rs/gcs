@@ -140,7 +140,9 @@ pub enum Slot {
     Space(usize),
     /// Of the sketch on a workplane, at this index of it.
     Workplane {
+        /// The workplane.
         workplane: WorkplaneId,
+        /// The index in its sketch.
         index: usize,
     },
 }

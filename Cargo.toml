@@ -2,6 +2,9 @@
 name = "gcs"
 version = "0.2.0"
 edition = "2021"
+# The oldest Rust this builds on (checked in CI, and by clippy against what of
+# the standard library is used).
+rust-version = "1.88"
 license = "MIT OR Apache-2.0"
 description = "Standalone geometric constraint solver (GCS): 2D sketch, 3D geometric, and 3D rigid-pose constraint systems over one Newton-Raphson least-squares core"
 readme = "README.md"

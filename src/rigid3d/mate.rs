@@ -26,25 +26,42 @@ use crate::limits::Range;
 pub enum Face {
     /// The plane through `origin` across `normal`, which points away from the
     /// material.
-    Plane { origin: Point3, normal: DVec3 },
+    Plane {
+        /// A point of it.
+        origin: Point3,
+        /// Which way it faces.
+        normal: DVec3,
+    },
     /// The cylinder of `radius` about the line through `origin` along `axis`:
     /// a shaft or a bore, and with a radius of nothing the line itself.
     Cylinder {
+        /// A point of its axis.
         origin: Point3,
+        /// The direction of its axis.
         axis: DVec3,
+        /// Its radius.
         radius: f64,
     },
     /// The sphere of `radius` about `center`, and with a radius of nothing the
     /// point.
-    Sphere { center: Point3, radius: f64 },
+    Sphere {
+        /// Its centre.
+        center: Point3,
+        /// Its radius.
+        radius: f64,
+    },
     /// The cone about the line through `origin` along `axis`, `radius` across
     /// at `origin` and widening along `axis` at `angle` to it, more than
     /// nothing and less than a quarter turn: a taper, a countersink, a seat.
     /// With a radius of nothing `origin` is its apex.
     Cone {
+        /// A point of its axis, where it is `radius` across.
         origin: Point3,
+        /// The direction of its axis, the way it widens.
         axis: DVec3,
+        /// Its radius at `origin`.
         radius: f64,
+        /// The angle between its axis and its side, in radians.
         angle: f64,
     },
     /// The torus about the line through `center` along `axis`: the tube of
@@ -52,9 +69,13 @@ pub enum Face {
     /// across it — a ring, a tyre, the groove a ball runs in. With a tube of
     /// nothing it is the circle: a round edge.
     Torus {
+        /// The centre of the circle its tube is round.
         center: Point3,
+        /// The axis of that circle.
         axis: DVec3,
+        /// The radius of that circle.
         major_radius: f64,
+        /// The radius of its tube.
         minor_radius: f64,
     },
 }
@@ -81,7 +102,10 @@ pub enum Relation {
     /// (Where that puts a centre on an axis, on the circle in a tube or on
     /// another centre, say `Concentric`: how far from it is no direction to go
     /// in.)
-    Touch { gap: f64 },
+    Touch {
+        /// How far apart they are.
+        gap: f64,
+    },
     /// Two of cylinders, cones and tori have one axis, the same way, or the
     /// opposite way if the mate is `flipped`; a sphere has its centre on the
     /// axis of a cylinder or a cone, on the circle in the middle of the tube of
@@ -90,7 +114,10 @@ pub enum Relation {
     /// The normals of planes and the axes of cylinders, cones and tori are at
     /// `angle`, between nothing and a half turn; with the second taken the
     /// other way if the mate is `flipped`.
-    Angle { angle: f64 },
+    Angle {
+        /// The angle, in radians.
+        angle: f64,
+    },
     /// As `Touch`, with the gap anywhere from `min` to `max`: nothing holds it
     /// in between, and what would pass an end is held at it, as a limit is
     /// (see [`super::ConstraintKind::Limit`]). What else `Touch` says — two
@@ -98,15 +125,19 @@ pub enum Relation {
     /// end may be infinite: a ball kept above a floor is a sphere on a plane
     /// with the gap from nothing up.
     TouchWithin {
+        /// The least gap; minus infinity for none.
         #[cfg_attr(feature = "serde", serde(with = "crate::limits::open_end::min"))]
         min: f64,
+        /// The greatest gap; infinity for none.
         #[cfg_attr(feature = "serde", serde(with = "crate::limits::open_end::max"))]
         max: f64,
     },
     /// As `Angle`, with the angle anywhere from `min` to `max`.
     AngleWithin {
+        /// The least angle, in radians.
         #[cfg_attr(feature = "serde", serde(with = "crate::limits::open_end::min"))]
         min: f64,
+        /// The greatest angle, in radians.
         #[cfg_attr(feature = "serde", serde(with = "crate::limits::open_end::max"))]
         max: f64,
     },

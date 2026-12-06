@@ -48,6 +48,7 @@ pub enum Verdict {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Addition {
+    /// What adding it would come to.
     pub verdict: Verdict,
     /// How many degrees of freedom adding it would take away (the drop of
     /// [`crate::Diagnosis::dof`]), from none up to its number of

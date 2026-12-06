@@ -28,14 +28,23 @@ use crate::entity::EntityId;
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Function {
+    /// `−x`.
     Negate,
+    /// `x` to a whole power.
     Power(i32),
+    /// The square root.
     Sqrt,
+    /// The sine.
     Sin,
+    /// The cosine.
     Cos,
+    /// The tangent.
     Tan,
+    /// The arcsine.
     Asin,
+    /// The arccosine.
     Acos,
+    /// The arctangent.
     Atan,
 }
 
@@ -61,9 +70,13 @@ impl Function {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Operator {
+    /// `a + b`.
     Add,
+    /// `a − b`.
     Subtract,
+    /// `a × b`.
     Multiply,
+    /// `a / b`.
     Divide,
 }
 
@@ -83,10 +96,13 @@ impl Operator {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq)]
 pub enum Expr {
+    /// A number as it is.
     Number(f64),
     /// The value of a variable, by its entity id.
     Variable(EntityId),
+    /// A function of an expression.
     Apply(Function, Box<Expr>),
+    /// An operation on two expressions, the first on the left.
     Combine(Operator, Box<Expr>, Box<Expr>),
 }
 
@@ -101,34 +117,42 @@ impl Expr {
         Expr::Apply(function, Box::new(self))
     }
 
+    /// It to the power `n`.
     pub fn powi(self, n: i32) -> Self {
         self.apply(Function::Power(n))
     }
 
+    /// Its square root.
     pub fn sqrt(self) -> Self {
         self.apply(Function::Sqrt)
     }
 
+    /// Its sine.
     pub fn sin(self) -> Self {
         self.apply(Function::Sin)
     }
 
+    /// Its cosine.
     pub fn cos(self) -> Self {
         self.apply(Function::Cos)
     }
 
+    /// Its tangent.
     pub fn tan(self) -> Self {
         self.apply(Function::Tan)
     }
 
+    /// Its arcsine.
     pub fn asin(self) -> Self {
         self.apply(Function::Asin)
     }
 
+    /// Its arccosine.
     pub fn acos(self) -> Self {
         self.apply(Function::Acos)
     }
 
+    /// Its arctangent.
     pub fn atan(self) -> Self {
         self.apply(Function::Atan)
     }

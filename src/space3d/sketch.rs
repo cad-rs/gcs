@@ -57,7 +57,9 @@ pub struct SpaceDofReport {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone)]
 pub struct SpaceSketch {
+    /// Flat parameter vector shared by all entities.
     pub params: Vec<f64>,
+    /// Entity metadata.
     pub entities: Vec<SpaceEntity>,
     /// Constraint slots, including suppressed and removed ones (see
     /// [`SpaceSketch::constraint_state`]).

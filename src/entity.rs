@@ -60,9 +60,14 @@ pub type EntityId = usize;
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EntityKind {
+    /// A point: `x y`.
     Point,
+    /// A line segment: `x y` of its start, then of its end.
     Line,
+    /// A circle: `x y` of its centre, then its radius.
     Circle,
+    /// An arc of a circle, counter-clockwise from its start angle to its end
+    /// angle: `x y` of its centre, its radius, the two angles.
     Arc,
     /// A whole ellipse: see [`crate::Sketch::add_ellipse`].
     Ellipse,
@@ -114,6 +119,7 @@ impl EntityKind {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone)]
 pub struct Entity {
+    /// What it is.
     pub kind: EntityKind,
     /// Index of the first parameter in the sketch's flat `params` vector.
     pub param_start: usize,
@@ -128,6 +134,8 @@ pub struct Entity {
 }
 
 impl Entity {
+    /// One of `kind` whose parameters start at `param_start`, on no curve
+    /// and no spline.
     pub fn new(kind: EntityKind, param_start: usize) -> Self {
         Self {
             kind,
@@ -212,7 +220,12 @@ pub enum PointRef {
     /// It is on no curve, the first and the last one of a spline that starts
     /// and ends there included: for the direction the curve has at those
     /// there are [`PointRef::SplineStart`] and [`PointRef::SplineEnd`].
-    Control { spline: EntityId, index: usize },
+    Control {
+        /// The spline.
+        spline: EntityId,
+        /// Which of its control points, from nought.
+        index: usize,
+    },
     /// The point a `Spline` entity starts at: its first control point, unless
     /// its knots have it start somewhere else (then it is derived).
     SplineStart(EntityId),

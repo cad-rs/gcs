@@ -165,6 +165,16 @@ priorities and keep to a budget.
 
 ### Internal
 
+- **`rust-version = "1.88"`**, the oldest Rust the crate builds on: what of
+  the standard library it uses comes in no later (clippy's
+  `incompatible_msrv` holds the gate to it, and found `slice::as_chunks` the
+  newest), and a CI job checks the crate on 1.88 with the newest dependencies
+  that build there.
+- **Crate lints**: `#![forbid(unsafe_code)]` (there is none) and
+  `#![deny(missing_docs)]`. The 131 public items that had no documentation
+  have it; the fields of the variants of the three constraint enums
+  (`Constraint`, `SpaceConstraint`, `rigid3d::ConstraintKind`) are excepted,
+  each variant's documentation saying what they are.
 - **A gate on the work the benchmarks take** (`tests/work.rs`): the Newton
   iterations of every fixture of `benches/solve.rs` that solves or drags (the
   fixtures now in `benches/common/mod.rs`, shared) against the record in

@@ -68,16 +68,28 @@ pub enum Measure {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Motion2 {
     /// Slides along `direction` (unit length) without turning.
-    Translate { direction: DVec2 },
+    Translate {
+        /// Which way.
+        direction: DVec2,
+    },
     /// Turns rigidly about `center`.
-    Rotate { center: DVec2 },
+    Rotate {
+        /// The point it turns about.
+        center: DVec2,
+    },
     /// The measure `what` changes, with the rest of the shape kept.
-    Resize { what: Measure },
+    Resize {
+        /// The measure.
+        what: Measure,
+    },
     /// A motion that is none of the above (several measures changing
     /// together, or a measure changing as the entity moves in a way it
     /// cannot alone): its velocity per stored parameter of the entity,
     /// unit length.
-    Other { velocity: Vec<f64> },
+    Other {
+        /// The velocity.
+        velocity: Vec<f64>,
+    },
 }
 
 /// One way a 3D entity or an assembly body can move (see the
@@ -86,24 +98,41 @@ pub enum Motion2 {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Motion3 {
     /// Slides along `direction` (unit length) without turning.
-    Translate { direction: DVec3 },
+    Translate {
+        /// Which way.
+        direction: DVec3,
+    },
     /// Turns rigidly about the line through `point` along `axis` (unit
     /// length).
-    Rotate { axis: DVec3, point: DVec3 },
+    Rotate {
+        /// The direction of the line.
+        axis: DVec3,
+        /// A point of it.
+        point: DVec3,
+    },
     /// Turns about the line through `point` along `axis` (unit length)
     /// while sliding along it, `pitch` units of length per radian.
     Screw {
+        /// The direction of the line.
         axis: DVec3,
+        /// A point of it.
         point: DVec3,
+        /// How far it slides for a radian it turns.
         pitch: f64,
     },
     /// The measure `what` changes, with the rest of the shape kept.
-    Resize { what: Measure },
+    Resize {
+        /// The measure.
+        what: Measure,
+    },
     /// A motion that is none of the above: its velocity per stored
     /// parameter of the entity (for an assembly body its six coordinates:
     /// translation along world X, Y, Z, then rotation about its own x, y,
     /// z axes), unit length.
-    Other { velocity: Vec<f64> },
+    Other {
+        /// The velocity.
+        velocity: Vec<f64>,
+    },
 }
 
 /// How an entity can still move (see the [module docs](self)).

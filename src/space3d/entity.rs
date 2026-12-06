@@ -33,10 +33,17 @@ pub type SpaceEntityId = usize;
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SpaceEntityKind {
+    /// A point: `x y z`.
     SpacePoint,
+    /// A line segment: `x y z` of its start, then of its end.
     SpaceLine,
+    /// A plane: its unit normal `x y z`, then its distance from the origin
+    /// along it.
     Plane,
+    /// A sphere: `x y z` of its centre, then its radius.
     Sphere,
+    /// A cylinder: `x y z` of a point of its axis, the direction of its axis,
+    /// then its radius.
     Cylinder,
     /// A full circle: center + radius parameters over a fixed frame.
     SpaceCircle,
@@ -187,6 +194,7 @@ impl SpaceFrame3 {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone)]
 pub struct SpaceEntity {
+    /// What it is.
     pub kind: SpaceEntityKind,
     /// Index of the first parameter in the sketch's flat `params` vector.
     pub param_start: usize,
@@ -201,6 +209,8 @@ pub struct SpaceEntity {
 }
 
 impl SpaceEntity {
+    /// One of `kind` whose parameters start at `param_start`, with no frame
+    /// and no control points.
     pub fn new(kind: SpaceEntityKind, param_start: usize) -> Self {
         Self {
             kind,
@@ -330,7 +340,9 @@ pub enum SpacePointRef {
     /// [`crate::space3d::SpaceSketch::add_workplane`]): where it is in space is
     /// where the plane has it.
     OnWorkplane {
+        /// The workplane.
         workplane: crate::space3d::WorkplaneId,
+        /// The point of its sketch.
         point: crate::entity::PointRef,
     },
 }

@@ -11,6 +11,9 @@ use crate::solver::SOLVER_NORM_TOL;
 use crate::space3d::entity::{SpaceEntity, SpaceEntityId, SpaceEntityKind, SpacePointRef};
 
 /// A geometric constraint between 3D space entities.
+// Each variant's documentation says what its fields are, which a line on
+// each field would only say again.
+#[allow(missing_docs)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone)]
 pub enum SpaceConstraint {
@@ -407,6 +410,7 @@ impl SpaceConstraint {
 
     // ── Convenience constructors ─────────────────────────────────────────────
 
+    /// [`SpaceConstraint::Fixed`]: `point` held at `(x, y, z)`.
     pub fn fix_point(point: impl Into<SpacePointRef>, x: f64, y: f64, z: f64) -> Self {
         SpaceConstraint::Fixed {
             point: point.into(),
@@ -416,6 +420,7 @@ impl SpaceConstraint {
         }
     }
 
+    /// [`SpaceConstraint::PointDistance`]: `p1` and `p2` `distance` apart.
     pub fn point_distance(
         p1: impl Into<SpacePointRef>,
         p2: impl Into<SpacePointRef>,
@@ -428,6 +433,7 @@ impl SpaceConstraint {
         }
     }
 
+    /// [`SpaceConstraint::Coincident`]: `p1` and `p2` in one place.
     pub fn coincident(p1: impl Into<SpacePointRef>, p2: impl Into<SpacePointRef>) -> Self {
         SpaceConstraint::Coincident(p1.into(), p2.into())
     }

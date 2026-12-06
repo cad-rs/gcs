@@ -16,6 +16,9 @@ use crate::solver::SOLVER_NORM_TOL;
 use crate::system::Alias;
 
 /// A geometric constraint between sketch entities.
+// Each variant's documentation says what its fields are, which a line on
+// each field would only say again.
+#[allow(missing_docs)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone)]
 pub enum Constraint {
@@ -448,6 +451,7 @@ pub enum Constraint {
 impl Constraint {
     // ── Convenience constructors ─────────────────────────────────────────────
 
+    /// [`Constraint::Fixed`]: `point` held at `(x, y)`.
     pub fn fix_point(point: impl Into<PointRef>, x: f64, y: f64) -> Self {
         Constraint::Fixed {
             point: point.into(),
@@ -456,6 +460,7 @@ impl Constraint {
         }
     }
 
+    /// [`Constraint::PointDistance`]: `p1` and `p2` `distance` apart.
     pub fn point_distance(p1: impl Into<PointRef>, p2: impl Into<PointRef>, distance: f64) -> Self {
         Constraint::PointDistance {
             p1: p1.into(),
@@ -464,6 +469,7 @@ impl Constraint {
         }
     }
 
+    /// [`Constraint::DistanceX`]: `p1` `distance` to the right of `p2`.
     pub fn distance_x(p1: impl Into<PointRef>, p2: impl Into<PointRef>, distance: f64) -> Self {
         Constraint::DistanceX {
             p1: p1.into(),
@@ -472,6 +478,7 @@ impl Constraint {
         }
     }
 
+    /// [`Constraint::DistanceY`]: `p1` `distance` above `p2`.
     pub fn distance_y(p1: impl Into<PointRef>, p2: impl Into<PointRef>, distance: f64) -> Self {
         Constraint::DistanceY {
             p1: p1.into(),
@@ -480,6 +487,7 @@ impl Constraint {
         }
     }
 
+    /// [`Constraint::Coincident`]: `p1` and `p2` in one place.
     pub fn coincident(p1: impl Into<PointRef>, p2: impl Into<PointRef>) -> Self {
         Constraint::Coincident(p1.into(), p2.into())
     }

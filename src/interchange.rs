@@ -78,13 +78,22 @@ pub const VERSION: u32 = 1;
 #[serde(tag = "family", rename_all = "snake_case")]
 pub enum Model {
     /// A 2D sketch.
-    Sketch { sketch: Box<Sketch> },
+    Sketch {
+        /// The sketch.
+        sketch: Box<Sketch>,
+    },
     /// A 3D sketch, with its workplanes.
-    Space { sketch: Box<SpaceSketch> },
+    Space {
+        /// The sketch.
+        sketch: Box<SpaceSketch>,
+    },
     /// An assembly and the poses of its bodies, by component id.
     Assembly {
+        /// Its bodies and constraints.
         system: ConstraintSystem,
+        /// Where each body is.
         positions: Vec<DVec3>,
+        /// How each body is turned.
         rotations: Vec<DQuat>,
     },
 }
@@ -94,15 +103,22 @@ pub enum Model {
 #[serde(tag = "call", rename_all = "snake_case")]
 pub enum Call {
     /// `solve_with(options)` of a sketch, 2D or 3D.
-    Solve { options: SolveOptions },
+    Solve {
+        /// The options of the solve.
+        options: SolveOptions,
+    },
     /// `solve_selected_with(only, options)` of a sketch, 2D or 3D.
     SolveSelected {
+        /// The constraints whose components are solved; all, if none.
         only: Option<Vec<usize>>,
+        /// The options of the solve.
         options: SolveOptions,
     },
     /// `solve_incremental_with(changed, options)` of a 3D sketch.
     SolveIncremental {
+        /// The entities that changed.
         changed: Vec<usize>,
+        /// The options of the solve.
         options: SolveOptions,
     },
     /// Of an assembly: [`ConstraintSolver::solve_components_from`] with
@@ -110,7 +126,10 @@ pub enum Call {
     /// `only` those (all, if none). [`ConstraintSolver::solve_from`] is this
     /// with `only` none.
     SolvePoses {
+        /// The clusters solved, by their place in the list of them; all, if
+        /// none.
         only: Option<Vec<usize>>,
+        /// The options of the solve.
         options: PoseSolveOptions,
     },
 }
@@ -145,7 +164,9 @@ impl Call {
 pub struct Outcome {
     /// `converged` of a sketch or of an assembly.
     pub converged: bool,
+    /// How it ended.
     pub status: SolveStatus,
+    /// The Newton iterations it took.
     pub iterations: usize,
     /// The RMS residual at the end.
     pub residual: f64,
@@ -243,7 +264,9 @@ pub enum Error {
     /// A call that the family of the model has not (an assembly's on a sketch,
     /// a sketch's on an assembly).
     Call {
+        /// The family of the model ([`Model::family`]).
         family: &'static str,
+        /// The call ([`Call::name`]).
         call: &'static str,
     },
 }
@@ -401,7 +424,9 @@ fn solve_poses(
 pub struct SolveLog {
     /// The system as it was before the solve.
     pub model: Model,
+    /// The solve that was made.
     pub call: Call,
+    /// What came of it.
     pub outcome: Outcome,
 }
 

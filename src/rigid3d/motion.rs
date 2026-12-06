@@ -61,7 +61,9 @@ pub struct DriveFrame {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Grip {
+    /// The body.
     pub body: ComponentId,
+    /// The point, in the body's coordinates.
     pub point: Point3,
 }
 
@@ -75,7 +77,12 @@ pub enum Cursor {
     /// under a pixel of the screen. How far away the grip is is then up to the
     /// assembly, and it is seen to be under the cursor even where its way leads
     /// towards the viewer or away.
-    On { origin: Point3, direction: DVec3 },
+    On {
+        /// A point of the line.
+        origin: Point3,
+        /// Its direction.
+        direction: DVec3,
+    },
 }
 
 /// An assembly on the move.

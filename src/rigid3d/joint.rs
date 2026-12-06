@@ -30,11 +30,14 @@ use crate::limits::Range;
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Frame {
+    /// Where its origin is.
     pub origin: Point3,
+    /// How it is turned.
     pub rotation: DQuat,
 }
 
 impl Frame {
+    /// The frame at `origin` turned by `rotation`.
     pub fn new(origin: Point3, rotation: DQuat) -> Self {
         Self { origin, rotation }
     }
@@ -76,7 +79,10 @@ pub enum Joint {
     Universal,
     /// A turn about the Z axis they share that goes with a slide along it,
     /// `pitch` for a whole turn: positive for a right-handed screw.
-    Screw { pitch: f64 },
+    Screw {
+        /// How far it slides for a whole turn.
+        pitch: f64,
+    },
 }
 
 /// Where a joint is: one number for each way it can move.

@@ -2617,3 +2617,11 @@ SolveSpace 只有三次曲线：`CUBIC_LINE_TANGENT`、`CURVE_CURVE_TANGENT` 对
 测试：`tests/mates.rs` 新增 `a_cone_or_a_torus_goes_to_a_face_from_anywhere`、`a_ball_sits_in_a_conical_seat`（同轴 + 锥座：球心在 √2 高、剩 3 个自由度）、`a_taper_seats_in_its_socket`（深 0.1/tan α，留间隙浅 gap/sin α，剩 1 个）、`a_ball_runs_in_the_groove_of_a_race`、`a_wheel_a_coin_and_a_cone_stand_on_the_ground`，模型检查和存取各加几条；导数单元测试扩到五种面 × 五种面。
 
 剩下（ROADMAP）：凸轮、两圆柱交叉相切、圆锥/圆环碰圆柱或彼此（同角锥套锥除外）、同角圆锥偏轴的线接触、子装配、干涉。
+
+### 17.16 对标分析 §6 第 8 条：工程卫生（2026-12-09）
+
+**`rust-version`**：先量。本机只有 1.98 和 stable，没法用老工具链编；依赖里要求最高的是 serde_json 1.71、rayon 1.80（可选）。把 `rust-version` 临时设成 1.71，用 clippy 的 `incompatible_msrv` 列出本库用到的、比它新的 std 项：`slice::as_chunks`（1.88，4 处）最新，其余到 1.82（`Option::is_none_or`、`iter::repeat_n`）、1.80（`Option::take_if`）、1.77（`array::each_ref`、`chunk_by`）。改写 4 处 `as_chunks` 能降到 1.82，但每处要多一次切片转数组；1.88 已发布一年半，**定 1.88**，不改代码。设上之后 clippy 在门禁里就按 1.88 卡 std 的用法；语言特性和新加的 trait 实现它查不到，所以 CI 加了一个任务：用 stable 按 `CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback` 生成锁文件（依赖取能在 1.88 编的最新版），再用 1.88 `cargo check -p gcs`（带和不带全部特性）。远端 CI 此前 8 次全绿（用公开 API 查的）。
+
+**crate 级 lint**：库里没有 `unsafe`，加 `#![forbid(unsafe_code)]`。`#![deny(missing_docs)]`：量下来 408 个公开项没文档，其中 364 个是字段；三个约束枚举（`Constraint`、`SpaceConstraint`、`rigid3d::ConstraintKind`）的变体字段约 290 个，每个变体的文档都已说了字段是什么，逐个再写一行只是重复，这三个枚举上 `allow` 并写明理由（它们的变体本来就都有文档）；其余 131 项（`EntityKind`、`SpaceEntityKind` 的几种、表达式的函数和运算、2D/3D 的便捷构造、`Face`/`Relation`/`Motion2`/`Motion3`/`AssemblyError`/交换格式的字段等）都补上。
+
+**README 的 `what_if`**：分析说那段还是稀疏消元之前的说法；查下来 `dabedfd` 已经改成“把候选加进去、诊断它连上的分量、比较”，不用再改。

@@ -42,13 +42,21 @@ pub enum By {
     /// of a guide line, say, which its own dimensions give a direction and a
     /// length.
     Move {
+        /// Where the way starts.
         from: PointRef,
+        /// Where it ends.
         to: PointRef,
+        /// How many times the way.
         times: f64,
     },
     /// Turned about a point, counter-clockwise. The angle is the value of the
     /// constraint ([`Constraint::value`](crate::Constraint::value)).
-    Turn { about: PointRef, angle_rad: f64 },
+    Turn {
+        /// The point it turns about.
+        about: PointRef,
+        /// By how much, in radians.
+        angle_rad: f64,
+    },
 }
 
 /// What the parameters of an entity are: points, then a radius, then the

@@ -38,6 +38,21 @@ jobs:
       - name: doc
         run: cargo doc --no-deps --all-features
 
+  # The oldest Rust the crate says it builds on (`rust-version`), with the
+  # newest dependencies that do too.
+  msrv:
+    name: rust-version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo generate-lockfile
+        env:
+          CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS: fallback
+      - uses: dtolnay/rust-toolchain@1.88
+      - run: cargo check -p gcs --all-features --locked
+      - run: cargo check -p gcs --locked
+
   wasm:
     name: wasm32 check and binding
     runs-on: ubuntu-latest
