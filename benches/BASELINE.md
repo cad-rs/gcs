@@ -916,4 +916,10 @@ parallelograms driven by its first arm.
 
 ## Not covered yet
 
-- No automatic regression gate: nothing fails when these numbers get worse.
+- No gate on time: nothing fails when these numbers get worse. The work the
+  fixtures take is gated instead: `tests/work.rs` counts the Newton
+  iterations of every fixture above that solves or drags (shared from
+  `benches/common/mod.rs`) and fails when one takes more than it did in
+  `benches/work.json`, by more than a tenth or one. A count does not depend
+  on the machine, so it gates in CI where a time would be noise; a slower
+  iteration it does not see.

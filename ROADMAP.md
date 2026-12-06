@@ -381,7 +381,13 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   times the cases). Left: a point drawn exactly at the centre of the circle it is
   to be on stalls, as the distance to the centre has no direction there; the
   property tests take no limits, priorities, expressions, arcs, ellipses or
-  splines yet.
+  splines yet. A failing case is stored (`tests/properties.proptest-regressions`)
+  and replayed first by every run after, so one found exploring stays a test
+  once the file is committed.
+- **A gate on performance.** `tests/work.rs` fails when a benchmark fixture
+  takes more Newton iterations than `benches/work.json` records. Left: time
+  itself is not gated (a slower iteration, a dearer factorisation, the
+  diagnosis, which does not iterate).
 - **Differential testing** against FreeCAD's planegcs (the 2D corpus is
   exported for it: `tests/corpus/planegcs_export.json`) and, for rigid pose, against
   OndselSolver.

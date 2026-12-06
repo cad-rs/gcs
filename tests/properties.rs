@@ -15,11 +15,13 @@ use gcs::space3d::{SpaceConstraint, SpacePointRef, SpaceSketch};
 use gcs::{ConstraintState, Sketch, SolveOptions, SolveResult, SolveStatus};
 use glam::{DQuat, DVec3};
 use proptest::prelude::*;
-use proptest::test_runner::RngSeed;
+use proptest::test_runner::{FileFailurePersistence, RngSeed};
 
 /// `cases` cases, the same on every run (so that a gate does not pass one day
-/// and fail the next); a failure is shrunk and shown, not stored.
-/// `GCS_PROPTEST_SEED=<number>` explores others, twenty times as many.
+/// and fail the next). `GCS_PROPTEST_SEED=<number>` explores others, twenty
+/// times as many. A failure is shrunk, shown, and stored in
+/// `tests/properties.proptest-regressions`, which every run replays first:
+/// commit it with the fix, and the case found exploring stays a test.
 fn config(cases: u32) -> ProptestConfig {
     let explore: Option<u64> = std::env::var("GCS_PROPTEST_SEED")
         .ok()
@@ -27,7 +29,9 @@ fn config(cases: u32) -> ProptestConfig {
     ProptestConfig {
         cases: if explore.is_some() { 20 * cases } else { cases },
         rng_seed: RngSeed::Fixed(explore.unwrap_or(0x6C5_2026)),
-        failure_persistence: None,
+        failure_persistence: Some(Box::new(FileFailurePersistence::WithSource(
+            "proptest-regressions",
+        ))),
         ..ProptestConfig::default()
     }
 }

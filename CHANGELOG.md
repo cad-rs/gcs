@@ -84,6 +84,19 @@ priorities and keep to a budget.
   way two faces or axes run, and every mate goes to it from any pose (2 720
   of 2 720 in `tests/mates.rs`); flipping one is toggling that and solving.
 
+### Internal
+
+- **A gate on the work the benchmarks take** (`tests/work.rs`): the Newton
+  iterations of every fixture of `benches/solve.rs` that solves or drags (the
+  fixtures now in `benches/common/mod.rs`, shared) against the record in
+  `benches/work.json`; one that takes more than a tenth (or one) more fails.
+  Counts, not times: they are the same on every machine, so the gate holds
+  in CI. Halving the solver's first step, tried, fails it.
+- **A failing property case is stored** in
+  `tests/properties.proptest-regressions` and replayed first by every run
+  after: one found exploring with `GCS_PROPTEST_SEED` stays a test once the
+  file is committed.
+
 ### Changed
 
 - **A dimension of a priority above zero is a weak one to a drag.** It was
