@@ -1593,6 +1593,53 @@ impl Sketch {
         Some(self.take_from(&t, on_the_way, options))
     }
 
+    /// Solves from `point` put at `at`: of the solutions the sketch has, the
+    /// one a solve finds from there, which is the one nearest to it — a help
+    /// point. Measured: a point on a line and a circle goes to the nearer of
+    /// the two crossings from every start of a grid but those exactly as far
+    /// from both (they stall); a line from a held point tangent to a circle
+    /// takes the one of its four tangent directions nearest the way it was
+    /// drawn, but where it was drawn exactly between two. The geometry as it
+    /// is drawn is the help point of every solve; this is for a host that
+    /// wants another solution than the one the sketch is on (the other
+    /// crossing, the other tangent) without moving the geometry itself.
+    ///
+    /// The sides the result is on are those of the solution near `at`: a
+    /// [`SolveStatus::BranchFlip`](crate::SolveStatus::BranchFlip) is against
+    /// the geometry with the point put there, and [`Sketch::sides`] before
+    /// and after tells what turned. When the solve does not converge the
+    /// sketch is left as it was. `None` for a point the sketch does not store
+    /// itself (an arc's ends, a contact, an ellipse's minor end: they are
+    /// worked out from their curve), of an entity that was removed, or with
+    /// a coordinate that is held.
+    pub fn solve_near(&mut self, point: PointRef, at: DVec2) -> Option<SolveResult> {
+        self.solve_near_with(point, at, &SolveOptions::default())
+    }
+
+    /// [`Sketch::solve_near`] with explicit [`SolveOptions`].
+    pub fn solve_near_with(
+        &mut self,
+        point: PointRef,
+        at: DVec2,
+        options: &SolveOptions,
+    ) -> Option<SolveResult> {
+        let (x, y) = point.stored(&self.entities)?;
+        let owner = self
+            .entities
+            .iter()
+            .position(|e| e.params().any(|p| p == x))?;
+        if self.is_entity_removed(owner) || self.fixed[x] || self.fixed[y] {
+            return None;
+        }
+        let mut t = self.clone();
+        (t.params[x], t.params[y]) = (at.x, at.y);
+        let result = t.solve_with(options);
+        if result.converged {
+            (self.params, self.pending) = (t.params, t.pending);
+        }
+        Some(result)
+    }
+
     /// Which side every constraint that has one is on, as it stands: a
     /// snapshot to put the sketch back to with [`Sketch::restore_sides`].
     /// It can be kept with the document (with feature `serde`): the sides a

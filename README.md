@@ -394,6 +394,11 @@ zero width), and `sk.sides()` is a snapshot of every side, to keep with the
 document and put back with `sk.restore_sides(&sides)` after a solve from
 rough geometry has turned something over.
 
+Where a sketch has several solutions that no side tells apart — the two
+crossings of a line and a circle, the two tangents from a point — a solve
+finds the one nearest the geometry as it is drawn. To have another, give a
+help point: `sk.solve_near(point, at)` solves from `point` put at `at`.
+
 ```rust
 if let Some(result) = sk.flip(tangency) {
     if result.status != gcs::SolveStatus::Converged {

@@ -490,3 +490,88 @@ fn a_turn_that_has_no_other_way_is_not_flipped() {
     assert_ne!(r.status, SolveStatus::Converged, "{r:?}");
     assert_eq!(sk.params_snapshot(), before);
 }
+
+/// A point on a held circle (centre at the origin, radius 5) and a held line
+/// y = 3, drawn at `at`: it crosses them at (-4, 3) and (4, 3).
+fn crossing(at: DVec2) -> (Sketch, PointRef) {
+    let mut sk = Sketch::new();
+    let circle = sk.add_circle(0.0, 0.0, 5.0);
+    sk.fix_entity(circle);
+    let line = sk.add_line(-10.0, 3.0, 10.0, 3.0);
+    sk.fix_entity(line);
+    let p = PointRef::Point(sk.add_point(at.x, at.y));
+    sk.add_constraint(PointOnCircle { point: p, circle });
+    sk.add_constraint(PointOnLine { point: p, line });
+    assert_eq!(sk.solve().status, SolveStatus::Converged);
+    (sk, p)
+}
+
+/// Where the sketch has several solutions, a help point picks one: the
+/// other crossing of a line and a circle, the other tangent from a point.
+#[test]
+fn a_help_point_picks_the_solution_near_it() {
+    let (mut sk, p) = crossing(DVec2::new(3.0, 1.0));
+    near(
+        sk.point_coords(p),
+        DVec2::new(4.0, 3.0),
+        "drawn near the right",
+    );
+    let r = sk
+        .solve_near(p, DVec2::new(-2.0, 0.0))
+        .expect("a stored point");
+    assert_eq!(r.status, SolveStatus::Converged);
+    near(
+        sk.point_coords(p),
+        DVec2::new(-4.0, 3.0),
+        "asked near the left",
+    );
+
+    // A line from (0, 10) tangent to the circle, as long as the tangent: its
+    // end at either touching point (or as far up the other way).
+    let mut sk = Sketch::new();
+    let circle = sk.add_circle(0.0, 0.0, 5.0);
+    sk.fix_entity(circle);
+    let line = sk.add_line(0.0, 10.0, -3.0, 4.0);
+    sk.add_constraint(gcs::Constraint::fix_point(
+        PointRef::LineStart(line),
+        0.0,
+        10.0,
+    ));
+    sk.add_constraint(Tangent { circle, line });
+    sk.add_constraint(LineLength {
+        line,
+        length: 75f64.sqrt(),
+    });
+    assert!(sk.solve().converged);
+    let touch = DVec2::new(75f64.sqrt() / 2.0, 2.5);
+    near(
+        sk.point_coords(PointRef::LineEnd(line)),
+        DVec2::new(-touch.x, touch.y),
+        "left",
+    );
+    let end = PointRef::LineEnd(line);
+    let r = sk
+        .solve_near(end, DVec2::new(3.0, 4.0))
+        .expect("a stored point");
+    assert!(r.converged, "{r:?}");
+    near(sk.point_coords(end), touch, "right");
+}
+
+/// A point worked out from its curve, or held, has no help point; a help
+/// point the sketch does not solve from leaves it as it was.
+#[test]
+fn a_help_point_is_only_where_a_solve_can_go_from() {
+    let (mut sk, p) = crossing(DVec2::new(3.0, 1.0));
+    let arc = sk.add_arc(0.0, 0.0, 1.0, 0.0, 1.5);
+    assert!(sk.solve_near(PointRef::ArcEnd(arc), DVec2::ZERO).is_none());
+    let held = sk.add_point(1.0, 1.0);
+    sk.fix_entity(held);
+    assert!(sk.solve_near(PointRef::Point(held), DVec2::ZERO).is_none());
+    // Exactly as far from both crossings: the solve stalls there.
+    let before = sk.params_snapshot();
+    let r = sk
+        .solve_near(p, DVec2::new(0.0, -6.0))
+        .expect("a stored point");
+    assert!(!r.converged, "{r:?}");
+    assert_eq!(sk.params_snapshot(), before);
+}

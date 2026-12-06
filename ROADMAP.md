@@ -186,7 +186,7 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   its other side, and `Sketch::flip_turn(a, b, c)` turns three points the
   other way round for a branch no constraint has a side for (a four-bar's
   elbow), `flip_all` several at once and `restore_sides` all that turned
-  since a snapshot; 2D. Left: flips in 3D sketches and assemblies; `Collinear`,
+  since a snapshot, and `solve_near` solves from a help point; 2D. Left: flips in 3D sketches and assemblies; `Collinear`,
   `EqualAngle`, an inner tangency's which-is-inside and an offset have a
   side and no flip; the two sides of a signed dimension are its value; no
   constraint holds a branch like the elbow (solves and drags kept it in
@@ -195,7 +195,9 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   (`Sketch::sides`) and puts back after a solve (`restore_sides`), not a flag
   on the constraint that every solve reads; several flips together try each
   its own way round, all one way and all the other, not every mix; flips
-  are not a call of the JSON request the bindings take.
+  are not a call of the JSON request the bindings take; a help point is a
+  place to put a point the sketch stores, not a derived one (an arc's end)
+  nor one given beside a constraint, as DCM's are.
 - **Diagnosis away from the current point.** The analysis linearizes at the
   current parameters, so a configuration that is singular only where it
   stands (exact tangency) reads as redundant, and a dependency that only

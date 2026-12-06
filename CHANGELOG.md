@@ -50,6 +50,17 @@ the solutions of a sketch.
   things over first); the other 2 were put back. Putting a rough drawing's
   own sides back is refused where those are no solution's: 96 of the 120
   rectangle cases were drawn with both sides of a rectangle pointing up.
+- **`Sketch::solve_near(point, at)` (and `solve_near_with`) solves from a help
+  point**: the point put at `at` first, so that of the solutions the sketch
+  has the solve finds the one nearest to it — the other crossing of a line
+  and a circle, the other tangent from a point. The geometry as drawn is the
+  help point of every solve already: measured, a point on a line and a
+  circle went to the nearer crossing from all 1 640 starts of a grid but the
+  41 exactly as far from both (which stall), and a tangent from a point to
+  the tangent direction nearest the way it was drawn in 207 of 216 starts,
+  the 9 others drawn exactly between two. `None` for a point worked out from
+  its curve (an arc's end, a contact) or held; a solve that does not
+  converge leaves the sketch as it was.
 
 ### Changed
 
