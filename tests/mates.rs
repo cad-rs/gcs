@@ -185,7 +185,7 @@ fn a_face_goes_to_a_face_from_anywhere() {
                     }
                     let r = solve(&s, g.vec(4.0), g.turn(PI));
                     let what = format!("{relation:?} {flipped} {a:?} {b:?}");
-                    assert!(r.success, "{what}: {:?}", r.status);
+                    assert!(r.converged, "{what}: {:?}", r.status);
                     assert_eq!(r.status, SolveStatus::Converged, "{what}");
                     most = most.max(r.iterations);
                     all += r.iterations;
@@ -224,7 +224,7 @@ fn a_gap_and_an_angle_are_driven() {
         for gap in [0.1, 0.5, 0.0, -0.1, 0.3] {
             assert!(s.set_constraint_value(1, gap));
             r = solve(&s, r.positions[1], r.rotations[1]);
-            assert!(r.success, "{a:?} {b:?} {gap}");
+            assert!(r.converged, "{a:?} {b:?} {gap}");
             let is = s.measure(1, &r.positions, &r.rotations).unwrap();
             assert!((is - gap).abs() < 1e-9, "{a:?} {b:?}: {is} not {gap}");
             let off = off(a, b, Relation::Touch { gap }, flipped, &r);
@@ -238,7 +238,7 @@ fn a_gap_and_an_angle_are_driven() {
         s.set_constraint_value(1, angle);
         r = solve(&s, r.positions[1], r.rotations[1]);
         assert!(
-            r.success && r.iterations <= 4,
+            r.converged && r.iterations <= 4,
             "{degrees}: {}",
             r.iterations
         );
@@ -274,7 +274,7 @@ fn mates_add_up_to_a_place() {
     let mut g = Spread(8);
     for _ in 0..100 {
         let r = solve(&s, g.vec(5.0), g.turn(1.5));
-        assert!(r.success);
+        assert!(r.converged);
         assert!((r.positions[1] - DVec3::new(1.0, 1.5, 2.0)).length() < 1e-6);
         assert!(r.rotations[1].dot(DQuat::IDENTITY).abs() > 1.0 - 1e-9);
         let d = diagnose_assembly(&s, &r.positions, &r.rotations);
@@ -294,7 +294,7 @@ fn mates_add_up_to_a_place() {
     ]);
     for _ in 0..100 {
         let r = solve(&s, g.vec(5.0), g.turn(PI));
-        assert!(r.success);
+        assert!(r.converged);
         assert!((r.rotations[1] * X - axis).length() < 1e-6);
         assert!((r.positions[1] + axis * 2.0 - p).length() < 1e-5);
         let motions = assembly_freedoms(&s, &r.positions, &r.rotations)[1].clone();
@@ -348,7 +348,7 @@ fn a_mate_is_a_constraint_like_any_other() {
     assert_eq!(by, None);
     let mut both = s.clone();
     let other = both.add_constraint(far(2.5));
-    assert!(!solve(&both, pos[1], rot[1]).success);
+    assert!(!solve(&both, pos[1], rot[1]).converged);
     assert_eq!(
         assembly_conflicts(&both, &pos, &rot)[0].constraints,
         [other, 1]

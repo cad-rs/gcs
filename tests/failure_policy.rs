@@ -280,7 +280,7 @@ mod assembly {
         let result =
             ConstraintSolver::new().solve_from(&system, positions.clone(), rotations.clone());
 
-        assert!(!result.success);
+        assert!(!result.converged);
         assert_ne!(result.status, SolveStatus::Converged);
 
         // The part that cannot be solved is exactly where it was.
@@ -294,14 +294,17 @@ mod assembly {
             "{mated}"
         );
 
-        // The error is that of the poses handed back: body 2 misses its two
-        // pins by what it missed them by at the start.
+        // The residual is that of the poses handed back: body 2 misses its two
+        // pins by what it missed them by at the start, the RMS over every
+        // equation of the system.
         let miss = |pin: DVec3| (positions[2] - pin).length_squared();
-        let expected = (miss(DVec3::new(5.0, 0.0, 0.0)) + miss(DVec3::new(5.0, 4.0, 0.0))).sqrt();
+        let equations: usize = system.constraints.iter().map(|c| c.equation_count()).sum();
+        let missed = miss(DVec3::new(5.0, 0.0, 0.0)) + miss(DVec3::new(5.0, 4.0, 0.0));
+        let expected = (missed / equations as f64).sqrt();
         assert!(
-            (result.error - expected).abs() < 1e-6,
+            (result.residual - expected).abs() < 1e-6,
             "{} vs {expected}",
-            result.error
+            result.residual
         );
     }
 
@@ -315,7 +318,7 @@ mod assembly {
         });
         let result = solver.solve_from(&system, positions, rotations);
 
-        assert!(!result.success);
+        assert!(!result.converged);
         // Halfway between the two pins is the best that can be done.
         let midway = DVec3::new(5.0, 2.0, 0.0);
         assert!(
@@ -331,7 +334,7 @@ mod assembly {
         system.constraints.pop();
         let (positions, rotations) = start();
         let result = ConstraintSolver::new().solve_from(&system, positions, rotations);
-        assert!(result.success, "error {:.3e}", result.error);
+        assert!(result.converged, "error {:.3e}", result.residual);
         assert_eq!(result.status, SolveStatus::Converged);
         assert!((result.positions[2] - DVec3::new(5.0, 0.0, 0.0)).length() < 1e-9);
     }

@@ -17,7 +17,7 @@ fn solve_and_diagnose(system: &ConstraintSystem) -> AssemblyDiagnosis {
         ..PoseSolveOptions::default()
     });
     let solved = solver.solve(system);
-    assert!(solved.success, "error {:.3e}", solved.error);
+    assert!(solved.converged, "error {:.3e}", solved.residual);
     diagnose_assembly(system, &solved.positions, &solved.rotations)
 }
 
@@ -255,7 +255,7 @@ fn mobility_names_the_coordinates_that_can_move() {
     ));
 
     let solved = solver.solve(&system);
-    assert!(solved.success, "error {:.3e}", solved.error);
+    assert!(solved.converged, "error {:.3e}", solved.residual);
     let movable = assembly_mobility(&system, &solved.positions, &solved.rotations);
     assert_eq!(movable.len(), 4);
     assert_eq!(movable[0], STILL, "the ground");

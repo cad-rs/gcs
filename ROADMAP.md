@@ -250,9 +250,7 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   `redundant` and `conflicting` name the one that was added last where it takes
   enough part in the relation to be a pivot: 96% of the time in the test suite.
 - **Rigid pose (`rigid3d`):** cams, two cylinders that touch crosswise, cones
-  and tori as faces, one option and one result type for the families
-  (`SolveOptions` and `PoseSolveOptions`, `SolveResult` and `PoseSolveResult`),
-  sub-assemblies, interference. A symmetric mate whose mirror is the free body
+  and tori as faces, sub-assemblies, interference. A symmetric mate whose mirror is the free body
   between two planes comes together from 98% of random starts within the
   default 100 iterations (all of them within 2000); with a face's body free it
   is all of them, as it is for points. A width mate is the middle of two faces mated to the middle of
@@ -345,12 +343,12 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
 - **Warm start as a first-class API** across all three families (rigid-pose
   already has `solve_from`; 2D/3D geometric solve from the current
   parameters).
-- **One options/result type.** All three families share the vocabulary
-  (`FailurePolicy`, `SolveStatus`, restore on failure by default), but not
-  the types: the 2D and 3D-geometric families use `SolveOptions` /
-  `SolveResult`, the rigid-pose family `PoseSolveOptions` /
-  `PoseSolveResult`, which measures its tolerance as an L2 norm instead of
-  an RMS and returns poses.
+- **One options/result type.** The families' options and results say the
+  same under the same names — `tolerance` (an RMS, 1e-10 by default),
+  `max_iterations`, `on_failure`; `converged`, `status`, `residual` (an
+  RMS), `iterations` — but are two types each: the pose result carries the
+  poses, and the pose options three knobs more (`PoseSolveOptions::from` a
+  `SolveOptions` takes the three over).
 - **A builder API** for constraints and failing constraint ids in the
   result (today `SolveStatus` says why a solve failed, not where).
 - **Serde coverage audit** under the `serde` feature: every public data type

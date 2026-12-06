@@ -453,19 +453,18 @@ impl<'a> RigidEquations<'a> {
         }
     }
 
-    /// L2 norm of the residuals of every constraint at `params`, the
+    /// RMS of the residuals of every constraint at `params`, the
     /// grounding definitions included: the error of the system as authored,
     /// whichever view this is.
-    pub(crate) fn residual_norm_of_every_constraint(&self, params: &[f64]) -> f64 {
-        let mut sum = 0.0_f64;
+    pub(crate) fn residual_of_every_constraint(&self, params: &[f64]) -> f64 {
+        let (mut sum, mut count) = (0.0_f64, 0usize);
         for (index, _) in self.system.active_constraints() {
             self.with_evaluation(index, params, |rj, _| {
-                for r in &rj.r {
-                    sum += r * r;
-                }
+                sum += rj.r.iter().map(|r| r * r).sum::<f64>();
+                count += rj.r.len();
             });
         }
-        sum.sqrt()
+        (sum / count.max(1) as f64).sqrt()
     }
 
     /// Run `read` on the evaluation of constraint `index` at `params`:

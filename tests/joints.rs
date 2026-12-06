@@ -179,7 +179,7 @@ fn a_coordinate_is_driven_to_any_value() {
                 let turned = r.rotations.clone();
                 r = solve(&s, &r.positions, &turned);
                 assert!(
-                    r.success,
+                    r.converged,
                     "{joint:?} {coordinate:?} {value}: {:?}",
                     r.status
                 );
@@ -259,7 +259,7 @@ fn a_crank_goes_round_and_round() {
         s.set_constraint_value(drive, angle);
         // (By way of the middle: the rod stays on its side.)
         let r = solve(&s, &pos, &rot);
-        assert!(r.success);
+        assert!(r.converged);
         let driven = Constraint::drive(9, slide, Coordinate::Z, 0.0);
         let by = assembly_sensitivities(&s, &r.positions, &r.rotations, &driven).unwrap();
         let h = 1e-6;
@@ -363,7 +363,7 @@ fn a_screw_without_a_pitch_stays_where_it_is() {
     let c = s.add_constraint(Constraint::joint(1, 0, at(O), 1, at(O), screw));
     s.add_constraint(Constraint::drive(2, c, Coordinate::Angle, 2.0));
     let r = solve(&s, &[O, Z * 3.0 + X], &[DQuat::IDENTITY; 2]);
-    assert!(r.success);
+    assert!(r.converged);
     assert!(r.positions[1].length() < 1e-9, "{}", r.positions[1]);
 }
 
@@ -476,7 +476,7 @@ fn a_joint_is_what_it_leaves_free() {
     let joint = Constraint::joint(1, 0, f1, 1, at(Y), Joint::Cylindrical);
     let joint = s.add_constraint(joint);
     let r = solve(&s, &[O, O], &[DQuat::IDENTITY; 2]);
-    assert!(r.success);
+    assert!(r.converged);
     let (pos, rot) = (r.positions, r.rotations);
     let axis = DVec3::new(0.0, 1.0, 1.0).normalize();
     let motions = assembly_freedoms(&s, &pos, &rot)[1]
@@ -503,14 +503,14 @@ fn a_joint_is_what_it_leaves_free() {
     s.add_constraint(angle);
     let other = s.add_constraint(Constraint::drive(3, joint, Coordinate::Angle, 1.4));
     let r = solve(&s, &pos, &rot);
-    assert!(!r.success);
+    assert!(!r.converged);
     let conflicts = assembly_conflicts(&s, &pos, &rot);
     assert_eq!(conflicts.len(), 1);
     assert_eq!(conflicts[0].constraints, [other, other - 1, joint]);
     // A whole turn further on is the same.
     s.set_constraint_value(other, 0.4 - 3.0 * TAU);
     let r = solve(&s, &pos, &rot);
-    assert!(r.success);
+    assert!(r.converged);
     let d = diagnose_assembly(&s, &r.positions, &r.rotations);
     assert_eq!((d.redundant, d.conflicting), (vec![3], vec![]));
 }
@@ -529,5 +529,5 @@ fn joints_are_stored_and_read_back() {
     let (mut pos, mut rot) = (pos, rot);
     pos.push(O);
     rot.push(DQuat::IDENTITY);
-    assert!(solve(&back, &pos, &rot).success);
+    assert!(solve(&back, &pos, &rot).converged);
 }

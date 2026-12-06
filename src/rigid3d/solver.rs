@@ -22,7 +22,9 @@ use glam::{DQuat, DVec3, EulerRot};
 use super::constraint::{ConstraintKind, ConstraintSystem};
 use super::equations::{pack, unpack, RigidEquations, STORED_PER_BODY};
 use crate::conflict::NUDGE_SEED;
-use crate::numerics::{extent, uniform, CoreOptions, FailurePolicy, ResidualNorm, SolveStatus};
+use crate::numerics::{
+    extent, uniform, CoreOptions, FailurePolicy, SolveStatus, MAX_ITER, RESIDUAL_TOL,
+};
 use crate::space3d::entity::least_aligned_axis;
 use crate::system;
 
@@ -30,22 +32,24 @@ use crate::system;
 #[cfg(test)]
 const FD_EPS: f64 = 1e-7;
 
-/// Result of solving.
+/// Result of solving: what [`crate::SolveResult`] says of a sketch, under the
+/// same names and in the same terms, and the poses.
 #[derive(Debug, Clone)]
 pub struct PoseSolveResult {
-    /// Whether every cluster that was solved converged: ended with its
-    /// residuals below the tolerance, or as exact as the numbers they are
+    /// Whether every cluster that was solved converged: ended with its RMS
+    /// residual below the tolerance, or as exact as the numbers it is
     /// computed from allow ([`SolveStatus::ConvergedToPrecision`]).
     ///
     /// [`SolveStatus::BranchFlip`] also leaves this `true`: the poses are a
     /// solution, assembled the other way round from the side a mate was on.
-    pub success: bool,
+    pub converged: bool,
     /// Why the solve ended: the most severe status among the clusters that
-    /// were solved. `success` exactly when it is [`SolveStatus::Converged`],
+    /// were solved. `converged` exactly when it is [`SolveStatus::Converged`],
     /// [`SolveStatus::ConvergedToPrecision`] or [`SolveStatus::BranchFlip`].
     pub status: SolveStatus,
-    /// L2 norm of the residuals of the whole system at the returned poses.
-    pub error: f64,
+    /// RMS residual of the whole system at the returned poses, every
+    /// constraint counted, the grounding ones included.
+    pub residual: f64,
     /// Number of iterations, summed over the clusters.
     pub iterations: usize,
     /// Positions per component (translation). The bodies of a cluster that
@@ -62,9 +66,11 @@ pub struct PoseSolveResult {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq)]
 pub struct PoseSolveOptions {
-    /// Maximum iterations
+    /// Maximum Newton iterations per cluster, as
+    /// [`crate::SolveOptions::max_iterations`] ([`MAX_ITER`] by default).
     pub max_iterations: usize,
-    /// Convergence tolerance (L2 norm of residual vector)
+    /// Convergence tolerance on the RMS residual, as
+    /// [`crate::SolveOptions::tolerance`] ([`RESIDUAL_TOL`] by default).
     pub tolerance: f64,
     /// Scale factor applied to each Gauss–Newton step.
     pub damping: f64,
@@ -96,12 +102,25 @@ pub struct PoseSolveOptions {
 impl Default for PoseSolveOptions {
     fn default() -> Self {
         Self {
-            max_iterations: 100,
-            tolerance: 1e-6,
+            max_iterations: MAX_ITER,
+            tolerance: RESIDUAL_TOL,
             damping: 1.0,
             lm_lambda: 1e-10,
             on_failure: FailurePolicy::default(),
             restarts: 0,
+        }
+    }
+}
+
+impl From<&crate::SolveOptions> for PoseSolveOptions {
+    /// The tolerance, the iterations and the failure policy of a sketch's
+    /// options, the rest as by default.
+    fn from(options: &crate::SolveOptions) -> Self {
+        Self {
+            tolerance: options.tolerance,
+            max_iterations: options.max_iterations,
+            on_failure: options.on_failure,
+            ..Self::default()
         }
     }
 }
@@ -111,7 +130,7 @@ impl PoseSolveOptions {
     pub(crate) fn core(&self) -> CoreOptions {
         CoreOptions {
             tolerance: self.tolerance,
-            norm: ResidualNorm::L2,
+            small_blocks: false,
             max_iterations: self.max_iterations,
             on_failure: self.on_failure,
             lambda: self.lm_lambda.max(1e-16),
@@ -279,10 +298,10 @@ impl ConstraintSolver {
     /// Each sub-cluster is one Newton solve of the shared pipeline over its
     /// own bodies (six columns each): the step, the trust region and the
     /// convergence polish are the ones the 2D and
-    /// 3D-geometric families use. A sub-cluster converges when the L2 norm
-    /// of its own residuals is below the tolerance; `success` says that
-    /// every one did, and `error` is the L2 norm of the whole system's
-    /// residuals at the returned poses.
+    /// 3D-geometric families use. A sub-cluster converges when the RMS of
+    /// its own residuals is below the tolerance; `converged` says that every
+    /// one did, and `residual` is the RMS of the whole system's residuals at
+    /// the returned poses.
     ///
     /// A sub-cluster that does not converge gets the poses it started from
     /// back, so a failed solve does not scatter the parts; the ones that
@@ -413,12 +432,12 @@ impl ConstraintSolver {
 
         // The reported error counts every constraint as an equation again,
         // the grounding ones included.
-        let error = eqs.residual_norm_of_every_constraint(&params);
+        let residual = eqs.residual_of_every_constraint(&params);
         let (positions, rots) = unpack(&params);
         PoseSolveResult {
-            success: result.converged,
+            converged: result.converged,
             status: result.status,
-            error,
+            residual,
             iterations: result.iterations,
             orientations: quats_to_euler_xyz(&rots),
             positions,
@@ -853,7 +872,7 @@ mod tests {
         let solver = ConstraintSolver::new();
         let result = solver.solve(&system);
 
-        assert!(result.success);
+        assert!(result.converged);
         assert!((result.positions[0].x - 1.0).abs() < 0.01);
         assert!((result.positions[0].y - 2.0).abs() < 0.01);
         assert!((result.positions[0].z - 3.0).abs() < 0.01);
@@ -873,7 +892,7 @@ mod tests {
         let solver = ConstraintSolver::new();
         let result = solver.solve(&system);
 
-        assert!(result.success, "error={}", result.error);
+        assert!(result.converged, "error={}", result.residual);
         assert!((result.positions[0] - DVec3::new(0.0, 1.0, 2.0)).length() < 1e-5);
         let (ex, ey, ez) = tgt.to_euler(EulerRot::XYZ);
         assert!((result.orientations[0].x - ex).abs() < 1e-3);
@@ -896,7 +915,7 @@ mod tests {
         let solver = ConstraintSolver::new();
         let result = solver.solve(&system);
 
-        assert!(result.success);
+        assert!(result.converged);
     }
 
     #[test]
@@ -910,8 +929,8 @@ mod tests {
         system.add_constraint(Constraint::fixed(0, 0, target));
 
         let solver = ConstraintSolver::new();
-        let start = target + DVec3::new(1.0e-7, -2.0e-7, 5.0e-8);
-        let raw_error = l2_norm(&stacked(&system, &[start], &[DQuat::IDENTITY]).r);
+        let start = target + DVec3::new(1.0e-11, -2.0e-11, 5.0e-12);
+        let raw_error = l2_norm(&stacked(&system, &[start], &[DQuat::IDENTITY]).r) / 3f64.sqrt();
         assert!(
             raw_error < solver.options.tolerance,
             "warm start must sit inside the convergence tolerance for the polish path: {raw_error:.3e}",
@@ -919,8 +938,8 @@ mod tests {
 
         let result = solver.solve_from(&system, vec![start], vec![DQuat::IDENTITY]);
 
-        assert!(result.success, "error={}", result.error);
-        assert!(result.error < raw_error, "polish must reduce the error");
+        assert!(result.converged, "error={}", result.residual);
+        assert!(result.residual < raw_error, "polish must reduce the error");
         assert_eq!(
             result.positions[0], target,
             "polish must land bitwise on the fixed pose"
@@ -977,7 +996,7 @@ mod tests {
         let solver = ConstraintSolver::new();
         let result = solver.solve(&system);
 
-        assert!(result.success);
+        assert!(result.converged);
     }
 
     #[test]
@@ -1042,10 +1061,10 @@ mod tests {
         let result = solver.solve(&system);
 
         assert!(
-            result.success,
+            result.converged,
             "parallel Z mates with identity rotation should vanish"
         );
-        assert!(result.error < 1e-5);
+        assert!(result.residual < 1e-5);
     }
 
     #[test]
@@ -1062,8 +1081,8 @@ mod tests {
 
         let solver = ConstraintSolver::new();
         let result = solver.solve(&system);
-        assert!(result.success);
-        assert!(result.error < 1e-5);
+        assert!(result.converged);
+        assert!(result.residual < 1e-5);
     }
 
     #[test]
@@ -1081,8 +1100,8 @@ mod tests {
 
         let solver = ConstraintSolver::new();
         let result = solver.solve(&system);
-        assert!(result.success);
-        assert!(result.error < 1e-5);
+        assert!(result.converged);
+        assert!(result.residual < 1e-5);
     }
 
     #[test]
@@ -1095,11 +1114,16 @@ mod tests {
         // left where the solve started: the seed, which is the last `Fixed`.
         let start = ConstraintSolver::seed_fixed(&system);
         let result = ConstraintSolver::new().solve(&system);
-        assert!(!result.success);
+        assert!(!result.converged);
         assert_ne!(result.status, SolveStatus::Converged);
         assert_eq!(result.positions, start.0);
         assert_eq!(result.rotations, start.1);
-        assert!((result.error - 1.0).abs() < 1e-12, "one pin is 1 away");
+        // One pin is 1 away: the RMS over the six equations of the two.
+        assert!(
+            (result.residual - 1.0 / 6f64.sqrt()).abs() < 1e-12,
+            "{}",
+            result.residual
+        );
 
         // Asked to keep the last iterate, it reports the least-squares
         // compromise halfway between the two.
@@ -1108,7 +1132,7 @@ mod tests {
             ..PoseSolveOptions::default()
         });
         let result = keep.solve(&system);
-        assert!(!result.success);
+        assert!(!result.converged);
         assert!((result.positions[0].x - 0.5).abs() < 0.01);
     }
 
@@ -1170,7 +1194,7 @@ mod tests {
         let solver = ConstraintSolver::with_options(options);
         let result = solver.solve(&system);
 
-        assert!(result.success);
+        assert!(result.converged);
         assert!(result.iterations <= 50);
     }
 }
@@ -1512,7 +1536,7 @@ mod assembly_acceptance {
         let system = build();
         let solver = ConstraintSolver::new();
         let r0 = solver.solve(&system);
-        assert!(r0.success, "error {}", r0.error);
+        assert!(r0.converged, "error {}", r0.residual);
         let t0 = r0.positions[1];
         assert!(
             (t0 - DVec3::new(1.0, 0.0, 1.0)).length() < 1e-7,
@@ -1526,7 +1550,7 @@ mod assembly_acceptance {
         pos[1] += DVec3::new(0.4, -0.3, 0.6);
         rot[1] = (rot[1] * DQuat::from_scaled_axis(DVec3::new(0.05, -0.08, 0.03))).normalize();
         let r1 = solver.solve_from(&system, pos, rot);
-        assert!(r1.success, "re-solve error {}", r1.error);
+        assert!(r1.converged, "re-solve error {}", r1.residual);
         assert!(
             (r1.positions[1] - t0).length() < TOL,
             "round-trip translation drift {:?}",
@@ -1573,7 +1597,7 @@ mod assembly_acceptance {
 
         let all = system.clone();
         let r_all = solver.solve(&all);
-        assert!(r_all.success);
+        assert!(r_all.converged);
 
         // Piecewise: solve component 0, then component 1, chaining the
         // warm start through.
@@ -1585,10 +1609,10 @@ mod assembly_acceptance {
             seed_pos.clone(),
             seed_rot.clone(),
         );
-        assert!(r0.success);
+        assert!(r0.converged);
         let r1 =
             solver.solve_components_from(&system, &comps, Some(&[1]), r0.positions, r0.rotations);
-        assert!(r1.success);
+        assert!(r1.converged);
         for (a, b) in r_all.positions.iter().zip(r1.positions.iter()) {
             assert!(
                 (a - b).length() < 1e-9,
@@ -1604,7 +1628,7 @@ mod assembly_acceptance {
         pos[1] += DVec3::new(0.7, 0.2, -0.4);
         rot[1] = (rot[1] * DQuat::from_scaled_axis(DVec3::new(0.1, 0.0, -0.05))).normalize();
         let r = solver.solve_components_from(&system, &comps, Some(&[0]), pos, rot);
-        assert!(r.success);
+        assert!(r.converged);
         assert_eq!(r.positions[2], lone_before, "untouched cluster moved");
     }
 }

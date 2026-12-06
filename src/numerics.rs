@@ -146,8 +146,9 @@ pub enum FailurePolicy {
 
 /// Options for the 2D-sketch and 3D-geometric solver families.
 ///
-/// The rigid-pose family has its own [`crate::rigid3d::PoseSolveOptions`]:
-/// its tolerance is an L2 norm and it has two more knobs.
+/// The rigid-pose family has its own [`crate::rigid3d::PoseSolveOptions`],
+/// with these three under the same names, meanings and defaults, and three
+/// knobs more; `PoseSolveOptions::from` one of these takes them over.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq)]
 pub struct SolveOptions {
@@ -169,26 +170,20 @@ impl Default for SolveOptions {
     }
 }
 
-/// Which norm of the residual vector a tolerance is measured in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ResidualNorm {
-    /// Root mean square (the 2D and 3D-geometric families).
-    Rms,
-    /// Euclidean norm (the rigid-pose family).
-    L2,
-}
-
 /// What the Newton loop is told, whichever family is calling.
 ///
 /// The public [`SolveOptions`] belongs to the 2D and 3D-geometric families
-/// and the rigid-pose family has its own option type (an L2 tolerance, a
-/// step scale, a base regularisation); both map onto this.
+/// and the rigid-pose family has its own option type, with the same
+/// tolerance, iterations and failure policy and three knobs more (a step
+/// scale, a base regularisation, restarts); both map onto this.
 #[derive(Debug, Clone)]
 pub(crate) struct CoreOptions {
-    /// Convergence tolerance on the residual, measured in `norm`.
+    /// Convergence tolerance on the RMS residual.
     pub(crate) tolerance: f64,
-    /// The norm `tolerance` refers to.
-    pub(crate) norm: ResidualNorm,
+    /// Whether a block of a few unknowns is solved first on its own, from
+    /// where it stands (the 2D and 3D-geometric families; a pose is no
+    /// such block).
+    pub(crate) small_blocks: bool,
     /// Maximum Newton iterations.
     pub(crate) max_iterations: usize,
     /// What a failed solve leaves in the parameters.
@@ -210,7 +205,7 @@ impl From<&SolveOptions> for CoreOptions {
     fn from(options: &SolveOptions) -> Self {
         Self {
             tolerance: options.tolerance,
-            norm: ResidualNorm::Rms,
+            small_blocks: true,
             max_iterations: options.max_iterations,
             on_failure: options.on_failure,
             lambda: STEP_LAMBDA,
@@ -882,12 +877,8 @@ where
         };
     }
 
-    // The loop measures the RMS residual. An L2 tolerance over `n_eq`
-    // equations is the same test with the tolerance scaled.
-    let tolerance = match options.norm {
-        ResidualNorm::Rms => options.tolerance,
-        ResidualNorm::L2 => options.tolerance / (n_eq as f64).sqrt(),
-    };
+    // The loop measures the RMS residual.
+    let tolerance = options.tolerance;
 
     // One per equation; `weighted` says whether any is not one. Until the
     // first Jacobian gives the precision of each equation, every weight is

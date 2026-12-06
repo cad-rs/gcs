@@ -95,12 +95,12 @@ fn linkages_with_loops_come_together_from_anywhere() {
         };
         let plain = from(0, FailurePolicy::Restore);
         let r = from(30, FailurePolicy::Restore);
-        assert!(r.success && r.status <= SolveStatus::BranchFlip, "{seed}");
-        assert!(r.error < 1e-6, "{seed}");
+        assert!(r.converged && r.status <= SolveStatus::BranchFlip, "{seed}");
+        assert!(r.residual < 1e-6, "{seed}");
         assert!((r.positions[0] - DVec3::new(1.0, 2.0, 3.0)).length() < 1e-12);
-        once += usize::from(plain.success);
-        twice += usize::from(from(1, FailurePolicy::Restore).success);
-        if plain.success {
+        once += usize::from(plain.converged);
+        twice += usize::from(from(1, FailurePolicy::Restore).converged);
+        if plain.converged {
             // What needs no other start has none.
             assert_eq!(bits(&plain), bits(&r), "{seed}");
             assert_eq!(plain.iterations, r.iterations);
@@ -155,7 +155,7 @@ fn what_cannot_be_is_given_back() {
     let q = vec![DQuat::from_rotation_z(0.1); 5];
     let once = solver(0).solve_from(&s, p.clone(), q.clone());
     let r = solver(4).solve_from(&s, p.clone(), q.clone());
-    assert!(!r.success && r.status == once.status);
+    assert!(!r.converged && r.status == once.status);
     assert!(r.iterations > 3 * once.iterations);
     assert_eq!(bits(&r), bits(&once));
     assert_eq!((r.positions[1], r.positions[2]), (p[1], p[2]));

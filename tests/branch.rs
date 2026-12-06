@@ -375,7 +375,7 @@ fn a_body_assembled_the_other_way_round_says_so() {
         vec![DVec3::ZERO, DVec3::ZERO],
         vec![DQuat::IDENTITY, DQuat::IDENTITY],
     );
-    assert!(straight.success, "the fixture: {:?}", straight.status);
+    assert!(straight.converged, "the fixture: {:?}", straight.status);
     assert_eq!(straight.status, SolveStatus::Converged);
 
     // From five sixths of a turn about Z, where the body own x axis
@@ -393,9 +393,9 @@ fn a_body_assembled_the_other_way_round_says_so() {
         ],
     );
     assert!(
-        turned.success,
+        turned.converged,
         "it is still a solution: {:?} {:.3e}",
-        turned.status, turned.error
+        turned.status, turned.residual
     );
     assert_eq!(
         turned.status,

@@ -219,5 +219,9 @@ fn in_an_assembly_too() {
         status.constraints_in(ConstraintStatus::Conflicting),
         [1, 2, 3, 4]
     );
-    assert!(!ConstraintSolver::default().solve_from(&s, pos, rot).success);
+    assert!(
+        !ConstraintSolver::default()
+            .solve_from(&s, pos, rot)
+            .converged
+    );
 }

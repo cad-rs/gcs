@@ -245,7 +245,7 @@ fn assembly_sensitivities_match_finite_differences() {
         system.set_constraint_value(j, m);
     }
     let r = solver.solve_from(&system, pos.clone(), rot.clone());
-    assert!(r.success);
+    assert!(r.converged);
     let (pos, rot) = (r.positions, r.rotations);
     let driven = Mate::distance(
         9,
@@ -265,7 +265,7 @@ fn assembly_sensitivities_match_finite_differences() {
             let mut s = system.clone();
             s.set_constraint_value(j, v + dv);
             let r = solver.solve_from(&s, pos.clone(), rot.clone());
-            assert!(r.success);
+            assert!(r.converged);
             driven.kind.measure(&r.positions, &r.rotations).unwrap()
         };
         let fd = (moved(h) - moved(-h)) / (2.0 * h);

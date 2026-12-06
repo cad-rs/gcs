@@ -41,8 +41,8 @@ Each family reduces to `F(x) = 0` over a parameter vector:
 5. the step is taken inside a trust radius (Powell's dogleg): whole while
    it fits, otherwise bent toward steepest descent; a step that does not
    lower the residual is discarded and the radius shrunk;
-6. iterate until the RMS residual drops below `RESIDUAL_TOL = 1e-10`
-   (rigid-pose family: L2 norm < `tolerance`). Far from the origin, where
+6. iterate until the RMS residual drops below `RESIDUAL_TOL = 1e-10` (the
+   `tolerance` of `SolveOptions` and of `PoseSolveOptions` alike). Far from the origin, where
    that is finer than the coordinates are stored, each equation is held to
    a few rounding units of its own numbers instead, and the solve reports
    `ConvergedToPrecision`.

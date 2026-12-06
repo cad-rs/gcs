@@ -168,7 +168,7 @@ fn a_tower_of_redundant_loops_stands() {
     let (pos, rot) = nudged(&pos, &rot, 0.02);
     let r = ConstraintSolver::new().solve_from(&s, pos, rot);
     assert_eq!(r.status, SolveStatus::Converged);
-    assert!(r.error < 1e-9, "{}", r.error);
+    assert!(r.residual < 1e-9, "{}", r.residual);
     for k in 1..levels {
         // Every rung lies as the first.
         let way = r.rotations[3 * k + 3] * Y;

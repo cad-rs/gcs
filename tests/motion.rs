@@ -196,7 +196,13 @@ fn a_parallelogram_goes_straight_on_where_it_is_flat() {
                 assert!(frame.reached, "{start}, {steps}, {k}: {frame:?}");
                 let (_, rot) = motion.poses();
                 let off = apart(turned(rot[3]), angle).abs().max(turned(rot[2]).abs());
-                assert!(off < 1e-5, "{start}, {steps}, {k}: {off}");
+                // Flat, the bars are in line and the equations singular: a
+                // residual there pins the pose to its square root only
+                // (measured 7e-6 at an L2 tolerance of 1e-6, 1.4e-5 at an RMS
+                // one of 1e-10).
+                let flat = apart(angle, 0.0).abs().min(apart(angle, PI).abs()) < 1e-9;
+                let most = if flat { 1e-4 } else { 1e-5 };
+                assert!(off < most, "{start}, {steps}, {k}: {off}");
             }
         }
     }

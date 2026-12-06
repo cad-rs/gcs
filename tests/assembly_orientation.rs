@@ -52,8 +52,12 @@ fn a_lock_that_holds_is_satisfied_in_either_quaternion_sign() {
                 vec![DVec3::ZERO, translation],
                 vec![DQuat::IDENTITY, start],
             );
-            assert!(result.success, "error {:.3e} from {start:?}", result.error);
-            assert!(result.error < 1e-12, "error {:.3e}", result.error);
+            assert!(
+                result.converged,
+                "error {:.3e} from {start:?}",
+                result.residual
+            );
+            assert!(result.residual < 1e-12, "error {:.3e}", result.residual);
             assert_eq!(result.iterations, 0, "there is nothing to do");
             assert_eq!(result.positions[1], translation);
             assert_eq!(result.rotations[1], start, "the part is left alone");
@@ -81,8 +85,8 @@ fn a_full_fix_that_holds_is_satisfied_in_either_quaternion_sign() {
         negated(orientation),
     ));
     let result = solver().solve(&system);
-    assert!(result.success, "error {:.3e}", result.error);
-    assert!(result.error < 1e-12, "error {:.3e}", result.error);
+    assert!(result.converged, "error {:.3e}", result.residual);
+    assert!(result.residual < 1e-12, "error {:.3e}", result.residual);
 }
 
 /// A lock is reached from a start most of half a turn away, whichever sign
@@ -100,7 +104,11 @@ fn a_lock_is_reached_from_far_away_in_either_sign() {
             vec![DVec3::ZERO, DVec3::new(0.0, 1.0, 0.0)],
             vec![DQuat::IDENTITY, start],
         );
-        assert!(result.success, "error {:.3e} from {start:?}", result.error);
+        assert!(
+            result.converged,
+            "error {:.3e} from {start:?}",
+            result.residual
+        );
         assert!(
             result.rotations[1].angle_between(rotation) < 1e-9,
             "ends at {:?}",
@@ -113,8 +121,9 @@ fn a_lock_is_reached_from_far_away_in_either_sign() {
     }
 }
 
-/// The error of a lock that is off by an angle is that angle, whichever
-/// sign the part's quaternion is written in — not the rest of the turn.
+/// The residual of a lock that is off by an angle is that angle (over the
+/// system's equations, as an RMS), whichever sign the part's quaternion is
+/// written in — not the rest of the turn.
 #[test]
 fn the_error_of_a_lock_is_the_short_rotation_in_either_sign() {
     use gcs::FailurePolicy;
@@ -127,6 +136,9 @@ fn the_error_of_a_lock_is_the_short_rotation_in_either_sign() {
         on_failure: FailurePolicy::KeepLast,
         ..PoseSolveOptions::default()
     });
+    // The residual is an RMS: the rotation is all of it, over every equation.
+    let equations: usize = system.constraints.iter().map(|c| c.equation_count()).sum();
+    let rms = |off: f64| off / (equations as f64).sqrt();
     for off in [1.0e-3, 0.5, 2.5, 3.1] {
         let turned = DQuat::from_rotation_z(0.4 + off);
         for start in [turned, negated(turned)] {
@@ -136,10 +148,10 @@ fn the_error_of_a_lock_is_the_short_rotation_in_either_sign() {
                 vec![DQuat::IDENTITY, start],
             );
             assert!(
-                (at_start.error - off).abs() < 1e-9,
+                (at_start.residual - rms(off)).abs() < 1e-9,
                 "{off} off with w = {:+.3} reads as {}",
                 start.w,
-                at_start.error
+                at_start.residual
             );
         }
     }

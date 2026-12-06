@@ -81,7 +81,7 @@ fn work() -> BTreeMap<String, usize> {
     ] {
         for bodies in [5usize, 20, 40] {
             let r = solver.solve(&build(bodies));
-            assert!(r.success, "{name} {bodies}");
+            assert!(r.converged, "{name} {bodies}");
             put(format!("assembly/solve_{name}/{bodies}"), r.iterations);
         }
     }

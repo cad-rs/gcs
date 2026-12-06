@@ -75,7 +75,7 @@ fn a_grounded_body_is_placed_exactly_from_any_start() {
     let (positions, rots) = all_at_origin(&system);
     let result = ConstraintSolver::new().solve_from(&system, positions, rots);
 
-    assert!(result.success, "error {}", result.error);
+    assert!(result.converged, "error {}", result.residual);
     let (ground_t, ground_q) = ground_pose();
     assert_eq!(
         bits(result.positions[0]),
@@ -100,7 +100,7 @@ fn parts_pinned_to_the_ground_do_not_interact() {
     let a_alone = pin_to_ground(&mut alone, pose_a, 10);
     let (positions, rots) = all_at_origin(&alone);
     let solved_alone = ConstraintSolver::new().solve_from(&alone, positions, rots);
-    assert!(solved_alone.success);
+    assert!(solved_alone.converged);
 
     // Part A next to a part B that cannot be assembled: two of its points
     // are 2 apart, the ground points they must meet are 5 apart.
@@ -119,8 +119,8 @@ fn parts_pinned_to_the_ground_do_not_interact() {
     let (positions, rots) = all_at_origin(&both);
     let solved_both = ConstraintSolver::new().solve_from(&both, positions, rots);
 
-    assert!(!solved_both.success, "part B has no solution");
-    assert!(solved_both.error > 1.0, "error {}", solved_both.error);
+    assert!(!solved_both.converged, "part B has no solution");
+    assert!(solved_both.residual > 1.0, "error {}", solved_both.residual);
     // Part A does not notice: its pose is bit for bit what it is alone.
     assert_eq!(
         bits(solved_both.positions[a]),
@@ -141,8 +141,8 @@ fn a_second_full_fix_at_another_pose_fails_the_solve() {
 
     let result = ConstraintSolver::new().solve(&system);
 
-    assert!(!result.success);
-    assert!(result.error > 1.0, "error {}", result.error);
+    assert!(!result.converged);
+    assert!(result.residual > 1.0, "error {}", result.residual);
     // The first full fix is the one that defines the body.
     assert_eq!(bits(result.positions[0]), bits(ground_pose().0));
 }
@@ -155,8 +155,8 @@ fn a_second_full_fix_at_the_same_pose_is_harmless() {
 
     let result = ConstraintSolver::new().solve(&system);
 
-    assert!(result.success, "error {}", result.error);
-    assert_eq!(result.error, 0.0);
+    assert!(result.converged, "error {}", result.residual);
+    assert_eq!(result.residual, 0.0);
 }
 
 #[test]
@@ -174,7 +174,7 @@ fn a_translation_only_fix_is_still_an_equation() {
         vec![start_rotation],
     );
 
-    assert!(result.success, "error {}", result.error);
+    assert!(result.converged, "error {}", result.residual);
     assert!((result.positions[0] - target).length() < 1e-9);
     assert!(
         result.rotations[0].angle_between(start_rotation) < 1e-12,

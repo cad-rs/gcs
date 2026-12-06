@@ -143,12 +143,11 @@ impl Call {
 /// What came of a solve.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Outcome {
-    /// `converged` of a sketch, `success` of an assembly.
+    /// `converged` of a sketch or of an assembly.
     pub converged: bool,
     pub status: SolveStatus,
     pub iterations: usize,
-    /// The residual at the end: the RMS of a sketch's, the L2 norm of an
-    /// assembly's (its `error`).
+    /// The RMS residual at the end.
     pub residual: f64,
     /// The highest priority level met (a 2D sketch's; zero elsewhere).
     pub satisfied_level: u16,
@@ -219,10 +218,10 @@ impl Outcome {
 
     fn of_poses(result: &PoseSolveResult) -> Self {
         Outcome {
-            converged: result.success,
+            converged: result.converged,
             status: result.status,
             iterations: result.iterations,
-            residual: result.error,
+            residual: result.residual,
             satisfied_level: 0,
             numbers: pose_numbers(&result.positions, &result.rotations),
         }

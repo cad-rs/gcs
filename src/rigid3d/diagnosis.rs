@@ -209,11 +209,11 @@ pub fn conflicts(
             }
         }
         let r = solver.solve_from(&s, positions.to_vec(), rots.to_vec());
-        if r.success || !crate::conflict::worth_retrying(r.status) {
-            return !r.success;
+        if r.converged || !crate::conflict::worth_retrying(r.status) {
+            return !r.converged;
         }
         let (positions, rots) = nudged(system, positions, rots);
-        !solver.solve_from(&s, positions, rots).success
+        !solver.solve_from(&s, positions, rots).converged
     };
     let groups = crate::conflict::conflicting_groups(&diagnosis);
     crate::conflict::find_conflicts(&components, &groups, &fails)
@@ -584,7 +584,7 @@ mod tests {
         for kind in 0..10usize {
             let system = build(kind);
             let r = solver.solve(&system);
-            assert!(r.success, "kind {kind}: redundant case must converge");
+            assert!(r.converged, "kind {kind}: redundant case must converge");
             let d = diagnose(&system, &r.positions, &r.rotations);
             assert!(
                 !d.redundant.is_empty(),

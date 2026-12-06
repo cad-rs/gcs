@@ -220,7 +220,10 @@ fn bench_assembly(c: &mut Criterion) {
         group.sample_size(10);
         for bodies in [5usize, 20, 40] {
             let system = build(bodies);
-            assert!(solver.solve(&system).success, "{name} {bodies} must solve");
+            assert!(
+                solver.solve(&system).converged,
+                "{name} {bodies} must solve"
+            );
             group.bench_with_input(BenchmarkId::from_parameter(bodies), &system, |b, system| {
                 b.iter(|| black_box(solver.solve(system)))
             });

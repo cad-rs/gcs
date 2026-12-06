@@ -127,7 +127,7 @@ impl Mechanism {
             *q = (*q * DQuat::from_scaled_axis(v(next(), next(), next()))).normalize();
         }
         let r = ConstraintSolver::new().solve_from(&self.s, pos, rot);
-        assert!(r.success, "{:?}", r.status);
+        assert!(r.converged, "{:?}", r.status);
         (r.positions, r.rotations)
     }
 
@@ -814,7 +814,7 @@ fn what_cannot_be_put_together_is_a_conflict() {
             ..Default::default()
         };
         let r = ConstraintSolver::with_options(keep).solve_from(&m.s, m.pos.clone(), m.rot.clone());
-        assert!(!r.success);
+        assert!(!r.converged);
         diagnose_assembly(&m.s, &r.positions, &r.rotations)
     };
 

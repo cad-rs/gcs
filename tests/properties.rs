@@ -413,7 +413,7 @@ proptest! {
         prop_assert_eq!(poses(&one), poses(&two));
         prop_assert_eq!((one.status, one.iterations), (two.status, two.iterations));
         if one.status == SolveStatus::Converged {
-            prop_assert!(one.error < gcs::rigid3d::PoseSolveOptions::default().tolerance, "{}", one.error);
+            prop_assert!(one.residual < gcs::rigid3d::PoseSolveOptions::default().tolerance, "{}", one.residual);
         }
     }
 }

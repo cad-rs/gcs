@@ -56,7 +56,7 @@ impl Train {
     fn solve(&mut self) -> usize {
         let solver = ConstraintSolver::new();
         let r = solver.solve_from(&self.s, self.pos.clone(), self.rot.clone());
-        assert_eq!(r.status, SolveStatus::Converged, "{}", r.error);
+        assert_eq!(r.status, SolveStatus::Converged, "{}", r.residual);
         (self.pos, self.rot) = (r.positions, r.rotations);
         r.iterations
     }
@@ -166,7 +166,7 @@ fn gears_go_into_the_gaps_that_are_asked_for() {
         t.s.set_constraint_value(other, -0.3 + (teeth + 0.4) * pitch);
         let solver = ConstraintSolver::new();
         let r = solver.solve_from(&t.s, t.pos.clone(), t.rot.clone());
-        assert!(!r.success);
+        assert!(!r.converged);
         assert_eq!((r.positions, r.rotations), was);
     }
 }

@@ -51,7 +51,7 @@ pub struct DriveFrame {
     /// How the last step ended that was tried: [`SolveStatus::Converged`] when all
     /// was reached.
     pub status: SolveStatus,
-    /// The L2 norm of what is left of the constraints of all that was moved.
+    /// The RMS of what is left of the constraints of all that was moved.
     pub residual: f64,
     /// How many iterations it took, over all the steps.
     pub iterations: usize,
@@ -310,7 +310,7 @@ impl Motion {
             self.hold = None;
         }
         let eqs = RigidEquations::grounded(&self.system);
-        frame.residual = numerics::norm(&system::eval_residuals(&eqs, &group, &self.params));
+        frame.residual = numerics::rms(&system::eval_residuals(&eqs, &group, &self.params));
         frame
     }
 

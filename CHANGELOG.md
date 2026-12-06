@@ -160,6 +160,24 @@ priorities and keep to a budget.
 
 ### Changed
 
+- **An assembly's solve says what a sketch's does, under the same names.**
+  `PoseSolveResult::success` is `converged`, and `error` (an L2 norm) is
+  `residual`, the RMS of the whole system's residuals as `SolveResult`'s
+  is. `PoseSolveOptions::tolerance` is an RMS too, with the same default
+  (`RESIDUAL_TOL`, 1e-10; it was an L2 norm of 1e-6, four orders and more
+  looser), and `max_iterations` defaults to `MAX_ITER`;
+  `PoseSolveOptions::from(&SolveOptions)` takes those three over. A drive
+  frame's `residual` and an assembly's in the interchange log are RMS as
+  well. Measured: an assembly takes one iteration more per cluster (the
+  star benchmarks 5, 20, 40 to 9, 39, 79; a drag frame two fewer), the
+  assembly corpus is as it was on every rate and drifts less (1.9e-13 from
+  4.4e-13 at worst). At the flat pose of a parallelogram, where its
+  equations are singular, a residual pins the pose only to its square root:
+  1.4e-5 there now, 7e-6 before; the test says so. Blocks of a few unknowns
+  are still solved on their own first in the sketch families only (that
+  was told by the norm, and is now said).
+
+
 - **A dimension of a priority above zero is a weak one to a drag.** It was
   held while a drag ran as firmly as one of level zero (a rectangle's width
   of priority 1 held its corner 2 short of the cursor); now a drag lets it

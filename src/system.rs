@@ -1254,7 +1254,7 @@ fn solve_small_block<E: Equations + ?Sized>(
 ) -> Option<SolveResult> {
     let space = &*block.space;
     let n = space.dim();
-    if n == 0 || n > SMALL_BLOCK || block.kept != n || options.norm != numerics::ResidualNorm::Rms {
+    if n == 0 || n > SMALL_BLOCK || block.kept != n || !options.small_blocks {
         return None;
     }
     let tolerance = options.tolerance * unit;

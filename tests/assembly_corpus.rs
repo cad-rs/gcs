@@ -972,10 +972,10 @@ fn assembly_metrics_within_thresholds() {
                     println!("SOLVE CASE WITH DOF {} on {}", d.dof, case.id);
                 }
                 let r = solver.solve(&system);
-                if r.success {
+                if r.converged {
                     converged += 1;
                 } else {
-                    println!("NOT CONVERGED on {}: error {:.3e}", case.id, r.error);
+                    println!("NOT CONVERGED on {}: error {:.3e}", case.id, r.residual);
                 }
                 if d.dof == 0 {
                     drift_recover_check(
@@ -1012,7 +1012,7 @@ fn assembly_metrics_within_thresholds() {
                     println!("NO DOF on under-constrained {}: {:?}", case.id, d);
                 }
                 let r = solver.solve(&system);
-                if r.success {
+                if r.converged {
                     converged += 1;
                 }
             }
@@ -1027,7 +1027,7 @@ fn assembly_metrics_within_thresholds() {
                     false_conflicts += 1;
                 }
                 let r = solver.solve(&system);
-                if r.success {
+                if r.converged {
                     converged += 1;
                 }
             }
@@ -1128,7 +1128,7 @@ fn drift_recover_check(
     }
 
     let r1 = solver.solve_from(system, pos, rot);
-    if !r1.success {
+    if !r1.converged {
         *violations += 1;
         println!(
             "{}: re-solve after drift(amp={amp}) did not converge",
@@ -1207,7 +1207,7 @@ fn body_statuses_match_the_labels() {
         let (mut pos, mut rot) = ConstraintSolver::seed_fixed(&system);
         if case.expect != Expect::Conflict {
             let r = solver.solve(&system);
-            assert!(r.success, "{}", case.id);
+            assert!(r.converged, "{}", case.id);
             pos = r.positions;
             rot = r.rotations;
         }
@@ -1425,7 +1425,7 @@ fn body_freedoms_match_the_labels() {
         let (mut pos, mut rot) = ConstraintSolver::seed_fixed(&system);
         if case.expect != Expect::Conflict {
             let r = solver.solve(&system);
-            assert!(r.success, "{}", case.id);
+            assert!(r.converged, "{}", case.id);
             pos = r.positions;
             rot = r.rotations;
         }
@@ -1523,7 +1523,7 @@ fn conflicts_match_the_labels() {
             assert!(
                 ConstraintSolver::default()
                     .solve_from(&system, pos, rot)
-                    .success,
+                    .converged,
                 "{}",
                 case.id
             );

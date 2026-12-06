@@ -324,6 +324,6 @@ fn the_3d_and_rigid_families_survive_degenerate_input() {
         vec![DVec3::ZERO, DVec3::new(f64::NAN, 0.0, 0.0)],
         vec![DQuat::IDENTITY, DQuat::IDENTITY],
     );
-    assert!(!result.success);
+    assert!(!result.converged);
     assert_eq!(result.status, SolveStatus::Diverged, "{:?}", result.status);
 }

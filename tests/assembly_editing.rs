@@ -107,7 +107,7 @@ fn solver() -> ConstraintSolver {
 fn solve_from_start(system: &ConstraintSystem) -> PoseSolveResult {
     let (positions, rotations) = start();
     let result = solver().solve_from(system, positions, rotations);
-    assert!(result.success, "error {:.3e}", result.error);
+    assert!(result.converged, "error {:.3e}", result.residual);
     result
 }
 
@@ -168,7 +168,7 @@ fn a_removed_constraint_is_no_longer_enforced_or_diagnosed() {
     let mut moved = solved.clone();
     moved.rotations[DOOR] = DQuat::from_rotation_z(1.25);
     let result = resolve(&s, &moved);
-    assert!(result.success);
+    assert!(result.converged);
     assert!((door_angle(&result) - 1.25).abs() < 1e-9);
     let d = diagnose_assembly(&s, &result.positions, &result.rotations);
     assert!(d.redundant.is_empty() && d.conflicting.is_empty());
@@ -185,7 +185,7 @@ fn a_suppressed_dimension_is_a_reference_dimension() {
     let mut moved = solved.clone();
     moved.rotations[DOOR] = DQuat::from_rotation_z(1.25);
     let result = resolve(&s, &moved);
-    assert!(result.success);
+    assert!(result.converged);
 
     // The dimension still says 0.5, but it measures 1.25 and holds nothing.
     assert_eq!(s.constraint_value(angle_dim), Some(0.5));
@@ -197,7 +197,7 @@ fn a_suppressed_dimension_is_a_reference_dimension() {
     // Driving it again pulls the door back.
     assert!(s.set_constraint_enabled(angle_dim, true));
     let result = resolve(&s, &result);
-    assert!(result.success);
+    assert!(result.converged);
     assert!((door_angle(&result) - 0.5).abs() < 1e-9);
 
     // A removed constraint cannot be re-enabled.
@@ -217,7 +217,7 @@ fn changing_a_dimension_re_solves_from_where_the_assembly_stands() {
     assert!(s.set_constraint_value(angle_dim, 1.2));
     assert!(s.set_constraint_value(distance_dim, 3.5));
     let moved = resolve(&s, &original);
-    assert!(moved.success);
+    assert!(moved.converged);
     assert!((door_angle(&moved) - 1.2).abs() < 1e-9);
     assert!((moved.positions[SLIDER] - DVec3::new(3.5, 0.0, 0.0)).length() < 1e-9);
     let measured = s
@@ -228,7 +228,7 @@ fn changing_a_dimension_re_solves_from_where_the_assembly_stands() {
     assert!(s.set_constraint_value(angle_dim, 0.5));
     assert!(s.set_constraint_value(distance_dim, 2.0));
     let back = resolve(&s, &moved);
-    assert!(back.success);
+    assert!(back.converged);
 
     let worst = (0..3)
         .map(|body| {
@@ -274,7 +274,7 @@ fn removing_a_component_takes_its_constraints_with_it() {
     assert_eq!(movable[SLIDER], [false; 6]);
     assert_eq!(s.validate(), Ok(()));
     let result = resolve(&s, &solved);
-    assert!(result.success);
+    assert!(result.converged);
     assert_eq!(result.positions.len(), 3);
     assert_eq!(result.positions[SLIDER], solved.positions[SLIDER]);
     assert!(s.remove_component(SLIDER).is_empty(), "already removed");
@@ -294,7 +294,7 @@ fn removing_a_component_takes_its_constraints_with_it() {
     positions.push(DVec3::ZERO);
     rotations.push(DQuat::IDENTITY);
     let result = solver().solve_from(&s, positions, rotations);
-    assert!(result.success);
+    assert!(result.converged);
     assert!((result.positions[part] - DVec3::new(1.0, 2.0, 3.0)).length() < 1e-9);
     assert_eq!(dof(&s, &result), 0);
 }
@@ -441,6 +441,6 @@ fn the_edit_state_round_trips_through_json() {
     assert!(system.is_active(0));
     assert!(!system.is_component_removed(0));
     let result = ConstraintSolver::new().solve(&system);
-    assert!(result.success);
+    assert!(result.converged);
     assert_eq!(result.positions[0], DVec3::new(1.0, 2.0, 3.0));
 }

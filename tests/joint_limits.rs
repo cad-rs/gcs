@@ -116,14 +116,14 @@ fn a_drive_stops_at_a_limit() {
     for value in [1.0, 2.0, -1.0, 0.5] {
         s.set_constraint_value(drive, value);
         r = solve(&s, &r.positions, &r.rotations);
-        assert!(r.success, "{value}");
+        assert!(r.converged, "{value}");
         let is = s.measure(drive, &r.positions, &r.rotations).unwrap();
         assert!((is - value).abs() < 1e-9);
     }
     for value in [2.1, -1.1, 3.1] {
         s.set_constraint_value(drive, value);
         let failed = solve(&s, &r.positions, &r.rotations);
-        assert!(!failed.success, "{value}");
+        assert!(!failed.converged, "{value}");
         assert_eq!(
             (&failed.positions, &failed.rotations),
             (&r.positions, &r.rotations)
@@ -135,7 +135,7 @@ fn a_drive_stops_at_a_limit() {
         let mut free = s.clone();
         free.set_constraint_enabled(limit, false);
         let there = solve(&free, &r.positions, &r.rotations);
-        assert!(there.success);
+        assert!(there.converged);
         let status = assembly_status(&s, &there.positions, &there.rotations);
         assert_eq!(status.constraints[limit], ConstraintStatus::Unmet);
     }
@@ -163,7 +163,7 @@ fn a_limit_is_kept_by_what_is_free() {
         let pos = [O, O, tip, X * x];
         let rot = [DQuat::IDENTITY, turned, rod, DQuat::IDENTITY];
         let r = solve(&s, &pos, &rot);
-        assert!(r.success, "{angle}: {:?}", r.status);
+        assert!(r.converged, "{angle}: {:?}", r.status);
         let is = s.measure(limit, &r.positions, &r.rotations).unwrap();
         // (The last step turns the crank a little too far, and is inside.)
         assert!((is - x.clamp(4.0, 5.5)).abs() < 0.1, "{angle}: {is}, {x}");
@@ -220,7 +220,7 @@ fn an_arm_reaches_with_its_hinges_in_range() {
         let (pos, rot, _) = pose();
         s.add_constraint(Constraint::coincident(10, 0, target, 4, X * 2.0));
         let r = solve(&s, &pos, &rot);
-        if !r.success {
+        if !r.converged {
             continue;
         }
         reached += 1;
@@ -263,7 +263,7 @@ fn a_localized_solve_keeps_its_own_limits() {
             pos.clone(),
             vec![DQuat::IDENTITY; 4],
         );
-        assert!(r.success, "{only:?}");
+        assert!(r.converged, "{only:?}");
         for (body, want) in [1, 3].into_iter().zip(want) {
             assert!(
                 (r.positions[body].z - want).abs() < 1e-9,
@@ -290,7 +290,7 @@ fn a_geared_wheel_is_stopped_with_its_pinion() {
         let turned = 0.45 * f64::from(k);
         s.set_constraint_value(drive, turned);
         let next = solve(&s, &r.positions, &r.rotations);
-        assert_eq!(next.success, turned <= 4.0, "{turned}");
+        assert_eq!(next.converged, turned <= 4.0, "{turned}");
         r = next;
         let is = s.joint_coordinate(wheel, Coordinate::Angle, &r.positions, &r.rotations);
         let want = -0.5 * turned.min(3.6);

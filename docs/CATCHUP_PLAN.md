@@ -2587,3 +2587,13 @@ SolveSpace 只有三次曲线：`CUBIC_LINE_TANGENT`、`CURVE_CURVE_TANGENT` 对
 **结果**（9600 次起点）：面所在的体自由：全部收敛，平均 4–6 次；镜面自由：点全部、平面 98%（默认 100 次内；2000 次内全部）。轴线镜面自由一般无解（两条随便的直线不是镜像），不测。
 
 **测试**（`tests/symmetric.rs` 3 个 + 单元 1 个）：任意位姿 480 例（各种 × 各角色 × 30，镜面自由的轴线除外）全收敛、像对得上（同向）、自由度 = 6 − 方程数、无误报；一个体两侧面关于地面的平面对称 → 居中、法向对齐、剩 3 个自由度；模型检查（种类不同、镜面不是平面 → `NoSuchMate`）和存取。**变异**：总是反射第一个面、反射系数 2 → 1、点的中点改成另一端，都失败。
+
+### 17.14 对标分析 §6 第 6 条：装配词汇（四）两族的选项和结果说同样的话（2026-12-08）
+
+分析 §4 “类型一致性”：草图用 `SolveOptions`（RMS，默认 1e-10），装配用 `PoseSolveOptions`（L2，默认 1e-6，宽了四个数量级以上）；结果一个叫 `converged`/`residual`，一个叫 `success`/`error`。（`BranchFlip` 时 `success` 和文档不一致那条早先已修。）
+
+**自己定的**：不合成一个类型（装配结果带位姿，装配选项多三个旋钮），但同名同义同默认：`PoseSolveResult::success` → `converged`，`error`（整个系统残差的 L2）→ `residual`（RMS，和 `SolveResult::residual` 一样）；`PoseSolveOptions::tolerance` 改为 RMS、默认 `RESIDUAL_TOL`（1e-10），`max_iterations` 默认 `MAX_ITER`；加 `PoseSolveOptions::from(&SolveOptions)`。驱动帧的 `residual`、交换日志里装配的 `residual` 也改成 RMS。核心里去掉 `ResidualNorm`（只剩 RMS）；它原来顺带把装配挡在“小块先单独求”之外，现在用明说的 `CoreOptions::small_blocks`（草图族 true、装配 false）。
+
+**先量**（临时把装配改成 RMS 1e-10 跑全部装配测试）：装配语料各比率不变、漂移更小（最坏 4.4e-13 → 1.9e-13）；每个簇多一次迭代（星形基准 5/20/40 → 9/39/79，五体链 1 → 2，拖拽帧 4 → 2），工作量记录重写；平行四边形在“拉平”那一帧（方程奇异）误差 1.4e-5（原来 7.1e-6，原来的 1e-5 界也只是碰巧过）：奇异处残差只把位姿定到它的平方根，测试在那一帧放到 1e-4 并写明原因，其余帧仍 1e-5。还有 4 个测试按旧的范数/容差写死了数（锁的转角、失败簇的残差、过约束“差 1”、热启动在容差内），改成按方程数换算成 RMS。
+
+全部测试（release）通过。

@@ -96,7 +96,7 @@ fn solve(s: f64, o: f64) -> (SolveResult, f64, i64) {
 #[test]
 #[ignore]
 fn report_scale() {
-    println!("size      offset    converged  status         iters  residual    rel.error   dof");
+    println!("size      offset    converged  status         iters  residual    rel.residual   dof");
     for s in [1.0e-6, 1.0e-3, 1.0, 1.0e3, 1.0e6] {
         for o in [0.0, 1.0e3 * s, 1.0e6 * s] {
             let (r, error, dof) = solve(s, o);
@@ -158,7 +158,7 @@ fn triangle(s: f64, o: f64, off: f64) -> (Sketch, [f64; 2]) {
 #[test]
 #[ignore]
 fn report_scale_triangle() {
-    println!("size      offset    converged  status         iters  residual    rel.error   dof");
+    println!("size      offset    converged  status         iters  residual    rel.residual   dof");
     for s in [1.0e-3, 1.0, 1.0e3] {
         for factor in [0.0, 1.0e3, 1.0e6, 1.0e9, 1.0e12] {
             let o = factor * s * std::f64::consts::FRAC_PI_3;
@@ -382,9 +382,9 @@ fn an_assembly_solves_far_from_the_origin() {
             vec![ground_turn, DQuat::IDENTITY, DQuat::from_rotation_x(0.2)],
         );
         assert!(
-            result.success,
+            result.converged,
             "at {o:e}: {:?} error {:e}",
-            result.status, result.error
+            result.status, result.residual
         );
         let expected = ground + ground_turn * relative;
         let error = (result.positions[1] - expected).length();
