@@ -31,6 +31,7 @@ pub mod diagnosis;
 mod equations;
 mod joint;
 mod mate;
+mod mirror;
 mod motion;
 mod solver;
 

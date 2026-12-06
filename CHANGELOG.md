@@ -114,6 +114,27 @@ priorities and keep to a budget.
   Now an infinite end is stored as nothing and read back as the infinity it
   was.
 
+- **A symmetric mate**: `ConstraintKind::Symmetric` (`Constraint::symmetric`,
+  `ConstraintType::Symmetric`): a face of one body and one of another are
+  mirror images of each other in a plane of a third — two points (centres of
+  spheres), two planes (the second's normal the first's reflected), or two axes
+  (the same way round). Three equations for points and planes, four for axes;
+  any of the three bodies may be the ground, and two may be one (a body's two
+  sides mirrored in a plane of another centre it there). The first constraint
+  of this family over three bodies: its derivatives are carried forward through
+  the reflection, and checked against differences with the bodies apart and
+  with two of them one. From random poses (`tests/symmetric.rs`, and 9600
+  starts measured): with a face's body the free one, every start converges, in
+  4 to 6 iterations on average; with the mirror's body free, every one of
+  points, and 98% of planes within the default 100 iterations (all within
+  2000). Two forms were measured on the way: an image of a direction stays
+  where the direction lies along the mirror whichever way the mirror turns
+  about it, and solves stalled there (37 of 180 planes): the face further from
+  lying along the mirror is the one reflected now. Points are held in the
+  mirror's own frame, which turns as it does, not twice as fast as an image
+  (4 of 1200 failed the other way). (A host that matches on `ConstraintKind` or
+  `ConstraintType` meets one more variant.)
+
 ### Internal
 
 - **A gate on the work the benchmarks take** (`tests/work.rs`): the Newton

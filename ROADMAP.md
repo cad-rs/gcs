@@ -249,11 +249,13 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
 - **Which constraint is named.** Of constraints that repeat each other,
   `redundant` and `conflicting` name the one that was added last where it takes
   enough part in the relation to be a pivot: 96% of the time in the test suite.
-- **Rigid pose (`rigid3d`):** symmetric mates (three bodies: a constraint of
-  this family names two), cams,
-  two cylinders that touch crosswise, cones and tori as faces, one option and one result type for the families (`SolveOptions`
-  and `PoseSolveOptions`, `SolveResult` and `PoseSolveResult`), sub-assemblies,
-  interference. A width mate is the middle of two faces mated to the middle of
+- **Rigid pose (`rigid3d`):** cams, two cylinders that touch crosswise, cones
+  and tori as faces, one option and one result type for the families
+  (`SolveOptions` and `PoseSolveOptions`, `SolveResult` and `PoseSolveResult`),
+  sub-assemblies, interference. A symmetric mate whose mirror is the free body
+  between two planes comes together from 98% of random starts within the
+  default 100 iterations (all of them within 2000); with a face's body free it
+  is all of them, as it is for points. A width mate is the middle of two faces mated to the middle of
   two others (`Face::middle`); an edge is a cylinder of no radius and a vertex
   a sphere of none. A gap or an angle with a range is `TouchWithin` and
   `AngleWithin`, and is held at an end as a joint limit is: where the solve

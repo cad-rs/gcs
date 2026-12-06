@@ -647,6 +647,11 @@ impl ConstraintSolver {
                     mated.hold(positions, rots, false, rj);
                 }
             }
+            ConstraintKind::Symmetric { .. } => {
+                if let Some(mirrored) = kind.mirrored() {
+                    mirrored.hold(positions, rots, rj);
+                }
+            }
             // What they say is of the joints (see `RigidEquations`).
             ConstraintKind::Drive { .. }
             | ConstraintKind::Gear { .. }
@@ -658,7 +663,10 @@ impl ConstraintSolver {
         // scale up to a row like any other. (Only the vector between two
         // points that should coincide turns with it.)
         let mut bodies = kind.bodies();
-        if bodies.next() == bodies.next() && !matches!(kind, ConstraintKind::Coincident { .. }) {
+        let first = bodies.next();
+        let mut rest = bodies.peekable();
+        let one = rest.peek().is_some() && rest.all(|body| Some(body) == first);
+        if one && !matches!(kind, ConstraintKind::Coincident { .. }) {
             rj.j.iter_mut().for_each(|row| row.fill(0.0));
         }
     }

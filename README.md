@@ -280,6 +280,14 @@ the gap from nothing up. A slot mate is two of these: the pin's axis (a cylinder
 radius) touching the middle of the slot's walls, and its gap from the end of the slot
 within the slot's length.
 
+Two faces can be mirror images of each other in a plane of a third body — two
+points, two planes, or two axes, the second the image of the first the same way
+round:
+
+```rust
+let mirrored = Constraint::symmetric(8, left, flange_a, right, flange_b, base, middle_plane);
+```
+
 ### Moving an assembly
 
 ```rust

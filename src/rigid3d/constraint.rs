@@ -6,6 +6,7 @@ use glam::{DQuat, DVec3};
 
 use super::joint::{Between, Coordinate, Couple, Frame, Joint};
 use super::mate::{Face, Mated, Relation};
+use super::mirror::Mirrored;
 use super::Point3;
 use crate::edit::ConstraintState;
 use crate::limits::Range;
@@ -50,6 +51,9 @@ pub enum ConstraintType {
     Limit,
     /// A relation between two faces (one to four DOF removed)
     Mate,
+    /// Two faces mirror images of each other in a plane (three or four DOF
+    /// removed)
+    Symmetric,
 }
 
 /// What a constraint asks for, with exactly the data that takes.
@@ -229,6 +233,25 @@ pub enum ConstraintKind {
         relation: Relation,
         flipped: bool,
     },
+    /// A face of `body1` and one of `body2` are mirror images of each other in
+    /// the plane `mirror` of `mirror_body`: two centres of spheres (points, of
+    /// no radius) one where the other is reflected to; two planes, the second
+    /// the first reflected, its normal the first's reflected; two axes of
+    /// cylinders (lines, of no radius), the second the first reflected, the
+    /// same way. The radii are not compared. Three equations for points and
+    /// planes, four for axes.
+    ///
+    /// Any of the three bodies may be the ground, and two of them may be one:
+    /// a body's two faces mirrored in a plane of another centre it on that
+    /// plane.
+    Symmetric {
+        body1: ComponentId,
+        face1: Face,
+        body2: ComponentId,
+        face2: Face,
+        mirror_body: ComponentId,
+        mirror: Face,
+    },
 }
 
 impl ConstraintKind {
@@ -250,6 +273,7 @@ impl ConstraintKind {
             ConstraintKind::Rack { .. } => ConstraintType::Rack,
             ConstraintKind::Limit { .. } => ConstraintType::Limit,
             ConstraintKind::Mate { .. } => ConstraintType::Mate,
+            ConstraintKind::Symmetric { .. } => ConstraintType::Symmetric,
         }
     }
 
@@ -257,6 +281,17 @@ impl ConstraintKind {
     /// and none for `Drive`, `Gear`, `Rack` and `Limit`, which name joints
     /// ([`ConstraintSystem::bodies_of`] has the bodies of those).
     pub fn bodies(&self) -> impl Iterator<Item = ComponentId> {
+        if let ConstraintKind::Symmetric {
+            body1,
+            body2,
+            mirror_body,
+            ..
+        } = *self
+        {
+            return [Some(body1), Some(body2), Some(mirror_body)]
+                .into_iter()
+                .flatten();
+        }
         let (first, second) = match *self {
             ConstraintKind::Fixed { body, .. } => (Some(body), None),
             ConstraintKind::Coincident { body1, body2, .. }
@@ -272,9 +307,10 @@ impl ConstraintKind {
             ConstraintKind::Drive { .. }
             | ConstraintKind::Gear { .. }
             | ConstraintKind::Rack { .. }
-            | ConstraintKind::Limit { .. } => (None, None),
+            | ConstraintKind::Limit { .. }
+            | ConstraintKind::Symmetric { .. } => (None, None),
         };
-        first.into_iter().chain(second)
+        [first, second, None].into_iter().flatten()
     }
 
     /// The frames of a joint.
@@ -425,6 +461,16 @@ impl ConstraintKind {
                 *body1 = f(*body1);
                 *body2 = f(*body2);
             }
+            ConstraintKind::Symmetric {
+                body1,
+                body2,
+                mirror_body,
+                ..
+            } => {
+                *body1 = f(*body1);
+                *body2 = f(*body2);
+                *mirror_body = f(*mirror_body);
+            }
             ConstraintKind::Drive { .. }
             | ConstraintKind::Gear { .. }
             | ConstraintKind::Rack { .. }
@@ -456,10 +502,27 @@ impl ConstraintKind {
             | ConstraintKind::Rack { .. } => 1,
             ConstraintKind::Limit { .. } => 0,
             ConstraintKind::Mate { .. } => self.mated().map_or(0, |mated| mated.equation_count()),
+            ConstraintKind::Symmetric { .. } => self.mirrored().map_or(0, |m| m.equation_count()),
         }
     }
 
     /// The equations of a mate, if its relation says anything of its faces.
+    /// A symmetric mate as equations; `None` for faces of two kinds, or a
+    /// mirror that is no plane.
+    pub(crate) fn mirrored(&self) -> Option<Mirrored> {
+        match *self {
+            ConstraintKind::Symmetric {
+                body1,
+                face1,
+                body2,
+                face2,
+                mirror_body,
+                mirror,
+            } => Mirrored::new([body1, body2, mirror_body], [face1, face2], mirror),
+            _ => None,
+        }
+    }
+
     pub(crate) fn mated(&self) -> Option<Mated> {
         match *self {
             ConstraintKind::Mate {
@@ -616,6 +679,12 @@ impl ConstraintKind {
                 let value = self.value().unwrap_or(0.0);
                 face1.is_finite() && face2.is_finite() && value.is_finite()
             }
+            ConstraintKind::Symmetric {
+                face1,
+                face2,
+                mirror,
+                ..
+            } => [face1, face2, mirror].iter().all(Face::is_finite),
             // Its ends need not be: see `ConstraintKind::range`.
             ConstraintKind::Limit { .. } => true,
         }
@@ -641,6 +710,15 @@ impl ConstraintKind {
             }
             ConstraintKind::Mate { face1, face2, .. } => {
                 let directions = [face1, face2].map(|face| face.direction());
+                directions.into_iter().flatten().all(direction)
+            }
+            ConstraintKind::Symmetric {
+                face1,
+                face2,
+                mirror,
+                ..
+            } => {
+                let directions = [face1, face2, mirror].map(|face| face.direction());
                 directions.into_iter().flatten().all(direction)
             }
             ConstraintKind::Coincident { .. }
@@ -967,6 +1045,31 @@ impl Constraint {
                 face2,
                 relation,
                 flipped: false,
+            },
+        )
+    }
+
+    /// Two faces, of the first component and the second, mirror images of
+    /// each other in the plane `mirror` of the third: see
+    /// [`ConstraintKind::Symmetric`].
+    pub fn symmetric(
+        id: usize,
+        comp1: ComponentId,
+        face1: Face,
+        comp2: ComponentId,
+        face2: Face,
+        mirror_comp: ComponentId,
+        mirror: Face,
+    ) -> Self {
+        Self::new(
+            id,
+            ConstraintKind::Symmetric {
+                body1: comp1,
+                face1,
+                body2: comp2,
+                face2,
+                mirror_body: mirror_comp,
+                mirror,
             },
         )
     }
@@ -1398,7 +1501,10 @@ impl ConstraintSystem {
             }
             let finite = c.kind.has_finite_values();
             let mate = matches!(c.kind, ConstraintKind::Mate { .. });
-            if finite && mate && !no_range && c.kind.mated().is_none() {
+            let mirror = matches!(c.kind, ConstraintKind::Symmetric { .. });
+            let unmade =
+                (mate && c.kind.mated().is_none()) || (mirror && c.kind.mirrored().is_none());
+            if finite && !no_range && unmade {
                 errors.push(AssemblyError::NoSuchMate { constraint });
             }
             if !finite {

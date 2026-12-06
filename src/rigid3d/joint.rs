@@ -552,7 +552,7 @@ pub(crate) mod tests {
         let mut at = ResidualJacobian::default();
         rows(positions, rots, &mut at);
         let h = 1.0e-6;
-        for column in 0..12 {
+        for column in 0..6 * positions.len() {
             let moved = |by: f64| {
                 let (mut positions, mut rots) = (positions.to_vec(), rots.to_vec());
                 apply_parameter_delta(&mut positions, &mut rots, column, by);

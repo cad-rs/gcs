@@ -111,7 +111,7 @@ const MOST_BODIES: usize = 4;
 
 /// What a constraint says of its own bodies, those renumbered from `0` on.
 enum Rule {
-    Own(ConstraintKind),
+    Own(Box<ConstraintKind>),
     /// A drive, with the frames of its joint.
     Drive(Box<(Between, Coordinate, f64)>),
     /// A gear or a rack, with those of both.
@@ -197,7 +197,7 @@ impl<'a> RigidEquations<'a> {
                 let local = |body: usize| bodies[..count].iter().position(|b| *b == body);
                 let local = |body: usize| local(body).unwrap_or(0);
                 let rule = Rule::of(system, index, &local)
-                    .unwrap_or_else(|| Rule::Own(constraint.kind.map_bodies(local)));
+                    .unwrap_or_else(|| Rule::Own(Box::new(constraint.kind.map_bodies(local))));
                 Alone {
                     rule,
                     bodies,
