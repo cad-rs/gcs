@@ -575,3 +575,107 @@ fn a_help_point_is_only_where_a_solve_can_go_from() {
     assert!(!r.converged, "{r:?}");
     assert_eq!(sk.params_snapshot(), before);
 }
+
+mod space {
+    use gcs::space3d::entity::SpacePointRef;
+    use gcs::space3d::{SpaceConstraint, SpaceSketch};
+    use gcs::SolveStatus;
+    use glam::DVec3;
+
+    /// How a line is held to run along x, added to a sketch.
+    type Relation = dyn Fn(&mut SpaceSketch, usize) -> SpaceConstraint;
+
+    fn end(sk: &SpaceSketch, line: usize) -> DVec3 {
+        let at = sk.entities[line].param_start + 3;
+        DVec3::new(sk.params[at], sk.params[at + 1], sk.params[at + 2])
+    }
+
+    /// A line of 3 from a held point (0, 1, 0), first along +x, and how it is
+    /// held to run along x: returns the sketch, the line and the relation.
+    fn line_along(
+        relation: impl Fn(&mut SpaceSketch, usize) -> SpaceConstraint,
+    ) -> (SpaceSketch, usize, usize) {
+        let mut sk = SpaceSketch::new();
+        let line = sk.add_line(0.0, 1.0, 0.0, 2.5, 1.5, 0.5);
+        sk.add_constraint(SpaceConstraint::fix_point(
+            SpacePointRef::LineStart(line),
+            0.0,
+            1.0,
+            0.0,
+        ));
+        sk.add_constraint(SpaceConstraint::LineLength { line, length: 3.0 });
+        let c = relation(&mut sk, line);
+        let index = sk.add_constraint(c);
+        assert_eq!(sk.solve().status, SolveStatus::Converged);
+        (sk, line, index)
+    }
+
+    /// A line held parallel to another, to a direction, or along a plane's
+    /// normal runs the other way, and back.
+    #[test]
+    fn a_line_in_space_runs_the_other_way() {
+        let relations: [&Relation; 3] = [
+            &|sk, line| {
+                let other = sk.add_line(0.0, 0.0, 0.0, 1.0, 0.0, 0.0);
+                sk.fix_entity(other);
+                SpaceConstraint::LineParallelLine(other, line)
+            },
+            &|_, line| SpaceConstraint::LineParallelToDir {
+                line,
+                dx: 1.0,
+                dy: 0.0,
+                dz: 0.0,
+            },
+            &|sk, line| {
+                let plane = sk.add_plane(1.0, 0.0, 0.0, 0.0);
+                sk.fix_entity(plane);
+                SpaceConstraint::LinePerpendicularPlane { line, plane }
+            },
+        ];
+        for (k, relation) in relations.into_iter().enumerate() {
+            let (mut sk, line, index) = line_along(relation);
+            assert!(
+                (end(&sk, line) - DVec3::new(3.0, 1.0, 0.0)).length() < 1e-9,
+                "{k}"
+            );
+            let start = sk.params.clone();
+            let r = sk.flip(index).expect("a line has a way to run");
+            assert_eq!(r.status, SolveStatus::Converged, "{k}: {r:?}");
+            assert!(
+                (end(&sk, line) - DVec3::new(-3.0, 1.0, 0.0)).length() < 1e-9,
+                "{k}"
+            );
+            let flipped = sk.params.clone();
+            assert_eq!(sk.solve().status, SolveStatus::Converged);
+            assert_eq!(sk.params, flipped, "{k}: a solve after a flip stays");
+            let back = sk.flip(index).expect("a line has a way to run");
+            assert_eq!(back.status, SolveStatus::Converged, "{k}: {back:?}");
+            let off = (sk.params.iter().zip(&start))
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0, f64::max);
+            assert!(off < 1e-9, "{k}: back {off:e} off");
+        }
+    }
+
+    /// A line held parallel to two others cannot run the other way from one of
+    /// them alone; what has no way to run is not flipped.
+    #[test]
+    fn a_line_in_space_that_cannot_flip_alone_stays() {
+        let (mut sk, line, index) = line_along(|sk: &mut SpaceSketch, line| {
+            let other = sk.add_line(0.0, 0.0, 0.0, 1.0, 0.0, 0.0);
+            sk.fix_entity(other);
+            SpaceConstraint::LineParallelLine(other, line)
+        });
+        let third = sk.add_line(0.0, 0.0, 1.0, 2.0, 0.0, 1.0);
+        sk.fix_entity(third);
+        sk.add_constraint(SpaceConstraint::LineParallelLine(line, third));
+        assert!(sk.solve().converged);
+        let before = sk.params.clone();
+        let r = sk.flip(index).expect("a line has a way to run");
+        assert_ne!(r.status, SolveStatus::Converged, "{r:?}");
+        assert_eq!(sk.params, before);
+        // A length, a held point: no way to run.
+        assert!(sk.flip(0).is_none());
+        assert!(sk.flip(1).is_none());
+    }
+}

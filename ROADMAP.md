@@ -186,7 +186,12 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   its other side, and `Sketch::flip_turn(a, b, c)` turns three points the
   other way round for a branch no constraint has a side for (a four-bar's
   elbow), `flip_all` several at once and `restore_sides` all that turned
-  since a snapshot, and `solve_near` solves from a help point; 2D. Left: flips in 3D sketches and assemblies; `Collinear`,
+  since a snapshot, and `solve_near` solves from a help point; 2D. A 3D
+  sketch flips lines (`SpaceSketch::flip`); an assembly's alignment is a
+  mate's `flipped`. Left: in 3D sketches several flips at once, side
+  snapshots and help points, and flips of a sphere's side of a plane or an
+  inner tangency's which-is-inside; the basic assembly `Parallel` and
+  `Concentric` (either way round) have no flag, a mate does; `Collinear`,
   `EqualAngle`, an inner tangency's which-is-inside and an offset have a
   side and no flip; the two sides of a signed dimension are its value; no
   constraint holds a branch like the elbow (solves and drags kept it in

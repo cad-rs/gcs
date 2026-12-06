@@ -399,6 +399,11 @@ crossings of a line and a circle, the two tangents from a point — a solve
 finds the one nearest the geometry as it is drawn. To have another, give a
 help point: `sk.solve_near(point, at)` solves from `point` put at `at`.
 
+A 3D sketch flips a line held parallel to a line, to a direction or along a
+plane's normal with `SpaceSketch::flip(c)`. In an assembly the alignment of
+two faces is part of their mate (`flipped`): set it, and a solve from any
+pose puts them that way.
+
 ```rust
 if let Some(result) = sk.flip(tangency) {
     if result.status != gcs::SolveStatus::Converged {

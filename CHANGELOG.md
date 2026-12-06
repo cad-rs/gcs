@@ -61,6 +61,17 @@ the solutions of a sketch.
   the 9 others drawn exactly between two. `None` for a point worked out from
   its curve (an arc's end, a contact) or held; a solve that does not
   converge leaves the sketch as it was.
+- **`SpaceSketch::flip(c)` (and `flip_with`) in 3D sketches**: a line held
+  parallel to another line, to a direction, or along a plane's normal runs
+  the other way, every other constraint keeping its side, the way the 2D
+  flip goes (on a copy, the distance of the line's end from its start along
+  the direction it runs with now taken to minus itself). Only these: the
+  sense of a plane's normal or a cylinder's axis is how the entity is stored,
+  not where it is, and an angle in space (`cos θ`, a double root at nothing
+  and at a half turn) has no sense to turn over nor to walk round. An
+  assembly's alignment is chosen already: a face mate's `flipped` says which
+  way two faces or axes run, and every mate goes to it from any pose (2 720
+  of 2 720 in `tests/mates.rs`); flipping one is toggling that and solving.
 
 ### Changed
 

@@ -1025,6 +1025,79 @@ impl SpaceSketch {
         out
     }
 
+    /// Puts 3D constraint `index` on its other branch, and every other
+    /// constraint on the branch it is on, as [`crate::Sketch::flip`] does in
+    /// 2D: a line parallel to another line, to a direction, or along a
+    /// plane's normal runs the other way.
+    ///
+    /// `None` when the constraint is not active, is not one of the sketch's
+    /// own 3D constraints, or has no branch a flip reaches: the sense of a
+    /// plane's normal or a cylinder's axis is how the entity is stored, not
+    /// where it is, and an angle in space has no sense to turn over.
+    ///
+    /// It gets there as a dimension jump does, on a copy in which the
+    /// constraint is the distance of the line's end from its start along the
+    /// direction it runs with now, taken to minus itself; then the sketch is
+    /// solved from where the copy is. When the copy cannot get there without
+    /// turning another constraint over, or the sketch does not solve from
+    /// there, the sketch is left as it was and the result says why.
+    pub fn flip(&mut self, index: usize) -> Option<SolveResult> {
+        self.flip_with(index, &SolveOptions::default())
+    }
+
+    /// [`SpaceSketch::flip`] with explicit [`SolveOptions`].
+    pub fn flip_with(&mut self, index: usize, options: &SolveOptions) -> Option<SolveResult> {
+        if index >= self.constraints.len()
+            || self.constraint_state(index) != ConstraintState::Active
+        {
+            return None;
+        }
+        let triple = |e: SpaceEntityId, k: usize| {
+            let at = self.entities[e].param_start + k;
+            glam::DVec3::new(self.params[at], self.params[at + 1], self.params[at + 2])
+        };
+        let along = |line: SpaceEntityId| triple(line, 3) - triple(line, 0);
+        let (line, direction) = match self.constraints[index] {
+            SpaceConstraint::LineParallelLine(a, b) => (b, along(a)),
+            SpaceConstraint::LineParallelToDir { line, dx, dy, dz } => {
+                (line, glam::DVec3::new(dx, dy, dz))
+            }
+            SpaceConstraint::LinePerpendicularPlane { line, plane } => (line, triple(plane, 0)),
+            _ => return None,
+        };
+        let direction = direction.normalize_or_zero();
+        let from = along(line).dot(direction);
+        if direction == glam::DVec3::ZERO || from == 0.0 || !from.is_finite() {
+            return None;
+        }
+        let mut t = self.clone();
+        t.replace_constraint(
+            index,
+            SpaceConstraint::PointDistanceAlongDir {
+                p1: SpacePointRef::LineEnd(line),
+                p2: SpacePointRef::LineStart(line),
+                dx: direction.x,
+                dy: direction.y,
+                dz: direction.z,
+                distance: from,
+            },
+        );
+        t.set_constraint_value(index, -from);
+        let on_the_way = t.solve_with(options);
+        if !crate::jump::arrived(&on_the_way) {
+            return Some(on_the_way);
+        }
+        let (before, pending) = (self.plain_params(), std::mem::take(&mut self.pending));
+        self.set_plain_params(&t.plain_params());
+        let mut result = self.solve_with(options);
+        if !crate::jump::arrived(&result) {
+            self.set_plain_params(&before);
+            self.pending = pending;
+        }
+        result.iterations += on_the_way.iterations;
+        Some(result)
+    }
+
     /// A what-if probe of the sketch at its current parameters (see
     /// [`crate::whatif`] and [`crate::Sketch::what_if`]).
     pub fn what_if(&self) -> SpaceWhatIf<'_> {
