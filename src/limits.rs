@@ -75,6 +75,48 @@ impl Range {
     }
 }
 
+/// The ends of a range as they are stored: an end that is not there — an
+/// infinite one — as nothing, since JSON has no infinities. (Used with
+/// `#[serde(with)]` on the ends of joint limits and of mates with a range.)
+#[cfg(feature = "serde")]
+pub(crate) mod open_end {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    fn store<S: Serializer>(end: f64, s: S) -> Result<S::Ok, S::Error> {
+        end.is_finite().then_some(end).serialize(s)
+    }
+
+    fn read<'de, D: Deserializer<'de>>(d: D, none: f64) -> Result<f64, D::Error> {
+        Ok(Option::<f64>::deserialize(d)?.unwrap_or(none))
+    }
+
+    /// A lower end: none is minus infinity.
+    pub(crate) mod min {
+        use super::{Deserializer, Serializer};
+
+        pub(crate) fn serialize<S: Serializer>(end: &f64, s: S) -> Result<S::Ok, S::Error> {
+            super::store(*end, s)
+        }
+
+        pub(crate) fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+            super::read(d, f64::NEG_INFINITY)
+        }
+    }
+
+    /// An upper end: none is infinity.
+    pub(crate) mod max {
+        use super::{Deserializer, Serializer};
+
+        pub(crate) fn serialize<S: Serializer>(end: &f64, s: S) -> Result<S::Ok, S::Error> {
+            super::store(*end, s)
+        }
+
+        pub(crate) fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+            super::read(d, f64::INFINITY)
+        }
+    }
+}
+
 /// The equation that holds constraint `c`, a limit, to the end it has passed;
 /// `None` while it is kept. `range` is that of a dimension.
 pub(crate) fn passed(

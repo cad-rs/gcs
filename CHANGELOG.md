@@ -93,6 +93,24 @@ priorities and keep to a budget.
   as a face was there already, a cylinder or a sphere of no radius, and is now
   tested and said.
 
+- **A range for the gap or the angle of a mate**: `Relation::TouchWithin { min,
+  max }` and `Relation::AngleWithin { min, max }`. What else the mate says
+  holds as with `Touch` and `Angle` — two planes face each other, a cylinder
+  lies along a plane — and those are its equations; the gap or the angle is
+  free inside the range and, past an end, held at it, as a joint `Limit` is: a
+  solve goes on with it held where it comes out past, and a drag stops there
+  (`TouchWithin` of planes takes two freedoms, not three; `AngleWithin` none).
+  An end may be infinite: a ball kept above a floor. Measured on 1760 of them
+  from random poses, every face pair, either way round: all converge with the
+  gap or the angle in range and the rest met, 779 held at an end, at most 11
+  iterations; the diagnosis counts the freedoms as said, with no false
+  conflict or redundancy. The model check gives `NoRange` for ends the wrong
+  way round. (A host that matches on `Relation` meets two more variants.)
+- **An open end of a limit is stored**: a joint `Limit`, or a mate's range, with
+  an infinite end was written to JSON as `null` and could not be read back.
+  Now an infinite end is stored as nothing and read back as the infinity it
+  was.
+
 ### Internal
 
 - **A gate on the work the benchmarks take** (`tests/work.rs`): the Newton

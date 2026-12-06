@@ -8,7 +8,7 @@ use std::f64::consts::PI;
 use gcs::rigid3d::{
     assembly_conflicts, assembly_freedoms, assembly_sensitivities, assembly_what_if,
     diagnose_assembly, AssemblyError, Constraint, ConstraintKind, ConstraintSolver,
-    ConstraintSystem, Face, PoseSolveResult, Relation,
+    ConstraintSystem, Cursor, Face, Grip, Motion, PoseSolveResult, Relation,
 };
 use gcs::{Motion3, SolveStatus, Verdict};
 use glam::{DQuat, DVec3};
@@ -103,6 +103,24 @@ fn placed(face: Face, r: &PoseSolveResult, body: usize) -> (usize, DVec3, DVec3,
 
 /// How far the mate is from holding.
 fn off(a: Face, b: Face, relation: Relation, flipped: bool, r: &PoseSolveResult) -> f64 {
+    // With a range: what the mate with a value is off by is how far the gap or
+    // the angle is from it, and the rest; asked far below and far above, that
+    // gives both, and how far outside the range the gap or the angle is.
+    type WithValue = fn(f64) -> Relation;
+    let ranged: Option<(f64, f64, WithValue)> = match relation {
+        Relation::TouchWithin { min, max } => Some((min, max, |gap| Relation::Touch { gap })),
+        Relation::AngleWithin { min, max } => Some((min, max, |angle| Relation::Angle { angle })),
+        _ => None,
+    };
+    if let Some((min, max, with)) = ranged {
+        let far = 1.0e3;
+        let (below, above) = (
+            off(a, b, with(-far), flipped, r),
+            off(a, b, with(far), flipped, r),
+        );
+        let (is, rest) = ((below - above) / 2.0, (below + above) / 2.0 - far);
+        return (min - is).max(is - max).max(0.0) + rest;
+    }
     let (mut a, mut b) = (placed(a, r, 0), placed(b, r, 1));
     let asked = (a.0, b.0);
     if a.0 > b.0 {
@@ -136,6 +154,7 @@ fn off(a: Face, b: Face, relation: Relation, flipped: bool, r: &PoseSolveResult)
             let v = v * side;
             (u.cross(v).length().atan2(u.dot(v)) - angle).abs()
         }
+        (Relation::TouchWithin { .. } | Relation::AngleWithin { .. }, _, _) => unreachable!(),
     }
 }
 
@@ -429,6 +448,21 @@ fn mates_are_stored_and_read_back() {
             Relation::Angle { angle: 0.5 },
             false,
         ),
+        (
+            plane(O, Z),
+            plane(X, -Z),
+            Relation::TouchWithin {
+                min: 0.5,
+                max: f64::INFINITY,
+            },
+            false,
+        ),
+        (
+            plane(O, Z),
+            plane(X, Z),
+            Relation::AngleWithin { min: 0.1, max: 0.4 },
+            false,
+        ),
     ]);
     let json = serde_json::to_string(&s).unwrap();
     let back: ConstraintSystem = serde_json::from_str(&json).unwrap();
@@ -489,4 +523,166 @@ fn an_edge_and_a_vertex_mate_as_faces() {
     assert_eq!(r.status, SolveStatus::Converged);
     let (_, at, _, _) = placed(vertex, &r, 1);
     assert!(at.x.abs() < 1e-9 && at.z.abs() < 1e-9, "{at}");
+}
+
+/// The gap of two planes with a range: it stays where it is inside, and what
+/// would pass an end is held at it; the planes face each other wherever.
+#[test]
+fn a_gap_with_a_range_holds_at_the_end_it_would_pass() {
+    let (floor, under) = (plane(O, Z), plane(O, -Z));
+    let within = Relation::TouchWithin { min: 1.0, max: 2.0 };
+    let s = mated(&[(floor, under, within, false)]);
+    for (from, to) in [(3.0, 2.0), (1.5, 1.5), (0.2, 1.0), (-0.5, 1.0), (1.0, 1.0)] {
+        let tilt = DQuat::from_rotation_x(0.3) * DQuat::from_rotation_y(-0.2);
+        let r = solve(&s, DVec3::new(0.4, -0.7, from), tilt);
+        assert_eq!(r.status, SolveStatus::Converged, "{from}");
+        let (_, at, n, _) = placed(under, &r, 1);
+        assert!((at.z - to).abs() < 1e-9, "{from}: gap {}", at.z);
+        assert!((n + Z).length() < 1e-9, "{from}: {n}");
+        // Nothing that it need not: across, and what is inside.
+        assert!(
+            (at.x - 0.4).abs() < 1e-9 && (at.y + 0.7).abs() < 1e-9,
+            "{from}: {at}"
+        );
+    }
+    // The range takes no freedom; the planes facing each other take two.
+    let r = solve(&s, Z * 1.5, DQuat::IDENTITY);
+    assert_eq!(diagnose_assembly(&s, &r.positions, &r.rotations).dof, 4);
+    // It has no value to drive, and no range is none.
+    let mut kind = s.constraints[1].kind;
+    assert_eq!(kind.value(), None);
+    assert!(!kind.set_value(1.0));
+    let wrong = mated(&[(
+        floor,
+        under,
+        Relation::TouchWithin { min: 2.0, max: 1.0 },
+        false,
+    )]);
+    let constraint = 1;
+    assert_eq!(
+        wrong.validate(),
+        Err(vec![AssemblyError::NoRange { constraint }])
+    );
+}
+
+/// A ball kept above a floor, with nothing else: below, it comes up to touch
+/// it; above, it stays where it is.
+#[test]
+fn a_ball_is_kept_above_a_floor() {
+    let ball = sphere(O, 0.5);
+    let above = Relation::TouchWithin {
+        min: 0.0,
+        max: f64::INFINITY,
+    };
+    let s = mated(&[(plane(O, Z), ball, above, false)]);
+    for (from, to) in [(-1.0, 0.5), (0.2, 0.5), (3.0, 3.0)] {
+        let r = solve(&s, DVec3::new(1.0, 2.0, from), DQuat::IDENTITY);
+        assert_eq!(r.status, SolveStatus::Converged, "{from}");
+        let (_, at, _, _) = placed(ball, &r, 1);
+        assert!(
+            (at - DVec3::new(1.0, 2.0, to)).length() < 1e-9,
+            "{from}: {at}"
+        );
+    }
+}
+
+/// The angle between two planes with a range.
+#[test]
+fn an_angle_with_a_range_holds_at_the_end_it_would_pass() {
+    let (wall, side) = (plane(O, X), plane(O, X));
+    let within = Relation::AngleWithin { min: 0.2, max: 0.6 };
+    let s = mated(&[(wall, side, within, false)]);
+    for (from, to) in [(1.0, 0.6), (0.4, 0.4), (0.05, 0.2), (-1.3, 0.6)] {
+        let r = solve(&s, DVec3::new(0.5, 0.5, 0.5), DQuat::from_rotation_z(from));
+        assert_eq!(r.status, SolveStatus::Converged, "{from}");
+        let (_, _, n, _) = placed(side, &r, 1);
+        assert!((n.dot(X).acos() - to).abs() < 1e-9, "{from}: {n}");
+    }
+    let r = solve(&s, O, DQuat::from_rotation_z(0.4));
+    assert_eq!(diagnose_assembly(&s, &r.positions, &r.rotations).dof, 6);
+}
+
+/// Every mate with a range, from any pose, with the faces in either order:
+/// what it says besides holds, the gap or the angle comes out in the range,
+/// and the range takes no freedom.
+#[test]
+fn a_mate_with_a_range_holds_from_anywhere() {
+    let mut g = Spread(11);
+    let relations = [
+        Relation::TouchWithin { min: 0.1, max: 0.4 },
+        Relation::TouchWithin {
+            min: f64::NEG_INFINITY,
+            max: -0.2,
+        },
+        Relation::AngleWithin { min: 0.3, max: 1.0 },
+    ];
+    let (mut checked, mut held, mut most) = (0, 0, 0);
+    for relation in relations {
+        for (i, k) in (0..3).flat_map(|i| (0..3).map(move |k| (i, k))) {
+            for flipped in [false, true] {
+                for _ in 0..40 {
+                    let (a, b) = (g.faces(0.5)[i], g.faces(1.3)[k]);
+                    let s = mated(&[(a, b, relation, flipped)]);
+                    if s.validate().is_err() {
+                        continue;
+                    }
+                    let count = s.constraints[1].dof_removed();
+                    let r = solve(&s, g.vec(4.0), g.turn(PI));
+                    let what = format!("{relation:?} {flipped} {a:?} {b:?}");
+                    assert_eq!(r.status, SolveStatus::Converged, "{what}");
+                    most = most.max(r.iterations);
+                    let miss = off(a, b, relation, flipped, &r);
+                    assert!(miss < 2e-6, "{what}: {miss}");
+                    let d = diagnose_assembly(&s, &r.positions, &r.rotations);
+                    assert_eq!(d.dof, 6 - count as i64, "{what}");
+                    assert!(d.conflicting.is_empty() && d.redundant.is_empty(), "{what}");
+                    checked += 1;
+                    // Whether it came out at an end.
+                    let at_end = |relation| off(a, b, relation, flipped, &r) < 2e-6;
+                    held += usize::from(match relation {
+                        Relation::TouchWithin { min, max } => {
+                            at_end(Relation::Touch { gap: min })
+                                || at_end(Relation::Touch { gap: max })
+                        }
+                        Relation::AngleWithin { min, max } => {
+                            at_end(Relation::Angle { angle: min })
+                                || at_end(Relation::Angle { angle: max })
+                        }
+                        _ => false,
+                    });
+                }
+            }
+        }
+    }
+    println!("{checked} mates with a range, {held} held at an end, {most} iterations at most");
+    // Measured: 1760 of them, 779 held at an end.
+    assert!(checked == 1760 && held >= 700, "{checked} {held}");
+}
+
+/// A drag stops where a gap would pass the end of its range, slides along it,
+/// and goes on at once inside.
+#[test]
+fn a_drag_stops_at_the_end_of_a_gap() {
+    let (floor, under) = (plane(O, Z), plane(O, -Z));
+    let within = Relation::TouchWithin { min: 1.0, max: 2.0 };
+    let s = mated(&[(floor, under, within, false)]);
+    let mut motion = Motion::new(&s, vec![O, Z * 1.5], vec![DQuat::IDENTITY; 2]);
+    let grip = Grip { body: 1, point: O };
+    let frame = motion.drag_to(&[(grip, Cursor::At(DVec3::new(0.5, 0.0, 4.0)))]);
+    assert!(!frame.reached, "{frame:?}");
+    let (pos, _) = motion.poses();
+    assert!(
+        (pos[1] - DVec3::new(0.5, 0.0, 2.0)).length() < 1e-6,
+        "{}",
+        pos[1]
+    );
+    assert!((frame.tracking_error - 2.0).abs() < 1e-6, "{frame:?}");
+    let frame = motion.drag_to(&[(grip, Cursor::At(DVec3::new(0.0, 0.3, 1.2)))]);
+    assert!(frame.reached, "{frame:?}");
+    let (pos, _) = motion.poses();
+    assert!(
+        (pos[1] - DVec3::new(0.0, 0.3, 1.2)).length() < 1e-7,
+        "{}",
+        pos[1]
+    );
 }

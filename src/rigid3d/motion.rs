@@ -692,7 +692,12 @@ impl Motion {
                 coordinate.is_angle()
             }
             ConstraintKind::Angle { .. } => true,
-            ConstraintKind::Mate { relation, .. } => matches!(relation, Relation::Angle { .. }),
+            ConstraintKind::Mate { relation, .. } => {
+                matches!(
+                    relation,
+                    Relation::Angle { .. } | Relation::AngleWithin { .. }
+                )
+            }
             _ => false,
         }
     }

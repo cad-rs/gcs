@@ -209,14 +209,18 @@ pub enum ConstraintKind {
     Limit {
         joint: usize,
         coordinate: Coordinate,
+        #[cfg_attr(feature = "serde", serde(with = "crate::limits::open_end::min"))]
         min: f64,
+        #[cfg_attr(feature = "serde", serde(with = "crate::limits::open_end::max"))]
         max: f64,
     },
     /// A face of `body1` lies to a face of `body2` as `relation` says:
     /// touching or a gap apart, about one axis or centre, at an angle.
     /// [`Relation`] has what `flipped` is for each.
     ///
-    /// The gap and the angle are the value of the mate.
+    /// The gap and the angle are the value of the mate; one with a range in
+    /// place of them (`TouchWithin`, `AngleWithin`) has none, and its range
+    /// goes as a `Limit` does.
     Mate {
         body1: ComponentId,
         face1: Face,
@@ -364,10 +368,15 @@ impl ConstraintKind {
         named.into_iter().flatten()
     }
 
-    /// The range of a limit, when its ends are those of one.
+    /// The range of a limit, or of a mate that has one, when its ends are
+    /// those of one.
     pub(crate) fn range(&self) -> Option<Range> {
         match *self {
-            ConstraintKind::Limit { min, max, .. } => Range::new(min, max),
+            ConstraintKind::Limit { min, max, .. }
+            | ConstraintKind::Mate {
+                relation: Relation::TouchWithin { min, max } | Relation::AngleWithin { min, max },
+                ..
+            } => Range::new(min, max),
             _ => None,
         }
     }
@@ -477,7 +486,9 @@ impl ConstraintKind {
             ConstraintKind::Mate { relation, .. } => match relation {
                 Relation::Touch { gap } => Some(gap),
                 Relation::Angle { angle } => Some(angle),
-                Relation::Concentric => None,
+                Relation::Concentric
+                | Relation::TouchWithin { .. }
+                | Relation::AngleWithin { .. } => None,
             },
             _ => None,
         }
@@ -494,7 +505,9 @@ impl ConstraintKind {
             ConstraintKind::Mate { relation, .. } => match relation {
                 Relation::Touch { gap } => *gap = value,
                 Relation::Angle { angle } => *angle = value,
-                Relation::Concentric => return false,
+                Relation::Concentric
+                | Relation::TouchWithin { .. }
+                | Relation::AngleWithin { .. } => return false,
             },
             _ => return false,
         }
@@ -1371,11 +1384,21 @@ impl ConstraintSystem {
             if matches!(c.kind, ConstraintKind::Gear { teeth, .. } if teeth.contains(&0)) {
                 errors.push(AssemblyError::NoTeeth { constraint });
             }
-            if matches!(c.kind, ConstraintKind::Limit { .. }) && c.kind.range().is_none() {
+            let ranged = matches!(
+                c.kind,
+                ConstraintKind::Limit { .. }
+                    | ConstraintKind::Mate {
+                        relation: Relation::TouchWithin { .. } | Relation::AngleWithin { .. },
+                        ..
+                    }
+            );
+            let no_range = ranged && c.kind.range().is_none();
+            if no_range {
                 errors.push(AssemblyError::NoRange { constraint });
             }
             let finite = c.kind.has_finite_values();
-            if finite && matches!(c.kind, ConstraintKind::Mate { .. }) && c.kind.mated().is_none() {
+            let mate = matches!(c.kind, ConstraintKind::Mate { .. });
+            if finite && mate && !no_range && c.kind.mated().is_none() {
                 errors.push(AssemblyError::NoSuchMate { constraint });
             }
             if !finite {

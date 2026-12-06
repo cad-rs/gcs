@@ -28,7 +28,7 @@ use glam::{DQuat, DVec3};
 
 use super::constraint::{ConstraintKind, ConstraintSystem};
 use super::joint::{Between, Coordinate, Couple, Engaged, FOLLOWED};
-use super::mate::Mated;
+use super::mate::{Mated, Relation};
 use super::solver::{ConstraintSolver, ResidualJacobian};
 use crate::limits::Range;
 use crate::numerics::StepSpace;
@@ -297,18 +297,45 @@ impl<'a> RigidEquations<'a> {
         )
     }
 
-    /// The limits that are enforced, each with how far it is passed.
-    pub(crate) fn limits(&self, params: &[f64]) -> Vec<(usize, f64)> {
-        let limits = (0..self.system.constraints.len())
-            .filter(|&index| self.is_limit(index) && self.system.is_active(index));
-        let passed = |index| {
-            self.with_evaluation(index, params, |rj, _| rj.r.first().copied().unwrap_or(0.0))
-        };
-        limits.map(|index| (index, passed(index))).collect()
+    /// The mate of constraint `index`, over the bodies of the system, if it
+    /// has a range.
+    fn ranged(&self, index: usize) -> Option<Mated> {
+        let mated = self.system.constraints[index].kind.mated()?;
+        mated.is_ranged().then_some(mated)
     }
 
-    /// The drive that holds a limit to the end it is past.
+    /// The limits that are enforced, each with how far it is passed: those on
+    /// joints, and the ranges of mates.
+    pub(crate) fn limits(&self, params: &[f64]) -> Vec<(usize, f64)> {
+        let (positions, rotations) = unpack(params);
+        let passed = |index| {
+            if self.is_limit(index) {
+                let first = |rj: &ResidualJacobian, _: &Alone| rj.r.first().copied().unwrap_or(0.0);
+                return Some(self.with_evaluation(index, params, first));
+            }
+            Some(self.ranged(index)?.passed_by(&positions, &rotations))
+        };
+        (0..self.system.constraints.len())
+            .filter(|&index| self.system.is_active(index))
+            .filter_map(|index| Some((index, passed(index)?)))
+            .collect()
+    }
+
+    /// The drive that holds a limit to the end it is past; for a mate with a
+    /// range, the mate with that end for its value.
     pub(crate) fn held_at_its_end(&self, index: usize, params: &[f64]) -> Option<ConstraintKind> {
+        if let Some(mated) = self.ranged(index) {
+            let (positions, rotations) = unpack(params);
+            let end = mated.passed(&positions, &rotations)?;
+            let mut kind = self.system.constraints[index].kind;
+            if let ConstraintKind::Mate { relation, .. } = &mut kind {
+                *relation = match *relation {
+                    Relation::AngleWithin { .. } => Relation::Angle { angle: end },
+                    _ => Relation::Touch { gap: end },
+                };
+            }
+            return Some(kind);
+        }
         let ConstraintKind::Limit {
             joint, coordinate, ..
         } = self.system.constraints[index].kind
@@ -482,7 +509,7 @@ impl<'a> RigidEquations<'a> {
                     between.keep(*coordinate, range, positions, rots, &mut seen.rj);
                 }
                 Rule::Mate(mated) => {
-                    mated.hold(positions, rots, &mut seen.rj);
+                    mated.hold(positions, rots, self.limited, &mut seen.rj);
                     // Between two faces of one body it is what it is.
                     if count == 1 {
                         seen.rj.j.iter_mut().for_each(|row| row.fill(0.0));
@@ -514,7 +541,11 @@ impl Equations for RigidEquations<'_> {
     /// A suppressed or removed constraint has no equation.
     fn equation_count(&self, index: usize) -> usize {
         if self.is_in(index) {
-            let limit = matches!(self.alone[index].rule, Rule::Limit(_));
+            let limit = match &self.alone[index].rule {
+                Rule::Limit(_) => true,
+                Rule::Mate(mated) => self.limited && mated.is_ranged(),
+                _ => false,
+            };
             usize::from(limit) + self.system.constraints[index].equation_count()
         } else {
             0

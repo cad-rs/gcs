@@ -16,6 +16,7 @@ use super::constraint::ComponentId;
 use super::joint::{Between, Frame, Moving, Placed};
 use super::solver::ResidualJacobian;
 use super::Point3;
+use crate::limits::Range;
 
 /// A face of a body, in the body's own coordinates.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -60,6 +61,25 @@ pub enum Relation {
     /// nothing and a half turn; with the second taken the other way if the mate
     /// is `flipped`.
     Angle { angle: f64 },
+    /// As `Touch`, with the gap anywhere from `min` to `max`: nothing holds it
+    /// in between, and what would pass an end is held at it, as a limit is
+    /// (see [`super::ConstraintKind::Limit`]). What else `Touch` says — two
+    /// planes parallel, a cylinder along a plane — holds as it does there. An
+    /// end may be infinite: a ball kept above a floor is a sphere on a plane
+    /// with the gap from nothing up.
+    TouchWithin {
+        #[cfg_attr(feature = "serde", serde(with = "crate::limits::open_end::min"))]
+        min: f64,
+        #[cfg_attr(feature = "serde", serde(with = "crate::limits::open_end::max"))]
+        max: f64,
+    },
+    /// As `Angle`, with the angle anywhere from `min` to `max`.
+    AngleWithin {
+        #[cfg_attr(feature = "serde", serde(with = "crate::limits::open_end::min"))]
+        min: f64,
+        #[cfg_attr(feature = "serde", serde(with = "crate::limits::open_end::max"))]
+        max: f64,
+    },
 }
 
 impl Face {
@@ -187,6 +207,9 @@ pub(crate) struct Mated {
     /// Which way it is measured.
     way: f64,
     value: f64,
+    /// Where the gap or the angle may be, for a mate that has a range in place
+    /// of a value.
+    range: Option<Range>,
 }
 
 impl Mated {
@@ -204,6 +227,15 @@ impl Mated {
             (bodies, faces)
         };
         use Rule::*;
+        let (relation, range) = match relation {
+            Relation::TouchWithin { min, max } => {
+                (Relation::Touch { gap: 0.0 }, Some(Range::new(min, max)?))
+            }
+            Relation::AngleWithin { min, max } => {
+                (Relation::Angle { angle: 0.0 }, Some(Range::new(min, max)?))
+            }
+            relation => (relation, None),
+        };
         let kinds = faces.map(|face| face.order());
         let (rule, value) = match (relation, kinds) {
             (Relation::Touch { gap }, [0, 0]) => (PlaneOnPlane, gap),
@@ -253,16 +285,45 @@ impl Mated {
             beyond,
             way,
             value,
+            range,
         })
     }
 
+    /// Its equations; a range is none (see [`Self::rows`]).
     pub(crate) fn equation_count(&self) -> usize {
-        match self.rule {
+        let all = match self.rule {
             Rule::OneAxis => 4,
             Rule::PlaneOnPlane | Rule::CylinderOnCylinder | Rule::OneCentre => 3,
             Rule::CylinderOnPlane | Rule::CentreOnAxis => 2,
             Rule::SphereOnPlane | Rule::SphereOnCylinder | Rule::SphereOnSphere | Rule::Angle => 1,
-        }
+        };
+        all - usize::from(self.range.is_some())
+    }
+
+    /// Whether its gap or its angle has a range in place of a value.
+    pub(crate) fn is_ranged(&self) -> bool {
+        self.range.is_some()
+    }
+
+    /// The rows it has: its equations, and with the limits in, the row of its
+    /// range — nothing inside it, and past an end what holds it there.
+    pub(crate) fn rows(&self, limited: bool) -> usize {
+        self.equation_count() + usize::from(limited && self.is_ranged())
+    }
+
+    /// The end of its range that its gap or its angle is past at these poses;
+    /// `None` inside, or with no range.
+    pub(crate) fn passed(&self, positions: &[DVec3], rots: &[DQuat]) -> Option<f64> {
+        self.range?.passed(self.measure(positions, rots)?, false)
+    }
+
+    /// How far its gap or its angle is past an end of its range: nothing
+    /// inside.
+    pub(crate) fn passed_by(&self, positions: &[DVec3], rots: &[DQuat]) -> f64 {
+        let end = self.passed(positions, rots);
+        end.map_or(0.0, |end| {
+            self.measure(positions, rots).unwrap_or(end) - end
+        })
     }
 
     /// The gap or the angle, for a relation that has one.
@@ -285,28 +346,49 @@ impl Mated {
         self.measured(&placed).map(|is| is.value)
     }
 
-    pub(crate) fn hold(&self, positions: &[DVec3], rots: &[DQuat], out: &mut ResidualJacobian) {
-        out.clear(self.equation_count(), positions.len());
+    /// Its rows (see [`Self::rows`]).
+    pub(crate) fn hold(
+        &self,
+        positions: &[DVec3],
+        rots: &[DQuat],
+        limited: bool,
+        out: &mut ResidualJacobian,
+    ) {
+        out.clear(self.rows(limited), positions.len());
         let placed = self.between.placed(positions, rots);
         let mut rows = Vec::with_capacity(4);
         if let Some(mut is) = self.measured(&placed) {
-            is.value -= self.value;
-            rows.push(is);
+            match self.range {
+                None => {
+                    is.value -= self.value;
+                    rows.push(Some(is));
+                }
+                Some(range) if limited => match range.passed(is.value, false) {
+                    Some(end) => {
+                        is.value -= end;
+                        rows.push(Some(is));
+                    }
+                    None => rows.push(None),
+                },
+                Some(_) => {}
+            }
         }
         match self.rule {
-            Rule::PlaneOnPlane => rows.extend(placed.aligned()),
-            Rule::CylinderOnPlane => rows.push(placed.dot(2, 2)),
-            Rule::CylinderOnCylinder => rows.extend([placed.dot(0, 2), placed.dot(1, 2)]),
+            Rule::PlaneOnPlane => rows.extend(placed.aligned().map(Some)),
+            Rule::CylinderOnPlane => rows.push(Some(placed.dot(2, 2))),
+            Rule::CylinderOnCylinder => rows.extend([placed.dot(0, 2), placed.dot(1, 2)].map(Some)),
             Rule::OneAxis => {
-                rows.extend([placed.offset(0), placed.offset(1)]);
-                rows.extend(placed.aligned());
+                rows.extend([placed.offset(0), placed.offset(1)].map(Some));
+                rows.extend(placed.aligned().map(Some));
             }
-            Rule::CentreOnAxis => rows.extend([placed.offset(0), placed.offset(1)]),
-            Rule::OneCentre => rows.extend([0, 1, 2].map(|i| placed.offset(i))),
+            Rule::CentreOnAxis => rows.extend([placed.offset(0), placed.offset(1)].map(Some)),
+            Rule::OneCentre => rows.extend([0, 1, 2].map(|i| Some(placed.offset(i)))),
             Rule::SphereOnPlane | Rule::SphereOnCylinder | Rule::SphereOnSphere | Rule::Angle => {}
         }
         for (row, moving) in rows.into_iter().enumerate() {
-            self.between.push(row, moving, out);
+            if let Some(moving) = moving {
+                self.between.push(row, moving, out);
+            }
         }
     }
 }
@@ -378,7 +460,7 @@ mod tests {
                                 continue;
                             };
                             let rows = |p: &[DVec3], q: &[DQuat], out: &mut ResidualJacobian| {
-                                mated.hold(p, q, out);
+                                mated.hold(p, q, false, out);
                             };
                             check(&what, rows, &positions, &rots);
                             let Some(value) = kind.value() else {
@@ -388,7 +470,9 @@ mod tests {
                                 let mut kind = kind;
                                 assert!(kind.set_value(value));
                                 let mut out = ResidualJacobian::default();
-                                kind.mated().unwrap().hold(&positions, &rots, &mut out);
+                                kind.mated()
+                                    .unwrap()
+                                    .hold(&positions, &rots, false, &mut out);
                                 out.r
                             };
                             let (r, up) = (at(value), at(value + 0.1));

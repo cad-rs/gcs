@@ -355,3 +355,18 @@ fn limits_are_stored_and_read_back() {
     let is = back.measure(limit, &r.positions, &r.rotations);
     assert!((is.unwrap() - 1.0).abs() < 1e-9);
 }
+
+/// A limit with an open end is stored and read back: JSON has no infinity.
+#[cfg(feature = "serde")]
+#[test]
+fn a_limit_with_an_open_end_is_stored_and_read_back() {
+    let mut s = ConstraintSystem::with_components(2);
+    let hinge = Constraint::joint(0, 0, at(O), 1, at(O), Joint::Revolute);
+    let joint = s.add_constraint(hinge);
+    for (id, (min, max)) in [(1, (1.0, f64::INFINITY)), (2, (f64::NEG_INFINITY, -1.0))] {
+        s.add_constraint(Constraint::limit(id, joint, Coordinate::Angle, min, max));
+    }
+    let json = serde_json::to_string(&s).unwrap();
+    let back: ConstraintSystem = serde_json::from_str(&json).unwrap();
+    assert_eq!(back, s);
+}

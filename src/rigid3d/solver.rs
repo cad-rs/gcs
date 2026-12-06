@@ -644,7 +644,7 @@ impl ConstraintSolver {
             }
             ConstraintKind::Mate { .. } => {
                 if let Some(mated) = kind.mated() {
-                    mated.hold(positions, rots, rj);
+                    mated.hold(positions, rots, false, rj);
                 }
             }
             // What they say is of the joints (see `RigidEquations`).
