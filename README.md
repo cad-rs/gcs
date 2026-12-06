@@ -385,7 +385,10 @@ constraint keeps the side it is on. A second flip undoes the first. When
 the other side cannot be reached without turning something else over (one
 side of a rectangle cannot point the other way on its own), the sketch is
 left as it was and the result says `BranchFlip`; a constraint with no side
-(a distance, a coincidence) gives `None`.
+(a distance, a coincidence) gives `None`. A branch that no constraint has a
+side for — which way a four-bar linkage is put together — is crossed with
+`sk.flip_turn(a, b, c)`, which turns three points the other way round: `c`
+to its mirror image across the line through `a` and `b`.
 
 ```rust
 if let Some(result) = sk.flip(tangency) {

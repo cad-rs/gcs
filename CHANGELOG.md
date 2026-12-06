@@ -28,6 +28,15 @@ the solutions of a sketch.
   the next solve, and on a sketch with nothing left free a second flip
   brings it back (to 1e-5 in the tangency family, to the last digits
   elsewhere). 2D only for now.
+- **`Sketch::flip_turn(a, b, c)` (and `flip_turn_with`) turns three points the
+  other way round**: `c` to its mirror image across the line through `a` and
+  `b`, as near as the constraints let it, every constraint keeping its side.
+  It is how a host asks for a branch that no constraint has a side for, such
+  as the other way of putting a four-bar linkage together: a drag stops at
+  the dead point rather than going through it, and a solve keeps the way it
+  is put together (measured, 284 jumps of a crank to any angle and every
+  drive in steps of up to 45° kept it), so there was no way across. `None`
+  for three points in a line.
 
 ### Changed
 

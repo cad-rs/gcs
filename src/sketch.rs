@@ -1466,8 +1466,9 @@ impl Sketch {
     /// of an angle, a parallel or a perpendicular runs the other way round
     /// (the angle `θ + π`), a symmetric pair changes sides.
     ///
-    /// `None` when the constraint is not active, or has no other branch
-    /// that a flip reaches: a distance, a coincidence, a point on a curve.
+    /// `None` when the constraint is not active, is a limit (a range has no
+    /// other side), or has no other branch that a flip reaches: a distance,
+    /// a coincidence, a point on a curve.
     /// A dimension whose side is part of its value (a signed distance, the
     /// side of [`Constraint::CircleLineDistance`]) is flipped by changing the
     /// value.
@@ -1496,7 +1497,9 @@ impl Sketch {
 
     /// [`Sketch::flip`] with explicit [`SolveOptions`].
     pub fn flip_with(&mut self, index: usize, options: &SolveOptions) -> Option<SolveResult> {
-        if self.constraint_state(index) != ConstraintState::Active {
+        if self.constraint_state(index) != ConstraintState::Active
+            || self.constraint_limits(index).is_some()
+        {
             return None;
         }
         let transit = self.transit(index)?;
@@ -1524,17 +1527,80 @@ impl Sketch {
                 on_the_way.iterations += again.iterations;
             }
         }
+        Some(self.take_from(&t, on_the_way, options))
+    }
+
+    /// Turns the points `a`, `b`, `c` the other way round — `c` to its
+    /// mirror image across the line through `a` and `b`, as near as the
+    /// constraints let it — and every constraint keeps its side: a branch
+    /// that no constraint has a side for, such as which way a four-bar
+    /// linkage is put together (`a`, `b` the far ends of its crank and its
+    /// ground link, `c` where its coupler meets its rocker), or a bisector
+    /// turned round. A solve keeps such a branch as it keeps any other: it
+    /// is this that takes the sketch across.
+    ///
+    /// It gets there as [`Sketch::flip`] does, on a copy with a line through
+    /// `a` and `b` and the distance of `c` from it taken to minus itself.
+    /// `None` when `c` is on that line, or `a` and `b` are one point: the
+    /// points run neither way round.
+    pub fn flip_turn(&mut self, a: PointRef, b: PointRef, c: PointRef) -> Option<SolveResult> {
+        self.flip_turn_with(a, b, c, &SolveOptions::default())
+    }
+
+    /// [`Sketch::flip_turn`] with explicit [`SolveOptions`].
+    pub fn flip_turn_with(
+        &mut self,
+        a: PointRef,
+        b: PointRef,
+        c: PointRef,
+        options: &SolveOptions,
+    ) -> Option<SolveResult> {
+        let (from, to) = (self.point_coords(a), self.point_coords(b));
+        let height = (to - from).perp_dot(self.point_coords(c) - from);
+        if height == 0.0 || !height.is_finite() {
+            return None;
+        }
+        let mut t = self.clone();
+        let line = t.add_line(from.x, from.y, to.x, to.y);
+        t.add_constraint(Constraint::Coincident(PointRef::LineStart(line), a));
+        t.add_constraint(Constraint::Coincident(PointRef::LineEnd(line), b));
+        let off = Constraint::PointLineDistance {
+            point: c,
+            line,
+            distance: 0.0,
+        };
+        let distance = off.measure(&t.params, &t.entities)?;
+        let slot = t.add_constraint(Constraint::PointLineDistance {
+            point: c,
+            line,
+            distance,
+        });
+        t.set_constraint_value(slot, -distance);
+        let on_the_way = t.solve_with(options);
+        Some(self.take_from(&t, on_the_way, options))
+    }
+
+    /// The end of a flip: when the copy `t` got there (`on_the_way`), the
+    /// sketch takes its geometry and is solved from there, and is put back
+    /// as it was when that does not arrive.
+    fn take_from(
+        &mut self,
+        t: &Sketch,
+        on_the_way: SolveResult,
+        options: &SolveOptions,
+    ) -> SolveResult {
         if !crate::jump::arrived(&on_the_way) {
-            return Some(on_the_way);
+            return on_the_way;
         }
         let (params, pending) = (self.params.clone(), std::mem::take(&mut self.pending));
-        self.params = t.params;
+        let n = self.params.len();
+        self.params.copy_from_slice(&t.params[..n]);
         let mut result = self.solve_with(options);
         if !crate::jump::arrived(&result) {
             (self.params, self.pending) = (params, pending);
         }
         result.iterations += on_the_way.iterations;
-        Some(result)
+        result
     }
 
     /// How [`Sketch::flip`] gets constraint `index` to its other branch;

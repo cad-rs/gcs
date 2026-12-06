@@ -182,14 +182,16 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   whose test stalls), not measured on large sketches; QuickXplain would
   need fewer solves for large components.
 - **Choosing a solution.** A solve keeps the side every constraint is drawn
-  on, a drag does not cross over, and `Sketch::flip(c)` puts one
-  constraint on its other side (2D). Left: flips in 3D sketches and
-  assemblies; `Collinear`, `EqualAngle`, an inner tangency's which-is-inside
-  and an offset have a side and no flip; the two sides of a signed dimension
-  are its value; solutions that no constraint's side tells apart (a
-  four-bar's elbow, a bisector turned round) are not held or flipped; no
-  persistent side requirement (half-space / alignment flags); flips are not
-  a call of the JSON request the bindings take.
+  on, a drag does not cross over, `Sketch::flip(c)` puts one constraint on
+  its other side, and `Sketch::flip_turn(a, b, c)` turns three points the
+  other way round for a branch no constraint has a side for (a four-bar's
+  elbow); 2D. Left: flips in 3D sketches and assemblies; `Collinear`,
+  `EqualAngle`, an inner tangency's which-is-inside and an offset have a
+  side and no flip; the two sides of a signed dimension are its value; no
+  constraint holds a branch like the elbow (solves and drags kept it in
+  every 2D measurement, but one that came out on the other would not say
+  so); no persistent side requirement (half-space / alignment flags); flips
+  are not a call of the JSON request the bindings take.
 - **Diagnosis away from the current point.** The analysis linearizes at the
   current parameters, so a configuration that is singular only where it
   stands (exact tangency) reads as redundant, and a dependency that only

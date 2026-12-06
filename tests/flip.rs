@@ -289,6 +289,14 @@ fn what_has_no_side_is_not_flipped() {
     // A fixed point, a length.
     assert!(sk.flip(0).is_none());
     assert!(sk.flip(1).is_none());
+    // A limit keeps a range: it has no other side.
+    let mut limited = sk.clone();
+    let angle = limited.add_constraint(LineAngle {
+        line,
+        angle_rad: 0.0,
+    });
+    assert!(limited.set_constraint_limits(angle, Some((-0.5, 0.5))));
+    assert!(limited.flip(angle).is_none());
     // A suppressed constraint takes no part.
     sk.set_constraint_enabled(2, false);
     assert!(sk.flip(2).is_none());
@@ -317,4 +325,90 @@ fn a_half_turn_blocked_one_way_goes_the_other() {
         DVec2::new(-3.0, 2.0),
         "end",
     );
+}
+
+/// A four-bar: ground from (0, 0) to (4, 0), a crank of 1 at the angle
+/// `crank`, a coupler of 3.2 and a rocker of 2.2; returns the sketch and
+/// the crank's end, where the coupler meets the rocker, and the rocker's
+/// pivot.
+fn four_bar(crank: f64) -> (Sketch, [PointRef; 3]) {
+    let mut sk = Sketch::new();
+    let arm = sk.add_line(0.0, 0.0, 1.0, 0.0);
+    let pivot = sk.add_point(4.0, 0.0);
+    sk.fix_entity(pivot);
+    sk.add_constraint(gcs::Constraint::fix_point(
+        PointRef::LineStart(arm),
+        0.0,
+        0.0,
+    ));
+    sk.add_constraint(LineLength {
+        line: arm,
+        length: 1.0,
+    });
+    sk.add_constraint(LineAngle {
+        line: arm,
+        angle_rad: crank,
+    });
+    let joint = sk.add_point(2.5, 2.0);
+    let end = PointRef::LineEnd(arm);
+    sk.add_constraint(gcs::Constraint::point_distance(end, joint, 3.2));
+    sk.add_constraint(gcs::Constraint::point_distance(pivot, joint, 2.2));
+    assert_eq!(sk.solve().status, SolveStatus::Converged);
+    (sk, [end, PointRef::Point(joint), PointRef::Point(pivot)])
+}
+
+/// The way a linkage is put together has no constraint of its own to flip:
+/// the joint of coupler and rocker goes to its mirror image across the line
+/// from the crank's end to the rocker's pivot, and back.
+#[test]
+fn a_four_bar_is_put_together_the_other_way() {
+    for crank in [0.3, 1.5, 2.8, 4.0] {
+        let (mut sk, [end, joint, pivot]) = four_bar(crank);
+        let start = sk.params_snapshot();
+        let (b, c, d) = (
+            sk.point_coords(end),
+            sk.point_coords(joint),
+            sk.point_coords(pivot),
+        );
+        let r = sk.flip_turn(end, pivot, joint).expect("not in a line");
+        assert_eq!(r.status, SolveStatus::Converged, "{crank}: {r:?}");
+        // The mirror image of the joint across the line from b to d.
+        let u = (d - b).normalize();
+        let mirrored = b + u * 2.0 * u.dot(c - b) - (c - b);
+        near(sk.point_coords(joint), mirrored, "joint");
+        near(sk.point_coords(end), b, "crank");
+        let again = sk.solve();
+        assert_eq!(again.status, SolveStatus::Converged);
+        let back = sk.flip_turn(end, pivot, joint).expect("not in a line");
+        assert_eq!(back.status, SolveStatus::Converged);
+        let off = (sk.params_snapshot().iter().zip(&start))
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f64::max);
+        assert!(off <= EXACT, "{crank}: back {off:e} off");
+    }
+}
+
+/// Three points in a line run neither way round; a point held where it is
+/// cannot go to the other side, and nothing moves.
+#[test]
+fn a_turn_that_has_no_other_way_is_not_flipped() {
+    let mut sk = Sketch::new();
+    let (a, b, c) = (
+        sk.add_point(0.0, 0.0),
+        sk.add_point(2.0, 0.0),
+        sk.add_point(5.0, 0.0),
+    );
+    let (a, b, c) = (PointRef::Point(a), PointRef::Point(b), PointRef::Point(c));
+    assert!(sk.flip_turn(a, b, c).is_none());
+    let (mut sk, [end, joint, pivot]) = four_bar(0.3);
+    sk.add_constraint(gcs::Constraint::fix_point(
+        joint,
+        sk.point_coords(joint).x,
+        sk.point_coords(joint).y,
+    ));
+    assert!(sk.solve().converged);
+    let before = sk.params_snapshot();
+    let r = sk.flip_turn(end, pivot, joint).expect("not in a line");
+    assert_ne!(r.status, SolveStatus::Converged, "{r:?}");
+    assert_eq!(sk.params_snapshot(), before);
 }
