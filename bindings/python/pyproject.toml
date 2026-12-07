@@ -1,0 +1,22 @@
+[build-system]
+# 1.9.4: the first that tells PyO3 it builds an extension module by itself.
+requires = ["maturin>=1.9.4,<2"]
+build-backend = "maturin"
+
+[project]
+name = "gcs"
+version = "0.2.0"
+description = "A geometric constraint solver: 2D sketches built, solved, diagnosed and dragged from Python"
+requires-python = ">=3.9"
+license = "MIT OR Apache-2.0"
+classifiers = [
+    "Programming Language :: Rust",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Topic :: Scientific/Engineering :: Mathematics",
+]
+
+[tool.maturin]
+# The package `gcs` is `python/gcs` (the types, in Python); the classes in Rust
+# are its module `_gcs`.
+python-source = "python"
+module-name = "gcs._gcs"

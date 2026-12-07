@@ -427,11 +427,11 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   solve logs as versioned JSON in the shapes of the serde types. Not yet: a JSON
   Schema of them for hosts in other languages; logs of drags, of a `Motion` and of
   the queries (diagnosis, conflicts); systems with numbers that are not finite.
-- **Bindings, beyond what there is.** C and WebAssembly take JSON requests
-  (`bindings/`), and the WebAssembly one has a typed 2D `Sketch` with drags.
-  Not yet: Python (PyO3; meanwhile the C library through `ctypes`); typed
-  classes of the 3D sketch and of an assembly with its `Motion` (they go through
-  `request`); the 2D sketch's splines, offsets, copies, rigid groups and
-  expressions in the typed class (a document read with `Sketch.fromJson` has
-  them); a TypeScript type for each constraint kind rather than one for all; an
-  npm package; the C ABI typed as well.
+- **Bindings, beyond what there is.** C, WebAssembly and Python take JSON
+  requests (`bindings/`), and the WebAssembly and Python ones have a typed 2D
+  `Sketch` with drags. Not yet: typed classes of the 3D sketch and of an
+  assembly with its `Motion` (they go through `request`); the 2D sketch's
+  splines, offsets, copies, rigid groups and expressions in the typed class (a
+  document read with `from_json` has them); a type for each constraint kind
+  rather than one for all; an npm package and wheels for every platform (CI
+  makes the Linux one); the C ABI typed as well.

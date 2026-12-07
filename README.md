@@ -672,7 +672,7 @@ assembly equivalents), solves, and reads the geometry and the reports back.
 
 `gcs::interchange::request` answers a request with JSON in and JSON out (a
 solve, a diagnosis), for every family. The bindings in `bindings/` have it, and
-the WebAssembly one has a typed 2D sketch besides:
+the WebAssembly and Python ones a typed 2D sketch besides:
 
 - **C** (`bindings/c`, `gcs.h`): `char *gcs_request(const char *)` and
   `void gcs_free(char *)`; `cargo build -p gcs-c --release` makes a shared and a
@@ -701,6 +701,30 @@ the WebAssembly one has a typed 2D sketch besides:
   is not finite) throws an `Error` that says what is wrong, and changes
   nothing: the checks are in `bindings/host` (`gcs-host`), for every binding
   to share, so that no call panics on what a host gives it.
+- **Python** (`bindings/python`, the package `gcs`), made with PyO3 and
+  maturin: one wheel for CPython 3.9 on (the stable ABI), the same `Sketch`
+  with Python's names, the same `request`. Points and constraints are dicts,
+  results dicts the package types (`SolveResult`, `DragFrame`, … as
+  `TypedDict`s); a call that does not fit raises `ValueError`.
+
+  ```sh
+  cd bindings/python
+  uvx maturin build --release --out dist
+  uv run --no-project --with dist/*.whl --with pytest pytest tests
+  ```
+
+  ```python
+  import gcs
+  sk = gcs.Sketch()
+  line = sk.add_line(0, 0, 4, 1)
+  sk.add_constraint({"Fixed": {"point": sk.line_start(line), "x": 0, "y": 0}})
+  sk.add_constraint({"Horizontal": line})
+  sk.solve()                                 # {'converged': True, ...}
+  drag = sk.begin_drag([sk.line_end(line)], budget=30)
+  sk.drag_to(drag, [(3, 2)])                 # {'reached': False, 'tracking_error': 2.0, ...}
+  sk.end_drag(drag)
+  sk.point_coords(sk.line_end(line))         # (3.0, 0.0)
+  ```
 
 ### Files and solve logs
 

@@ -1,3 +1,5 @@
 /target
 Cargo.lock
 /bindings/wasm/pkg
+__pycache__/
+/bindings/python/dist

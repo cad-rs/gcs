@@ -26,12 +26,14 @@ jobs:
           workspaces: .
       - name: fmt
         run: cargo fmt --all -- --check
+      # (The Python binding is built, linted and tested in its own job, with
+      # the Pythons it is for.)
       - name: clippy
-        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+        run: cargo clippy --workspace --exclude gcs-python --all-targets --all-features -- -D warnings
       - name: test (all features)
-        run: cargo test --workspace --all-features
+        run: cargo test --workspace --exclude gcs-python --all-features
       - name: test (default features)
-        run: cargo test --workspace
+        run: cargo test --workspace --exclude gcs-python
       # What is too slow unoptimised, and the 2D corpus again with it.
       - name: test (optimised corpus)
         run: cargo test --release --all-features --test corpus
@@ -52,6 +54,25 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.88
       - run: cargo check -p gcs --all-features --locked
       - run: cargo check -p gcs --locked
+
+  # The Python binding: a wheel made with maturin, its tests on the oldest
+  # Python it is for and the newest, and its stub against the module.
+  python:
+    name: python binding
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: astral-sh/setup-uv@v6
+      - run: uv python install 3.9 3.13
+      - run: PYO3_PYTHON="$(uv python find 3.13)" cargo clippy -p gcs-python -- -D warnings
+      - run: uvx maturin build --release -m bindings/python/Cargo.toml --out dist -i "$(uv python find 3.13)"
+      - run: uv run --no-project --python 3.9 --with dist/*.whl --with pytest pytest bindings/python/tests
+      - run: uv run --no-project --python 3.13 --with dist/*.whl --with pytest pytest bindings/python/tests
+      - run: uv run --no-project --python 3.13 --with dist/*.whl --with mypy python -m mypy.stubtest gcs._gcs
 
   wasm:
     name: wasm32 check and binding

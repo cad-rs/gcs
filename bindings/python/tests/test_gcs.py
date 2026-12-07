@@ -1,0 +1,121 @@
+"""The Python binding: a sketch built, solved, diagnosed and dragged through the
+typed `Sketch`, what does not fit it refused, and one solved through `request`.
+Made and run as the module docs of `bindings/python/src/lib.rs` say."""
+
+import json
+import math
+
+import pytest
+
+import gcs
+
+
+def rectangle():
+    """A rectangle from four lines, its lower left corner held at the origin and
+    its width 4: free to grow upward. The sketch, its right side and the index
+    of its width."""
+    sk = gcs.Sketch()
+    bottom = sk.add_line(0, 0, 4, 0)
+    right = sk.add_line(4, 0, 4.2, 3)
+    top = sk.add_line(4.2, 3, 0.1, 3.1)
+    left = sk.add_line(0.1, 3.1, 0, 0)
+    for a, b in [(bottom, right), (right, top), (top, left), (left, bottom)]:
+        sk.add_constraint({"Coincident": [sk.line_end(a), sk.line_start(b)]})
+    for line in (bottom, top):
+        sk.add_constraint({"Horizontal": line})
+    for line in (right, left):
+        sk.add_constraint({"Vertical": line})
+    sk.add_constraint({"Fixed": {"point": sk.line_start(bottom), "x": 0, "y": 0}})
+    width = sk.add_constraint({"LineLength": {"line": bottom, "length": 4}})
+    return sk, right, width
+
+
+def test_a_rectangle_is_built_solved_diagnosed_and_dragged():
+    sk, right, width = rectangle()
+    assert sk.constraint_count == 10
+    assert sk.line_end(right) == {"LineEnd": right}
+    solved = sk.solve()
+    assert solved["converged"] and solved["status"] == "Converged"
+    assert sk.dof() == 1
+    assert sk.diagnose()["dof"] == 1
+    assert len(sk.status()["constraints"]) == 10
+    assert sk.entity_kind(right) == "Line"
+
+    corner = sk.line_end(right)
+    drag = sk.begin_drag([corner], budget=30)
+    assert drag.handles == [corner]
+    for step in range(1, 11):
+        frame = sk.drag_to(drag, [(4, 3 + 0.2 * step)])
+    assert frame["reached"], frame
+    assert sk.end_drag(drag)["converged"]
+    x, y = sk.point_coords(corner)
+    assert abs(x - 4) < 1e-9 and abs(y - 5) < 1e-6
+
+    sk.set_constraint_value(width, 6)
+    assert sk.constraint_value(width) == 6
+    assert sk.solve({"tolerance": 1e-12})["converged"]
+    assert abs(sk.measure(width) - 6) < 1e-9
+    assert sk.would_add({"LineLength": {"line": 2, "length": 6}})["verdict"] == "Redundant"
+
+    again = gcs.Sketch.from_json(sk.to_json())
+    assert again.params() == sk.params()
+    assert again.dof() == 1
+
+
+@pytest.mark.parametrize(
+    "call, said",
+    [
+        (lambda sk: sk.add_point(math.nan, 0), "not a finite number"),
+        (lambda sk: sk.line_start(99), "there is no entity 99"),
+        (lambda sk: sk.add_constraint({"Radius": {"circle": 1, "radius": 1}}), "refers to entity 1, a Line"),
+        (lambda sk: sk.add_constraint({"NoSuchThing": 3}), "a constraint: unknown variant"),
+        (lambda sk: sk.set_constraint_value(0, 1), "has no value to set"),
+        (lambda sk: sk.set_constraint_limits(9, (2, 1)), "limits from 2 to 1"),
+        (lambda sk: sk.begin_drag([]), "a drag of no point"),
+        (lambda sk: sk.drag_to(sk.begin_drag([{"LineEnd": 1}]), [(1, 2), (3, 4)]), "2 cursors for 1 handles"),
+        (lambda sk: gcs.Sketch.from_json("{"), "EOF while parsing"),
+    ],
+)
+def test_what_does_not_fit_is_refused_and_changes_nothing(call, said):
+    sk, _, _ = rectangle()
+    before = sk.params()
+    with pytest.raises(ValueError, match=said):
+        call(sk)
+    assert sk.params() == before
+    assert sk.constraint_count == 10
+    assert sk.solve()["converged"]
+
+
+def test_a_flip_and_a_help_point_answer_none_where_there_is_nothing_to_do():
+    sk, _, _ = rectangle()
+    # A coincidence has no side to flip to.
+    assert sk.flip(0) is None
+    sk.solve()
+    assert sk.solve_near({"LineEnd": 1}, 4, 7)["converged"]
+
+
+def test_a_request_is_answered():
+    sketch = {
+        "params": [0.0, 0.0, 3.0, 1.0],
+        "fixed": [False] * 4,
+        "entities": [
+            {"kind": "Point", "param_start": 0, "on": None, "spline": None},
+            {"kind": "Point", "param_start": 2, "on": None, "spline": None},
+        ],
+        "constraints": [
+            {"Fixed": {"point": {"Point": 0}, "x": 0.0, "y": 0.0}},
+            {"PointDistance": {"p1": {"Point": 0}, "p2": {"Point": 1}, "distance": 5.0}},
+        ],
+    }
+    asked = {
+        "format": "gcs",
+        "version": 1,
+        "request": "solve",
+        "model": {"family": "sketch", "sketch": sketch},
+        "call": {"call": "solve", "options": {}},
+    }
+    answer = json.loads(gcs.request(json.dumps(asked)))
+    assert answer["answer"] == "solved", answer
+    _, _, x, y = answer["model"]["sketch"]["params"]
+    assert abs(math.hypot(x, y) - 5) < 1e-9
+    assert json.loads(gcs.request("{"))["answer"] == "error"

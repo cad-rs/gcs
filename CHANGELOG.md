@@ -13,6 +13,16 @@ priorities and keep to a budget.
 
 ### Added
 
+- **A Python binding** (`bindings/python`, the package `gcs`), made with PyO3
+  and maturin: one wheel for CPython 3.9 on (the stable ABI). It has the
+  typed `Sketch` of the WebAssembly binding with Python's names (`add_line`,
+  `begin_drag(handles, budget=None)`, `drag_to(drag, [(x, y)])`, …) over the
+  same checks (`gcs-host`), raising `ValueError` for what does not fit, and
+  `request`. Points and constraints are dicts; results are dicts that the
+  package types (`SolveResult`, `DragFrame`, `Diagnosis`, … as `TypedDict`s,
+  there at run time), and a stub types the classes. Its tests run on 3.9 and
+  3.13, and mypy's `stubtest` holds the stub to the module; a CI job makes
+  the wheel and runs both.
 - **The WebAssembly binding has a typed `Sketch`**, for a host in JavaScript
   or TypeScript that edits and drags a sketch rather than sending it whole
   with each request: built (points, lines, circles, arcs, ellipses, contacts,

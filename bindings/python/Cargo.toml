@@ -1,0 +1,27 @@
+[package]
+name = "gcs-python"
+version = "0.2.0"
+edition = "2021"
+rust-version = "1.88"
+license = "MIT OR Apache-2.0"
+description = "The Python binding of the gcs geometric constraint solver: a Sketch to build, solve, diagnose and drag, and JSON requests for the rest"
+repository = "https://github.com/cad-rs/gcs"
+publish = false
+
+[lib]
+# The module is `gcs._gcs`, in the package `gcs` (see `pyproject.toml`); the
+# library is named apart from the crate it binds.
+name = "gcs_python"
+crate-type = ["cdylib"]
+# Nothing to test from Rust: a test binary would need the Python library on the
+# path to start. `tests/test_gcs.py` tests the module.
+test = false
+doctest = false
+
+[dependencies]
+gcs = { path = "../..", features = ["serde"] }
+gcs-host = { path = "../host" }
+# One wheel for every Python from 3.9 on (the stable ABI).
+pyo3 = { version = "0.30", features = ["abi3-py39"] }
+serde = "1.0"
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
