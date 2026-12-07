@@ -354,6 +354,47 @@ fn validate_reports_what_is_wrong_with_the_model() {
     );
 }
 
+/// A constraint is checked before it is added as `validate` checks it after,
+/// under the index it would have; nothing is added.
+#[test]
+fn check_constraint_says_what_validate_would() {
+    let mut sk = Sketch::new();
+    let point = sk.add_point(0.0, 0.0);
+    let line = sk.add_line(0.0, 0.0, 1.0, 0.0);
+    let gone = sk.add_point(2.0, 2.0);
+    sk.remove_entity(gone);
+    sk.add_constraint(Constraint::Horizontal(line));
+    let next = sk.constraints_len();
+    let revision = sk.topology_revision();
+    let cases = [
+        Constraint::Radius {
+            circle: line,
+            radius: 1.0,
+        },
+        Constraint::Horizontal(42),
+        Constraint::LineLength {
+            line,
+            length: f64::NAN,
+        },
+        Constraint::fix_point(gone, 0.0, 0.0),
+        Constraint::fix_point(point, 1.0, 2.0),
+    ];
+    for c in cases {
+        let checked = sk.check_constraint(&c);
+        let mut added = sk.clone();
+        added.add_constraint(c.clone());
+        assert_eq!(checked, added.validate(), "{c:?}");
+        if let Err(errors) = checked {
+            assert!(errors[0]
+                .to_string()
+                .contains(&format!("constraint {next}")));
+        }
+    }
+    assert_eq!(sk.constraints_len(), next);
+    assert_eq!(sk.topology_revision(), revision);
+    assert!(sk.validate().is_ok());
+}
+
 /// A `Fixed` has no single value, but its target is checked all the same.
 #[test]
 fn validate_reports_a_fixed_target_that_is_not_finite() {

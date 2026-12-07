@@ -150,6 +150,7 @@ pub enum FailurePolicy {
 /// with these three under the same names, meanings and defaults, and three
 /// knobs more; `PoseSolveOptions::from` one of these takes them over.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
 #[derive(Debug, Clone, PartialEq)]
 pub struct SolveOptions {
     /// Convergence tolerance on the RMS constraint residual.

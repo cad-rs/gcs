@@ -92,7 +92,7 @@ impl Spline {
     }
 
     /// How many control points it is over.
-    pub(crate) fn count(&self) -> usize {
+    pub fn count(&self) -> usize {
         self.knots.len().saturating_sub(self.degree + 1)
     }
 

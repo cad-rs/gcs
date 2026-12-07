@@ -200,7 +200,8 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   (`Sketch::sides`) and puts back after a solve (`restore_sides`), not a flag
   on the constraint that every solve reads; several flips together try each
   its own way round, all one way and all the other, not every mix; flips
-  are not a call of the JSON request the bindings take; a help point is a
+  are not a call of the JSON request the bindings take (the typed sketch of
+  the WebAssembly binding has them); a help point is a
   place to put a point the sketch stores, not a derived one (an arc's end)
   nor one given beside a constraint, as DCM's are.
 - **Diagnosis away from the current point.** The analysis linearizes at the
@@ -427,6 +428,10 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   Schema of them for hosts in other languages; logs of drags, of a `Motion` and of
   the queries (diagnosis, conflicts); systems with numbers that are not finite.
 - **Bindings, beyond what there is.** C and WebAssembly take JSON requests
-  (`bindings/`). Not yet: Python (PyO3; meanwhile the C library through `ctypes`);
-  an npm package of the WebAssembly one; typed handles for the hosts that would
-  rather not go through JSON for every frame of a drag.
+  (`bindings/`), and the WebAssembly one has a typed 2D `Sketch` with drags.
+  Not yet: Python (PyO3; meanwhile the C library through `ctypes`); typed
+  classes of the 3D sketch and of an assembly with its `Motion` (they go through
+  `request`); the 2D sketch's splines, offsets, copies, rigid groups and
+  expressions in the typed class (a document read with `Sketch.fromJson` has
+  them); a TypeScript type for each constraint kind rather than one for all; an
+  npm package; the C ABI typed as well.

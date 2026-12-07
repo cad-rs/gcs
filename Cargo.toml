@@ -78,4 +78,4 @@ needless_range_loop = "allow"
 # parent workspace when it is vendored or checked out inside another tree. The
 # bindings for other languages are members.
 [workspace]
-members = ["bindings/c", "bindings/wasm"]
+members = ["bindings/c", "bindings/host", "bindings/wasm"]

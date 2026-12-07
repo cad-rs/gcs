@@ -13,6 +13,29 @@ priorities and keep to a budget.
 
 ### Added
 
+- **The WebAssembly binding has a typed `Sketch`**, for a host in JavaScript
+  or TypeScript that edits and drags a sketch rather than sending it whole
+  with each request: built (points, lines, circles, arcs, ellipses, contacts,
+  variables), constrained, solved, diagnosed (`diagnose`, `status`,
+  `conflicts`, `dof`, `wouldAdd`), flipped, solved near a help point and
+  dragged a frame at a time (`beginDrag(handles, budget?)`, `dragTo`,
+  `endDrag`), read and written as a document of `gcs::interchange`. Points,
+  constraints, options and results are plain objects in that JSON, with
+  TypeScript types. A call given what does not fit the sketch throws an
+  `Error` that says what is wrong and changes nothing; the checks are in a
+  crate of their own, `bindings/host` (`gcs-host`), for every binding to
+  share. A run of 2400 calls of every kind with ids and numbers drawn at
+  random (1792 refused, 608 answered) panics nowhere; with a check taken out
+  it does. A panic of the solver
+  itself (which no input should reach) is thrown as an `Error` with its
+  message instead of a bare `unreachable`, the module to be loaded again
+  after it (a second one is `unreachable`: Rust is still in the first one's
+  hook).
+- **`Sketch::check_constraint(&c)`** checks a constraint before it is added,
+  as `validate` would after (under the index it would have), and adds
+  nothing: for a host that adds what a user gave it. With it,
+  `PointRef::stored` (where a point is stored, none for a derived one: what
+  can be dragged), `Spline::count` and `EntityKind::is_curve` are public.
 - **A drag frame can be given a budget: `Drag::within(iterations)`.** A frame
   walks toward its cursor in steps, each solved in full; once it has spent
   its budget of Newton iterations it takes no further step, stops on a
@@ -198,6 +221,8 @@ priorities and keep to a budget.
 
 ### Changed
 
+- **`SolveOptions` read from JSON take the default for what they leave out**
+  (`{"tolerance": 1e-8}` is enough), and a `DragFrame` is serialisable.
 - **A file or a request is read only with a model to solve.** A model read
   from JSON had nothing keep it whole as the methods that build one do: an
   entity's parameters past the end of the list, a constraint on an entity

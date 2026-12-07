@@ -982,10 +982,7 @@ impl Sketch {
     /// Every entity constraint `index` refers to, with the kinds it may be of
     /// ([`Constraint::references`]): also the variables of its expression.
     fn references(&self, index: usize) -> Vec<(EntityId, &'static [EntityKind])> {
-        let mut references = self.constraints[index].references();
-        let variables = self.constraint_expression(index).map(Expr::variables);
-        references.extend(variables.into_iter().flatten().map(|v| (v, VARIABLE)));
-        references
+        references_of(&self.constraints[index], self.constraint_expression(index))
     }
 
     /// Whether entity `id` has been removed.
@@ -1112,63 +1109,95 @@ impl Sketch {
             if self.constraint_state(constraint) == ConstraintState::Removed {
                 continue;
             }
-            let references = self.references(constraint);
-            if references.iter().all(|(e, _)| *e < self.entities.len()) {
-                if let Constraint::CurveLength { from, to, .. } = c {
-                    let on = |p: &PointRef| curve::curve_of(*p, &self.entities);
-                    if let (Some(a), Some(b)) = (on(from), on(to)) {
-                        if a != b {
-                            errors.push(SketchError::DifferentCurves {
-                                constraint,
-                                curves: [a, b],
-                            });
-                        }
-                    }
-                }
-                if let Some(defect) = c.misfit(&self.entities) {
-                    errors.push(SketchError::Misfit { constraint, defect });
-                }
-            }
-            for point in c.points() {
-                let PointRef::Control { spline, index } = point else {
-                    continue;
-                };
-                let of = self.entities.get(spline).and_then(|e| e.spline.as_ref());
-                if let Some(count) = of.map(|s| s.count()).filter(|&count| index >= count) {
-                    errors.push(SketchError::ControlPointOutOfRange {
-                        constraint,
-                        entity: spline,
-                        index,
-                        count,
-                    });
-                }
-            }
-            for (entity, expected) in references {
-                match self.entities.get(entity) {
-                    None => errors.push(SketchError::EntityOutOfRange { constraint, entity }),
-                    Some(_) if self.is_entity_removed(entity) => {
-                        errors.push(SketchError::EntityRemoved { constraint, entity })
-                    }
-                    Some(found) if !expected.contains(&found.kind) => {
-                        errors.push(SketchError::WrongEntityKind {
-                            constraint,
-                            entity,
-                            found: found.kind,
-                            expected,
-                        })
-                    }
-                    Some(_) => {}
-                }
-            }
             let expression = self.constraint_expression(constraint);
-            if !expression.map_or(c.has_finite_values(), Expr::has_finite_values) {
-                errors.push(SketchError::NonFiniteValue { constraint });
-            }
+            self.constraint_defects(constraint, c, expression, &mut errors);
         }
         if errors.is_empty() {
             Ok(())
         } else {
             Err(errors)
+        }
+    }
+
+    /// Checks `c` as [`Sketch::validate`] would once it were added, and adds
+    /// nothing: what it refers to is there, not removed and of a kind it
+    /// takes, the control points it names are the spline's, a curve length
+    /// is between points of one curve, it fits the entities, and its values
+    /// are finite. The errors name it by the index it would have.
+    ///
+    /// [`Sketch::add_constraint`] does not check (a sketch is checked as a
+    /// whole when it is built by a host that can be trusted); this is for a
+    /// host that adds constraints from what a user gave it, to refuse one
+    /// that would make a solve panic before it is in the sketch.
+    pub fn check_constraint(&self, c: &Constraint) -> Result<(), Vec<SketchError>> {
+        let mut errors = Vec::new();
+        self.constraint_defects(self.constraints.len(), c, None, &mut errors);
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
+    }
+
+    /// What is wrong with `c` as constraint `constraint` with the expression
+    /// `expression`, onto `errors` (see [`Sketch::validate`]).
+    fn constraint_defects(
+        &self,
+        constraint: usize,
+        c: &Constraint,
+        expression: Option<&Expr>,
+        errors: &mut Vec<SketchError>,
+    ) {
+        let references = references_of(c, expression);
+        if references.iter().all(|(e, _)| *e < self.entities.len()) {
+            if let Constraint::CurveLength { from, to, .. } = c {
+                let on = |p: &PointRef| curve::curve_of(*p, &self.entities);
+                if let (Some(a), Some(b)) = (on(from), on(to)) {
+                    if a != b {
+                        errors.push(SketchError::DifferentCurves {
+                            constraint,
+                            curves: [a, b],
+                        });
+                    }
+                }
+            }
+            if let Some(defect) = c.misfit(&self.entities) {
+                errors.push(SketchError::Misfit { constraint, defect });
+            }
+        }
+        for point in c.points() {
+            let PointRef::Control { spline, index } = point else {
+                continue;
+            };
+            let of = self.entities.get(spline).and_then(|e| e.spline.as_ref());
+            if let Some(count) = of.map(|s| s.count()).filter(|&count| index >= count) {
+                errors.push(SketchError::ControlPointOutOfRange {
+                    constraint,
+                    entity: spline,
+                    index,
+                    count,
+                });
+            }
+        }
+        for (entity, expected) in references {
+            match self.entities.get(entity) {
+                None => errors.push(SketchError::EntityOutOfRange { constraint, entity }),
+                Some(_) if self.is_entity_removed(entity) => {
+                    errors.push(SketchError::EntityRemoved { constraint, entity })
+                }
+                Some(found) if !expected.contains(&found.kind) => {
+                    errors.push(SketchError::WrongEntityKind {
+                        constraint,
+                        entity,
+                        found: found.kind,
+                        expected,
+                    })
+                }
+                Some(_) => {}
+            }
+        }
+        if !expression.map_or(c.has_finite_values(), Expr::has_finite_values) {
+            errors.push(SketchError::NonFiniteValue { constraint });
         }
     }
 
@@ -2920,6 +2949,19 @@ impl Sketch {
         debug_assert!(CENTRED.contains(&self.entities[id].kind));
         PointRef::Center(id)
     }
+}
+
+/// Every entity `c` with the expression `expression` refers to, with the kinds
+/// it may be of ([`Constraint::references`]): also the variables of the
+/// expression.
+fn references_of(
+    c: &Constraint,
+    expression: Option<&Expr>,
+) -> Vec<(EntityId, &'static [EntityKind])> {
+    let mut references = c.references();
+    let variables = expression.map(Expr::variables);
+    references.extend(variables.into_iter().flatten().map(|v| (v, VARIABLE)));
+    references
 }
 
 /// Takes the entities `gone` out of a rigid group, and what they have of its

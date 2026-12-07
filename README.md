@@ -671,14 +671,36 @@ assembly equivalents), solves, and reads the geometry and the reports back.
 ### Other languages
 
 `gcs::interchange::request` answers a request with JSON in and JSON out (a
-solve, a diagnosis), and the bindings in `bindings/` are that one function:
+solve, a diagnosis), for every family. The bindings in `bindings/` have it, and
+the WebAssembly one has a typed 2D sketch besides:
 
 - **C** (`bindings/c`, `gcs.h`): `char *gcs_request(const char *)` and
   `void gcs_free(char *)`; `cargo build -p gcs-c --release` makes a shared and a
   static library.
-- **WebAssembly** (`bindings/wasm`): `request(text: string): string` for
-  JavaScript and TypeScript, made with `wasm-bindgen` (the commands are in
-  `bindings/wasm/src/lib.rs`; `bindings/wasm/test.mjs` runs it in Node).
+- **WebAssembly** (`bindings/wasm`), for JavaScript and TypeScript, made with
+  `wasm-bindgen` (the commands are in `bindings/wasm/src/lib.rs`;
+  `bindings/wasm/test.mjs` runs it in Node): a `Sketch` class that is built,
+  constrained, solved, diagnosed, flipped and dragged a call at a time, and
+  `request(text: string): string`. Points, constraints, options and results
+  are plain objects in the JSON of `gcs::interchange`, with TypeScript types:
+
+  ```js
+  const sk = new Sketch();
+  const line = sk.addLine(0, 0, 4, 1);
+  sk.addConstraint({ Fixed: { point: sk.lineStart(line), x: 0, y: 0 } });
+  sk.addConstraint({ Horizontal: line });
+  sk.solve();                                // { converged: true, … }
+  const drag = sk.beginDrag([sk.lineEnd(line)], 30);  // 30 iterations a frame
+  sk.dragTo(drag, [3, 2]);                   // { reached: false, tracking_error: 2, … }
+  sk.endDrag(drag);
+  sk.pointCoords(sk.lineEnd(line));          // [3, 0]: it stays level
+  ```
+
+  A call given what does not fit the sketch (an id past the end, a point of
+  the wrong kind of entity, a constraint on what is not there, a number that
+  is not finite) throws an `Error` that says what is wrong, and changes
+  nothing: the checks are in `bindings/host` (`gcs-host`), for every binding
+  to share, so that no call panics on what a host gives it.
 
 ### Files and solve logs
 

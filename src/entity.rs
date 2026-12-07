@@ -88,6 +88,12 @@ pub enum EntityKind {
 }
 
 impl EntityKind {
+    /// Whether it is a curve: what a contact can be on
+    /// ([`crate::Sketch::add_contact`]) and an offset be of.
+    pub fn is_curve(self) -> bool {
+        crate::curve::CURVES.contains(&self)
+    }
+
     /// Number of scalar parameters this entity type uses. Zero for a
     /// spline, where it depends on how many control points that one has:
     /// [`Entity::param_count`] knows.
@@ -275,8 +281,12 @@ impl PointRef {
     /// Where the coordinates of this point are stored, as absolute indices
     /// into the sketch parameter vector; `None` for a point that is derived
     /// from others: an endpoint of an arc, the minor end of an ellipse, a
-    /// contact.
-    pub(crate) fn stored(&self, entities: &[Entity]) -> Option<(usize, usize)> {
+    /// contact, the end of a spline its knots do not clamp. What can be
+    /// dragged ([`crate::Sketch::begin_drag`]) is a stored point.
+    ///
+    /// `entities` is the sketch's, which has this point's entity, of a kind
+    /// [`PointRef::expected_kinds`] gives.
+    pub fn stored(&self, entities: &[Entity]) -> Option<(usize, usize)> {
         let (id, first) = match *self {
             PointRef::Point(id) | PointRef::LineStart(id) | PointRef::Center(id) => (id, 0),
             PointRef::LineEnd(id) | PointRef::MajorEnd(id) => (id, 2),
