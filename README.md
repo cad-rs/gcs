@@ -626,11 +626,13 @@ tells which of each body's six coordinates can still move.
 
 ## Constraint catalog (summary)
 
-- **2D** (48): Coincident, Fixed, PointDistance, DistanceX, DistanceY,
+- **2D** (50): Coincident, Fixed, PointDistance, DistanceX, DistanceY,
   PointLineDistance, PointCircleDistance, CircleLineDistance,
   CircleCircleDistance, HorizontalPoints, VerticalPoints, LineLength,
   Horizontal, Vertical, LineAngle, Parallel, Perpendicular, Collinear,
-  EqualLength, LengthRatio, Angle, EqualAngle, EqualRadius, PointOnCircle,
+  EqualLength, LengthRatio, Angle, PointAngle (at a vertex, between the
+  directions to two points), EqualAngle, ArcAngle (an arc's central angle),
+  EqualRadius, PointOnCircle,
   PointOnLine, Tangent (line–circle), CircleCircleTangent, Radius,
   ArcArcTangent, Symmetric, SymmetricPoint, Concentric, Midpoint, Diameter;
   of an ellipse, MajorRadius, MinorRadius, EqualMajorRadius,

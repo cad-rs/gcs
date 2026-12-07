@@ -542,6 +542,17 @@ impl Equations for SketchEquations<'_> {
             Constraint::Angle { l1, l2, angle_rad } => {
                 out.push(along(angle_rad, direction(l1), direction(l2)));
             }
+            // The same, the directions from the vertex.
+            Constraint::PointAngle {
+                a,
+                vertex,
+                b,
+                angle_rad,
+            } => {
+                let v = at(vertex);
+                let unit = |p: PointRef| (at(p) - v).normalize_or_zero();
+                out.push(along(angle_rad, unit(a), unit(b)));
+            }
             Constraint::LineAngle { line, angle_rad } => {
                 out.push(DVec2::from_angle(angle_rad).dot(direction(line)));
             }

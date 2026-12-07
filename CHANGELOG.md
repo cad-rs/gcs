@@ -13,6 +13,17 @@ priorities and keep to a budget.
 
 ### Added
 
+- **Two angle dimensions that need no line drawn:
+  `Constraint::PointAngle { a, vertex, b, angle_rad }`**, the angle at a vertex
+  from the direction to one point to the direction to another
+  (counter-clockwise; any points, an arc's ends and contacts included), stated
+  as `Angle` is on the two directions, with a side a flip turns over (the
+  point on the ray against the angle); **and `Constraint::ArcAngle { arc,
+  angle_rad }`**, the angle an arc sweeps from its start to its end, in
+  radians, taken round to within half a turn (an arc drawn a whole turn more
+  meets it as it stands). Measured, set, walked to, diagnosed and flipped as
+  the other dimensions are; the same angle stated both ways at an arc's centre
+  is redundant.
 - **`Sketch::compact()` takes out the slots of what was removed.** Removed
   entities and constraints keep their slots, so that indices stay put, and a
   long editing session only grew. `compact` numbers what is left anew, in

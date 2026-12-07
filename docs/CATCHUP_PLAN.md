@@ -2733,3 +2733,12 @@ ROADMAP“诊断离开当前点”剩下的一条：读出冲突的分量先在�
 **做法**：2D `Sketch::settled` 求解没收敛且状态是 `worth_retrying`（Stalled / Singular）时，按 `restart::unmet_reach` 取那些分量的自由参数和幅度，用 `restart::nudge`（从 `restarted` 里抽出来共用）按 `NUDGE`、`NUDGE_SEED` 抖，再解一次，收敛就用它。只抖那些分量（诊断会在结果处重读整个系统，别的分量不能动）。装配和 3D 也写过同样的改动：装配没有夹具需要它（旧代码就对），3D 这个起点根本不触发（没读出冲突），都撤了。
 
 **测**：`a_redundancy_drawn_with_no_slope_reads_redundant_as_conflicts_has_it`（2D：一致的那份是冗余、矛盾的仍是冲突、旁边已解好的分量照常、和 `conflicts()` 一致；旧代码失败）；`an_assembly_drawn_with_no_slope_reads_as_conflicts_has_it`（装配本来就对，守住）。3D 的读法写进 ROADMAP 待办。
+
+### 17.27 三点夹角和弧的圆心角（2026-12-07）
+
+对标分析 §4.2 列为缺的两种尺寸（专用线–线距离仍缺，可用平行 + 点线距离组合）。
+
+- `Constraint::PointAngle { a, vertex, b, angle_rad }`：顶点处从指向 `a` 的方向到指向 `b` 的方向的逆时针夹角。残差照搬 `Angle` 的长度形式（两方向的单位向量、几何平均长度乘 `sin(角 − θ)`），方向从顶点出发；雅可比用 `push_point` 走链式法则，所以三个点可以是任何点（弧端点、接触点）：两端各得 `push_direction` 同样的梯度，顶点得两者之和的相反数。`angular_form`、`value`/`set_value`、`value_slope`、`measure`（atan2）、见证（同 `Angle`：第二方向顺着还是逆着角）、`flip`（同 `Angle`：翻到角 + π，即点到反向射线上）、`operands`/`renumber` 都加了。
+- `Constraint::ArcAngle { arc, angle_rad }`：弧的扫角（终角 − 始角）减角度，按整圈取到半圈以内（弧画多一整圈也算满足）；按弧度比，不乘半径（之前量过乘半径会让求解器把半径缩成 0）。量值 `rem_euclid(2π)`。没有侧。
+- `line_direction` 拆出 `direction_of(DVec2)`；`within_half_a_turn` 新函数；`ARC` 常量。
+- 测：通用雅可比 / 有限差分核对加了三个样本（普通点、全是派生点——弧端点和接触点——的三点夹角、弧角），都过；`tests/angles.rs`：三点夹角把点放到位、自由度 0、量值、改到 2.5 rad 能走到、翻转到反向射线并保持、再翻回；弧角定扫角、改到 4.5 rad（过半圈）能到、终点位置对、画多一整圈的弧 0 次迭代就满足、在圆心写成三点夹角的同一角度诊断为冗余。README 的 2D 目录 48 → 50。

@@ -188,7 +188,25 @@ pub enum Constraint {
         angle_rad: f64,
     },
 
+    /// The angle at `vertex` from the direction to `a` to the direction to
+    /// `b`, counter-clockwise, equals `angle_rad`: a three-point angle, with
+    /// no lines drawn for it. (1 equation, that of [`Constraint::Angle`] on
+    /// the two directions from the vertex, which also holds at
+    /// `angle_rad + π`; which of the two the geometry is on is its side, as an
+    /// angle between lines has it.)
+    PointAngle {
+        a: PointRef,
+        vertex: PointRef,
+        b: PointRef,
+        angle_rad: f64,
+    },
+
     // ── Circle / arc constraints ─────────────────────────────────────────────
+    /// The angle an arc sweeps, counter-clockwise from its start to its end,
+    /// equals `angle_rad`: its central angle. (1 equation, in radians: how
+    /// much more it sweeps, taken round to within half a turn.)
+    ArcAngle { arc: EntityId, angle_rad: f64 },
+
     /// Two Circle or Arc entities have equal radius. (1 equation)
     EqualRadius(EntityId, EntityId),
 
@@ -599,6 +617,17 @@ impl Constraint {
                 let (a, b) = (direction(l1), direction(l2));
                 out[0] = angular_length(&a, &b) * bilinear(&a, &b, self.angular_form());
             }
+            // The same on the directions from the vertex.
+            Constraint::PointAngle { a, vertex, b, .. } => {
+                let v = at(vertex);
+                let (a, b) = (direction_of(at(a) - v), direction_of(at(b) - v));
+                out[0] = angular_length(&a, &b) * bilinear(&a, &b, self.angular_form());
+            }
+            Constraint::ArcAngle { arc, angle_rad } => {
+                let e = &entities[*arc];
+                let sweep = params[e.param(4)] - params[e.param(3)];
+                out[0] = within_half_a_turn(sweep - angle_rad);
+            }
             Constraint::PointOnLine { point, line } => {
                 let start = pair(line, 0);
                 out[0] = line_distance(at(point) - start, pair(line, 2) - start).0;
@@ -823,6 +852,25 @@ impl Constraint {
                 push_direction(&mut out[0], index(l1, 0), &a, by_a, 0.5 * c, m);
                 push_direction(&mut out[0], index(l2, 0), &b, by_b, 0.5 * c, m);
             }
+            // The same, the ends of the directions the two points and their
+            // start the vertex, which takes the opposite of both.
+            Constraint::PointAngle { a, vertex, b, .. } => {
+                let v = at(vertex);
+                let (da, db) = (direction_of(at(a) - v), direction_of(at(b) - v));
+                let (s, k) = self.angular_form();
+                let c = bilinear(&da, &db, (s, k));
+                let m = angular_length(&da, &db);
+                let by_a = db.unit * s + db.unit.perp() * k;
+                let by_b = da.unit * s - da.unit.perp() * k;
+                let end_a = (by_a - da.unit * (0.5 * c)) * m * da.inverse;
+                let end_b = (by_b - db.unit * (0.5 * c)) * m * db.inverse;
+                push_point(&mut out[0], end_a, &moves(a));
+                push_point(&mut out[0], end_b, &moves(b));
+                push_point(&mut out[0], -(end_a + end_b), &moves(vertex));
+            }
+            Constraint::ArcAngle { arc, .. } => {
+                out[0].extend([(index(arc, 4), 1.0), (index(arc, 3), -1.0)]);
+            }
             Constraint::PointOnLine { point, line }
             | Constraint::PointLineDistance { point, line, .. } => {
                 let start = pair(line, 0);
@@ -940,9 +988,9 @@ impl Constraint {
     fn angular_form(&self) -> (f64, f64) {
         match self {
             Constraint::Perpendicular(..) | Constraint::NormalAt { .. } => (1.0, 0.0),
-            Constraint::Angle { angle_rad, .. } | Constraint::AngleAt { angle_rad, .. } => {
-                angle_rad.sin_cos()
-            }
+            Constraint::Angle { angle_rad, .. }
+            | Constraint::AngleAt { angle_rad, .. }
+            | Constraint::PointAngle { angle_rad, .. } => angle_rad.sin_cos(),
             // Parallel, tangent.
             _ => (0.0, -1.0),
         }
@@ -974,6 +1022,19 @@ impl Constraint {
                 let (sin, cos) = angle_rad.sin_cos();
                 curve::angular(a, b, cos, -sin).0
             }
+            Constraint::PointAngle {
+                a,
+                vertex,
+                b,
+                angle_rad,
+            } => {
+                let at = |p: &PointRef| DVec2::from(p.point_coords(params, entities));
+                let v = at(vertex);
+                let (a, b) = (direction_of(at(a) - v), direction_of(at(b) - v));
+                let (sin, cos) = angle_rad.sin_cos();
+                angular_length(&a, &b) * bilinear(&a, &b, (cos, -sin))
+            }
+            Constraint::ArcAngle { .. } => -1.0,
             Constraint::Copy { of, is, by } => match **by {
                 By::Turn { about, .. } => {
                     Copied::new(*of, *is, by, entities).angle_slope(row, about, params)
@@ -1043,7 +1104,17 @@ struct Direction {
 /// relations it takes part in unmet and still (rather than NaN) until
 /// something else gives it a length.
 fn line_direction(params: &[f64], e: &Entity) -> Direction {
-    let d = pair(params, e, 2) - pair(params, e, 0);
+    direction_of(pair(params, e, 2) - pair(params, e, 0))
+}
+
+/// `x` less the whole turns that take it nearest to nought: within half a
+/// turn of it.
+fn within_half_a_turn(x: f64) -> f64 {
+    x - std::f64::consts::TAU * (x / std::f64::consts::TAU).round()
+}
+
+/// The [`Direction`] of `d`, as of a line that far from its start to its end.
+fn direction_of(d: DVec2) -> Direction {
     // `hypot` rather than a sum of squares: no underflow on tiny lines.
     let length = d.x.hypot(d.y);
     if length > 0.0 {
@@ -1193,6 +1264,7 @@ pub(crate) const SHAPES: &[EntityKind] = &[
     EntityKind::Spline,
 ];
 const LINE_OR_ARC: &[EntityKind] = &[EntityKind::Line, EntityKind::Arc];
+const ARC: &[EntityKind] = &[EntityKind::Arc];
 const CIRCULAR: &[EntityKind] = &[EntityKind::Circle, EntityKind::Arc];
 
 /// The kinds a point reference may point into where the direction of its
@@ -1355,6 +1427,10 @@ impl Constraint {
             | Constraint::Collinear(l1, l2)
             | Constraint::Angle { l1, l2, .. } => [line(l1), line(l2), None, None],
             Constraint::EqualAngle { l1, l2, l3, l4 } => [line(l1), line(l2), line(l3), line(l4)],
+            Constraint::PointAngle { a, vertex, b, .. } => {
+                [point(a), point(vertex), point(b), None]
+            }
+            Constraint::ArcAngle { arc, .. } => [of(arc, ARC), None, None, None],
             Constraint::Concentric(c1, c2) => [of(c1, CENTRED), of(c2, CENTRED), None, None],
             Constraint::EqualMajorRadius(e1, e2) | Constraint::EqualMinorRadius(e1, e2) => {
                 [of(e1, ELLIPTICAL), of(e2, ELLIPTICAL), None, None]
@@ -1422,11 +1498,18 @@ impl Constraint {
                 point(p1, f);
                 point(p2, f);
             }
-            Constraint::SymmetricPoint { p1, p2, about } => {
+            Constraint::SymmetricPoint { p1, p2, about }
+            | Constraint::PointAngle {
+                a: p1,
+                vertex: about,
+                b: p2,
+                ..
+            } => {
                 point(p1, f);
                 point(p2, f);
                 point(about, f);
             }
+            Constraint::ArcAngle { arc, .. } => id(arc, f),
             Constraint::BetweenEnds(e)
             | Constraint::VariableValue { variable: e, .. }
             | Constraint::LineLength { line: e, .. }
@@ -1515,6 +1598,8 @@ impl Constraint {
             }
             Constraint::Angle { angle_rad, .. }
             | Constraint::AngleAt { angle_rad, .. }
+            | Constraint::PointAngle { angle_rad, .. }
+            | Constraint::ArcAngle { angle_rad, .. }
             | Constraint::LineAngle { angle_rad, .. } => Some(*angle_rad),
             Constraint::Radius { radius, .. }
             | Constraint::MajorRadius { radius, .. }
@@ -1548,6 +1633,8 @@ impl Constraint {
             }
             Constraint::Angle { angle_rad, .. }
             | Constraint::AngleAt { angle_rad, .. }
+            | Constraint::PointAngle { angle_rad, .. }
+            | Constraint::ArcAngle { angle_rad, .. }
             | Constraint::LineAngle { angle_rad, .. } => *angle_rad = value,
             Constraint::Radius { radius, .. }
             | Constraint::MajorRadius { radius, .. }
@@ -1569,6 +1656,8 @@ impl Constraint {
             self,
             Constraint::Angle { .. }
                 | Constraint::AngleAt { .. }
+                | Constraint::PointAngle { .. }
+                | Constraint::ArcAngle { .. }
                 | Constraint::LineAngle { .. }
                 | Constraint::Copy { .. }
         )
@@ -1665,6 +1754,14 @@ impl Constraint {
             | Constraint::MajorRadius { ellipse: of, .. } => Some(along(of).length()),
             Constraint::MinorRadius { ellipse, .. } => Some(params[entities[*ellipse].param(4)]),
             Constraint::Angle { l1, l2, .. } => Some(angle(along(l1), along(l2))),
+            Constraint::PointAngle { a, vertex, b, .. } => {
+                Some(angle(at(a) - at(vertex), at(b) - at(vertex)))
+            }
+            Constraint::ArcAngle { arc, .. } => {
+                let e = &entities[*arc];
+                let sweep = params[e.param(4)] - params[e.param(3)];
+                Some(sweep.rem_euclid(std::f64::consts::TAU))
+            }
             Constraint::LineAngle { line, .. } => Some(along(line).to_angle()),
             Constraint::LengthRatio { l1, l2, .. } => Some(along(l1).length() / along(l2).length()),
             Constraint::PointLineDistance { point, line, .. } => Some(left_of(at(point), line)),
@@ -2234,6 +2331,31 @@ mod tests {
                 Constraint::LineAngle {
                     line: 4,
                     angle_rad: 0.7,
+                },
+            ),
+            (
+                "PointAngle",
+                Constraint::PointAngle {
+                    a: PointRef::Point(1),
+                    vertex: PointRef::Point(0),
+                    b: PointRef::LineEnd(3),
+                    angle_rad: 1.1,
+                },
+            ),
+            (
+                "PointAngle derived",
+                Constraint::PointAngle {
+                    a: PointRef::ArcStart(7),
+                    vertex: PointRef::OnCurve(10),
+                    b: PointRef::ArcEnd(8),
+                    angle_rad: -2.4,
+                },
+            ),
+            (
+                "ArcAngle",
+                Constraint::ArcAngle {
+                    arc: 8,
+                    angle_rad: 2.0,
                 },
             ),
             (

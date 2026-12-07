@@ -2068,6 +2068,16 @@ impl Sketch {
             Constraint::AngleAt { a, b, angle_rad } => {
                 angle(c, angle_rad, runs(angle_rad, tangent(a), tangent(b)))
             }
+            Constraint::PointAngle {
+                a,
+                vertex,
+                b,
+                angle_rad,
+            } => {
+                let v = self.point_coords(vertex);
+                let (a, b) = (self.point_coords(a) - v, self.point_coords(b) - v);
+                angle(c, angle_rad, runs(angle_rad, a, b))
+            }
             Constraint::Parallel(l1, l2) => {
                 let from = half(along(l1).dot(along(l2)) < 0.0);
                 turned(
