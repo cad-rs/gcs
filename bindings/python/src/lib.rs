@@ -421,11 +421,34 @@ impl Sketch {
 
 /// The module `gcs._gcs`, which `gcs` (`python/gcs/__init__.py`) takes its
 /// classes from.
+/// The JSON Schema of a file of the interchange format, as a JSON text: of
+/// `"document"`, `"log"`, `"request"` or `"answer"`.
+#[pyfunction]
+fn schema(kind: &str) -> PyResult<String> {
+    use gcs::interchange::Schema;
+    let of = Schema::ALL.into_iter().find(|s| s.name() == kind);
+    let of = of.ok_or_else(|| {
+        PyValueError::new_err(format!(
+            "no schema of {kind:?}: there are document, log, request and answer"
+        ))
+    })?;
+    Ok(gcs::interchange::schema(of).to_string())
+}
+
+/// The JSON Schema of the edits and the queries of `request`, as a JSON text
+/// `{"edit": …, "query": …}`.
+#[pyfunction]
+fn agent_schema() -> String {
+    gcs_host::agent::schema().to_string()
+}
+
 #[pymodule]
 #[pyo3(name = "_gcs")]
 fn gcs_python(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Sketch>()?;
     m.add_class::<Drag>()?;
     m.add_function(wrap_pyfunction!(request, m)?)?;
+    m.add_function(wrap_pyfunction!(schema, m)?)?;
+    m.add_function(wrap_pyfunction!(agent_schema, m)?)?;
     Ok(())
 }

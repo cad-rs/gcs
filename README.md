@@ -780,6 +780,27 @@ would add, what one measures, sensitivities and dimensions that would define it
   sk.point_coords(sk.line_end(line))         # (3.0, 0.0)
   ```
 
+### For agents: an MCP server
+
+The Python package has a server of the Model Context Protocol, so that an
+agent (Claude, or any MCP client) builds, solves and asks about 2D sketches as
+tools: `python -m gcs.mcp`, or `gcs-mcp` where the package is installed. It
+needs nothing but the package, speaks over standard input and output, and holds
+sketches by name while it runs. Its tools are `new_sketch`, `edit_sketch` and
+`query_sketch` (the edits and queries above, with their JSON Schema made from
+the solver's own types), `constraint_kinds` (every constraint and point there
+is, with its fields and what it asks for), `get_document` / `load_document` and
+`list_sketches`. A client is told where it is, for instance:
+
+```json
+{ "mcpServers": { "gcs": { "command": "gcs-mcp" } } }
+```
+
+(`claude mcp add gcs -- gcs-mcp` for Claude Code.) An agent gives what it adds
+a name and calls it by that name; a list of edits that cannot be made whole
+makes nothing, and says which edit and why; `conflicts` names the constraint to
+take out when a solve does not converge.
+
 ### Files and solve logs
 
 With the `serde` feature, `gcs::interchange` writes a system as a versioned JSON

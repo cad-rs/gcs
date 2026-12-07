@@ -12,7 +12,7 @@ what is wrong, and changes nothing.
 
 from typing import Any, Dict, List, Literal, Optional, TypedDict
 
-from ._gcs import Drag, Sketch, request
+from ._gcs import Drag, Sketch, agent_schema, request, schema
 
 __all__ = [
     "Addition",
@@ -31,7 +31,9 @@ __all__ = [
     "SolveResult",
     "SolveStatus",
     "Status",
+    "agent_schema",
     "request",
+    "schema",
 ]
 
 #: A point of a sketch: which entity, and which of its points, as

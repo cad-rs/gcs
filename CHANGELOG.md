@@ -13,6 +13,15 @@ priorities and keep to a budget.
 
 ### Added
 
+- **An MCP server (`python -m gcs.mcp`, `gcs-mcp`).** The Python package serves
+  the Model Context Protocol over standard input and output (no dependency
+  beyond the package): `new_sketch`, `edit_sketch`, `query_sketch` (the edits
+  and queries by name, their input schema made from the Rust types),
+  `constraint_kinds`, `get_document`, `load_document`, `list_sketches`; it holds
+  sketches by name, and a list of edits that cannot be made whole leaves its
+  sketch as it was. The package also has `gcs.schema(kind)` (the interchange
+  schemas) and `gcs.agent_schema()` (of the edits and queries, made by
+  `gcs_host::agent::schema` with the host's `schema` feature).
 - **Requests by name: a 2D sketch edited and asked about in one JSON call
   (`gcs_host::request`, `gcs_host::agent`).** An `edit` request makes a list of
   edits to a sketch (or to a new one): add points, lines, circles, arcs,

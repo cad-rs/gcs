@@ -453,8 +453,9 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   (`gcs_host::agent`), and the WebAssembly and Python ones have a typed 2D
   `Sketch` with drags. Not yet: edits and queries by name of the 3D sketch and
   of an assembly (they are solved and diagnosed through `request`, by number);
-  splines, offsets, copies, rigid groups and expressions among the edits; a
-  schema of the edit and query requests; typed classes of the 3D sketch and of an
+  splines, offsets, copies, rigid groups and expressions among the edits; the
+  MCP server (`gcs.mcp`) for those families too, and over HTTP as well as
+  standard input and output; typed classes of the 3D sketch and of an
   assembly with its `Motion` (they go through `request`); the 2D sketch's
   splines, offsets, copies, rigid groups and expressions in the typed class (a
   document read with `from_json` has them); a type for each constraint kind

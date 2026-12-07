@@ -171,133 +171,202 @@ fn model_of(sketch: &Sketch) -> Result<Value> {
 
 /// An entity or a constraint: its number, or its name.
 #[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(untagged)]
 enum Ref {
+    /// Its number: an entity's id, a constraint's index.
     Number(usize),
+    /// The name it was given.
     Name(String),
 }
 
-/// An edit (see the [module docs](self)).
+/// An edit of a 2D sketch. Where it takes an entity or a constraint, its
+/// number or its name will do; in a constraint or a point every text is the
+/// name of an entity.
 #[derive(Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "edit", rename_all = "snake_case", deny_unknown_fields)]
 enum Edit {
+    /// Add a point at (x, y).
     AddPoint {
         x: f64,
         y: f64,
+        /// A name for it, its own in the sketch.
         name: Option<String>,
     },
+    /// Add a line from (x1, y1) to (x2, y2).
     AddLine {
         x1: f64,
         y1: f64,
         x2: f64,
         y2: f64,
+        /// A name for it, its own in the sketch.
         name: Option<String>,
     },
+    /// Add a circle about (cx, cy) of radius r.
     AddCircle {
         cx: f64,
         cy: f64,
         r: f64,
+        /// A name for it, its own in the sketch.
         name: Option<String>,
     },
+    /// Add an arc about (cx, cy) of radius r, counter-clockwise from the
+    /// angle start to the angle end, in radians.
     AddArc {
         cx: f64,
         cy: f64,
         r: f64,
         start: f64,
         end: f64,
+        /// A name for it, its own in the sketch.
         name: Option<String>,
     },
+    /// Add an ellipse about (cx, cy) whose major axis ends at (mx, my), with
+    /// the minor radius `minor`.
     AddEllipse {
         cx: f64,
         cy: f64,
         mx: f64,
         my: f64,
         minor: f64,
+        /// A name for it, its own in the sketch.
         name: Option<String>,
     },
+    /// Add a point that stays on a curve (a circle, an arc, an ellipse), where
+    /// it is nearest to (x, y): its point is `{"OnCurve": <its name>}`, for a
+    /// tangency at it or a dimension to it.
     AddContact {
+        /// The curve.
         curve: Ref,
         x: f64,
         y: f64,
+        /// A name for it, its own in the sketch.
         name: Option<String>,
     },
+    /// Add a variable of the value `value`.
     AddVariable {
         value: f64,
+        /// A name for it, its own in the sketch.
         name: Option<String>,
     },
+    /// Add a constraint: `{"Horizontal": "base"}`, `{"Coincident": [{"LineEnd":
+    /// "base"}, {"LineStart": "side"}]}`, `{"LineLength": {"line": "base",
+    /// "length": 40}}`, `{"Fixed": {"point": {"Point": "p"}, "x": 0, "y": 0}}`,
+    /// `{"PointDistance": {"p1": {"Point": "p"}, "p2": {"Point": "q"},
+    /// "distance": 5}}`, `{"Tangent": {"circle": "c", "line": "base"}}`; every
+    /// kind there is is in the schema of a document.
     Constrain {
+        /// The constraint, its entities by name or number.
         constraint: Value,
+        /// A name for it, its own among the constraints of the sketch.
         name: Option<String>,
     },
-    RemoveEntity {
-        entity: Ref,
-    },
-    RemoveConstraint {
-        constraint: Ref,
-    },
-    SetValue {
-        constraint: Ref,
-        value: f64,
-    },
-    Enable {
-        constraint: Ref,
-        enabled: bool,
-    },
-    SetPriority {
-        constraint: Ref,
-        level: u16,
-    },
+    /// Remove an entity and every constraint on it.
+    RemoveEntity { entity: Ref },
+    /// Remove a constraint.
+    RemoveConstraint { constraint: Ref },
+    /// Set the value a dimension drives (a length, a distance, an angle in
+    /// radians); the geometry follows at the next solve.
+    SetValue { constraint: Ref, value: f64 },
+    /// Enforce a constraint (true), or keep it only to measure (false).
+    Enable { constraint: Ref, enabled: bool },
+    /// Make a dimension soft: it gives way to those of a lower level (0, the
+    /// default, is hard).
+    SetPriority { constraint: Ref, level: u16 },
+    /// Let a dimension be anywhere from min to max (none for no end); both
+    /// none takes the limits away.
     SetLimits {
         constraint: Ref,
         min: Option<f64>,
         max: Option<f64>,
     },
-    Fix {
-        entity: Ref,
-    },
-    Unfix {
-        entity: Ref,
-    },
-    SetWeight {
-        entity: Ref,
-        weight: f64,
-    },
-    NameEntity {
-        entity: Ref,
-        name: String,
-    },
-    NameConstraint {
-        constraint: Ref,
-        name: String,
-    },
+    /// Hold every parameter of an entity where it is.
+    Fix { entity: Ref },
+    /// Let every parameter of an entity move again.
+    Unfix { entity: Ref },
+    /// How reluctant an entity is to move when another is dragged (1 by
+    /// default).
+    SetWeight { entity: Ref, weight: f64 },
+    /// Name an entity (or give it another name).
+    NameEntity { entity: Ref, name: String },
+    /// Name a constraint (or give it another name).
+    NameConstraint { constraint: Ref, name: String },
+    /// Solve the sketch, from where it stands.
     Solve {
+        /// The options of the solve; the defaults if none.
         options: Option<SolveOptions>,
     },
-    Flip {
-        constraint: Ref,
-    },
+    /// Put a constraint on its other side (a tangency, an angle, a side of a
+    /// line) and solve.
+    Flip { constraint: Ref },
+    /// Solve for the solution nearest to `point` put at (x, y).
     SolveNear {
+        /// A point: `{"Point": "p"}`, `{"LineEnd": "base"}`, `{"Center": "c"}`.
         point: Value,
         x: f64,
         y: f64,
     },
+    /// Take out what was removed and number the rest anew (names stay).
     Compact,
 }
 
-/// A query (see the [module docs](self)).
+/// A question about a 2D sketch.
 #[derive(Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "query", rename_all = "snake_case", deny_unknown_fields)]
 enum Query {
+    /// Every entity (its kind and parameters) and every constraint (what it
+    /// is, its state, its value).
     Describe,
+    /// The degrees of freedom left.
     Dof,
+    /// Degrees of freedom, and the constraints that are redundant, that
+    /// conflict, and that depend on each other.
     Diagnose,
+    /// How each entity (well-, under-, over-defined) and each constraint (met,
+    /// redundant, conflicting, …) stands.
     Status,
+    /// The sets of constraints that cannot all hold, each with the one to take
+    /// out.
     Conflicts,
+    /// How each entity that is not fully defined can still move.
     Freedoms,
-    WouldAdd { constraint: Value },
-    Measure { constraint: Value },
-    Sensitivities { of: Value },
-    AutoDimensions { datum: Option<Value> },
+    /// What adding a constraint would do (independent, redundant, conflicting),
+    /// without adding it.
+    WouldAdd {
+        /// The constraint, as `constrain` takes it.
+        constraint: Value,
+    },
+    /// What a constraint of the sketch (its name or number) or a dimension not
+    /// added (a constraint, with any value) measures where the sketch stands.
+    Measure {
+        /// A name, a number, or a constraint.
+        constraint: Value,
+    },
+    /// How fast what `of` measures changes with each dimension that drives the
+    /// sketch; none where that is not determined.
+    Sensitivities {
+        /// A dimension not added (a constraint, with any value).
+        of: Value,
+    },
+    /// Dimensions that would define the sketch fully as it stands, from a
+    /// datum point.
+    AutoDimensions {
+        /// The point to measure from; the first held point, if none.
+        datum: Option<Value>,
+    },
+}
+
+/// The JSON Schema of an edit (`"edit"`) and of a query (`"query"`), for a
+/// host that writes them (an agent's tools, say).
+#[cfg(feature = "schema")]
+pub fn schema() -> Value {
+    let settings = schemars::generate::SchemaSettings::draft2020_12;
+    json!({
+        "edit": settings().into_generator().into_root_schema_for::<Edit>().to_value(),
+        "query": settings().into_generator().into_root_schema_for::<Query>().to_value(),
+    })
 }
 
 /// Numbers that stand for entity ids while a constraint is written out:

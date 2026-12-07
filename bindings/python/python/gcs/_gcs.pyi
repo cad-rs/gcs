@@ -17,11 +17,19 @@ from gcs import (
     Status,
 )
 
-__all__ = ["Drag", "Sketch", "request"]
+__all__ = ["Drag", "Sketch", "agent_schema", "request", "schema"]
 
 def request(text: str) -> str:
-    """Answers a request, a JSON text, with a JSON text: a solve, a diagnosis,
-    or an error with a message."""
+    """Answers a request, a JSON text, with a JSON text: edits or queries of a
+    sketch by name, a solve, a diagnosis, or an error with a message."""
+
+def schema(kind: str) -> str:
+    """The JSON Schema of a file of the interchange format, as a JSON text: of
+    `"document"`, `"log"`, `"request"` or `"answer"`."""
+
+def agent_schema() -> str:
+    """The JSON Schema of the edits and the queries of `request`, as a JSON
+    text `{"edit": ..., "query": ...}`."""
 
 @final
 class Drag:

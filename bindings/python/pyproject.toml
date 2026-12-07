@@ -15,6 +15,10 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Mathematics",
 ]
 
+[project.scripts]
+# The MCP server (`gcs.mcp`), on standard input and output.
+gcs-mcp = "gcs.mcp:main"
+
 [tool.maturin]
 # The package `gcs` is `python/gcs` (the types, in Python); the classes in Rust
 # are its module `_gcs`.

@@ -19,8 +19,8 @@ test = false
 doctest = false
 
 [dependencies]
-gcs = { path = "../..", features = ["serde"] }
-gcs-host = { path = "../host" }
+gcs = { path = "../..", features = ["serde", "schema"] }
+gcs-host = { path = "../host", features = ["schema"] }
 # One wheel for every Python from 3.9 on (the stable ABI).
 pyo3 = { version = "0.30", features = ["abi3-py39"] }
 serde = "1.0"

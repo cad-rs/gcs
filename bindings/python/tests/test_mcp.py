@@ -1,0 +1,160 @@
+"""The MCP server (`python -m gcs.mcp`), run as a client runs it: a process
+spoken to a JSON-RPC message a line."""
+
+import json
+import subprocess
+import sys
+
+import pytest
+
+
+class Client:
+    def __init__(self) -> None:
+        self.process = subprocess.Popen(
+            [sys.executable, "-m", "gcs.mcp"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+        )
+        self.next = 0
+
+    def send(self, method, params=None, notify=False):
+        message = {"jsonrpc": "2.0", "method": method}
+        if params is not None:
+            message["params"] = params
+        if not notify:
+            self.next += 1
+            message["id"] = self.next
+        self.process.stdin.write(json.dumps(message) + "\n")
+        self.process.stdin.flush()
+        if notify:
+            return None
+        reply = json.loads(self.process.stdout.readline())
+        assert reply["id"] == self.next, reply
+        return reply
+
+    def call(self, tool, **arguments):
+        reply = self.send("tools/call", {"name": tool, "arguments": arguments})
+        result = reply["result"]
+        return result["isError"], json.loads(result["content"][0]["text"])
+
+    def close(self):
+        self.process.stdin.close()
+        assert self.process.wait(timeout=10) == 0
+
+
+@pytest.fixture
+def client():
+    c = Client()
+    reply = c.send(
+        "initialize",
+        {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}},
+    )
+    assert reply["result"]["protocolVersion"] == "2025-06-18"
+    assert "tools" in reply["result"]["capabilities"]
+    c.send("notifications/initialized", notify=True)
+    yield c
+    c.close()
+
+
+RECTANGLE = [
+    {"edit": "add_line", "name": "bottom", "x1": 0, "y1": 0, "x2": 4.2, "y2": 0.1},
+    {"edit": "add_line", "name": "right", "x1": 4.2, "y1": 0.1, "x2": 4.1, "y2": 3.1},
+    {"edit": "add_line", "name": "top", "x1": 4.1, "y1": 3.1, "x2": -0.1, "y2": 2.9},
+    {"edit": "add_line", "name": "left", "x1": -0.1, "y1": 2.9, "x2": 0, "y2": 0},
+] + [
+    {"edit": "constrain", "constraint": {"Coincident": [{"LineEnd": a}, {"LineStart": b}]}}
+    for a, b in [("bottom", "right"), ("right", "top"), ("top", "left"), ("left", "bottom")]
+] + [
+    {"edit": "constrain", "constraint": {"Horizontal": "bottom"}},
+    {"edit": "constrain", "constraint": {"Horizontal": "top"}},
+    {"edit": "constrain", "constraint": {"Vertical": "left"}},
+    {"edit": "constrain", "constraint": {"Vertical": "right"}},
+    {"edit": "constrain", "name": "corner",
+     "constraint": {"Fixed": {"point": {"LineStart": "bottom"}, "x": 0, "y": 0}}},
+    {"edit": "constrain", "name": "width", "constraint": {"LineLength": {"line": "bottom", "length": 4}}},
+    {"edit": "constrain", "name": "height", "constraint": {"LineLength": {"line": "left", "length": 3}}},
+    {"edit": "solve"},
+]
+
+
+def test_its_tools_are_listed_with_their_schemas(client):
+    tools = {t["name"]: t for t in client.send("tools/list")["result"]["tools"]}
+    assert set(tools) == {
+        "new_sketch", "edit_sketch", "query_sketch", "constraint_kinds",
+        "get_document", "load_document", "list_sketches",
+    }
+    edit = tools["edit_sketch"]["inputSchema"]
+    assert edit["required"] == ["edits", "sketch"]
+    kinds = {b["properties"]["edit"]["const"] for b in edit["properties"]["edits"]["items"]["oneOf"]}
+    assert {"add_line", "constrain", "solve", "remove_entity"} <= kinds
+    # What the items refer to is at the root of the arguments' schema.
+    for ref in json.dumps(edit["properties"]).split('"$ref": "')[1:]:
+        assert ref.split('"')[0].split("/")[-1] in edit["$defs"]
+
+
+def test_a_rectangle_is_built_and_asked_about_by_name(client):
+    assert client.call("new_sketch", sketch="plate") == (False, {"sketch": "plate"})
+    error, built = client.call("edit_sketch", sketch="plate", edits=RECTANGLE)
+    assert not error, built
+    assert built["results"][-1]["outcome"]["converged"]
+    error, asked = client.call(
+        "query_sketch", sketch="plate",
+        queries=[{"query": "dof"}, {"query": "measure", "constraint": "width"}, {"query": "conflicts"}],
+    )
+    assert not error and asked["results"][0] == 0 and asked["results"][2] == []
+    assert abs(asked["results"][1] - 4) < 1e-9
+    # A conflicting dimension, then its conflict, by name.
+    client.call("edit_sketch", sketch="plate", edits=[
+        {"edit": "constrain", "name": "too wide", "constraint": {"LineLength": {"line": "top", "length": 5}}},
+    ])
+    _, asked = client.call("query_sketch", sketch="plate", queries=[{"query": "conflicts"}])
+    (conflict,) = asked["results"][0]
+    assert conflict["suggested"] == "too wide"
+    assert client.call("list_sketches") == (False, {"sketches": ["plate"]})
+
+
+def test_what_cannot_be_made_makes_nothing(client):
+    client.call("new_sketch", sketch="s")
+    client.call("edit_sketch", sketch="s", edits=[{"edit": "add_point", "name": "p", "x": 0, "y": 0}])
+    error, told = client.call("edit_sketch", sketch="s", edits=[
+        {"edit": "add_point", "name": "q", "x": 1, "y": 0},
+        {"edit": "constrain", "constraint": {"Horizontal": "nowhere"}},
+    ])
+    assert error and told["at"] == 1 and "nowhere" in told["error"]
+    _, asked = client.call("query_sketch", sketch="s", queries=[{"query": "describe"}])
+    assert [e["entity"] for e in asked["results"][0]["entities"]] == ["p"], "q was not added"
+    error, told = client.call("query_sketch", sketch="elsewhere", queries=[])
+    assert error and "no sketch" in told["error"]
+    error, told = client.call("new_sketch", sketch="s")
+    assert error
+
+
+def test_a_document_goes_out_and_comes_back(client):
+    client.call("new_sketch", sketch="a")
+    client.call("edit_sketch", sketch="a", edits=RECTANGLE)
+    error, document = client.call("get_document", sketch="a")
+    assert not error and document["model"]["family"] == "sketch"
+    assert client.call("load_document", sketch="b", document=document) == (False, {"sketch": "b"})
+    _, asked = client.call("query_sketch", sketch="b", queries=[{"query": "measure", "constraint": "height"}])
+    assert abs(asked["results"][0] - 3) < 1e-9
+
+
+def test_the_constraint_kinds_are_listed(client):
+    error, listed = client.call("constraint_kinds")
+    assert not error
+    kinds = {k["kind"]: k for k in listed["kinds"]}
+    assert len(kinds) > 40
+    assert kinds["LineLength"]["fields"] == {"line": "entity (a name or a number)", "length": "number"}
+    assert kinds["Horizontal"]["what"]
+    assert "LineStart" in {p["point"] for p in listed["points"]}
+
+
+def test_what_is_not_a_call_is_an_error(client):
+    assert client.send("nowhere")["error"]["code"] == -32601
+    reply = client.send("tools/call", {"name": "nothing", "arguments": {}})
+    assert reply["error"]["code"] == -32602
+    reply = client.send("tools/call", {"name": "edit_sketch", "arguments": {"sketch": "x"}})
+    assert reply["error"]["code"] == -32602
+    assert client.send("ping")["result"] == {}

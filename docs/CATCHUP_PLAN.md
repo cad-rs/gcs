@@ -2816,3 +2816,11 @@ criterion 快速读数（预热 1 s、测 3 s、一轮，不是三轮中位数�
 测试：`bindings/host/tests/agent.rs` 6 个——一次调用按名字搭出矩形并求解、再按名字询问（自由度 0、量宽 4、量对角线 5、灵敏度 0.8 / 0.6、would_add 冗余、describe 按名字写出约束）、改宽度跟着走；冲突 / 诊断 / 状态 / 自由度 / 自动尺寸按名字回；按名字删实体连带的约束按原名报、compact 后照样按名字找；做不了的什么都不做（没有的名字、拼错的字段、重名、越界、没有的编辑种类、询问出错、别的版本）；旧请求照旧（2D 诊断、装配诊断）；随机请求不 panic（60 × 25 轮，做成 415 次编辑、回答 766 次询问）。Python、WebAssembly 各加一段。变异 5 条全抓（不解析名字、写出时不换回名字、删除后才取名字、允许未知字段、约束一律按编号报）。
 
 下一步（下）：MCP 服务。
+
+### 18.5 第一步 3（下）：MCP 服务（2026-12-07）
+
+做法：Python 包里手写一个不依赖任何库的 MCP 服务 `gcs/mcp.py`（`python -m gcs.mcp`，装了包后 `gcs-mcp` 命令），stdio 上一行一条 JSON-RPC 2.0；协议版本按客户端要的回（认 2025-06-18、2025-03-26、2024-11-05，不认的回最新）；`initialize` 带一段给智能体的说明。工具：`new_sketch`、`edit_sketch`、`query_sketch`、`constraint_kinds`、`get_document`、`load_document`、`list_sketches`。服务按名字存草图的模型，编辑走 `gcs.request` 的 `edit`，**只有回答是 `edited` 才换存的模型**，所以做不成的一串编辑什么都不改；回答只回 `results`，不回整个模型（省智能体的 token），要文档用 `get_document`。
+
+工具的输入 schema 从 Rust 类型生成，不手写：宿主加 `schema` 特性（schemars），给 `Edit`、`Query`、`Ref` 派生 JsonSchema 并逐个写了说明（就是智能体读到的工具说明），`gcs_host::agent::schema()`；Python 绑定开这个特性，多了 `gcs.agent_schema()` 和 `gcs.schema(kind)`。MCP 的输入 schema 里把条目 schema 的 `$defs` 提到根上（`$ref` 按根解析）。`constraint_kinds` 从文档 schema 的 `$defs.Constraint` 里列出每种约束：名字、说明、字段（整数字段写成“实体（名字或编号）”），再列出每种点（`PointRef`）。
+
+测试：`bindings/python/tests/test_mcp.py` 6 个，真起子进程按客户端的方式说话：工具列表与 schema（编辑种类、`$ref` 都能在根的 `$defs` 里找到）、按名字搭矩形并询问、加一个冲突尺寸后冲突按名字建议去掉它、做不成的编辑不改草图（`describe` 里只有原来的点）、没有的草图和重名草图报错、文档出去再进来、约束种类列表、不是调用的消息（没有的方法 -32601、没有的工具和缺参数 -32602、ping）。门禁第 10 步：20 个 Python 测试全过。
