@@ -323,6 +323,7 @@ fn no_request_panics() {
                 json!({ "query": "status" }),
                 json!({ "query": "conflicts" }),
                 json!({ "query": "freedoms" }),
+                json!({ "query": "advise" }),
                 json!({ "query": "measure", "constraint": r }),
                 json!({ "query": "would_add", "constraint": { "Vertical": r } }),
                 json!({ "query": "sensitivities", "of": { "PointDistance": { "p1": point, "p2": { "Point": r }, "distance": 1 } } }),
@@ -350,4 +351,69 @@ fn no_request_panics() {
         answered[0], answered[1]
     );
     assert!(answered[0] > 300 && answered[1] > 300, "{answered:?}");
+}
+
+/// Advice, by name: a conflict with its cause (what each dimension asks, what
+/// the rest make it) and its fixes, each an edit that, made, mends it; a
+/// sketch that can still move, with the dimensions that define it, made as
+/// they are given.
+#[test]
+fn advice_is_edits_that_mend() {
+    let built = ask(json!({ "request": "edit", "edits": [
+        { "edit": "add_point", "name": "p", "x": 0, "y": 0 },
+        { "edit": "add_point", "name": "q", "x": 3, "y": 4 },
+        { "edit": "fix", "entity": "p" },
+        { "edit": "constrain", "name": "d5", "constraint": { "PointDistance": { "p1": { "Point": "p" }, "p2": { "Point": "q" }, "distance": 5 } } },
+        { "edit": "constrain", "name": "d6", "constraint": { "PointDistance": { "p1": { "Point": "p" }, "p2": { "Point": "q" }, "distance": 6 } } },
+    ] }));
+    let model = built["model"].clone();
+    let asked =
+        ask(json!({ "request": "query", "model": model, "queries": [{ "query": "advise" }] }));
+    let advice = &asked["results"][0];
+    // It conflicts, and can still turn about p besides.
+    assert_eq!(advice.as_array().unwrap().len(), 2, "{advice}");
+    assert_eq!(
+        advice[1]["problem"]["under_defined"]["entities"],
+        json!(["q"])
+    );
+    assert_eq!(advice[0]["problem"], json!({ "conflict": ["d6", "d5"] }));
+    let cause = &advice[0]["cause"][0];
+    assert_eq!(
+        (&cause["constraint"], &cause["asks"]),
+        (&json!("d6"), &json!(6.0))
+    );
+    assert!(
+        (cause["the_rest_make_it"].as_f64().unwrap() - 5.0).abs() < 1e-9,
+        "{cause}"
+    );
+    let fixes = advice[0]["fixes"].as_array().unwrap();
+    assert_eq!(fixes.len(), 4, "a value and taking out, for each");
+    for fix in fixes {
+        let mended =
+            ask(json!({ "request": "edit", "model": model, "edits": [fix, { "edit": "solve" }] }));
+        assert_eq!(mended["answer"], "edited", "{fix}: {mended}");
+        assert_eq!(mended["results"][1]["outcome"]["converged"], true, "{fix}");
+        let left = ask(
+            json!({ "request": "query", "model": mended["model"], "queries": [{ "query": "conflicts" }] }),
+        );
+        assert_eq!(left["results"][0], json!([]), "{fix}");
+    }
+
+    let free = ask(json!({ "request": "edit", "edits": [
+        { "edit": "add_line", "name": "base", "x1": 0, "y1": 0, "x2": 4, "y2": 1 },
+    ] }));
+    let asked = ask(
+        json!({ "request": "query", "model": free["model"], "queries": [{ "query": "advise" }] }),
+    );
+    let advice = &asked["results"][0][0];
+    assert_eq!(
+        advice["problem"]["under_defined"]["entities"],
+        json!(["base"])
+    );
+    let fixes = advice["fixes"].clone();
+    let defined = ask(json!({ "request": "edit", "model": free["model"], "edits": fixes }));
+    let dof = ask(
+        json!({ "request": "query", "model": defined["model"], "queries": [{ "query": "dof" }] }),
+    );
+    assert_eq!(dof["results"][0], 0, "{defined}");
 }

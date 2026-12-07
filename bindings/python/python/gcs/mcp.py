@@ -37,9 +37,11 @@ A geometric constraint solver for 2D sketches. Make a sketch (new_sketch), add
 geometry and constraints to it by name (edit_sketch: add_point, add_line,
 add_circle, add_arc, constrain, ...; give everything a name and call it by its
 name), solve it (the edit "solve"), and ask about it (query_sketch: describe,
-diagnose, conflicts, freedoms). A sketch is fully defined when "dof" is 0.
-When a solve does not converge, ask "conflicts": each set names the
-constraint to take out. constraint_kinds lists every constraint there is."""
+diagnose, conflicts, freedoms, advise). A sketch is fully defined when "dof" is
+0. When something is wrong (a solve does not converge, a constraint is
+redundant, the sketch can still move), ask "advise": each problem with its
+cause and its fixes, each fix an edit to pass to edit_sketch as it is.
+constraint_kinds lists every constraint there is."""
 
 
 class Server:
@@ -62,9 +64,12 @@ class Server:
                     "edit (`at`) and why. Each edit's answer is in `results`: "
                     "what was added and what it is called, what a solve came "
                     "to. Give what you add a `name`, and call it by that name: "
-                    "in a constraint every text is the name of an entity."
+                    "in a constraint every text is the name of an entity. With "
+                    "`queries`, they are asked of the sketch as the edits leave "
+                    "it, and answered in `answers`: add, solve and diagnose in "
+                    "one call."
                 ),
-                "inputSchema": _list_of(agent["edit"], "edits"),
+                "inputSchema": _with_queries(_list_of(agent["edit"], "edits"), agent["query"]),
                 "call": self.edit_sketch,
             },
             "query_sketch": {
@@ -123,7 +128,13 @@ class Server:
             asked["model"] = model
         answer = _ask(asked)
         self.sketches[name] = answer["model"]
-        return {"results": answer["results"]}
+        out = {"results": answer["results"]}
+        if args.get("queries"):
+            queried = _ask(
+                {"request": "query", "model": answer["model"], "queries": args["queries"]}
+            )
+            out["answers"] = queried["results"]
+        return out
 
     def query_sketch(self, args: Dict[str, Any]) -> Any:
         model = self._model(args["sketch"])
@@ -272,6 +283,20 @@ def _list_of(item: Dict[str, Any], field: str) -> Dict[str, Any]:
     defs = item.pop("$defs", {})
     item.pop("$schema", None)
     out = _object({"sketch": _name(), field: {"type": "array", "items": item}})
+    if defs:
+        out["$defs"] = defs
+    return out
+
+
+def _with_queries(edits: Dict[str, Any], query: Dict[str, Any]) -> Dict[str, Any]:
+    """The arguments of `edit_sketch`: its edits, and the queries it may ask
+    after them (not required), their definitions with the edits'."""
+    query = dict(query)
+    defs = dict(edits.get("$defs", {}))
+    defs.update(query.pop("$defs", {}))
+    query.pop("$schema", None)
+    out = dict(edits)
+    out["properties"] = dict(edits["properties"], queries={"type": "array", "items": query})
     if defs:
         out["$defs"] = defs
     return out

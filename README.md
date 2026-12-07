@@ -625,6 +625,13 @@ off it, so a start like that is not reported as a conflict (the sketch's
 own solve still stalls there: separate the points first).
 `SpaceSketch::conflicts` and `rigid3d::assembly_conflicts` do the same.
 
+`sk.advise()` says what is wrong and what would mend it, for a host that is to
+act on it: each conflict with the value each of its dimensions would mend it at
+(what the rest make it) and the constraints that could go, each redundant
+constraint, and the dimensions that would define a sketch that can still move.
+The `advise` query of the agent requests gives the fixes as edits to make as
+they are.
+
 For assemblies, `rigid3d::diagnose_assembly` is the same diagnosis over six
 columns per body, the constraints reported by slot as in the sketches, and
 `rigid3d::assembly_mobility`

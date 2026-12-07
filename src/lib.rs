@@ -50,6 +50,7 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+pub mod advice;
 mod alias;
 mod autodim;
 mod branch;
@@ -89,6 +90,7 @@ mod system;
 mod variables;
 pub mod whatif;
 
+pub use advice::{Advice, Fix, Problem};
 pub use conflict::Conflict;
 pub use constraint::Constraint;
 pub use copies::By;

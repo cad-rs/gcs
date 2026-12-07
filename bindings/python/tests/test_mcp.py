@@ -158,3 +158,36 @@ def test_what_is_not_a_call_is_an_error(client):
     reply = client.send("tools/call", {"name": "edit_sketch", "arguments": {"sketch": "x"}})
     assert reply["error"]["code"] == -32602
     assert client.send("ping")["result"] == {}
+
+
+def test_advice_is_edits_an_agent_makes_as_they_are(client):
+    client.call("new_sketch", sketch="s")
+    client.call("edit_sketch", sketch="s", edits=[
+        {"edit": "add_point", "name": "p", "x": 0, "y": 0},
+        {"edit": "add_point", "name": "q", "x": 3, "y": 4},
+        {"edit": "fix", "entity": "p"},
+        {"edit": "constrain", "name": "d5", "constraint": {"PointDistance": {"p1": {"Point": "p"}, "p2": {"Point": "q"}, "distance": 5}}},
+        {"edit": "constrain", "name": "d6", "constraint": {"PointDistance": {"p1": {"Point": "p"}, "p2": {"Point": "q"}, "distance": 6}}},
+    ])
+    _, asked = client.call("query_sketch", sketch="s", queries=[{"query": "advise"}])
+    conflict = asked["results"][0][0]
+    assert conflict["problem"] == {"conflict": ["d6", "d5"]}
+    first = conflict["fixes"][0]
+    assert first == {"edit": "set_value", "constraint": "d6", "value": first["value"]}
+    error, _ = client.call("edit_sketch", sketch="s", edits=[first, {"edit": "solve"}])
+    assert not error
+    _, asked = client.call("query_sketch", sketch="s", queries=[{"query": "conflicts"}])
+    assert asked["results"][0] == []
+
+
+def test_add_solve_and_diagnose_in_one_call(client):
+    client.call("new_sketch", sketch="one")
+    error, done = client.call(
+        "edit_sketch", sketch="one", edits=RECTANGLE,
+        queries=[{"query": "diagnose"}, {"query": "advise"}],
+    )
+    assert not error, done
+    assert done["results"][-1]["outcome"]["converged"]
+    diagnosis, advice = done["answers"]
+    assert diagnosis["dof"] == 0 and diagnosis["conflicting"] == []
+    assert advice == []

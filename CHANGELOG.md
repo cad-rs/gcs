@@ -13,6 +13,19 @@ priorities and keep to a budget.
 
 ### Added
 
+- **Advice: what is wrong with a sketch, and what would mend it
+  (`Sketch::advise`, `gcs::advice`).** Each conflict, with taking out each of
+  its members and, for a dimension of it, the value the rest make it (the sketch
+  solved without it measures it so; given only when, given it, the dimension is
+  in no conflict); each redundant constraint outside a conflict, with taking it
+  out; and, for a sketch that can still move, the entities that can and the
+  dimensions that would define it, each taking a freedom and repeating nothing.
+  Every fix offered for the 35 conflicts of the 2D corpus mends it, every one
+  of the 48 dimensions in them has a value, and the 42 cases that can move are
+  defined by the dimensions offered. The `advise` query of `gcs_host::agent`
+  answers it by name, each problem with its cause (what a dimension asks, what
+  the rest make it; what a redundant constraint repeats) and its fixes as
+  edits to make as they are.
 - **An MCP server (`python -m gcs.mcp`, `gcs-mcp`).** The Python package serves
   the Model Context Protocol over standard input and output (no dependency
   beyond the package): `new_sketch`, `edit_sketch`, `query_sketch` (the edits

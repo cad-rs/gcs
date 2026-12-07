@@ -2293,6 +2293,91 @@ impl Sketch {
         crate::conflict::find_conflicts(&components, &groups, &fails)
     }
 
+    /// What is wrong with the sketch, and what would mend it (see
+    /// [`crate::advice`]): each conflict, with taking out each of its members
+    /// and, for a dimension of it, the value that mends it (the newest first);
+    /// each redundant constraint outside a conflict, with taking it out; and,
+    /// if the sketch can still move, the dimensions that would define it.
+    /// Empty for a sketch that is fully defined and solves. It costs a
+    /// diagnosis, [`Sketch::conflicts`], and for each dimension of a conflict
+    /// a solve and another [`Sketch::conflicts`]; the sketch is not touched.
+    pub fn advise(&self) -> Vec<crate::advice::Advice> {
+        use crate::advice::{Advice, Fix, Problem};
+        let mut out = Vec::new();
+        let conflicts = self.conflicts();
+        for conflict in &conflicts {
+            let mut fixes = Vec::new();
+            for &c in &conflict.constraints {
+                fixes.extend(self.value_that_mends(c));
+                fixes.push(Fix::Remove { constraint: c });
+            }
+            out.push(Advice {
+                problem: Problem::Conflict {
+                    constraints: conflict.constraints.clone(),
+                },
+                fixes,
+            });
+        }
+        let in_conflict = |c: &usize| conflicts.iter().any(|k| k.constraints.contains(c));
+        let d = self.diagnose();
+        for &c in d.redundant.iter().filter(|c| !in_conflict(c)) {
+            out.push(Advice {
+                problem: Problem::Redundant { constraint: c },
+                fixes: vec![Fix::Remove { constraint: c }],
+            });
+        }
+        if d.dof > 0 {
+            let freedoms = self.freedoms();
+            let entities = (freedoms.iter().enumerate())
+                .filter(|(_, f)| f.as_ref().is_some_and(|f| !f.motions.is_empty()))
+                .map(|(id, _)| id)
+                .collect();
+            let dimensions = self.auto_dimensions(None);
+            out.push(Advice {
+                problem: Problem::UnderDefined {
+                    dof: d.dof,
+                    entities,
+                },
+                fixes: (dimensions.into_iter())
+                    .map(|constraint| Fix::Add { constraint })
+                    .collect(),
+            });
+        }
+        out
+    }
+
+    /// The value of dimension `c`, of a conflict, that the rest of the sketch
+    /// make it: what it measures once the sketch is solved without it (the
+    /// whole sketch: without it, what it was on may be apart from the rest of
+    /// its conflict); none for a constraint that is no dimension, has an
+    /// expression, or is still in a conflict given that value.
+    fn value_that_mends(&self, c: usize) -> Option<crate::advice::Fix> {
+        let now = self.constraint_value(c)?;
+        if self.constraint_expression(c).is_some() {
+            return None;
+        }
+        let mut without = self.clone();
+        without.set_constraint_enabled(c, false);
+        let solved = without.solve();
+        if !solved.converged {
+            return None;
+        }
+        let value = without.measure(c)?;
+        let mut mended = self.clone();
+        if !mended.set_constraint_value(c, value) {
+            return None;
+        }
+        let still = mended
+            .conflicts()
+            .iter()
+            .any(|k| k.constraints.contains(&c));
+        (!still).then_some(crate::advice::Fix::SetValue {
+            constraint: c,
+            value,
+            now,
+        })
+    }
+
     /// Adds to the constraints `slots` those that give the variables their
     /// values are worked out from theirs, and so on; ascending.
     fn add_givers(&self, slots: &mut Vec<usize>, eqs: &SketchEquations) {

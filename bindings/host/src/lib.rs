@@ -508,6 +508,12 @@ impl Sketch {
         Ok(self.valid()?.what_if().would_add(c))
     }
 
+    /// What is wrong with the sketch, and what would mend it (see
+    /// [`gcs::Sketch::advise`]).
+    pub fn advise(&self) -> Result<Vec<gcs::Advice>> {
+        Ok(self.valid()?.advise())
+    }
+
     /// How each entity can still move, by id; none for a removed one (see
     /// [`gcs::Sketch::freedoms`]).
     pub fn freedoms(&self) -> Result<Vec<Option<EntityFreedom<Motion2>>>> {

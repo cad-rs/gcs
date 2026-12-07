@@ -332,6 +332,12 @@ enum Query {
     Conflicts,
     /// How each entity that is not fully defined can still move.
     Freedoms,
+    /// What is wrong with the sketch, and what would mend it: each conflict,
+    /// with the value each of its dimensions would mend it at and the
+    /// constraints that could go; each redundant constraint; the dimensions
+    /// that would define a sketch that can still move. Each fix is an edit as
+    /// `edit_sketch` takes it.
+    Advise,
     /// What adding a constraint would do (independent, redundant, conflicting),
     /// without adding it.
     WouldAdd {
@@ -653,6 +659,7 @@ impl Sketch {
                 });
                 Value::Array(free.collect())
             }
+            Query::Advise => self.advice()?,
             Query::WouldAdd { constraint } => {
                 let c = self.constraint_from(constraint)?;
                 serde_json::to_value(self.would_add(&c)?).expect("JSON")
@@ -682,6 +689,78 @@ impl Sketch {
                 dimensions.iter().map(|c| self.named(c)).collect()
             }
         })
+    }
+
+    /// What is wrong and what would mend it, by name: each problem with its
+    /// cause and its fixes, each fix an edit as an `edit` request takes it.
+    fn advice(&self) -> Result<Value> {
+        let advice = self.advise()?;
+        let groups = self.diagnose()?.dependency_groups;
+        let each = advice.iter().map(|a| {
+            let fixes: Vec<Value> = a.fixes.iter().map(|f| self.fix(f)).collect();
+            match &a.problem {
+                gcs::Problem::Conflict { constraints } => {
+                    let cause = a.fixes.iter().filter_map(|f| match f {
+                        gcs::Fix::SetValue {
+                            constraint,
+                            value,
+                            now,
+                        } => Some(json!({
+                            "constraint": self.constraint_ref(*constraint),
+                            "asks": now,
+                            "the_rest_make_it": value,
+                        })),
+                        _ => None,
+                    });
+                    json!({
+                        "problem": { "conflict": self.constraint_refs(constraints) },
+                        "cause": cause.collect::<Vec<_>>(),
+                        "fixes": fixes,
+                    })
+                }
+                gcs::Problem::Redundant { constraint } => {
+                    let with = groups.iter().find(|g| g.contains(constraint));
+                    let others: Vec<usize> = (with.into_iter().flatten())
+                        .copied()
+                        .filter(|c| c != constraint)
+                        .collect();
+                    json!({
+                        "problem": { "redundant": self.constraint_ref(*constraint) },
+                        "cause": { "repeats": self.constraint_refs(&others) },
+                        "fixes": fixes,
+                    })
+                }
+                gcs::Problem::UnderDefined { dof, entities } => {
+                    let free: Vec<Value> = entities.iter().map(|&e| self.entity_ref(e)).collect();
+                    json!({
+                        "problem": { "under_defined": { "dof": dof, "entities": free } },
+                        "fixes": fixes,
+                    })
+                }
+            }
+        });
+        Ok(Value::Array(each.collect()))
+    }
+
+    /// Fix `f` as the edit that makes it.
+    fn fix(&self, f: &gcs::Fix) -> Value {
+        match f {
+            gcs::Fix::SetValue {
+                constraint, value, ..
+            } => json!({
+                "edit": "set_value",
+                "constraint": self.constraint_ref(*constraint),
+                "value": value,
+            }),
+            gcs::Fix::Remove { constraint } => json!({
+                "edit": "remove_constraint",
+                "constraint": self.constraint_ref(*constraint),
+            }),
+            gcs::Fix::Add { constraint } => json!({
+                "edit": "constrain",
+                "constraint": self.named(constraint),
+            }),
+        }
     }
 
     /// Every entity there is, with its kind and parameters, and every
