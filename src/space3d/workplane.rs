@@ -760,6 +760,46 @@ impl<'s> Joint<'s> {
     }
 }
 
+impl crate::restart::Restartable for Joint<'_> {
+    fn state(&mut self) -> (&mut Vec<f64>, &mut Vec<(usize, f64)>) {
+        (&mut self.params, &mut self.pending)
+    }
+}
+
+impl Joint<'_> {
+    /// What a restart of it moves, and how far: the parameters of the 3D
+    /// sketch and of the workplanes joined to it (those solved on their own
+    /// are not solved again).
+    fn unmet_reach(&self, tolerance: f64) -> Vec<(usize, f64)> {
+        let own = self.sketch.params.len();
+        let (mut planes, mut at) = (Vec::new(), own);
+        for (w, &joined) in self.sketch.workplanes.iter().zip(&self.joined) {
+            let len = w.sketch.params.len();
+            if joined {
+                planes.push(at..at + len);
+            }
+            at += len;
+        }
+        let may = |p: usize| p < own || planes.iter().any(|r| r.contains(&p));
+        self.sketch.plain_reach(&self.params, None, tolerance, may)
+    }
+}
+
+/// A sketch with workplanes as a restart of a selected solve sees it: its
+/// parameters and those of its workplanes in turn, and what the 3D sketch has
+/// still to walk.
+struct Plain<'s> {
+    sketch: &'s mut SpaceSketch,
+    params: Vec<f64>,
+    pending: Vec<(usize, f64)>,
+}
+
+impl crate::restart::Restartable for Plain<'_> {
+    fn state(&mut self) -> (&mut Vec<f64>, &mut Vec<(usize, f64)>) {
+        (&mut self.params, &mut self.pending)
+    }
+}
+
 impl crate::jump::Jumping for Joint<'_> {
     fn jump_params(&mut self) -> &mut Vec<f64> {
         &mut self.params
@@ -882,10 +922,10 @@ impl SpaceSketch {
 
     /// [`SpaceSketch::solve_with`] of a sketch with workplanes: those no 3D
     /// constraint names a point of on their own, then the rest together.
+    ///
+    /// Each part restarts as [`crate::SolveOptions::restarts`] says: a plane on
+    /// its own as a 2D sketch does, the rest together as one.
     pub(crate) fn solve_planes(&mut self, options: &SolveOptions) -> SolveResult {
-        // (Nothing restarts here yet: the solve of the rest together has no
-        // restarts, and the planes on their own keep to that.)
-        let options = &crate::sketch::once(options);
         let joined = self.joined();
         let mut result = None;
         for (w, &joined) in self.workplanes.iter_mut().zip(&joined) {
@@ -894,10 +934,34 @@ impl SpaceSketch {
             }
         }
         let mut joint = Joint::new(self, joined);
-        let one = crate::jump::solve(&mut joint, options);
+        let first = crate::jump::solve(&mut joint, options);
+        let reach = |j: &Joint<'_>| j.unmet_reach(options.tolerance);
+        let again = |j: &mut Joint<'_>| crate::jump::solve(j, options);
+        let one = crate::restart::restarted(&mut joint, first, options.restarts, reach, again);
         joint.finish();
         merge(&mut result, one);
         result.expect("the 3D constraints are solved")
+    }
+
+    /// What a restart of a solve of the components `only` of the whole (all,
+    /// if none) moves from `plain` (see [`crate::restart::unmet_reach`]): of
+    /// the parameters of the 3D sketch and its workplanes, those `may` lets
+    /// move. (The points that stand for points of workplanes follow those.)
+    fn plain_reach(
+        &self,
+        plain: &[f64],
+        only: Option<&[usize]>,
+        tolerance: f64,
+        may: impl Fn(usize) -> bool,
+    ) -> Vec<(usize, f64)> {
+        let whole = Whole::of(self, &[], true);
+        let params = whole.params_of(plain);
+        let components = system::components(&whole, &params);
+        let fixed = whole.fixed();
+        let mut reach =
+            crate::restart::unmet_reach(&whole, &components, only, &params, &fixed, tolerance);
+        reach.retain(|&(p, _)| p < plain.len() && may(p));
+        reach
     }
 
     /// One solve of the 3D constraints and the workplanes `joined` together,
@@ -1049,7 +1113,27 @@ impl SpaceSketch {
             chosen.sort_unstable();
             chosen
         };
-        self.solve_chosen(&chosen, options)
+        let first = self.solve_chosen(&chosen, options);
+        let mut plain = Plain {
+            params: self.plain_params(),
+            pending: self.pending.clone(),
+            sketch: self,
+        };
+        let reach = |p: &Plain<'_>| {
+            p.sketch
+                .plain_reach(&p.params, only, options.tolerance, |_| true)
+        };
+        let again = |p: &mut Plain<'_>| {
+            p.sketch.set_plain_params(&p.params);
+            p.sketch.pending.clone_from(&p.pending);
+            let result = p.sketch.solve_chosen(&chosen, options);
+            (p.params, p.pending) = (p.sketch.plain_params(), p.sketch.pending.clone());
+            result
+        };
+        let result = crate::restart::restarted(&mut plain, first, options.restarts, reach, again);
+        plain.sketch.set_plain_params(&plain.params);
+        plain.sketch.pending = plain.pending;
+        result
     }
 
     /// [`SpaceSketch::solve_incremental_with`] of a sketch with workplanes:

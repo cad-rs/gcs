@@ -130,8 +130,7 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   it on their own, as `Tangent` is.
 - **Hard starts.** (Assemblies have `PoseSolveOptions::restarts` for loops that
   stall, and sketches `SolveOptions::restarts`, which solved 25 of the 2D
-  corpus's 27 far starts that failed; not yet: a 3D sketch with workplanes,
-  whose joint solve has none; a limit that is past after one is not tried from
+  corpus's 27 far starts that failed; not yet: a limit that is past after one is not tried from
   elsewhere, and one in eight random linkages of 20 bodies with six ball loops
   is not solved by five.) The step control is a dogleg trust region, but the
   radius is measured in the raw parameter vector, where a length and an

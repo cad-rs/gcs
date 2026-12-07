@@ -176,3 +176,69 @@ fn a_space_sketch_restarts_too() {
     assert_eq!(once.params_snapshot(), thrice.params_snapshot());
     assert!(again.iterations > first.iterations, "{first:?} {again:?}");
 }
+
+/// A 3D sketch with workplanes restarts too, in its solve and its selected
+/// solve: a conflict in what is joined to a plane is restarted and left as
+/// the first solve left it, and a plane solved on its own is not moved by the
+/// restarts of the rest.
+#[test]
+fn a_space_sketch_with_workplanes_restarts_too() {
+    let build = || {
+        let mut sk = SpaceSketch::new();
+        let a = sk.add_point(0.0, 0.0, 0.0);
+        let b = sk.add_point(1.0, 0.5, 0.2);
+        sk.fix_entity(a);
+        let (pa, pb) = (SpacePointRef::Point(a), SpacePointRef::Point(b));
+        for distance in [1.0, 2.0] {
+            sk.add_constraint(SpaceConstraint::PointDistance {
+                p1: pa,
+                p2: pb,
+                distance,
+            });
+        }
+        let joined = sk.add_workplane([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+        let p = sk.workplane_mut(joined).add_point(0.3, 0.2);
+        sk.add_constraint(SpaceConstraint::Coincident(
+            pb,
+            SpacePointRef::on(joined, PointRef::Point(p)),
+        ));
+        let alone = sk.add_workplane([0.0, 0.0, 5.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+        let plane = sk.workplane_mut(alone);
+        let (q, r) = (plane.add_point(0.0, 0.0), plane.add_point(1.5, 0.3));
+        plane.fix_entity(q);
+        plane.add_constraint(Constraint::point_distance(
+            PointRef::Point(q),
+            PointRef::Point(r),
+            2.0,
+        ));
+        (sk, alone)
+    };
+    let everything = |sk: &SpaceSketch| {
+        let mut all = sk.params_snapshot();
+        all.extend(sk.workplane(0).params_snapshot());
+        all.extend(sk.workplane(1).params_snapshot());
+        all
+    };
+    for selected in [false, true] {
+        let solve = |sk: &mut SpaceSketch, n: usize| match selected {
+            true => sk.solve_selected_with(None, &restarts(n)),
+            false => sk.solve_with(&restarts(n)),
+        };
+        let ((mut once, alone), (mut thrice, _)) = (build(), build());
+        let first = solve(&mut once, 0);
+        let again = solve(&mut thrice, 3);
+        assert!(!first.converged && !again.converged, "selected {selected}");
+        assert_eq!(
+            everything(&once),
+            everything(&thrice),
+            "selected {selected}"
+        );
+        assert!(
+            again.iterations > first.iterations,
+            "selected {selected}: {first:?} {again:?}"
+        );
+        // The plane on its own is solved.
+        let r = once.workplane(alone).point_coords(PointRef::Point(1));
+        assert!((r.length() - 2.0).abs() < 1e-9, "selected {selected}: {r}");
+    }
+}

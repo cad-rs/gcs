@@ -177,8 +177,9 @@ pub struct SolveOptions {
     /// another start. A restart finds a solution, not the one nearest the
     /// start, so what is to find the one near a place does not restart: a
     /// flip, a help point (`solve_near`), the end of a drag, a drag's frames
-    /// and the steps of a dimension's walk. Nor yet does a 3D sketch with
-    /// workplanes. A sketch with no solution takes that many times as long to
+    /// and the steps of a dimension's walk. A 3D sketch with workplanes restarts
+    /// a plane solved on its own as a 2D sketch, and the rest together as one.
+    /// A sketch with no solution takes that many times as long to
     /// say so. The assembly's [`crate::rigid3d::PoseSolveOptions::restarts`]
     /// is the same for its clusters (and taken over by
     /// `PoseSolveOptions::from` these).

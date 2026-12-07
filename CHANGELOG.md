@@ -47,7 +47,8 @@ priorities and keep to a budget.
   all. When none does, the sketch and the result are as the first solve left
   them but for the iterations. What is to find a solution near one place does
   not restart: a flip, a help point, the end of a drag. The 2D and 3D
-  sketches have them (a 3D sketch with workplanes not yet), and
+  sketches have them (a 3D sketch with workplanes, each plane solved on its
+  own as a 2D sketch and the rest together as one), and
   `PoseSolveOptions::from` takes them over. Measured on the 2D corpus: of its
   1437 solvable starts drawn off by 3, 10 and 30 (three seeds each), 8, 9
   and 10 did not converge (none by 1); five restarts solved 25 of the 27, at
