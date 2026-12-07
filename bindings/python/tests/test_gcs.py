@@ -40,6 +40,11 @@ def test_a_rectangle_is_built_solved_diagnosed_and_dragged():
     assert sk.diagnose()["dof"] == 1
     assert len(sk.status()["constraints"]) == 10
     assert sk.entity_kind(right) == "Line"
+    # The top held takes its last freedom; let go, it is free again.
+    sk.fix_entity(2)
+    assert sk.dof() == 0
+    sk.unfix_entity(2)
+    assert sk.dof() == 1
 
     corner = sk.line_end(right)
     drag = sk.begin_drag([corner], budget=30)

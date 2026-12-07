@@ -36,6 +36,11 @@ assert.equal(sk.dof(), 1);
 assert.equal(sk.diagnose().dof, 1);
 assert.equal(sk.status().constraints.length, 10);
 assert.equal(sk.entityKind(right), "Line");
+// The top held takes its last freedom; let go, it is free again.
+sk.fixEntity(top);
+assert.equal(sk.dof(), 0);
+sk.unfixEntity(top);
+assert.equal(sk.dof(), 1);
 
 // Dragged up by its upper right corner, a frame at a time, with a budget.
 const corner = sk.lineEnd(right);

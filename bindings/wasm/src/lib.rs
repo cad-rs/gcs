@@ -273,6 +273,12 @@ impl Sketch {
         self.host.fix_entity(id).map_err(thrown)
     }
 
+    /// Lets every parameter of entity `id` move again.
+    #[wasm_bindgen(js_name = unfixEntity)]
+    pub fn unfix_entity(&mut self, id: usize) -> Result<(), JsError> {
+        self.host.unfix_entity(id).map_err(thrown)
+    }
+
     /// How reluctant entity `id` is to move when something else is dragged.
     #[wasm_bindgen(js_name = setEntityWeight)]
     pub fn set_entity_weight(&mut self, id: usize, weight: f64) -> Result<(), JsError> {

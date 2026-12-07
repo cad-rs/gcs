@@ -180,6 +180,14 @@ impl Sketch {
         Ok(())
     }
 
+    /// Lets every parameter of entity `id` move again (nothing, for one with
+    /// none held).
+    pub fn unfix_entity(&mut self, id: EntityId) -> Result<()> {
+        self.entity(id)?;
+        self.sketch.unfix_entity(id);
+        Ok(())
+    }
+
     /// How reluctant entity `id` is to move when something else is dragged
     /// (one by default): a positive number.
     pub fn set_entity_weight(&mut self, id: EntityId, weight: f64) -> Result<()> {

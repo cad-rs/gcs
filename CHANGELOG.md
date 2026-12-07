@@ -13,6 +13,12 @@ priorities and keep to a budget.
 
 ### Added
 
+- **What is held is let go again: `unfix_param` and `unfix_entity`**, and
+  `is_param_fixed` to ask, on the 2D and the 3D sketch (and `unfix_entity` in
+  the WebAssembly and Python bindings). `fix_param` and `fix_entity` could
+  only hold. Letting go moves the topology revision, as holding does; `false`
+  says there was nothing held, or that the entity has been removed, whose
+  parameters stay held.
 - **Sketches restart a solve that does not converge: `SolveOptions::restarts`**
   (none by default), as assemblies do theirs. Each restart moves the free
   parameters of the components the failed solve did not meet off where it

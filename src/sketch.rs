@@ -822,6 +822,36 @@ impl Sketch {
         self.revision += 1;
     }
 
+    /// Whether parameter `param_idx` is held (see [`Sketch::fix_param`]).
+    pub fn is_param_fixed(&self, param_idx: usize) -> bool {
+        self.fixed[param_idx]
+    }
+
+    /// Lets parameter `param_idx` move again, held by [`Sketch::fix_param`]
+    /// or [`Sketch::fix_entity`]. `false`, changing nothing, for one that is
+    /// not held, or is of a removed entity: that stays held.
+    pub fn unfix_param(&mut self, param_idx: usize) -> bool {
+        if !self.fixed[param_idx] || self.is_param_of_removed_entity(param_idx) {
+            return false;
+        }
+        self.fixed[param_idx] = false;
+        self.revision += 1;
+        true
+    }
+
+    /// Lets every parameter of entity `id` move again (see
+    /// [`Sketch::unfix_param`]). `false`, changing nothing, for one that has
+    /// none held, or has been removed.
+    pub fn unfix_entity(&mut self, id: EntityId) -> bool {
+        let params = self.entities[id].params();
+        if self.is_entity_removed(id) || !self.fixed[params.clone()].contains(&true) {
+            return false;
+        }
+        self.fixed[params].fill(false);
+        self.revision += 1;
+        true
+    }
+
     // ── Constraint management ─────────────────────────────────────────────────
 
     /// Add a constraint. Returns its index, which stays valid for the life

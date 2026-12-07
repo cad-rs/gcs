@@ -715,6 +715,45 @@ impl SpaceSketch {
         }
     }
 
+    /// Whether parameter `param_idx` is held (see [`SpaceSketch::fix_param`]);
+    /// `false` past the end.
+    pub fn is_param_fixed(&self, param_idx: usize) -> bool {
+        self.fixed.get(param_idx).copied().unwrap_or(false)
+    }
+
+    /// Lets parameter `param_idx` move again, held by
+    /// [`SpaceSketch::fix_param`] or [`SpaceSketch::fix_entity`]. `false`,
+    /// changing nothing, for one that is not held, is past the end, or is of a
+    /// removed entity: that stays held.
+    pub fn unfix_param(&mut self, param_idx: usize) -> bool {
+        let of_removed = (self.entities.iter().enumerate())
+            .any(|(id, e)| self.is_entity_removed(id) && e.params().contains(&param_idx));
+        if !self.is_param_fixed(param_idx) || of_removed {
+            return false;
+        }
+        self.fixed[param_idx] = false;
+        self.revision += 1;
+        true
+    }
+
+    /// Lets every parameter of entity `entity_id` move again (see
+    /// [`SpaceSketch::unfix_param`]). `false`, changing nothing, for one that
+    /// is not there, has none held, or has been removed.
+    pub fn unfix_entity(&mut self, entity_id: SpaceEntityId) -> bool {
+        let Some(params) = self.entities.get(entity_id).map(|e| e.params()) else {
+            return false;
+        };
+        let held = params.clone().any(|p| self.is_param_fixed(p));
+        if self.is_entity_removed(entity_id) || !held {
+            return false;
+        }
+        for p in params {
+            self.fixed[p] = false;
+        }
+        self.revision += 1;
+        true
+    }
+
     /// Get the coordinates of a SpacePoint entity.
     pub fn point_coords(&self, id: SpaceEntityId) -> Option<(f64, f64, f64)> {
         let e = self.entities.get(id)?;

@@ -160,6 +160,11 @@ impl Sketch {
         self.host.fix_entity(id).map_err(raised)
     }
 
+    /// Lets every parameter of entity `id` move again.
+    fn unfix_entity(&mut self, id: usize) -> PyResult<()> {
+        self.host.unfix_entity(id).map_err(raised)
+    }
+
     /// How reluctant entity `id` is to move when something else is dragged.
     fn set_entity_weight(&mut self, id: usize, weight: f64) -> PyResult<()> {
         self.host.set_entity_weight(id, weight).map_err(raised)

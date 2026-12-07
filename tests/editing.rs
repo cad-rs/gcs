@@ -439,3 +439,40 @@ fn sketches_saved_before_the_edit_state_existed_still_load() {
     assert_eq!(back.constraint_state(1), ConstraintState::Suppressed);
     assert_eq!(back.topology_revision(), sk.topology_revision());
 }
+
+/// What `fix_entity` and `fix_param` hold is let go again: the freedoms come
+/// back and the topology revision moves; a second time there is nothing to
+/// let go; a removed entity stays held.
+#[test]
+fn a_held_entity_is_let_go_again() {
+    let mut sk = Sketch::new();
+    let a = sk.add_point(0.0, 0.0);
+    let b = sk.add_point(3.0, 4.0);
+    sk.add_constraint(Constraint::point_distance(
+        PointRef::Point(a),
+        PointRef::Point(b),
+        5.0,
+    ));
+    assert_eq!(sk.dof(), 3);
+    sk.fix_entity(a);
+    assert_eq!(sk.dof(), 1);
+    let revision = sk.topology_revision();
+    assert!(sk.unfix_entity(a));
+    assert!(sk.topology_revision() > revision);
+    assert_eq!(sk.dof(), 3);
+    assert!(!sk.is_param_fixed(sk.entities[a].param_start));
+    assert!(!sk.unfix_entity(a), "nothing is held");
+    // One coordinate.
+    let x = sk.entities[b].param_start;
+    sk.fix_param(x);
+    assert!(sk.is_param_fixed(x));
+    assert!(sk.unfix_param(x));
+    assert!(!sk.unfix_param(x));
+    assert_eq!(sk.dof(), 3);
+    // What is removed stays held.
+    sk.remove_entity(b);
+    let revision = sk.topology_revision();
+    assert!(!sk.unfix_entity(b) && !sk.unfix_param(x));
+    assert!(sk.is_param_fixed(x));
+    assert_eq!(sk.topology_revision(), revision);
+}

@@ -2685,3 +2685,7 @@ SolveSpace 只有三次曲线：`CUBIC_LINE_TANGENT`、`CURVE_CURVE_TANGENT` 对
 **试过不行的**（§17.18 已记）：只给 `length_scale`（全行同一单位）→ 1e-8 收敛、1e-6 照旧；平移列按尺寸缩放 → 更差；`lm_lambda` 降到 1e-16 → 无影响。第一版 `length_scale` 只量约束点：`tests/joints.rs` 的 `a_coordinate_is_driven_to_any_value` 失败——转动副两个框架在同一点，约束点之间的跨度是舍入出来的 1e-17，长度行被除以 1e-17；把体原点也算进去（转动按到原点的距离移动点，这才是这类方程看到的长度）就好了。
 
 **门**：`a_small_assembly_with_freedom_left_is_held_to_its_own_size`（1e3 到 1e-8、原点和千倍尺寸处：收敛、≤ 8 次、长度 ≤ 1e-10 相对、角度 ≤ 1e-9，`assembly_status` 没有 Unmet）；`an_assembly_diagnosis_tells_redundant_from_conflicting_at_any_size`（1e-8 到 1e3：距离和角度的重复是冗余、多 0.2% 是冲突，角度反过来写（−X、π − 0.5）也是冗余）。变异：`row_units` 返回 None → 求解门失败；`status` 用单一单位 → status 断言失败（求解后的角度行被读成未满足）；诊断用单一单位 → 反向角度在 1e-8 被读成冲突（同向的精确重复测不出，残差正好抵消）；`length_scale` 不算体原点 → joints 测试失败。`Motion` 的驱动走 `RigidEquations`，跟着用逐行单位；拖拽走自己的 `Centred` 方程，没有接 `row_units`，小装配的拖拽仍按绝对单位（ROADMAP）。
+
+### 17.20 解除固定（2026-12-07）
+
+对标分析 §4.3：`fix_param` / `fix_entity` 只能置位。2D 和 3D 草图加 `unfix_param` / `unfix_entity`（返回 bool：`false` = 本来没固定、或者属于已删除的实体——删除时参数被固定，删了就一直固定）和 `is_param_fixed`；改动推进拓扑版本，和固定一样。查过：库里设 `fixed` 的只有 `fix_param`、`fix_entity` 和删除实体三处，所以解除不会放掉别的机制固定的东西。绑定（gcs-host、WASM `unfixEntity`、Python `unfix_entity`、存根）跟上。测试：`tests/editing.rs`、`tests/space3d_editing.rs` 各一个 `a_held_entity_is_let_go_again`（自由度回来、版本推进、再解除返回 false、删除的实体仍固定、3D 越界返回 false），Node 和 pytest 各加“固定顶边自由度 0、解除回到 1”。
