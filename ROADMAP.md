@@ -26,8 +26,15 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   again 2026-12-07: 0.24, 3.1 and 58 ms at 60, 240 and 780 parameters, three
   times the size nineteen times the cost, where its solve takes 0.19, 1.9 and
   7.9 ms, a 2D chain of 792 is diagnosed in 0.73 ms and an assembly of 40
-  bodies in 1.2: of what is measured, this is the one that a better order
-  would change;
+  bodies in 1.2. Taken apart (2026-12-07), it is not the order: of 34 ms at
+  780 parameters the order takes 1.5, the elimination 8 with hardly any fill
+  (3819 entries kept for 765 columns), and the relations 19: each of the 255
+  rows that depend on others is a combination of about 680 of the 1020 rows,
+  so going back from each one over every step is what costs, and going back
+  over only the steps a row touches (tried, the same numbers to the bit) saves
+  nothing. What would: finding whether each dependent row is consistent during
+  the elimination, its residual taken along, without forming its relation, and
+  the dependency groups some other way;
   neither order nor pattern is kept from one solve or query to the next; a
   component that stalls on contradicting equations takes a hundred steps.
 - **Elimination of trivial equations, beyond what 2D solving does.** A 2D
