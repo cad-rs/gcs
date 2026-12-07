@@ -22,7 +22,12 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   factorisations, whose cost is cubic. Left: the order is minimum degree on
   the columns one by one, with no blocks (the six columns of a body go
   together) and no nested dissection, so what is closely knit in three
-  dimensions fills in (the truss of 780 parameters: 71 ms for a diagnosis);
+  dimensions fills in (the truss of 780 parameters: 58 ms for a diagnosis); measured
+  again 2026-12-07: 0.24, 3.1 and 58 ms at 60, 240 and 780 parameters, three
+  times the size nineteen times the cost, where its solve takes 0.19, 1.9 and
+  7.9 ms, a 2D chain of 792 is diagnosed in 0.73 ms and an assembly of 40
+  bodies in 1.2: of what is measured, this is the one that a better order
+  would change;
   neither order nor pattern is kept from one solve or query to the next; a
   component that stalls on contradicting equations takes a hundred steps.
 - **Elimination of trivial equations, beyond what 2D solving does.** A 2D
