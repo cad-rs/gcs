@@ -221,10 +221,13 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   holds on the solution reads as conflicting where the geometry has not
   been solved yet. The second is settled by a solve: a component that reads
   as conflicting is solved on a copy and read where the solve leaves it
-  (all three families, `diagnose`, `status`, `would_add`). Left: that solve
-  is the family's own from where the geometry stands, with no nudge, so a
-  start with no slope that `conflicts()` gets past still reads as
-  conflicting; a real conflict costs a failed solve on every `diagnose` and
+  (all three families, `diagnose`, `status`, `would_add`); in 2D, when it
+  stalls, again from a nudge of those components, as `conflicts()` does a test
+  (a start with no slope, two points in one place given a distance twice, read
+  conflicting; assemblies read it right as they were). Left: the 3D sketch reads
+  such rows as neither, at that start both a consistent copy and a real
+  contradiction (rank 0, nothing named), where `conflicts()` finds the
+  contradiction; a real conflict costs a failed solve on every `diagnose` and
   every conflicting what-if answer. The 2D `status()` tells the
   first apart at a witness configuration (`ConstraintStatus::Singular`).
   Left: the 3D sketch and assemblies (neither corpus has a singular case

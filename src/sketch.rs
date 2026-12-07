@@ -1616,7 +1616,18 @@ impl Sketch {
         }
         let only = crate::conflict::in_conflict(&self.components(), diagnosis);
         let mut t = self.clone();
-        t.solve_selected(Some(&only));
+        let r = t.solve_selected(Some(&only));
+        if !r.converged && crate::conflict::worth_retrying(r.status) {
+            // As a test of `conflicts` that stalls: again from a nudge, of the
+            // parameters of those components alone.
+            let mut u = self.clone();
+            let reach = u.unmet_reach(Some(&only), crate::numerics::RESIDUAL_TOL);
+            let mut next = crate::numerics::uniform(crate::conflict::NUDGE_SEED);
+            crate::restart::nudge(&mut u.params, &reach, crate::conflict::NUDGE, &mut next);
+            if u.solve_selected(Some(&only)).converged {
+                t = u;
+            }
+        }
         (t.params != self.params).then_some(t.params)
     }
 

@@ -225,3 +225,51 @@ fn in_an_assembly_too() {
             .converged
     );
 }
+
+/// From a start with no slope — two points drawn in one place, given a
+/// distance twice, consistently — a solve does not move, and the copy read
+/// conflicting where `conflicts()`, which starts a stalled test again from a
+/// nudge, found none. The diagnosis's solve is started again from a nudge too
+/// (of the parameters of the components it solves, nothing else): the copy
+/// reads redundant, and the two agree; a real contradiction is still one; a
+/// component beside it, solved, is read as it stands.
+#[test]
+fn a_redundancy_drawn_with_no_slope_reads_redundant_as_conflicts_has_it() {
+    for second in [5.0, 6.0] {
+        let real = second != 5.0;
+        let mut sk = Sketch::new();
+        let (a, b) = (sk.add_point(0.0, 0.0), sk.add_point(0.0, 0.0));
+        sk.add_constraint(Constraint::fix_point(a, 0.0, 0.0));
+        sk.add_constraint(Constraint::point_distance(a, b, 5.0));
+        let copy = sk.add_constraint(Constraint::point_distance(a, b, second));
+        let other = sk.add_line(10.0, 0.0, 12.0, 0.0);
+        let level = sk.add_constraint(Constraint::Horizontal(other));
+        let d = sk.diagnose();
+        assert_eq!(d.conflicting.contains(&copy), real, "{second}: {d:?}");
+        assert_eq!(d.redundant.contains(&copy), !real, "{second}: {d:?}");
+        assert!(!d.conflicting.contains(&level) && !d.redundant.contains(&level));
+        assert_eq!(sk.conflicts().is_empty(), !real);
+    }
+}
+
+/// The same in an assembly, a body's origin held to the ground's at a
+/// distance twice and drawn where the ground's is, reads so as it is (its
+/// diagnosis needs no nudge for it); this keeps it so.
+#[test]
+fn an_assembly_drawn_with_no_slope_reads_as_conflicts_has_it() {
+    for second in [5.0, 6.0] {
+        let real = second != 5.0;
+        let mut s = ConstraintSystem::with_components(2);
+        let ground =
+            rigid3d::Constraint::fixed_with_orientation(0, 0, DVec3::ZERO, DQuat::IDENTITY);
+        s.add_constraint(ground);
+        let distance = |id, d| rigid3d::Constraint::distance(id, 0, DVec3::ZERO, 1, DVec3::ZERO, d);
+        s.add_constraint(distance(1, 5.0));
+        let copy = s.add_constraint(distance(2, second));
+        let (p, q) = (vec![DVec3::ZERO; 2], vec![DQuat::IDENTITY; 2]);
+        let d = rigid3d::diagnose_assembly(&s, &p, &q);
+        assert_eq!(d.conflicting.contains(&copy), real, "{second}: {d:?}");
+        assert_eq!(d.redundant.contains(&copy), !real, "{second}: {d:?}");
+        assert_eq!(rigid3d::assembly_conflicts(&s, &p, &q).is_empty(), !real);
+    }
+}

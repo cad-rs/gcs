@@ -271,6 +271,16 @@ priorities and keep to a budget.
 
 ### Changed
 
+- **A 2D diagnosis drawn with no slope reads as `conflicts()` does.** A
+  component that reads conflicting is solved on a copy first and read where
+  that leaves it; from a start with no slope (two points in one place given
+  a distance twice, consistently) that solve does not move, and the copy read
+  conflicting where `conflicts()`, which starts a stalled test again from a
+  nudge, found none. The diagnosis's solve is started again from a nudge
+  too, of the parameters of those components alone: the copy reads
+  redundant, a real contradiction is still one, and `status` and `what_if`
+  read the same. (Assemblies read this case right already; the 3D sketch
+  reads such rows as neither, see the ROADMAP.)
 - **A small assembly solves, held to its own size.** Its equations are
   lengths beside pure numbers (angles, alignments), and the solve weighed
   them in absolute units: below about 1e-5 across the lengths counted for

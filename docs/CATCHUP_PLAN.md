@@ -2723,3 +2723,13 @@ ROADMAP §4 “Reclaim removed slots”：三族删除都留槽位、永不回�
 ### 17.25 小装配的拖拽：量过，没问题（2026-12-07）
 
 §17.19 写了“`Motion` 的拖拽走 `Centred` 方程，没接 `row_units`，小装配的拖拽仍按绝对单位”。量：§17.19 的小装配（体用点挂在接地体上、角度、距离）用 `Motion::drag_to` 抓体上远端的点，往够不着的方向拖 10 帧，尺寸 1 到 1e-8：相对尺寸的追踪误差都是 0.16663、每帧 4 次迭代、关系保持在 7e-16 以内——各尺寸一样。原因：拖拽的步进空间本来就是长度（体中点的平移 + 转角 × 体的半径），对角度行和长度行的权衡已经按尺寸了，不需要逐行单位。没改代码；探针改成门 `a_small_assembly_is_dragged_alike_at_any_size`（相对追踪误差各尺寸一致到 1e-6、迭代数相同、关系 ≤ 1e-12），ROADMAP 和 CHANGELOG 里的说法改正。
+
+### 17.26 无斜率起点的诊断：2D 也像 `conflicts()` 那样抖一下（2026-12-07）
+
+ROADMAP“诊断离开当前点”剩下的一条：读出冲突的分量先在副本上解一次再读（`dabedfd`），但那次求解是从原地开始、不抖，所以“无斜率起点”（两点同处给同一距离两次）求解不动，副本被读成冲突；`conflicts()` 的测试停住时会从抖过的起点再试，结论是没有冲突——两者不一致。
+
+**量**（`tests/unsolved.rs` 新测试先在旧代码上跑）：2D 诊断读 `conflicting: [1, 2]`（一致的那份也算冲突），`conflicts()` 为空。装配同样的构造读得对（旧代码就过）。3D：这个起点诊断 rank 0、既不冗余也不冲突，一致和真矛盾（5 对 6）都这样，`status` 两条都是 Unmet，`conflicts()` 一致时为空、矛盾时 `[1, 0]`——3D 漏报了真矛盾，原因在 3D 怎么对待全零行，不在“解一次再读”这一步。
+
+**做法**：2D `Sketch::settled` 求解没收敛且状态是 `worth_retrying`（Stalled / Singular）时，按 `restart::unmet_reach` 取那些分量的自由参数和幅度，用 `restart::nudge`（从 `restarted` 里抽出来共用）按 `NUDGE`、`NUDGE_SEED` 抖，再解一次，收敛就用它。只抖那些分量（诊断会在结果处重读整个系统，别的分量不能动）。装配和 3D 也写过同样的改动：装配没有夹具需要它（旧代码就对），3D 这个起点根本不触发（没读出冲突），都撤了。
+
+**测**：`a_redundancy_drawn_with_no_slope_reads_redundant_as_conflicts_has_it`（2D：一致的那份是冗余、矛盾的仍是冲突、旁边已解好的分量照常、和 `conflicts()` 一致；旧代码失败）；`an_assembly_drawn_with_no_slope_reads_as_conflicts_has_it`（装配本来就对，守住）。3D 的读法写进 ROADMAP 待办。

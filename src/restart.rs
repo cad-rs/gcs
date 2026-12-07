@@ -61,9 +61,7 @@ pub(crate) fn restarted<S: Restartable>(
         {
             let (params, still) = sketch.state();
             params.clone_from(&from);
-            for &(p, by) in &reach {
-                params[p] += (2.0 * next() - 1.0) * share * by;
-            }
+            nudge(params, &reach, share, &mut next);
             still.clone_from(&pending);
         }
         let other = again(sketch);
@@ -79,6 +77,19 @@ pub(crate) fn restarted<S: Restartable>(
     let (params, still) = sketch.state();
     (*params, *still) = (from, pending);
     result
+}
+
+/// Moves each parameter of `reach` by up to `share` of its reach, either
+/// way, as `next` draws it.
+pub(crate) fn nudge(
+    params: &mut [f64],
+    reach: &[(usize, f64)],
+    share: f64,
+    next: &mut dyn FnMut() -> f64,
+) {
+    for &(p, by) in reach {
+        params[p] += (2.0 * next() - 1.0) * share * by;
+    }
 }
 
 /// The free parameters of the components `only` (ordinals into
