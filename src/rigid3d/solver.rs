@@ -113,13 +113,14 @@ impl Default for PoseSolveOptions {
 }
 
 impl From<&crate::SolveOptions> for PoseSolveOptions {
-    /// The tolerance, the iterations and the failure policy of a sketch's
-    /// options, the rest as by default.
+    /// The tolerance, the iterations, the failure policy and the restarts of a
+    /// sketch's options, the rest as by default.
     fn from(options: &crate::SolveOptions) -> Self {
         Self {
             tolerance: options.tolerance,
             max_iterations: options.max_iterations,
             on_failure: options.on_failure,
+            restarts: options.restarts,
             ..Self::default()
         }
     }

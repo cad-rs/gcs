@@ -59,11 +59,14 @@ EntityStatus = Literal[
 
 
 class SolveOptions(TypedDict, total=False):
-    """What is not given is the default: 1e-10, 100, "Restore"."""
+    """What is not given is the default: 1e-10, 100, "Restore", 0 (`restarts`:
+    how many times a solve that does not converge is started again from
+    elsewhere)."""
 
     tolerance: float
     max_iterations: int
     on_failure: Literal["Restore", "KeepLast"]
+    restarts: int
 
 
 class SolveResult(TypedDict):

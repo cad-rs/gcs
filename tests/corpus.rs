@@ -4290,3 +4290,37 @@ fn every_case_replays_from_its_log() {
         }
     }
 }
+
+/// A start drawn far off that does not converge is solved by restarts
+/// (`SolveOptions::restarts`). Of the solvable cases drawn off by 3 (three
+/// seeds each, 1437 starts) these eight do not converge, stalling or running
+/// out of iterations; with five restarts each of them does.
+#[test]
+fn a_far_start_that_fails_is_solved_by_restarts() {
+    let failing = [
+        ("length-span-a240-j0", 1u64),
+        ("length-span-a240-j10", 2),
+        ("middle-arc-h2", 2),
+        ("offset-round-j0", 1),
+        ("offset-round-j10", 1),
+        ("offset-round-j10", 2),
+        ("offset-mixed-j0", 2),
+        ("offset-mixed-j10", 2),
+    ];
+    let cases = generate_all();
+    for (id, seed) in failing {
+        let case = cases.iter().find(|c| c.id == id).expect(id);
+        let mut sk = (case.build)();
+        assert!(sk.solve().converged, "{id}");
+        sk.drift_free_params(3.0, 0xA11 ^ seed.wrapping_mul(7919) ^ id.len() as u64);
+        let first = sk.solve();
+        assert!(!first.converged, "{id} seed {seed}: {first:?}");
+        let again = sk.solve_with(&gcs::SolveOptions {
+            restarts: 5,
+            ..Default::default()
+        });
+        assert!(again.converged, "{id} seed {seed}: {again:?}");
+        assert!(again.residual < 1e-9, "{id}: {again:?}");
+        assert!(again.iterations > first.iterations, "{id}: {again:?}");
+    }
+}

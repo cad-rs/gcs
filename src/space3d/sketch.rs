@@ -1138,6 +1138,7 @@ impl SpaceSketch {
             },
         );
         t.set_constraint_value(index, -from);
+        let options = &crate::sketch::once(options);
         let on_the_way = t.solve_with(options);
         if !crate::jump::arrived(&on_the_way) {
             return Some(on_the_way);
@@ -1331,7 +1332,18 @@ impl SpaceSketch {
         if !self.workplanes.is_empty() {
             return self.solve_planes(options);
         }
-        crate::jump::solve(self, options)
+        let first = crate::jump::solve(self, options);
+        let reach = |sk: &Self| sk.unmet_reach(None, options.tolerance);
+        let again = |sk: &mut Self| crate::jump::solve(sk, options);
+        crate::restart::restarted(self, first, options.restarts, reach, again)
+    }
+
+    /// What a restart of a solve of the components `only` moves, and how far
+    /// (see [`crate::restart::unmet_reach`]); of a sketch without workplanes.
+    fn unmet_reach(&self, only: Option<&[usize]>, tolerance: f64) -> Vec<(usize, f64)> {
+        let (eqs, params) = (self.equations(), &self.params);
+        let components = system::components(&eqs, params);
+        crate::restart::unmet_reach(&eqs, &components, only, params, &self.fixed, tolerance)
     }
 
     /// One solve of the whole sketch from the geometry as it stands, with
@@ -1366,6 +1378,19 @@ impl SpaceSketch {
         if !self.workplanes.is_empty() {
             return self.solve_planes_selected(only, options);
         }
+        let first = self.solve_selected_once(only, options);
+        let reach = |sk: &Self| sk.unmet_reach(only, options.tolerance);
+        let again = |sk: &mut Self| sk.solve_selected_once(only, options);
+        crate::restart::restarted(self, first, options.restarts, reach, again)
+    }
+
+    /// [`SpaceSketch::solve_selected_with`] of a sketch without workplanes,
+    /// but for its restarts.
+    fn solve_selected_once(
+        &mut self,
+        only: Option<&[usize]>,
+        options: &SolveOptions,
+    ) -> SolveResult {
         let result = self.solve_selected_inner(only, options);
         if crate::jump::arrived(&result) {
             // Whatever a host changed has been met: nothing to walk.
@@ -1535,4 +1560,10 @@ impl SpaceWhatIf<'_> {
 /// Whether `constraint` names a point of a workplane.
 fn on_workplanes(constraint: &SpaceConstraint) -> bool {
     constraint.points().iter().any(|p| p.workplane().is_some())
+}
+
+impl crate::restart::Restartable for SpaceSketch {
+    fn state(&mut self) -> (&mut Vec<f64>, &mut Vec<(usize, f64)>) {
+        (&mut self.params, &mut self.pending)
+    }
 }

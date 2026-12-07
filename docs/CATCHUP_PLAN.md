@@ -2640,3 +2640,13 @@ SolveSpace 只有三次曲线：`CUBIC_LINE_TANGENT`、`CURVE_CURVE_TANGENT` 对
 - 库名 `gcs_python`（不能和依赖的 `gcs` 同名），模块名用 `#[pyo3(name = "_gcs")]`；`[lib] test = false`（Rust 测试二进制要能找到 python3.dll 才启动，没有要测的 Rust 代码）。
 - 量：`tests/test_gcs.py` 12 个（矩形建、解、诊断、带预算拖、改尺寸、would_add、读写文档；九种错误参数化，每种查消息且参数和约束数不变、之后还能解；翻转无侧给 None、帮助点；`request`），3.13 和 3.9 都过；README 的例子照跑（`tracking_error` 2.0、终点 `(3.0, 0.0)`）。
 - 门禁加第 10 步：`uvx maturin build` 出轮子 → pytest → `stubtest gcs._gcs`；门禁脚本设 `PYO3_PYTHON`（工作区成员要 PyO3 的构建脚本能找到解释器）。CI：新 `python` 任务（ubuntu，setup-uv，装 3.9 和 3.13，clippy、轮子、两版 pytest、stubtest）；三平台的 test 任务 `--exclude gcs-python`，让它不依赖各 runner 的 Python（macOS 上链接 libpython 的情况本机验证不了）。远端没跑过，推送后用公开 API 看。
+
+### 17.17 对标分析 §6 第 7 条：内核遗留（一）草图的 restarts（2026-12-07）
+
+第 7 条四件：嵌套剖分和跨求解的符号分解、小块闭式解、草图的 restarts、3D 与装配的尺度容差。先做最独立的 restarts。
+
+**先量**：2D 语料里能解的 1437 例（非冲突），解好后用 `drift_free_params(amp, 种子)` 拉开，amp 1 / 3 / 10 / 30 各三个种子，再解。不收敛：amp 1 为 0，3 为 8，10 为 9，30 为 10，共 27 / 5748（约 0.5%），都在 ellipse、length、limit、middle、offset 几族（Stalled 或 MaxIterations）。探针在外面从同一起点再按 0.1·amp·k 抖 5 次，24 / 27 能解。所以 restarts 有用但收益小，做成选项、默认关（和装配一样）。
+
+**做法**（不问，见“自己定”）：`SolveOptions::restarts`（默认 0，serde 缺省取默认；`PoseSolveOptions::from` 也带过去）。新模块 `src/restart.rs`：`restarted(sketch, result, restarts, reach, again)` 在第一次求解没收敛时才算 `unmet_reach`（各分量残差 RMS 超过 `tolerance × equation_unit` 的，取其自由参数；每个参数的幅度 = 分量尺寸 `length_scale`，没有就取参数值的跨度；`step_limits` 里有的（角、曲线上的位置）取二者小者），第 k 次从“第一次求解留下的地方”按 `min(0.1k, 1) × 幅度` 均匀抖（固定种子），再整个求解一次（2D 是 `solve_once` = 原来的 `solve_with` 体，含走尺寸和塌缩拒绝；`solve_selected_with` 同样），第一个收敛的留下、迭代数累加；都不收敛就回到第一次的参数和 pending、结果只多迭代数。已经收敛的分量不抖。`Restartable` trait 给 `Sketch` 和 `SpaceSketch`（无工作平面的路径）。要找“某处附近的解”的不重启：flip、flip_turn、帮助点 `solve_near`、`end_drag` 里的内部求解用 `once(options)`（restarts 置 0）；拖拽帧和走尺寸的每一步本来就不经过外层。带工作平面的 3D 草图暂不重启（联合求解没接上，各平面的单独求解也用 `once` 保持一致），写进 ROADMAP。
+
+**量**：同一探针用求解器自己的 restarts = 5：25 / 27 解出（外部探针 24），连失败的第一次在内总迭代各族平均 63–338。`tests/corpus.rs` 的 `a_far_start_that_fails_is_solved_by_restarts`：amp 3 的 8 个失败（固定种子）不带 restarts 都失败、带 5 次都收敛。`tests/sketch_restarts.rs` 4 个：没有一次能解时参数、状态、残差逐位同第一次、迭代更多，第一次就解出的矩形分量不动，`solve_selected_with` 同样；收敛的求解带不带 restarts 逐位相同、迭代数相同；帮助点在两交点正中时带 restarts 也照样停住（而 `solve_with` 带 restarts 能解到其中一个）；3D 草图同样。变异：`restarted` 不重启 → 远起点测试失败；帮助点内部改回传原 options → 帮助点测试失败。没测出的：未满足分量之外的参数也抖（最后都回到第一次的结果，或收敛分量从解出发再解回原处）——没有夹具能区分。

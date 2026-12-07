@@ -868,6 +868,9 @@ impl SpaceSketch {
     /// [`SpaceSketch::solve_with`] of a sketch with workplanes: those no 3D
     /// constraint names a point of on their own, then the rest together.
     pub(crate) fn solve_planes(&mut self, options: &SolveOptions) -> SolveResult {
+        // (Nothing restarts here yet: the solve of the rest together has no
+        // restarts, and the planes on their own keep to that.)
+        let options = &crate::sketch::once(options);
         let joined = self.joined();
         let mut result = None;
         for (w, &joined) in self.workplanes.iter_mut().zip(&joined) {

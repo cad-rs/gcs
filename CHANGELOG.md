@@ -13,6 +13,20 @@ priorities and keep to a budget.
 
 ### Added
 
+- **Sketches restart a solve that does not converge: `SolveOptions::restarts`**
+  (none by default), as assemblies do theirs. Each restart moves the free
+  parameters of the components the failed solve did not meet off where it
+  left them, by a tenth of the component's size more each time (an angle or a
+  place on a curve by as much of the step it is limited to), from one seed,
+  and solves again; the first that converges is kept, with the iterations of
+  all. When none does, the sketch and the result are as the first solve left
+  them but for the iterations. What is to find a solution near one place does
+  not restart: a flip, a help point, the end of a drag. The 2D and 3D
+  sketches have them (a 3D sketch with workplanes not yet), and
+  `PoseSolveOptions::from` takes them over. Measured on the 2D corpus: of its
+  1437 solvable starts drawn off by 3, 10 and 30 (three seeds each), 8, 9
+  and 10 did not converge (none by 1); five restarts solved 25 of the 27, at
+  63 to 338 iterations in all.
 - **A Python binding** (`bindings/python`, the package `gcs`), made with PyO3
   and maturin: one wheel for CPython 3.9 on (the stable ABI). It has the
   typed `Sketch` of the WebAssembly binding with Python's names (`add_line`,

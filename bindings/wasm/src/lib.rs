@@ -80,11 +80,13 @@ export type EntityKind =
 export type SolveStatus =
   | "Converged" | "ConvergedToPrecision" | "BranchFlip" | "MaxIterations"
   | "Stalled" | "Singular" | "Diverged";
-/** What is not given is the default: 1e-10, 100, "Restore". */
+/** What is not given is the default: 1e-10, 100, "Restore", 0. */
 export interface SolveOptions {
   tolerance?: number;
   max_iterations?: number;
   on_failure?: "Restore" | "KeepLast";
+  /** How many times a solve that does not converge is started again from elsewhere. */
+  restarts?: number;
 }
 export interface SolveResult {
   converged: boolean;

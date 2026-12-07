@@ -159,6 +159,30 @@ pub struct SolveOptions {
     pub max_iterations: usize,
     /// What a failed solve leaves in the parameter vector.
     pub on_failure: FailurePolicy,
+    /// How many times a solve that does not converge is started again from
+    /// elsewhere: none, unless asked for.
+    ///
+    /// Each time the free parameters of the connected components that are not
+    /// met are moved off where the failed solve left them, by a tenth of the
+    /// component's size more each time (up to its whole size; an angle, or a
+    /// place on a curve, by as much of the step it is limited to), the same
+    /// way on every run, and the solve is made again from there; the first
+    /// that converges is kept, with the iterations of all of them. When none
+    /// does, the sketch is as the first left it, and so is the result but for
+    /// the iterations. What converged in the first is moved by none of them.
+    ///
+    /// A start from far off is solved nearly always without: of the 2D
+    /// corpus's solvable cases drawn off by 3 to 30 times the size of their
+    /// parts, one in 200 did not converge, and nine in ten of those did from
+    /// another start. A restart finds a solution, not the one nearest the
+    /// start, so what is to find the one near a place does not restart: a
+    /// flip, a help point (`solve_near`), the end of a drag, a drag's frames
+    /// and the steps of a dimension's walk. Nor yet does a 3D sketch with
+    /// workplanes. A sketch with no solution takes that many times as long to
+    /// say so. The assembly's [`crate::rigid3d::PoseSolveOptions::restarts`]
+    /// is the same for its clusters (and taken over by
+    /// `PoseSolveOptions::from` these).
+    pub restarts: usize,
 }
 
 impl Default for SolveOptions {
@@ -167,6 +191,7 @@ impl Default for SolveOptions {
             tolerance: RESIDUAL_TOL,
             max_iterations: MAX_ITER,
             on_failure: FailurePolicy::default(),
+            restarts: 0,
         }
     }
 }

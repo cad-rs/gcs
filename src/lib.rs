@@ -74,6 +74,7 @@ mod limits;
 pub mod mobility;
 pub mod numerics;
 mod offset;
+mod restart;
 pub mod rigid3d;
 pub mod sensitivity;
 pub mod sketch;

@@ -1352,7 +1352,18 @@ impl Sketch {
     /// a piece of an offset, which comes to nothing as its curve bends
     /// ([`SolveStatus::BranchFlip`](crate::SolveStatus::BranchFlip)), nor a
     /// place a walk passes on its way (a width through zero).
+    ///
+    /// One that does not converge is started again from elsewhere as many
+    /// times as [`SolveOptions::restarts`] says: none by default.
     pub fn solve_with(&mut self, options: &SolveOptions) -> SolveResult {
+        let first = self.solve_once(options);
+        let reach = |sk: &Self| sk.unmet_reach(None, options.tolerance);
+        let again = |sk: &mut Self| sk.solve_once(options);
+        crate::restart::restarted(self, first, options.restarts, reach, again)
+    }
+
+    /// [`Sketch::solve_with`] but for its restarts.
+    fn solve_once(&mut self, options: &SolveOptions) -> SolveResult {
         let (before, size, pending) = (
             self.params.clone(),
             self.drawing_size(),
@@ -1364,6 +1375,14 @@ impl Sketch {
             self.pending = pending;
         }
         result
+    }
+
+    /// What a restart of a solve of the components `only` moves, and how far
+    /// (see [`crate::restart::unmet_reach`]).
+    fn unmet_reach(&self, only: Option<&[usize]>, tolerance: f64) -> Vec<(usize, f64)> {
+        let (eqs, params) = (self.equations(), &self.params);
+        let components = self.components();
+        crate::restart::unmet_reach(&eqs, &components, only, params, &self.fixed, tolerance)
     }
 
     /// One solve of the whole sketch from the geometry as it stands —
@@ -1648,7 +1667,7 @@ impl Sketch {
                 }
                 t.set_constraint_value(*index, to);
             }
-            let result = t.solve_with(options);
+            let result = t.solve_with(&once(options));
             (t, result)
         };
         // A half turn either way round: one may be open and the other not
@@ -1730,7 +1749,7 @@ impl Sketch {
         }
         let mut t = self.clone();
         (t.params[x], t.params[y]) = (at.x, at.y);
-        let result = t.solve_with(options);
+        let result = t.solve_with(&once(options));
         if result.converged {
             (self.params, self.pending) = (t.params, t.pending);
         }
@@ -1834,7 +1853,7 @@ impl Sketch {
             distance,
         });
         t.set_constraint_value(slot, -distance);
-        let on_the_way = t.solve_with(options);
+        let on_the_way = t.solve_with(&once(options));
         Some(self.take_from(&t, on_the_way, options))
     }
 
@@ -1853,7 +1872,7 @@ impl Sketch {
         let (params, pending) = (self.params.clone(), std::mem::take(&mut self.pending));
         let n = self.params.len();
         self.params.copy_from_slice(&t.params[..n]);
-        let mut result = self.solve_with(options);
+        let mut result = self.solve_with(&once(options));
         if !crate::jump::arrived(&result) {
             (self.params, self.pending) = (params, pending);
         }
@@ -2338,8 +2357,22 @@ impl Sketch {
     /// (see [`crate::drag`]).
     ///
     /// A localized solve does not walk a dimension jump the way
-    /// [`Sketch::solve_with`] does: it solves what is selected, once.
+    /// [`Sketch::solve_with`] does: it solves what is selected, once, and
+    /// again from elsewhere as many times as [`SolveOptions::restarts`] says
+    /// if that does not converge.
     pub fn solve_selected_with(
+        &mut self,
+        only: Option<&[usize]>,
+        options: &SolveOptions,
+    ) -> SolveResult {
+        let first = self.solve_selected_once(only, options);
+        let reach = |sk: &Self| sk.unmet_reach(only, options.tolerance);
+        let again = |sk: &mut Self| sk.solve_selected_once(only, options);
+        crate::restart::restarted(self, first, options.restarts, reach, again)
+    }
+
+    /// [`Sketch::solve_selected_with`] but for its restarts.
+    fn solve_selected_once(
         &mut self,
         only: Option<&[usize]>,
         options: &SolveOptions,
@@ -2920,7 +2953,7 @@ impl Sketch {
                 }
             }
         }
-        self.solve_with(options)
+        self.solve_with(&once(options))
     }
 
     // ── Convenience point-ref helpers ─────────────────────────────────────────
@@ -2948,6 +2981,21 @@ impl Sketch {
     pub fn center(&self, id: EntityId) -> PointRef {
         debug_assert!(CENTRED.contains(&self.entities[id].kind));
         PointRef::Center(id)
+    }
+}
+
+impl crate::restart::Restartable for Sketch {
+    fn state(&mut self) -> (&mut Vec<f64>, &mut Vec<(usize, f64)>) {
+        (&mut self.params, &mut self.pending)
+    }
+}
+
+/// `options` without restarts: for a solve that is to find a solution near
+/// one place (a flip, a help point, the end of a drag), not any.
+pub(crate) fn once(options: &SolveOptions) -> SolveOptions {
+    SolveOptions {
+        restarts: 0,
+        ..options.clone()
     }
 }
 
