@@ -42,7 +42,13 @@
 //! system with one cannot be written: [`Error::NotFinite`].
 //!
 //! Reading checks the format and the version: a file of another version of the
-//! format is an error ([`Error::Version`]); older ones are not read.
+//! format is an error ([`Error::Version`]); older ones are not read. And it
+//! checks the model ([`Model::check`]): a file is not made by the methods that
+//! keep a system whole, and one with an entity's parameters past the end of
+//! the list, a constraint on what is not there or of the wrong kind, or an
+//! assembly without a pose for each body would panic or read the wrong numbers
+//! when solved. Such a file is an error ([`Error::Invalid`]), and so is a
+//! request with such a model.
 //!
 //! [`request`] answers requests in the same JSON, for hosts that are not written
 //! in Rust (the C and WebAssembly bindings in `bindings/` are this one function):
@@ -261,6 +267,9 @@ pub enum Error {
     /// What was to be written would not read back as itself: it has a number
     /// that is not finite, which JSON has no way to write.
     NotFinite,
+    /// A model that is not one to solve ([`Model::check`]): what is wrong
+    /// with it, in words.
+    Invalid(Vec<String>),
     /// A call that the family of the model has not (an assembly's on a sketch,
     /// a sketch's on an assembly).
     Call {
@@ -283,6 +292,7 @@ impl std::fmt::Display for Error {
                 )
             }
             Error::NotFinite => f.write_str("a number that is not finite, which JSON cannot hold"),
+            Error::Invalid(what) => write!(f, "a model not to solve: {}", what.join("; ")),
             Error::Call { family, call } => write!(f, "a {call} call on a model of a {family}"),
         }
     }
@@ -346,9 +356,76 @@ impl Model {
         })
     }
 
-    /// The model of a document.
+    /// The model of a document, checked ([`Model::check`]).
     pub fn from_json(text: &str) -> Result<Self, Error> {
-        Ok(read::<Document>(text)?.model)
+        let model = read::<Document>(text)?.model;
+        model.check()?;
+        Ok(model)
+    }
+
+    /// That it is a model to solve: how it is stored fits together as the
+    /// methods that build one keep it (no parameters of an entity past the
+    /// end of the list, no flag or setting for what is not there, a pose for
+    /// each body of an assembly), and it passes the model check of its family
+    /// ([`Sketch::validate`], [`SpaceSketch::validate`] and that of the sketch
+    /// on each workplane, [`ConstraintSystem::validate`]). Else
+    /// [`Error::Invalid`], with what is wrong.
+    pub fn check(&self) -> Result<(), Error> {
+        let what: Vec<String> = match self {
+            Model::Sketch { sketch } => {
+                let mut what = sketch.malformed();
+                if what.is_empty() {
+                    if let Err(errors) = sketch.validate() {
+                        what.extend(errors.iter().map(|e| e.to_string()));
+                    }
+                }
+                what
+            }
+            Model::Space { sketch } => {
+                let mut what = sketch.malformed();
+                if what.is_empty() {
+                    if let Err(errors) = sketch.validate() {
+                        what.extend(errors.iter().map(|e| e.to_string()));
+                    }
+                    for (k, plane) in sketch.workplanes.iter().enumerate() {
+                        if let Err(errors) = plane.sketch.validate() {
+                            what.extend(errors.iter().map(|e| format!("workplane {k}: {e}")));
+                        }
+                    }
+                }
+                what
+            }
+            Model::Assembly {
+                system,
+                positions,
+                rotations,
+            } => {
+                let mut what = system.malformed();
+                let bodies = system.num_components;
+                if positions.len() != bodies || rotations.len() != bodies {
+                    let (p, r) = (positions.len(), rotations.len());
+                    what.push(format!(
+                        "{p} positions and {r} rotations for {bodies} bodies"
+                    ));
+                }
+                for (body, rotation) in rotations.iter().enumerate() {
+                    if rotation.length() <= 1.0e-12 {
+                        what.push(format!("body {body} has a rotation of no length"));
+                    }
+                }
+                if what.is_empty() {
+                    if let Err(errors) = system.validate() {
+                        what.extend(errors.iter().map(|e| e.to_string()));
+                    }
+                }
+                what
+            }
+        };
+        if what.is_empty() {
+            Ok(())
+        } else {
+            Err(Error::Invalid(what))
+        }
     }
 
     /// Make `call` on it; what came of it.
@@ -506,9 +583,11 @@ impl SolveLog {
         })
     }
 
-    /// The log of a file.
+    /// The log of a file, its model checked ([`Model::check`]).
     pub fn from_json(text: &str) -> Result<Self, Error> {
-        read::<SolveLog>(text)
+        let log = read::<SolveLog>(text)?;
+        log.model.check()?;
+        Ok(log)
     }
 }
 
@@ -584,10 +663,15 @@ enum Answer {
 /// Answers the request `text`, JSON in and out (see the [module docs](self)):
 /// a solve, with the system as it is after it and what came of it, or a
 /// diagnosis and the status of the system. What cannot be answered (not JSON, of
-/// another format or version, a call the family has not, a number JSON cannot
-/// hold) is answered as an error with a message.
+/// another format or version, a model that is not one to solve, a call the
+/// family has not, a number JSON cannot hold) is answered as an error with a
+/// message.
 pub fn request(text: &str) -> String {
-    let answer = match read::<Request>(text) {
+    let asked = read::<Request>(text).and_then(|asked| {
+        let (Request::Solve { model, .. } | Request::Diagnose { model }) = &asked;
+        model.check().map(|()| asked)
+    });
+    let answer = match asked {
         Err(e) => Answer::Error {
             message: e.to_string(),
         },

@@ -2625,3 +2625,5 @@ SolveSpace 只有三次曲线：`CUBIC_LINE_TANGENT`、`CURVE_CURVE_TANGENT` 对
 **crate 级 lint**：库里没有 `unsafe`，加 `#![forbid(unsafe_code)]`。`#![deny(missing_docs)]`：量下来 408 个公开项没文档，其中 364 个是字段；三个约束枚举（`Constraint`、`SpaceConstraint`、`rigid3d::ConstraintKind`）的变体字段约 290 个，每个变体的文档都已说了字段是什么，逐个再写一行只是重复，这三个枚举上 `allow` 并写明理由（它们的变体本来就都有文档）；其余 131 项（`EntityKind`、`SpaceEntityKind` 的几种、表达式的函数和运算、2D/3D 的便捷构造、`Face`/`Relation`/`Motion2`/`Motion3`/`AssemblyError`/交换格式的字段等）都补上。
 
 **README 的 `what_if`**：分析说那段还是稀疏消元之前的说法；查下来 `dabedfd` 已经改成“把候选加进去、诊断它连上的分量、比较”，不用再改。
+
+**交换格式读入后校验**：从 JSON 读出来的模型没有经过构造方法，构造方法守住的不变量（实体参数在列表内、`fixed` 和参数一样长、逐约束 / 逐实体的设置不比约束 / 实体多、待改尺寸指向存在的约束、工作平面轴是单位正交、装配每个物体一个位姿）都没人守。量了：测试里七种坏法绕过校验直接求解，草图的四种（实体参数越界、`fixed` 短了、约束指向不存在的实体、工作平面草图的实体参数越界）全部 panic；装配的三种（位姿少一个、旋转长度为 0、物体数比位姿少）都报“收敛、残差 0”，位姿数不对或旋转是零四元数，悄悄给错数。做法：`Model::check()` 先查存储是否自洽（各族一个 `pub(crate) malformed()`，用文字说哪里不对），自洽了再跑本族的 `validate()`（3D 也跑每个工作平面草图的）；`Model::from_json`、`SolveLog::from_json`、`request` 读完都调它，不过就是 `interchange::Error::Invalid(Vec<String>)`，请求答成错误。`tests/interchange.rs` 的 `a_model_that_is_not_one_to_solve_is_not_read` 逐种改坏一处 JSON，查报的话和请求的回答，正常写出来的三份都还读得回。

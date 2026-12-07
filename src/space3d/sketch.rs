@@ -560,6 +560,59 @@ impl SpaceSketch {
 
     // ── Model check ──────────────────────────────────────────────────────────
 
+    /// What of how it is stored does not fit together, in words, as
+    /// [`crate::Sketch`] has it: of the 3D sketch and of each workplane, its
+    /// own sketch with it.
+    #[cfg(feature = "serde")]
+    pub(crate) fn malformed(&self) -> Vec<String> {
+        let (params, entities) = (self.params.len(), self.entities.len());
+        let constraints = self.constraints.len();
+        let mut out = Vec::new();
+        if self.fixed.len() != params {
+            let fixed = self.fixed.len();
+            out.push(format!("{fixed} fixed flags for {params} parameters"));
+        }
+        for (id, e) in self.entities.iter().enumerate() {
+            let count = match e.kind {
+                SpaceEntityKind::SpaceSpline => e.control_point_count.checked_mul(3),
+                kind => Some(kind.param_count()),
+            };
+            let end = count.and_then(|count| e.param_start.checked_add(count));
+            if end.is_none_or(|end| end > params) {
+                out.push(format!(
+                    "entity {id} has parameters past the {params} there are"
+                ));
+            }
+        }
+        let longer = crate::edit::longer;
+        out.extend(
+            [
+                longer(
+                    "constraint states",
+                    self.states.len(),
+                    "constraints",
+                    constraints,
+                ),
+                longer("removals", self.removed.len(), "entities", entities),
+            ]
+            .into_iter()
+            .flatten(),
+        );
+        for &(slot, _) in &self.pending {
+            if slot >= constraints {
+                out.push(format!("a change to constraint {slot}, which is not there"));
+            }
+        }
+        for (k, plane) in self.workplanes.iter().enumerate() {
+            let of_plane = plane
+                .malformed()
+                .into_iter()
+                .chain(plane.sketch.malformed());
+            out.extend(of_plane.map(|what| format!("workplane {k}: {what}")));
+        }
+        out
+    }
+
     /// Check the model for defects that would make a solve meaningless or
     /// panic: constraints referring to entities that do not exist, were
     /// removed, or are of the wrong kind; spline control points that do not

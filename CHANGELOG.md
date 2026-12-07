@@ -198,6 +198,19 @@ priorities and keep to a budget.
 
 ### Changed
 
+- **A file or a request is read only with a model to solve.** A model read
+  from JSON had nothing keep it whole as the methods that build one do: an
+  entity's parameters past the end of the list, a constraint on an entity
+  that is not there or of the wrong kind, a workplane whose axes are not
+  square, an assembly with fewer poses than bodies or a rotation of no length
+  read without a word and then panicked when solved, or read the wrong
+  numbers. `Model::check()` says what is wrong, in words: how the model is
+  stored (`fixed` flags, per-constraint and per-entity settings, pending
+  changes, each workplane's own sketch) and the model check of its family
+  (`validate`). `Model::from_json`, `SolveLog::from_json` and `request` call
+  it; what does not pass is `interchange::Error::Invalid(what)`, and a
+  request with it is answered as an error. (A host that matches on
+  `interchange::Error` meets one more variant.)
 - **An assembly's solve says what a sketch's does, under the same names.**
   `PoseSolveResult::success` is `converged`, and `error` (an L2 norm) is
   `residual`, the RMS of the whole system's residuals as `SolveResult`'s

@@ -81,6 +81,16 @@ pub struct Workplane {
 }
 
 impl Workplane {
+    /// Whether its axes are what one built has: of unit length and square to
+    /// each other; in words, what is not.
+    #[cfg(feature = "serde")]
+    pub(crate) fn malformed(&self) -> Option<String> {
+        let [x, y] = self.axes;
+        let unit = |v: DVec3| (v.length() - 1.0).abs() <= 1.0e-9;
+        (!(unit(x) && unit(y) && x.dot(y).abs() <= 1.0e-9))
+            .then(|| "its axes are not of unit length and square to each other".to_string())
+    }
+
     /// The plane through `origin` across `normal`, its first axis as near to
     /// `x_axis` as that leaves it (any across `normal` where that is along it).
     pub(crate) fn new(origin: DVec3, normal: DVec3, x_axis: DVec3) -> Self {

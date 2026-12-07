@@ -1004,6 +1004,69 @@ impl Sketch {
 
     // ── Model check ──────────────────────────────────────────────────────────
 
+    /// What of how it is stored does not fit together, in words: parameters
+    /// of an entity past the end of the list, a curve that is not there, more
+    /// of a per-constraint or per-entity setting than there are of those.
+    /// Nothing, for a sketch built through its methods, which keep these;
+    /// one read from a file had nothing keep them ([`crate::interchange`]).
+    #[cfg(feature = "serde")]
+    pub(crate) fn malformed(&self) -> Vec<String> {
+        let (params, entities) = (self.params.len(), self.entities.len());
+        let constraints = self.constraints.len();
+        let mut out = Vec::new();
+        if self.fixed.len() != params {
+            let fixed = self.fixed.len();
+            out.push(format!("{fixed} fixed flags for {params} parameters"));
+        }
+        for (id, e) in self.entities.iter().enumerate() {
+            if e.param_start
+                .checked_add(e.param_count())
+                .is_none_or(|end| end > params)
+            {
+                out.push(format!(
+                    "entity {id} has parameters past the {params} there are"
+                ));
+            }
+            if let Some(on) = e.on.filter(|&on| on >= entities) {
+                out.push(format!("entity {id} is on entity {on}, which is not there"));
+            }
+        }
+        let longer = crate::edit::longer;
+        out.extend(
+            [
+                longer(
+                    "constraint states",
+                    self.states.len(),
+                    "constraints",
+                    constraints,
+                ),
+                longer(
+                    "priorities",
+                    self.priorities.len(),
+                    "constraints",
+                    constraints,
+                ),
+                longer("ranges", self.ranges.len(), "constraints", constraints),
+                longer(
+                    "expressions",
+                    self.expressions.len(),
+                    "constraints",
+                    constraints,
+                ),
+                longer("removals", self.removed.len(), "entities", entities),
+                longer("weights", self.weights.len(), "entities", entities),
+            ]
+            .into_iter()
+            .flatten(),
+        );
+        for &(slot, _) in &self.pending {
+            if slot >= constraints {
+                out.push(format!("a change to constraint {slot}, which is not there"));
+            }
+        }
+        out
+    }
+
     /// Check the model for defects that would make a solve meaningless or
     /// panic: constraints referring to entities that do not exist, were
     /// removed, or are of the wrong kind, control points a spline does not

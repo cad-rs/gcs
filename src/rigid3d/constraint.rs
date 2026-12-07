@@ -1460,6 +1460,26 @@ impl ConstraintSystem {
         dependents
     }
 
+    /// What of how it is stored does not fit together, in words, as
+    /// [`crate::Sketch`] has it.
+    #[cfg(feature = "serde")]
+    pub(crate) fn malformed(&self) -> Vec<String> {
+        let longer = crate::edit::longer;
+        let (constraints, components) = (self.constraints.len(), self.num_components);
+        [
+            longer(
+                "constraint states",
+                self.states.len(),
+                "constraints",
+                constraints,
+            ),
+            longer("removals", self.removed.len(), "components", components),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+
     /// Whether component `id` has been removed.
     pub fn is_component_removed(&self, id: ComponentId) -> bool {
         self.removed.get(id).copied().unwrap_or(false)

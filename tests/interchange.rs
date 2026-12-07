@@ -237,6 +237,148 @@ fn what_cannot_be_read_or_written() {
     ));
 }
 
+/// A file whose model is not one to solve is not read, and a request with one
+/// is answered with what is wrong: it would panic, or read the wrong numbers.
+#[test]
+fn a_model_that_is_not_one_to_solve_is_not_read() {
+    use gcs::interchange::request;
+    let mut sk = Sketch::new();
+    let (a, b) = (sk.add_point(0.0, 0.0), sk.add_point(3.0, 4.0));
+    sk.add_constraint(Constraint::point_distance(a, b, 5.0));
+    let mut space = SpaceSketch::new();
+    let wp = space.add_workplane([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    space.workplane_mut(wp).add_point(0.5, 0.25);
+    let mut system = ConstraintSystem::with_components(2);
+    system.add_constraint(Mate::fixed(0, 0, DVec3::ZERO));
+    let assembly = Model::Assembly {
+        system,
+        positions: vec![DVec3::ZERO; 2],
+        rotations: vec![DQuat::IDENTITY; 2],
+    };
+    let documents = [
+        Model::Sketch {
+            sketch: Box::new(sk),
+        },
+        Model::Space {
+            sketch: Box::new(space),
+        },
+        assembly,
+    ]
+    .map(|model| serde_json::from_str::<serde_json::Value>(&model.to_json().unwrap()).unwrap());
+    let [plane, space, assembly] = &documents;
+    // Each broken one way, and what it is said to be.
+    let broken: Vec<(serde_json::Value, &str)> = vec![
+        (
+            with(
+                plane,
+                &["model", "sketch", "entities", "1", "param_start"],
+                9.into(),
+            ),
+            "entity 1 has parameters past the 4 there are",
+        ),
+        (
+            with(
+                plane,
+                &["model", "sketch", "fixed"],
+                serde_json::json!([false]),
+            ),
+            "1 fixed flags for 4 parameters",
+        ),
+        (
+            with(
+                plane,
+                &[
+                    "model",
+                    "sketch",
+                    "constraints",
+                    "0",
+                    "PointDistance",
+                    "p2",
+                    "Point",
+                ],
+                7.into(),
+            ),
+            "entity 7",
+        ),
+        (
+            with(
+                space,
+                &[
+                    "model",
+                    "sketch",
+                    "workplanes",
+                    "0",
+                    "sketch",
+                    "entities",
+                    "0",
+                    "param_start",
+                ],
+                5.into(),
+            ),
+            "workplane 0: entity 0 has parameters past",
+        ),
+        (
+            with(
+                assembly,
+                &["model", "positions"],
+                serde_json::json!([[0.0, 0.0, 0.0]]),
+            ),
+            "1 positions and 2 rotations for 2 bodies",
+        ),
+        (
+            with(
+                assembly,
+                &["model", "rotations", "1"],
+                serde_json::json!([0.0, 0.0, 0.0, 0.0]),
+            ),
+            "body 1 has a rotation of no length",
+        ),
+        (
+            with(assembly, &["model", "system", "num_components"], 1.into()),
+            "2 positions and 2 rotations for 1 bodies",
+        ),
+    ];
+    for (document, said) in &broken {
+        let text = document.to_string();
+        match Model::from_json(&text) {
+            Err(Error::Invalid(what)) => {
+                assert!(what.iter().any(|w| w.contains(said)), "{what:?} for {said}")
+            }
+            other => panic!("{other:?} for {said}"),
+        }
+        let mut asked = document.clone();
+        asked["request"] = "diagnose".into();
+        let answer: serde_json::Value = serde_json::from_str(&request(&asked.to_string())).unwrap();
+        assert_eq!(answer["answer"], "error", "{answer}");
+        assert!(
+            answer["message"].as_str().unwrap().contains(said),
+            "{answer}"
+        );
+    }
+    // As written, each reads back.
+    for document in &documents {
+        assert!(Model::from_json(&document.to_string()).is_ok());
+    }
+}
+
+/// `document` with what is at `path` changed to `value`.
+fn with(
+    document: &serde_json::Value,
+    path: &[&str],
+    value: serde_json::Value,
+) -> serde_json::Value {
+    let mut changed = document.clone();
+    let mut at = &mut changed;
+    for key in path {
+        at = match key.parse::<usize>() {
+            Ok(index) => &mut at[index],
+            Err(_) => &mut at[*key],
+        };
+    }
+    *at = value;
+    changed
+}
+
 /// The tool replays a log and says it is the same; one whose outcome was
 /// changed is not; what is not a log is an error.
 #[test]

@@ -24,6 +24,13 @@ pub enum ConstraintState {
     Removed,
 }
 
+/// That there are more (`len`) of `what` than there are (`count`) of `of`,
+/// which has one each at most.
+#[cfg(feature = "serde")]
+pub(crate) fn longer(what: &str, len: usize, of: &str, count: usize) -> Option<String> {
+    (len > count).then(|| format!("{len} {what} for {count} {of}"))
+}
+
 /// A defect found by a model check: [`Sketch::validate`][crate::Sketch::validate]
 /// or [`SpaceSketch::validate`][crate::space3d::SpaceSketch::validate].
 ///
