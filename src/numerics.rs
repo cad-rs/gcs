@@ -688,11 +688,32 @@ pub(crate) struct Magnitudes<'a> {
     /// The unit the equations are measured in, at most one: the tolerance
     /// applies to `residual / unit`. A family whose equations are all
     /// lengths passes the size of a component smaller than one unit, so
-    /// that the tolerance is relative to it; one passes 1 otherwise.
-    pub(crate) unit: f64,
+    /// that the tolerance is relative to it; one passes 1 otherwise. A
+    /// family whose equations are of several kinds (lengths, and pure
+    /// numbers such as angles) passes one each.
+    pub(crate) unit: Units<'a>,
     /// The free coordinates a single step may take only so far, as
     /// `(coordinate, distance)` (see [`within_limits`]).
     pub(crate) limits: &'a [(usize, f64)],
+}
+
+/// The unit each equation is measured in (see [`Magnitudes::unit`]).
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Units<'a> {
+    /// The same for every equation.
+    All(f64),
+    /// One for each equation.
+    Each(&'a [f64]),
+}
+
+impl Units<'_> {
+    /// That of equation `i`.
+    pub(crate) fn of(&self, i: usize) -> f64 {
+        match self {
+            Units::All(unit) => *unit,
+            Units::Each(units) => units[i],
+        }
+    }
 }
 
 /// The fraction of `step` that takes no coordinate of `limits` further than
@@ -744,12 +765,12 @@ fn weights_from_rows(
     j: &SparseJacobian,
     column: &[f64],
     tolerance: f64,
-    unit: f64,
+    units: Units<'_>,
 ) -> bool {
     let mut any = false;
-    for (weight, row) in weights.iter_mut().zip(j.rows()) {
+    for (i, (weight, row)) in weights.iter_mut().zip(j.rows()).enumerate() {
         let size: f64 = row.map(|(col, v)| v.abs() * column[col]).sum();
-        *weight = weight_of(size, tolerance, unit);
+        *weight = weight_of(size, tolerance, units.of(i));
         any |= *weight != 1.0;
     }
     any
@@ -765,8 +786,10 @@ fn weights_at(
 ) -> Vec<f64> {
     let mut size = vec![0.0_f64; n_eq];
     (magnitudes.rows)(params, &mut size);
+    let units = magnitudes.unit;
     size.iter()
-        .map(|s| weight_of(*s, tolerance, magnitudes.unit))
+        .enumerate()
+        .map(|(i, s)| weight_of(*s, tolerance, units.of(i)))
         .collect()
 }
 
@@ -909,10 +932,10 @@ where
     // One per equation; `weighted` says whether any is not one. Until the
     // first Jacobian gives the precision of each equation, every weight is
     // the unit of the equations (see `Magnitudes::unit`).
-    let unit = magnitudes.as_ref().map_or(1.0, |m| m.unit);
+    let units = magnitudes.as_ref().map_or(Units::All(1.0), |m| m.unit);
     let limits: &[(usize, f64)] = magnitudes.as_ref().map_or(&[], |m| m.limits);
-    let mut weights = vec![unit; n_eq];
-    let mut weighted = unit != 1.0;
+    let mut weights: Vec<f64> = (0..n_eq).map(|i| units.of(i)).collect();
+    let mut weighted = weights.iter().any(|&w| w != 1.0);
 
     if n_free == 0 {
         // Equations but nothing that may move: the state is what it is,
@@ -1016,7 +1039,7 @@ where
                     let mut column = vec![0.0_f64; n_free];
                     (magnitudes.columns)(params, &mut column);
                     let before = weighted.then(|| weights.clone());
-                    weighted = weights_from_rows(&mut weights, &j, &column, tolerance, unit);
+                    weighted = weights_from_rows(&mut weights, &j, &column, tolerance, units);
                     match &before {
                         Some(before) => reweigh(&mut f, before, &weights),
                         None if weighted => weigh(&mut f, &weights),

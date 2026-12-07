@@ -245,6 +245,24 @@ priorities and keep to a budget.
 
 ### Changed
 
+- **A small assembly solves, held to its own size.** Its equations are
+  lengths beside pure numbers (angles, alignments), and the solve weighed
+  them in absolute units: below about 1e-5 across the lengths counted for
+  nothing beside the angles, and a body hung on a held one by a point, at an
+  angle and a distance (freedom left) did not converge at 1e-6 or 1e-8, its
+  first step throwing it ten times its size away; at 1e-4 it took 21
+  iterations. Now each equation of a component smaller than a unit is
+  measured in its own unit: the component's size for one that moves with a
+  body's slide, one for the others; in the Newton solve, `status` and the
+  diagnosis alike (the size is the box around the points of its constraints
+  and its bodies' origins). It converges in 4 iterations at every size from
+  1e3 to 1e-8, at the origin or a thousand times its size away, lengths
+  within 3e-11 of its size and the angle within 3e-10; a redundant copy of
+  the distance or the angle is told from one 0.2% off down to 1e-8 across
+  (an angle stated the other way round, whose residual does not cancel
+  exactly, read as a contradiction there with every row in the size's unit).
+  Assemblies of a unit and larger solve as before, to the last bit; a
+  `Motion`'s drives take the units too, its drags keep the absolute ones.
 - **A small 3D sketch is held to its own size**, as a 2D one is: a component
   smaller than a unit meets the tolerance in proportion to its size (the
   larger side of the box around the entities its constraints act on), and

@@ -675,8 +675,31 @@ fn report_small_geometry_3d() {
 /// `2s`-ish from one of the held body's (lengths and an angle), free to turn
 /// within that; started 2% of the size off. How far the relations are from
 /// holding after a solve, lengths relative to `s`, the angle in radians.
-fn free_assembly_error(s: f64, o: f64) -> (gcs::rigid3d::PoseSolveResult, f64) {
-    use gcs::rigid3d::{Constraint as Mate, ConstraintSolver, ConstraintSystem};
+fn free_assembly_error(s: f64, o: f64) -> (gcs::rigid3d::PoseSolveResult, f64, f64) {
+    use glam::DVec3;
+    let (system, start, turns) = small_assembly(s, o);
+    let (far0, far1) = (DVec3::new(0.0, 2.0, 0.0) * s, DVec3::new(1.0, 1.0, 0.5) * s);
+    let result = gcs::rigid3d::ConstraintSolver::new().solve_from(&system, start, turns);
+    let (p, q) = (&result.positions, &result.rotations);
+    let point = |body: usize, local: DVec3| p[body] + q[body] * local;
+    let lengths = ((point(0, DVec3::X * s) - point(1, DVec3::ZERO)).length() / s)
+        .max(((point(0, far0) - point(1, far1)).length() - 2.2 * s).abs() / s);
+    let angle = ((q[0] * DVec3::X).angle_between(q[1] * DVec3::X) - 0.5).abs();
+    (result, lengths, angle)
+}
+
+/// The assembly of [`free_assembly_error`] at size `s` and `o` from the
+/// origin: its system (the held body, the point, the angle, the distance, in
+/// that order), and where its bodies start.
+fn small_assembly(
+    s: f64,
+    o: f64,
+) -> (
+    gcs::rigid3d::ConstraintSystem,
+    Vec<glam::DVec3>,
+    Vec<glam::DQuat>,
+) {
+    use gcs::rigid3d::{Constraint as Mate, ConstraintSystem};
     use glam::{DQuat, DVec3};
     let ground = DVec3::new(o, -0.6 * o, 0.25 * o);
     let mut system = ConstraintSystem::with_components(2);
@@ -690,13 +713,7 @@ fn free_assembly_error(s: f64, o: f64) -> (gcs::rigid3d::PoseSolveResult, f64) {
         DQuat::IDENTITY,
         DQuat::from_euler(glam::EulerRot::XYZ, 0.1, 0.2, 0.45),
     ];
-    let result = ConstraintSolver::new().solve_from(&system, start, turns);
-    let (p, q) = (&result.positions, &result.rotations);
-    let point = |body: usize, local: DVec3| p[body] + q[body] * local;
-    let mut worst = (point(0, DVec3::X * s) - point(1, DVec3::ZERO)).length() / s;
-    worst = worst.max(((q[0] * DVec3::X).angle_between(q[1] * DVec3::X) - 0.5).abs());
-    worst = worst.max(((point(0, far0) - point(1, far1)).length() - 2.2 * s).abs() / s);
-    (result, worst)
+    (system, start, turns)
 }
 
 /// The rigid-pose family with freedom left, small and large.
@@ -704,9 +721,9 @@ fn free_assembly_error(s: f64, o: f64) -> (gcs::rigid3d::PoseSolveResult, f64) {
 #[ignore]
 fn report_small_geometry_assembly() {
     for s in [1.0e3, 1.0, 1.0e-2, 1.0e-4, 1.0e-6, 1.0e-8] {
-        let (r, worst) = free_assembly_error(s, 0.0);
+        let (r, lengths, angle) = free_assembly_error(s, 0.0);
         println!(
-            "assembly size {s:e}: {:?} it {} residual {:e} worst relative error {worst:e}",
+            "assembly size {s:e}: {:?} it {} residual {:e} lengths off by {lengths:e} of the size, the angle by {angle:e}",
             r.status, r.iterations, r.residual
         );
     }
@@ -802,6 +819,95 @@ fn a_3d_diagnosis_tells_redundant_from_conflicting_at_any_size() {
                         "size {s:e} at {o:e}: a redundant copy not reported as such: {d:?}"
                     );
                 }
+            }
+        }
+    }
+}
+
+/// A small assembly with freedom left converges, its lengths held to the
+/// tolerance in proportion to its size and its angle as it is, from a
+/// thousand units across to a hundred-millionth, at the origin or a thousand
+/// times its size away; and its status then has every constraint met. Its
+/// equations are lengths beside pure numbers: with the tolerance and the
+/// merit in absolute units it took 21 iterations at 1e-4 across and did not
+/// converge at 1e-6 or 1e-8, its first step throwing the body ten times its
+/// size away to gain a little on the angle.
+#[test]
+fn a_small_assembly_with_freedom_left_is_held_to_its_own_size() {
+    use gcs::rigid3d::assembly_status;
+    use gcs::ConstraintStatus;
+    for s in [1.0e3, 1.0, 1.0e-2, 1.0e-4, 1.0e-6, 1.0e-8] {
+        for factor in [0.0, 1.0e3] {
+            let o = factor * s;
+            let (r, lengths, angle) = free_assembly_error(s, o);
+            assert!(r.converged, "size {s:e} at {o:e}: {:?}", r.status);
+            assert!(
+                r.iterations <= 8,
+                "size {s:e} at {o:e}: {} iterations",
+                r.iterations
+            );
+            assert!(
+                lengths <= 1.0e-10 + 64.0 * f64::EPSILON * factor,
+                "size {s:e} at {o:e}: lengths off by {lengths:e} of the size"
+            );
+            assert!(
+                angle <= 1.0e-9,
+                "size {s:e} at {o:e}: the angle off by {angle:e}"
+            );
+            let (system, _, _) = small_assembly(s, o);
+            let status = assembly_status(&system, &r.positions, &r.rotations);
+            assert!(
+                status
+                    .constraints
+                    .iter()
+                    .all(|c| *c != ConstraintStatus::Unmet),
+                "size {s:e} at {o:e}: {:?}",
+                status.constraints
+            );
+        }
+    }
+}
+
+/// The assembly diagnosis at any size: on the solved assembly above, a
+/// second copy of its distance or of its angle is redundant, and one that
+/// asks for 0.2% more is a conflict, from a hundred-millionth of a unit
+/// across to a thousand units. So is the angle stated the other way round
+/// (from the held body's −X, π − 0.5), whose residual does not cancel the
+/// first's exactly: with the thresholds of every row in the size of the
+/// assembly that rounding read as a contradiction at 1e-8 across.
+#[test]
+fn an_assembly_diagnosis_tells_redundant_from_conflicting_at_any_size() {
+    use gcs::rigid3d::{diagnose_assembly, Constraint as Mate, ConstraintSolver};
+    use glam::DVec3;
+    for s in [1.0e-8, 1.0e-6, 1.0e-4, 1.0e-2, 1.0, 1.0e3] {
+        let (system, start, turns) = small_assembly(s, 0.0);
+        let solved = ConstraintSolver::new().solve_from(&system, start, turns);
+        assert!(solved.converged, "size {s:e}");
+        let (far0, far1) = (DVec3::new(0.0, 2.0, 0.0) * s, DVec3::new(1.0, 1.0, 0.5) * s);
+        for (what, stretch, expect_conflict) in [
+            ("distance", 1.0, false),
+            ("distance", 1.002, true),
+            ("angle", 1.0, false),
+            ("angle", 1.002, true),
+            ("angle the other way round", 1.0, false),
+        ] {
+            let mut system = system.clone();
+            let extra = system.add_constraint(match what {
+                "distance" => Mate::distance(4, 0, far0, 1, far1, 2.2 * s * stretch),
+                "angle" => Mate::angle(4, 0, DVec3::X, 1, DVec3::X, 0.5 * stretch),
+                _ => Mate::angle(4, 0, -DVec3::X, 1, DVec3::X, std::f64::consts::PI - 0.5),
+            });
+            let d = diagnose_assembly(&system, &solved.positions, &solved.rotations);
+            if expect_conflict {
+                assert!(
+                    d.conflicting.contains(&extra),
+                    "size {s:e}: a conflict of 0.2% in the {what} not reported: {d:?}"
+                );
+            } else {
+                assert!(
+                    d.conflicting.is_empty() && d.redundant.contains(&extra),
+                    "size {s:e}: a redundant copy of the {what} not reported as such: {d:?}"
+                );
             }
         }
     }

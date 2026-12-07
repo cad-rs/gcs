@@ -538,6 +538,52 @@ impl Equations for RigidEquations<'_> {
         self.system.constraints.len()
     }
 
+    /// The size of a component: the larger side of the box around the points
+    /// of its constraints, where their bodies stand, and around the bodies'
+    /// own origins (a turn moves a point by its distance from its body's
+    /// origin: a joint at one point is that far across, not nothing).
+    fn length_scale(&self, group: &[usize], params: &[f64], enough: f64) -> Option<f64> {
+        let (mut lo, mut hi) = (DVec3::INFINITY, DVec3::NEG_INFINITY);
+        let mut size = f64::NEG_INFINITY;
+        for &index in group {
+            if !self.is_in(index) {
+                continue;
+            }
+            for (body, local) in self.system.constraints[index].kind.points() {
+                let origin = position(params, body);
+                let at = origin + rotation(params, body) * local;
+                (lo, hi) = (lo.min(at).min(origin), hi.max(at).max(origin));
+            }
+            size = (hi - lo).max_element();
+            if size >= enough {
+                break;
+            }
+        }
+        size.is_finite().then_some(size)
+    }
+
+    /// Of a component smaller than a unit: its size for an equation that
+    /// moves with a body's slide (a length: a coincidence, a distance, a
+    /// joint's origin, a slide's coordinate), one for the others (pure
+    /// numbers: an angle, an alignment, a turn's coordinate, a gear).
+    fn row_units(&self, group: &[usize], params: &[f64]) -> Option<Vec<f64>> {
+        let unit = crate::system::equation_unit(self, group, params);
+        if unit >= 1.0 {
+            return None;
+        }
+        let mut units = Vec::new();
+        let mut scratch = Vec::new();
+        for &index in group {
+            for row in crate::system::jacobian_rows(self, index, params, &mut scratch) {
+                let slides = row
+                    .iter()
+                    .any(|&(c, v)| c % COLUMNS_PER_BODY < 3 && v != 0.0);
+                units.push(if slides { unit } else { 1.0 });
+            }
+        }
+        Some(units)
+    }
+
     /// A suppressed or removed constraint has no equation.
     fn equation_count(&self, index: usize) -> usize {
         if self.is_in(index) {

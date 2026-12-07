@@ -532,13 +532,14 @@ fn unmet_constraints<E: Equations + ?Sized>(eqs: &E, params: &[f64]) -> Vec<bool
             continue;
         }
         let unit = system::equation_unit(eqs, &group, params);
+        // (A family with equations of several kinds gives each its unit.)
+        let units = eqs.row_units(&group, params);
+        let unit_of = |row: usize| units.as_ref().map_or(unit, |units| units[row]);
         let f = system::eval_residuals(eqs, &group, params);
         let mut size = vec![0.0_f64; n_eq];
         system::row_magnitudes(eqs, &group, params, &mut size);
-        let weighed: Vec<f64> = f
-            .iter()
-            .zip(&size)
-            .map(|(r, s)| r / numerics::weight_of(*s, RESIDUAL_TOL, unit))
+        let weighed: Vec<f64> = (f.iter().zip(&size).enumerate())
+            .map(|(row, (r, s))| r / numerics::weight_of(*s, RESIDUAL_TOL, unit_of(row)))
             .collect();
         if numerics::rms(&weighed) < RESIDUAL_TOL {
             continue;

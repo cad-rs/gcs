@@ -147,6 +147,16 @@ pub(crate) trait Equations: SharedAcrossThreads {
         None
     }
 
+    /// The unit each equation of the constraints `group` is measured in, in
+    /// order, for a family whose equations are of several kinds (lengths, and
+    /// pure numbers such as angles): the Newton solve holds equation `i` to
+    /// the tolerance in units of the `i`-th, so that what is small in one
+    /// kind is not lost beside the other. `None` (the default) when every one
+    /// is in the unit of [`equation_unit`].
+    fn row_units(&self, _group: &[usize], _params: &[f64]) -> Option<Vec<f64>> {
+        None
+    }
+
     /// The size of what a drag of the constraints `group` goes by: how far ahead
     /// it looks, and how near to the cursor is there.
     fn drag_scale(&self, group: &[usize], params: &[f64]) -> f64 {
@@ -498,7 +508,7 @@ impl Assembly {
 /// The Jacobian rows of constraint `index` at `params`, written into the
 /// first rows of `scratch`, which keeps its rows (and their capacity) from
 /// one call to the next.
-fn jacobian_rows<'s, E: Equations + ?Sized>(
+pub(crate) fn jacobian_rows<'s, E: Equations + ?Sized>(
     eqs: &E,
     index: usize,
     params: &[f64],
@@ -1588,6 +1598,16 @@ fn newton_over<E: Equations + ?Sized>(
     let mut columns = |p: &[f64], out: &mut [f64]| {
         space.sizes(&assembly.free, &|c| eqs.column_magnitude(c, p), out);
     };
+    // The units of the equations of a family that has several kinds of
+    // them, taken where the solve starts.
+    let units = eqs.row_units(group, params).map(|units| match keep {
+        None => units,
+        Some(keep) => {
+            let mut kept = vec![0.0; pattern.n_rows()];
+            compact(&units, keep, &mut kept);
+            kept
+        }
+    });
     numerics::newton_solve_in(
         params,
         space,
@@ -1605,7 +1625,10 @@ fn newton_over<E: Equations + ?Sized>(
         Some(numerics::Magnitudes {
             columns: &mut columns,
             rows: &mut rows,
-            unit,
+            unit: match &units {
+                Some(units) => numerics::Units::Each(units),
+                None => numerics::Units::All(unit),
+            },
             limits: &limits_in(eqs, space),
         }),
         options,
@@ -2003,12 +2026,21 @@ impl Component {
             .iter()
             .flat_map(|&c| std::iter::repeat_n(c, eqs.equation_count(c)))
             .collect();
+        // Of a family whose equations are of several kinds, each in its own
+        // unit, and the thresholds then in units of those.
+        let unit = match eqs.row_units(group, params) {
+            Some(units) => {
+                f.iter_mut().zip(&units).for_each(|(f, unit)| *f /= unit);
+                1.0
+            }
+            None => equation_unit(eqs, group, params),
+        };
         Self {
             relations: eliminated.by.relations(),
             rank: eliminated.by.rank(),
             owner,
             f,
-            unit: equation_unit(eqs, group, params),
+            unit,
             eliminated,
         }
     }
