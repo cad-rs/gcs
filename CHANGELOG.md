@@ -13,6 +13,18 @@ priorities and keep to a budget.
 
 ### Added
 
+- **`Sketch::compact()` takes out the slots of what was removed.** Removed
+  entities and constraints keep their slots, so that indices stay put, and a
+  long editing session only grew. `compact` numbers what is left anew, in
+  the order it was (entity ids, parameter indices and constraint indices
+  shift down over what is gone), and returns a `Renumbering`: the new id of
+  every old one, `None` for what is gone. Everything kept keeps what it had
+  (state, priority, limits, expression, weight, a change waiting for a
+  solve); a constraint left on an entity that is not there goes too. A solve
+  after it comes out as one before it, to the last bit, and so does the
+  diagnosis under the new numbers. A drag that is running is over (its stale
+  token reports a handle that is no longer there as infinitely far, where it
+  used to panic). In the bindings too.
 - **What is held is let go again: `unfix_param` and `unfix_entity`**, and
   `is_param_fixed` to ask, on the 2D and the 3D sketch (and `unfix_entity` in
   the WebAssembly and Python bindings). `fix_param` and `fix_entity` could

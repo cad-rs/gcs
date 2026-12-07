@@ -129,6 +129,11 @@ export interface Addition {
   verdict: "Independent" | "Redundant" | "PartiallyRedundant" | "Conflicting";
   removes: number;
 }
+/** Per old entity id and constraint index: the new one, null for what is gone. */
+export interface Renumbering {
+  entities: (number | null)[];
+  constraints: (number | null)[];
+}
 "#;
 
 #[wasm_bindgen]
@@ -271,6 +276,13 @@ impl Sketch {
     #[wasm_bindgen(js_name = fixEntity)]
     pub fn fix_entity(&mut self, id: usize) -> Result<(), JsError> {
         self.host.fix_entity(id).map_err(thrown)
+    }
+
+    /// Takes out the slots of what was removed and numbers what is left anew:
+    /// the new id of every old entity and constraint (null for what is gone).
+    #[wasm_bindgen(unchecked_return_type = "Renumbering")]
+    pub fn compact(&mut self) -> Result<JsValue, JsError> {
+        to_js(&self.host.compact())
     }
 
     /// Lets every parameter of entity `id` move again.

@@ -24,6 +24,31 @@ pub enum ConstraintState {
     Removed,
 }
 
+/// What a `compact` did ([`crate::Sketch::compact`]): for each old entity id
+/// and constraint index, the new one, or `None` for what was removed and is
+/// gone.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Renumbering {
+    /// Per old entity id: the new one.
+    pub entities: Vec<Option<usize>>,
+    /// Per old constraint index: the new one.
+    pub constraints: Vec<Option<usize>>,
+}
+
+impl Renumbering {
+    /// The new id of entity `old`; none for one that is gone, or never was.
+    pub fn entity(&self, old: usize) -> Option<usize> {
+        self.entities.get(old).copied().flatten()
+    }
+
+    /// The new index of constraint `old`; none for one that is gone, or never
+    /// was.
+    pub fn constraint(&self, old: usize) -> Option<usize> {
+        self.constraints.get(old).copied().flatten()
+    }
+}
+
 /// That there are more (`len`) of `what` than there are (`count`) of `of`,
 /// which has one each at most.
 #[cfg(feature = "serde")]

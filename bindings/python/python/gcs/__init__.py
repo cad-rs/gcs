@@ -25,6 +25,7 @@ __all__ = [
     "EntityKind",
     "EntityStatus",
     "PointRef",
+    "Renumbering",
     "Sketch",
     "SolveOptions",
     "SolveResult",
@@ -113,6 +114,14 @@ class Conflict(TypedDict):
     """A set of constraints that conflict."""
 
     constraints: List[int]
+
+
+class Renumbering(TypedDict):
+    """Per old entity id and constraint index: the new one, `None` for what is
+    gone (what `Sketch.compact` did)."""
+
+    entities: List[Optional[int]]
+    constraints: List[Optional[int]]
 
 
 class Addition(TypedDict):

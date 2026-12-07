@@ -59,6 +59,18 @@ pub enum By {
     },
 }
 
+impl By {
+    /// It with every entity it names `f` of that (see
+    /// [`crate::Sketch::compact`]).
+    pub(crate) fn renumber(&mut self, f: &mut dyn FnMut(EntityId) -> EntityId) {
+        match self {
+            By::Mirror(line) => *line = f(*line),
+            By::Move { from, to, .. } => (*from, *to) = (from.renumbered(f), to.renumbered(f)),
+            By::Turn { about, .. } => *about = about.renumbered(f),
+        }
+    }
+}
+
 /// What the parameters of an entity are: points, then a radius, then the
 /// parameters it starts and ends at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

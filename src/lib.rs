@@ -93,7 +93,7 @@ pub use constraint::Constraint;
 pub use copies::By;
 pub use diagnosis::Diagnosis;
 pub use drag::{Drag, DragFrame};
-pub use edit::{ConstraintState, SketchError};
+pub use edit::{ConstraintState, Renumbering, SketchError};
 pub use entity::{Entity, EntityId, EntityKind, PointRef};
 pub use expression::Expr;
 pub use freedom::{EntityFreedom, Measure, Motion2, Motion3};

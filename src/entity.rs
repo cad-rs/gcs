@@ -243,6 +243,28 @@ pub enum PointRef {
 }
 
 impl PointRef {
+    /// The same point of entity `id` (of `f` of its entity, when entities are
+    /// numbered anew: see [`crate::Sketch::compact`]).
+    pub(crate) fn renumbered(self, f: &mut dyn FnMut(EntityId) -> EntityId) -> PointRef {
+        match self {
+            PointRef::Point(id) => PointRef::Point(f(id)),
+            PointRef::LineStart(id) => PointRef::LineStart(f(id)),
+            PointRef::LineEnd(id) => PointRef::LineEnd(f(id)),
+            PointRef::Center(id) => PointRef::Center(f(id)),
+            PointRef::ArcStart(id) => PointRef::ArcStart(f(id)),
+            PointRef::ArcEnd(id) => PointRef::ArcEnd(f(id)),
+            PointRef::MajorEnd(id) => PointRef::MajorEnd(f(id)),
+            PointRef::MinorEnd(id) => PointRef::MinorEnd(f(id)),
+            PointRef::Control { spline, index } => PointRef::Control {
+                spline: f(spline),
+                index,
+            },
+            PointRef::SplineStart(id) => PointRef::SplineStart(f(id)),
+            PointRef::SplineEnd(id) => PointRef::SplineEnd(f(id)),
+            PointRef::OnCurve(id) => PointRef::OnCurve(f(id)),
+        }
+    }
+
     /// The entity this point belongs to.
     pub fn entity(&self) -> EntityId {
         match *self {

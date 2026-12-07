@@ -2689,3 +2689,13 @@ SolveSpace 只有三次曲线：`CUBIC_LINE_TANGENT`、`CURVE_CURVE_TANGENT` 对
 ### 17.20 解除固定（2026-12-07）
 
 对标分析 §4.3：`fix_param` / `fix_entity` 只能置位。2D 和 3D 草图加 `unfix_param` / `unfix_entity`（返回 bool：`false` = 本来没固定、或者属于已删除的实体——删除时参数被固定，删了就一直固定）和 `is_param_fixed`；改动推进拓扑版本，和固定一样。查过：库里设 `fixed` 的只有 `fix_param`、`fix_entity` 和删除实体三处，所以解除不会放掉别的机制固定的东西。绑定（gcs-host、WASM `unfixEntity`、Python `unfix_entity`、存根）跟上。测试：`tests/editing.rs`、`tests/space3d_editing.rs` 各一个 `a_held_entity_is_let_go_again`（自由度回来、版本推进、再解除返回 false、删除的实体仍固定、3D 越界返回 false），Node 和 pytest 各加“固定顶边自由度 0、解除回到 1”。
+
+### 17.21 回收删除的槽位：2D 的 `compact()`（2026-12-07）
+
+ROADMAP §4 “Reclaim removed slots”：三族删除都留槽位、永不回收。先做 2D。
+
+**做法**：`Sketch::compact() -> Renumbering`（`edit.rs`，`entities` / `constraints` 两个“旧 → 新”表，`None` 是没了；`entity(old)` / `constraint(old)`）。按原顺序重排：没删的实体照旧顺序编新号，参数和 `fixed` 一起搬（`param_start` 重算），`on`（接触点、偏移）换新号，权重带上；没删的约束换新号，约束里的实体（点引用、`By` 的点和线、刚性组成员、偏移、表达式里的变量）都换，状态、优先级、限位、表达式跟着搬；`pending`（待走的尺寸）换槽位；清 `removed`、结束拖拽、清计划缓存、推进拓扑版本。引用不存在实体的约束（删了实体后才加的，`validate` 会报）一起去掉。换号用新的 `Constraint::renumber`（照 `operands()` 逐个变体写的可变版，编译器查穷尽）、`PointRef::renumbered`、`By::renumber`、`Expr::renumber`。
+
+**量 / 测**（`tests/compact.rs`）：一个什么都有的草图（矩形、接触点上的圆、变量给尺寸、镜像复制、刚性组、偏移、优先级、限位、停用的约束，中间夹着删掉的实体和约束）压缩后：映射对、`validate` 通过、每个留下的实体参数和约束的状态 / 优先级 / 限位 / 值 / 量值不变；**压缩前后各解一次，状态、迭代数、残差、每个实体的参数逐位相同**，诊断换号后相同；再压缩一次是恒等映射。改了尺寸还没解就压缩，之后照样走到（迭代数相同）。删实体后才加的约束被去掉。读写文档往返。
+
+**顺带修的**：拖拽令牌过期后 `drag_to` 要算追踪误差，会读令牌里的手柄——压缩前实体只增不减所以安全，压缩后旧编号可能越界（`tests/compact.rs` 先在这里 panic）。改成手柄已不是本草图的点就当无穷远。绑定（gcs-host、WASM `compact()` + TS `Renumbering`、Python `compact()` + `Renumbering` TypedDict）跟上，Node 和 pytest 各一例。3D 草图（带工作平面）和装配的 `compact` 下一个提交。

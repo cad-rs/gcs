@@ -87,6 +87,19 @@ const again = Sketch.fromJson(sk.toJson());
 assert.deepEqual(again.params(), sk.params());
 assert.equal(again.dof(), 1);
 
+// What was removed is taken out, and the rest numbered anew.
+{
+  const small = new Sketch();
+  const gone = small.addPoint(5, 5);
+  const line = small.addLine(0, 0, 1, 0);
+  small.addConstraint({ Horizontal: line });
+  small.removeEntity(gone);
+  const n = small.compact();
+  assert.deepEqual(n, { entities: [null, 0], constraints: [0] });
+  assert.equal(small.entityCount, 1);
+  assert.deepEqual(small.constraint(0), { Horizontal: 0 });
+}
+
 // ── Requests ────────────────────────────────────────────────────────────────
 
 // Two points, the first held, five apart: the sketch as the crate writes it.

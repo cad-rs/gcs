@@ -1396,6 +1396,104 @@ impl Constraint {
         operands.into_iter().flatten().chain(members)
     }
 
+    /// It with every entity it refers to `f` of that, its points and the
+    /// members of a group included (see [`crate::Sketch::compact`]); the same
+    /// operands as [`Constraint::references`] lists.
+    pub(crate) fn renumber(&mut self, f: &mut dyn FnMut(EntityId) -> EntityId) {
+        let point = |p: &mut PointRef, f: &mut dyn FnMut(EntityId) -> EntityId| {
+            *p = p.renumbered(f);
+        };
+        let id = |e: &mut EntityId, f: &mut dyn FnMut(EntityId) -> EntityId| *e = f(*e);
+        match self {
+            Constraint::Fixed { point: p, .. } => point(p, f),
+            Constraint::Coincident(p1, p2)
+            | Constraint::HorizontalPoints(p1, p2)
+            | Constraint::VerticalPoints(p1, p2)
+            | Constraint::PointDistance { p1, p2, .. }
+            | Constraint::DistanceX { p1, p2, .. }
+            | Constraint::DistanceY { p1, p2, .. }
+            | Constraint::TangentAt { a: p1, b: p2 }
+            | Constraint::NormalAt { a: p1, b: p2 }
+            | Constraint::AngleAt { a: p1, b: p2, .. }
+            | Constraint::EqualCurvatureAt { a: p1, b: p2 }
+            | Constraint::CurveLength {
+                from: p1, to: p2, ..
+            } => {
+                point(p1, f);
+                point(p2, f);
+            }
+            Constraint::SymmetricPoint { p1, p2, about } => {
+                point(p1, f);
+                point(p2, f);
+                point(about, f);
+            }
+            Constraint::BetweenEnds(e)
+            | Constraint::VariableValue { variable: e, .. }
+            | Constraint::LineLength { line: e, .. }
+            | Constraint::LineAngle { line: e, .. }
+            | Constraint::Horizontal(e)
+            | Constraint::Vertical(e)
+            | Constraint::MajorRadius { ellipse: e, .. }
+            | Constraint::MinorRadius { ellipse: e, .. }
+            | Constraint::Radius { circle: e, .. }
+            | Constraint::Diameter { circle: e, .. } => id(e, f),
+            Constraint::Copy { of, is, by } => {
+                id(of, f);
+                id(is, f);
+                by.renumber(f);
+            }
+            Constraint::Offset { of: a, is: b, .. }
+            | Constraint::Parallel(a, b)
+            | Constraint::Perpendicular(a, b)
+            | Constraint::EqualLength(a, b)
+            | Constraint::LengthRatio { l1: a, l2: b, .. }
+            | Constraint::Collinear(a, b)
+            | Constraint::Angle { l1: a, l2: b, .. }
+            | Constraint::Concentric(a, b)
+            | Constraint::EqualMajorRadius(a, b)
+            | Constraint::EqualMinorRadius(a, b)
+            | Constraint::EqualRadius(a, b)
+            | Constraint::CircleCircleTangent { c1: a, c2: b, .. }
+            | Constraint::CircleCircleDistance { c1: a, c2: b, .. }
+            | Constraint::ArcArcTangent { a1: a, a2: b, .. }
+            | Constraint::Tangent { circle: a, line: b }
+            | Constraint::CircleLineDistance {
+                circle: a, line: b, ..
+            } => {
+                id(a, f);
+                id(b, f);
+            }
+            Constraint::EqualAngle { l1, l2, l3, l4 } => {
+                for l in [l1, l2, l3, l4] {
+                    id(l, f);
+                }
+            }
+            Constraint::Rigid { group, .. } => group.iter_mut().for_each(|e| id(e, f)),
+            Constraint::PointOnCircle {
+                point: p,
+                circle: e,
+            }
+            | Constraint::PointCircleDistance {
+                point: p,
+                circle: e,
+                ..
+            }
+            | Constraint::PointOnLine { point: p, line: e }
+            | Constraint::PointLineDistance {
+                point: p, line: e, ..
+            }
+            | Constraint::Midpoint { point: p, line: e } => {
+                point(p, f);
+                id(e, f);
+            }
+            Constraint::Symmetric { p1, p2, line } => {
+                point(p1, f);
+                point(p2, f);
+                id(line, f);
+            }
+        }
+    }
+
     /// The driving value of a dimensional constraint: the distance, length,
     /// angle (radians), radius or diameter it asks for, or what a variable is
     /// worth. `None` for

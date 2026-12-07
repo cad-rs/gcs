@@ -194,6 +194,19 @@ impl Expr {
         out
     }
 
+    /// It with every variable `f` of that (see [`crate::Sketch::compact`]).
+    pub(crate) fn renumber(&mut self, f: &mut dyn FnMut(EntityId) -> EntityId) {
+        match self {
+            Expr::Number(_) => {}
+            Expr::Variable(id) => *id = f(*id),
+            Expr::Apply(_, x) => x.renumber(f),
+            Expr::Combine(_, a, b) => {
+                a.renumber(f);
+                b.renumber(f);
+            }
+        }
+    }
+
     /// Whether every number written in it is finite.
     pub(crate) fn has_finite_values(&self) -> bool {
         match self {

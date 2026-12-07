@@ -1015,6 +1015,86 @@ impl Sketch {
         references_of(&self.constraints[index], self.constraint_expression(index))
     }
 
+    /// Takes out the slots of the entities and constraints that have been
+    /// removed, and numbers what is left anew, in the order it was: entity
+    /// ids, parameter indices and constraint indices shift down over what is
+    /// gone. Returns the new id or index of every old one (`None` for what is
+    /// gone). Removed slots are otherwise kept forever, so that indices stay
+    /// put: this is for a long editing session that is to stop growing, at a
+    /// moment the host can renumber what it keeps.
+    ///
+    /// A constraint left referring to an entity that is not there (one added
+    /// after its entity was removed, which [`Sketch::validate`] reports) goes
+    /// too. Nothing moves, and a solve comes to what it would have before.
+    /// What a host keeps by index has to be renumbered with the result: its
+    /// entity ids and constraint indices, a snapshot of sides
+    /// ([`Sketch::sides`]); a drag that is running is over, its token stale
+    /// as after another [`Sketch::begin_drag`]. The topology revision moves.
+    pub fn compact(&mut self) -> crate::edit::Renumbering {
+        let mut entity_of: Vec<Option<EntityId>> = vec![None; self.entities.len()];
+        let (mut entities, mut params, mut fixed, mut weights) = (vec![], vec![], vec![], vec![]);
+        for (id, e) in self.entities.iter().enumerate() {
+            if self.is_entity_removed(id) {
+                continue;
+            }
+            entity_of[id] = Some(entities.len());
+            let range = e.params();
+            let mut kept = e.clone();
+            kept.param_start = params.len();
+            params.extend_from_slice(&self.params[range.clone()]);
+            fixed.extend_from_slice(&self.fixed[range]);
+            if !self.weights.is_empty() {
+                weights.push(self.entity_weight(id));
+            }
+            entities.push(kept);
+        }
+        for e in &mut entities {
+            e.on = e.on.and_then(|on| entity_of.get(on).copied().flatten());
+        }
+        let there = |e: &EntityId| entity_of.get(*e).copied().flatten();
+        let mut constraint_of: Vec<Option<usize>> = vec![None; self.constraints.len()];
+        let mut constraints = Vec::new();
+        let (mut states, mut priorities, mut ranges, mut expressions) =
+            (vec![], vec![], vec![], vec![]);
+        for (index, c) in self.constraints.iter().enumerate() {
+            let expression = self.constraint_expression(index);
+            let references = references_of(c, expression);
+            let removed = self.constraint_state(index) == ConstraintState::Removed;
+            if removed || references.iter().any(|(e, _)| there(e).is_none()) {
+                continue;
+            }
+            let mut to = |e: EntityId| there(&e).expect("every entity it refers to is there");
+            let mut kept = c.clone();
+            kept.renumber(&mut to);
+            let expression = expression.cloned().map(|mut x| {
+                x.renumber(&mut to);
+                x
+            });
+            constraint_of[index] = Some(constraints.len());
+            constraints.push(kept);
+            states.push(self.constraint_state(index));
+            priorities.push(self.constraint_priority(index));
+            ranges.push(self.ranges.get(index).cloned().flatten());
+            expressions.push(expression);
+        }
+        let pending = self.pending.iter().filter_map(|&(slot, value)| {
+            Some((constraint_of.get(slot).copied().flatten()?, value))
+        });
+        self.pending = pending.collect();
+        (self.entities, self.params, self.fixed, self.weights) = (entities, params, fixed, weights);
+        (self.constraints, self.states) = (constraints, states);
+        (self.priorities, self.ranges, self.expressions) = (priorities, ranges, expressions);
+        self.removed.clear();
+        self.drag = None;
+        self.plans = PlanCache::default();
+        self.weak_plans = PlanCache::default();
+        self.revision += 1;
+        crate::edit::Renumbering {
+            entities: entity_of,
+            constraints: constraint_of,
+        }
+    }
+
     /// Whether entity `id` has been removed.
     pub fn is_entity_removed(&self, id: EntityId) -> bool {
         self.removed.get(id).copied().unwrap_or(false)
@@ -2819,11 +2899,27 @@ impl Sketch {
             .as_ref()
             .is_some_and(|session| session.id == drag.id)
         {
+            // (A token from before a `compact` can name what is no longer
+            // there: as far from its cursor as can be.)
+            let here = |p: PointRef| {
+                let e = self.entities.get(p.entity());
+                let kind = e.is_some_and(|e| p.expected_kinds().contains(&e.kind));
+                let control = match p {
+                    PointRef::Control { index, .. } => e
+                        .and_then(|e| e.spline.as_deref())
+                        .is_some_and(|s| index < s.count()),
+                    _ => true,
+                };
+                kind && control && !self.is_entity_removed(p.entity())
+            };
             let tracking_error = drag
                 .handles()
                 .iter()
                 .zip(cursors)
                 .map(|(&handle, &(x, y))| {
+                    if !here(handle) {
+                        return f64::INFINITY;
+                    }
                     let at = self.point_coords(handle);
                     (at.x - x).hypot(at.y - y)
                 })

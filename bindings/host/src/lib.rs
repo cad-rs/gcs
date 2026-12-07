@@ -180,6 +180,14 @@ impl Sketch {
         Ok(())
     }
 
+    /// Takes out the slots of the entities and constraints that were removed
+    /// and numbers what is left anew (see [`gcs::Sketch::compact`]): the new
+    /// id of every old entity and constraint. A drag that is running is
+    /// over.
+    pub fn compact(&mut self) -> gcs::Renumbering {
+        self.sketch.compact()
+    }
+
     /// Lets every parameter of entity `id` move again (nothing, for one with
     /// none held).
     pub fn unfix_entity(&mut self, id: EntityId) -> Result<()> {

@@ -160,6 +160,13 @@ impl Sketch {
         self.host.fix_entity(id).map_err(raised)
     }
 
+    /// Takes out the slots of what was removed and numbers what is left anew:
+    /// the new id of every old entity and constraint (`None` for what is
+    /// gone).
+    fn compact(&mut self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        to_py(py, &self.host.compact())
+    }
+
     /// Lets every parameter of entity `id` move again.
     fn unfix_entity(&mut self, id: usize) -> PyResult<()> {
         self.host.unfix_entity(id).map_err(raised)

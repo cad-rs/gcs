@@ -99,6 +99,17 @@ def test_a_flip_and_a_help_point_answer_none_where_there_is_nothing_to_do():
     assert sk.solve_near({"LineEnd": 1}, 4, 7)["converged"]
 
 
+def test_what_was_removed_is_taken_out():
+    sk = gcs.Sketch()
+    gone = sk.add_point(5, 5)
+    line = sk.add_line(0, 0, 1, 0)
+    sk.add_constraint({"Horizontal": line})
+    sk.remove_entity(gone)
+    assert sk.compact() == {"entities": [None, 0], "constraints": [0]}
+    assert sk.entity_count == 1
+    assert sk.constraint(0) == {"Horizontal": 0}
+
+
 def test_a_request_is_answered():
     sketch = {
         "params": [0.0, 0.0, 3.0, 1.0],
