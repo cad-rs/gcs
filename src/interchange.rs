@@ -708,15 +708,7 @@ impl Model {
                 positions,
                 rotations,
             } => {
-                let d = crate::rigid3d::diagnose_assembly(system, positions, rotations);
-                let diagnosis = crate::Diagnosis {
-                    dof: d.dof,
-                    rank: d.rank,
-                    redundant: d.redundant,
-                    conflicting: d.conflicting,
-                    partially_redundant: d.partially_redundant,
-                    dependency_groups: d.dependency_groups,
-                };
+                let diagnosis = crate::rigid3d::diagnose_assembly(system, positions, rotations);
                 let status = crate::rigid3d::assembly_status(system, positions, rotations);
                 (diagnosis, status)
             }

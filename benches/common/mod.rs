@@ -185,7 +185,6 @@ pub fn ground() -> ConstraintSystem {
     let mut system = ConstraintSystem::with_components(1);
     system.add_constraint(Mate::fixed_with_orientation(
         0,
-        0,
         DVec3::ZERO,
         DQuat::IDENTITY,
     ));
@@ -196,27 +195,23 @@ pub fn ground() -> ConstraintSystem {
 /// coincident pairs and one angle (six equations for its six freedoms).
 pub fn assembly_chain(bodies: usize) -> ConstraintSystem {
     let mut system = ground();
-    for i in 0..bodies {
+    for _ in 0..bodies {
         let base = system.num_components - 1;
         let body = system.num_components;
         system.num_components += 1;
-        let id = 10 + i * 10;
         system.add_constraint(Mate::coincident(
-            id,
             base,
             DVec3::new(3.0, 0.0, 0.0),
             body,
             DVec3::ZERO,
         ));
         system.add_constraint(Mate::coincident(
-            id + 1,
             base,
             DVec3::new(5.0, 0.0, 0.0),
             body,
             DVec3::new(2.0, 0.0, 0.0),
         ));
         system.add_constraint(Mate::angle(
-            id + 2,
             base,
             DVec3::new(0.0, 1.0, 0.0),
             body,
@@ -235,14 +230,13 @@ pub fn assembly_star(bodies: usize) -> ConstraintSystem {
         let body = system.num_components;
         system.num_components += 1;
         let t = DVec3::new((i % 5) as f64 * 8.0, (i / 5) as f64 * 6.0, 1.0);
-        let id = 10 + i * 10;
         let pairs = [
             (t, DVec3::ZERO),
             (t + DVec3::new(2.0, 0.0, 0.0), DVec3::new(2.0, 0.0, 0.0)),
             (t + DVec3::new(0.0, 3.0, 1.0), DVec3::new(0.0, 3.0, 1.0)),
         ];
-        for (k, (world, local)) in pairs.into_iter().enumerate() {
-            system.add_constraint(Mate::coincident(id + k, 0, world, body, local));
+        for (world, local) in pairs {
+            system.add_constraint(Mate::coincident(0, world, body, local));
         }
     }
     system
@@ -259,7 +253,7 @@ pub fn assembly_tower(
     let at = |p| Frame::new(p, DQuat::IDENTITY);
     let mut system = ground();
     let (mut positions, mut rotations) = (vec![DVec3::ZERO], vec![DQuat::IDENTITY]);
-    let hinge = |a, p, b, q| Mate::joint(1, a, at(p), b, at(q), Joint::Revolute);
+    let hinge = |a, p, b, q| Mate::joint(a, at(p), b, at(q), Joint::Revolute);
     let first = system.add_constraint(hinge(0, DVec3::ZERO, 1, DVec3::ZERO));
     for storey in 0..storeys {
         let (left, right, rung) = (3 * storey + 1, 3 * storey + 2, 3 * storey + 3);
@@ -270,12 +264,12 @@ pub fn assembly_tower(
         system.num_components += 3;
         if storey > 0 {
             system.add_constraint(hinge(below, DVec3::ZERO, left, DVec3::ZERO));
-            system.add_constraint(Mate::parallel(2, left - 3, x, left, x));
+            system.add_constraint(Mate::parallel(left - 3, x, left, x));
         }
         system.add_constraint(hinge(below, y, right, DVec3::ZERO));
         system.add_constraint(hinge(left, x, rung, DVec3::ZERO));
         system.add_constraint(hinge(right, x, rung, y));
     }
-    let drive = system.add_constraint(Mate::drive(3, first, Coordinate::Angle, angle));
+    let drive = system.add_constraint(Mate::drive(first, Coordinate::Angle, angle));
     (system, positions, rotations, drive)
 }

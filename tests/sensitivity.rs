@@ -202,19 +202,16 @@ fn assembly_sensitivities_match_finite_differences() {
     let mut system = ConstraintSystem::with_components(2);
     system.add_constraint(Mate::fixed_with_orientation(
         0,
-        0,
         DVec3::ZERO,
         DQuat::IDENTITY,
     ));
     system.add_constraint(Mate::coincident(
-        1,
         0,
         DVec3::new(2.0, 0.0, 0.0),
         1,
         DVec3::ZERO,
     ));
     system.add_constraint(Mate::distance(
-        2,
         0,
         DVec3::new(0.0, 2.0, 0.0),
         1,
@@ -222,14 +219,13 @@ fn assembly_sensitivities_match_finite_differences() {
         2.9,
     ));
     system.add_constraint(Mate::distance(
-        3,
         0,
         DVec3::new(0.0, 0.0, 2.0),
         1,
         DVec3::new(0.0, 1.0, 0.0),
         3.1,
     ));
-    system.add_constraint(Mate::angle(4, 0, DVec3::Z, 1, DVec3::Z, 0.3));
+    system.add_constraint(Mate::angle(0, DVec3::Z, 1, DVec3::Z, 0.3));
     let solver = ConstraintSolver::with_options(PoseSolveOptions {
         tolerance: 1e-13,
         ..PoseSolveOptions::default()
@@ -248,7 +244,6 @@ fn assembly_sensitivities_match_finite_differences() {
     assert!(r.converged);
     let (pos, rot) = (r.positions, r.rotations);
     let driven = Mate::distance(
-        9,
         0,
         DVec3::new(-1.0, 0.0, 0.0),
         1,

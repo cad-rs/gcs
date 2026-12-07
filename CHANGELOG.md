@@ -294,6 +294,16 @@ priorities and keep to a budget.
 
 ### Changed
 
+- **An assembly's diagnosis reports constraints by slot, and assembly
+  constraints have no mate id.** `rigid3d::diagnose_assembly` returns the
+  `Diagnosis` the sketches return, its constraints by their slot in
+  `system.constraints` as `assembly_status` and `assembly_conflicts` already
+  had them; it read them by the host's `id`, which two constraints could share
+  and which no other report used. `rigid3d::Constraint` loses its `id` field and
+  every constructor its first argument (`Constraint::fixed(body, point)`,
+  `Constraint::joint(a, on, b, of, joint)`, …); a host that knew a constraint by
+  a word of its own names it (`ConstraintSystem::set_constraint_name`), and the
+  name survives `compact()` as the id did not. `AssemblyDiagnosis` is gone.
 - **`interchange::Model::Assembly` holds its system boxed**
   (`system: Box<ConstraintSystem>`), as the two sketches are: with its names an
   assembly is large to be a variant beside two boxes.

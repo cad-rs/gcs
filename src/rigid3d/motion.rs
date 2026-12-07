@@ -112,10 +112,10 @@ pub enum Cursor {
 ///
 /// // An arm, hinged to the ground.
 /// let mut system = ConstraintSystem::with_components(2);
-/// let ground = Constraint::fixed_with_orientation(0, 0, DVec3::ZERO, DQuat::IDENTITY);
+/// let ground = Constraint::fixed_with_orientation(0, DVec3::ZERO, DQuat::IDENTITY);
 /// system.add_constraint(ground);
 /// let frame = Frame::new(DVec3::ZERO, DQuat::IDENTITY);
-/// let hinge = system.add_constraint(Constraint::joint(1, 0, frame, 1, frame, Joint::Revolute));
+/// let hinge = system.add_constraint(Constraint::joint(0, frame, 1, frame, Joint::Revolute));
 /// let poses = (vec![DVec3::ZERO; 2], vec![DQuat::IDENTITY; 2]);
 ///
 /// // By its tip.
@@ -125,7 +125,7 @@ pub enum Cursor {
 /// assert!(motion.drag_to(&[(tip, Cursor::At(to))]).reached);
 ///
 /// // By a motor, one and a half times round.
-/// let drive = system.add_constraint(Constraint::drive(2, hinge, Coordinate::Angle, 0.0));
+/// let drive = system.add_constraint(Constraint::drive(hinge, Coordinate::Angle, 0.0));
 /// let mut motion = Motion::new(&system, poses.0, poses.1);
 /// let half = std::f64::consts::PI;
 /// assert!(motion.drive_to(&[(drive, 3.0 * half)]).reached);

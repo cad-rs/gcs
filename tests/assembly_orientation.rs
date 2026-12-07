@@ -26,11 +26,10 @@ fn locked(translation: DVec3, rotation: DQuat) -> ConstraintSystem {
     let mut system = ConstraintSystem::with_components(2);
     system.add_constraint(Constraint::fixed_with_orientation(
         0,
-        0,
         DVec3::ZERO,
         DQuat::IDENTITY,
     ));
-    system.add_constraint(Constraint::lock(1, 0, 1, translation, rotation));
+    system.add_constraint(Constraint::lock(0, 1, translation, rotation));
     system
 }
 
@@ -72,14 +71,8 @@ fn a_full_fix_that_holds_is_satisfied_in_either_quaternion_sign() {
     let position = DVec3::new(0.5, 1.5, -1.0);
     let orientation = DQuat::from_axis_angle(DVec3::new(0.0, 1.0, 1.0).normalize(), 1.3);
     let mut system = ConstraintSystem::with_components(1);
+    system.add_constraint(Constraint::fixed_with_orientation(0, position, orientation));
     system.add_constraint(Constraint::fixed_with_orientation(
-        0,
-        0,
-        position,
-        orientation,
-    ));
-    system.add_constraint(Constraint::fixed_with_orientation(
-        1,
         0,
         position,
         negated(orientation),
@@ -166,7 +159,6 @@ fn one_orientation_written_two_ways_does_not_conflict() {
     let rotation = DQuat::from_rotation_z(0.4);
     let mut system = locked(translation, rotation);
     system.add_constraint(Constraint::fixed_with_orientation(
-        2,
         1,
         translation,
         negated(rotation),

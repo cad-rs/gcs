@@ -314,11 +314,10 @@ fn the_3d_and_rigid_families_survive_degenerate_input() {
     let mut system = ConstraintSystem::with_components(2);
     system.add_constraint(Mate::fixed_with_orientation(
         0,
-        0,
         DVec3::ZERO,
         DQuat::IDENTITY,
     ));
-    system.add_constraint(Mate::coincident(1, 0, DVec3::X, 1, DVec3::ZERO));
+    system.add_constraint(Mate::coincident(0, DVec3::X, 1, DVec3::ZERO));
     let result = ConstraintSolver::new().solve_from(
         &system,
         vec![DVec3::ZERO, DVec3::new(f64::NAN, 0.0, 0.0)],

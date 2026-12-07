@@ -865,7 +865,6 @@ mod tests {
         let mut system = ConstraintSystem::with_components(1);
         system.add_constraint(Mate::fixed_with_orientation(
             0,
-            0,
             DVec3::ZERO,
             DQuat::IDENTITY,
         ));
@@ -873,11 +872,8 @@ mod tests {
             let body = system.num_components;
             system.num_components += 1;
             let t = DVec3::new(i as f64 * 4.0, 1.0, 0.5);
-            for (k, local) in [DVec3::ZERO, DVec3::X * 2.0, DVec3::new(0.0, 3.0, 1.0)]
-                .into_iter()
-                .enumerate()
-            {
-                system.add_constraint(Mate::coincident(10 * i + k + 10, 0, t + local, body, local));
+            for local in [DVec3::ZERO, DVec3::X * 2.0, DVec3::new(0.0, 3.0, 1.0)] {
+                system.add_constraint(Mate::coincident(0, t + local, body, local));
             }
         }
         let eqs = RigidEquations::grounded(&system);
@@ -901,9 +897,9 @@ mod tests {
         let mut system = ConstraintSystem::with_components(3);
         let frame = Frame::new(DVec3::ZERO, DQuat::IDENTITY);
         for body in [1, 2] {
-            system.add_constraint(Constraint::joint(0, 0, frame, body, frame, Joint::Revolute));
+            system.add_constraint(Constraint::joint(0, frame, body, frame, Joint::Revolute));
         }
-        let gear = system.add_constraint(Constraint::gear(0, 0, 1, [10, 40]));
+        let gear = system.add_constraint(Constraint::gear(0, 1, [10, 40]));
         let eqs = RigidEquations::new(&system);
         let off = |first: f64, second: f64| {
             let turned = [0.0, first, second].map(DQuat::from_rotation_z);
@@ -943,20 +939,20 @@ mod tree_tests {
         let at = Frame::new(o, DQuat::IDENTITY);
         let mut s = ConstraintSystem::with_components(6);
         let mut add = |c: Constraint| s.add_constraint(c);
-        let ground = add(Constraint::fixed_with_orientation(0, 0, o, DQuat::IDENTITY));
-        add(Constraint::fixed_with_orientation(0, 5, x, DQuat::IDENTITY));
-        let hinge = |a, b| Constraint::joint(0, a, at, b, at, Joint::Revolute);
+        let ground = add(Constraint::fixed_with_orientation(0, o, DQuat::IDENTITY));
+        add(Constraint::fixed_with_orientation(5, x, DQuat::IDENTITY));
+        let hinge = |a, b| Constraint::joint(a, at, b, at, Joint::Revolute);
         let one = add(hinge(0, 1));
-        let far = add(Constraint::distance(0, 2, o, 5, o, 1.0));
+        let far = add(Constraint::distance(2, o, 5, o, 1.0));
         let two = add(hinge(1, 2));
         // Three and two are one more than the hinge of three to four.
-        let point = add(Constraint::coincident(0, 2, o, 3, o));
-        let way = add(Constraint::parallel(0, 3, x, 2, x));
-        let ball = add(Constraint::coincident(0, 3, o, 4, o));
+        let point = add(Constraint::coincident(2, o, 3, o));
+        let way = add(Constraint::parallel(3, x, 2, x));
+        let ball = add(Constraint::coincident(3, o, 4, o));
         let last = add(hinge(4, 0));
-        let turn = add(Constraint::drive(0, two, Coordinate::Angle, 0.1));
-        let gear = add(Constraint::gear(0, one, two, [10, 20]));
-        let alone = add(Constraint::fixed(0, 3, x));
+        let turn = add(Constraint::drive(two, Coordinate::Angle, 0.1));
+        let gear = add(Constraint::gear(one, two, [10, 20]));
+        let alone = add(Constraint::fixed(3, x));
         let eqs = RigidEquations::grounded(&s);
         let group: Vec<usize> = (ground + 1..s.constraints.len()).collect();
         let tree = eqs.tree(&group);

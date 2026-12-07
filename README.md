@@ -244,8 +244,8 @@ same way.
 use gcs::rigid3d::{Constraint, Coordinate, Frame, Joint};
 
 let (on_base, on_arm) = (Frame::from_axes(p, z, x), Frame::from_axes(q, w, u));
-let hinge = assembly.add_constraint(Constraint::joint(1, base, on_base, arm, on_arm, Joint::Revolute));
-let drive = assembly.add_constraint(Constraint::drive(2, hinge, Coordinate::Angle, 0.0));
+let hinge = assembly.add_constraint(Constraint::joint(base, on_base, arm, on_arm, Joint::Revolute));
+let drive = assembly.add_constraint(Constraint::drive(hinge, Coordinate::Angle, 0.0));
 assembly.set_constraint_value(drive, 3.5);     // on past a half turn
 ```
 
@@ -256,12 +256,12 @@ coordinates (`joint_coordinate`), and those are driven: an angle by any number o
 turns, the short way round each time.
 
 ```rust
-assembly.add_constraint(Constraint::gear(3, pinion, wheel, [20, 40]));   // two hinges, by their teeth
-assembly.add_constraint(Constraint::rack(4, pinion, slide, 62.8));       // so far along for a turn
+assembly.add_constraint(Constraint::gear(pinion, wheel, [20, 40]));   // two hinges, by their teeth
+assembly.add_constraint(Constraint::rack(pinion, slide, 62.8));       // so far along for a turn
 ```
 
 ```rust
-assembly.add_constraint(Constraint::limit(5, hinge, Coordinate::Angle, -1.0, 2.0));
+assembly.add_constraint(Constraint::limit(hinge, Coordinate::Angle, -1.0, 2.0));
 ```
 
 A limit takes no freedom away. What a solve takes past an end goes on from there
@@ -279,7 +279,7 @@ use gcs::rigid3d::{Face, Relation};
 
 let top = Face::Plane { origin: p, normal: up };
 let shaft = Face::Cylinder { origin: q, axis: along, radius: 5.0 };
-let lies = Constraint::mate(6, base, top, rod, shaft, Relation::Touch { gap: 0.0 });
+let lies = Constraint::mate(base, top, rod, shaft, Relation::Touch { gap: 0.0 });
 assembly.add_constraint(lies);
 ```
 
@@ -298,7 +298,7 @@ of the tab's sides mated to the middle of the groove's walls:
 ```rust
 let groove = Face::middle(left_wall, right_wall).unwrap();
 let tab = Face::middle(left_side, right_side).unwrap();
-let centred = Constraint::mate(7, base, groove, slider, tab, Relation::Touch { gap: 0.0 });
+let centred = Constraint::mate(base, groove, slider, tab, Relation::Touch { gap: 0.0 });
 ```
 
 A gap or an angle may have a range in place of a value — `TouchWithin { min, max }`,
@@ -314,7 +314,7 @@ points, two planes, or two axes, the second the image of the first the same way
 round:
 
 ```rust
-let mirrored = Constraint::symmetric(8, left, flange_a, right, flange_b, base, middle_plane);
+let mirrored = Constraint::symmetric(left, flange_a, right, flange_b, base, middle_plane);
 ```
 
 ### Moving an assembly
@@ -626,7 +626,8 @@ own solve still stalls there: separate the points first).
 `SpaceSketch::conflicts` and `rigid3d::assembly_conflicts` do the same.
 
 For assemblies, `rigid3d::diagnose_assembly` is the same diagnosis over six
-columns per body, reported by mate id, and `rigid3d::assembly_mobility`
+columns per body, the constraints reported by slot as in the sketches, and
+`rigid3d::assembly_mobility`
 tells which of each body's six coordinates can still move.
 
 ## Features

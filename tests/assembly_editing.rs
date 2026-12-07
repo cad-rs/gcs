@@ -6,8 +6,8 @@
 //! index of something that is still there.
 
 use gcs::rigid3d::{
-    assembly_mobility, diagnose_assembly, AssemblyError, Constraint, ConstraintSolver,
-    ConstraintSystem, PoseSolveOptions, PoseSolveResult,
+    assembly_mobility, diagnose_assembly, AssemblyError, Constraint, ConstraintKind,
+    ConstraintSolver, ConstraintSystem, PoseSolveOptions, PoseSolveResult,
 };
 use gcs::ConstraintState;
 use glam::{DQuat, DVec3};
@@ -23,7 +23,6 @@ const SLIDER: usize = 2;
 fn assembly(angle: f64, distance: f64) -> (ConstraintSystem, usize, usize) {
     let mut s = ConstraintSystem::with_components(3);
     s.add_constraint(Constraint::fixed_with_orientation(
-        0,
         GROUND,
         DVec3::ZERO,
         DQuat::IDENTITY,
@@ -31,7 +30,6 @@ fn assembly(angle: f64, distance: f64) -> (ConstraintSystem, usize, usize) {
     // The hinge: the door's own z axis on the ground's, and no sliding
     // along it.
     s.add_constraint(Constraint::concentric(
-        1,
         GROUND,
         DVec3::ZERO,
         DVec3::Z,
@@ -40,24 +38,15 @@ fn assembly(angle: f64, distance: f64) -> (ConstraintSystem, usize, usize) {
         DVec3::Z,
     ));
     s.add_constraint(Constraint::point_on_plane(
-        2,
         GROUND,
         DVec3::ZERO,
         DVec3::Z,
         DOOR,
         DVec3::ZERO,
     ));
-    let angle_dim = s.add_constraint(Constraint::angle(
-        3,
-        GROUND,
-        DVec3::X,
-        DOOR,
-        DVec3::X,
-        angle,
-    ));
+    let angle_dim = s.add_constraint(Constraint::angle(GROUND, DVec3::X, DOOR, DVec3::X, angle));
     // The slider's origin on the X axis.
     s.add_constraint(Constraint::point_on_plane(
-        4,
         GROUND,
         DVec3::ZERO,
         DVec3::Y,
@@ -65,7 +54,6 @@ fn assembly(angle: f64, distance: f64) -> (ConstraintSystem, usize, usize) {
         DVec3::ZERO,
     ));
     s.add_constraint(Constraint::point_on_plane(
-        5,
         GROUND,
         DVec3::ZERO,
         DVec3::Z,
@@ -73,7 +61,6 @@ fn assembly(angle: f64, distance: f64) -> (ConstraintSystem, usize, usize) {
         DVec3::ZERO,
     ));
     let distance_dim = s.add_constraint(Constraint::distance(
-        6,
         GROUND,
         DVec3::ZERO,
         SLIDER,
@@ -133,14 +120,17 @@ fn add_constraint_returns_stable_indices() {
     assert_eq!((angle_dim, distance_dim), (3, 6));
 
     assert!(s.remove_constraint(angle_dim));
-    // The slots after the removed one keep their indices, and their ids.
+    // The slots after the removed one keep their indices.
     assert_eq!(s.constraints.len(), 7);
     assert_eq!(s.constraint_state(angle_dim), ConstraintState::Removed);
     assert_eq!(s.constraint_state(distance_dim), ConstraintState::Active);
-    assert_eq!(s.constraints[distance_dim].id, 6);
+    assert!(matches!(
+        s.constraints[distance_dim].kind,
+        ConstraintKind::Distance { .. }
+    ));
     assert_eq!(s.active_constraints().count(), 6);
     // A new constraint gets a new index, not the freed one.
-    let again = s.add_constraint(Constraint::angle(7, GROUND, DVec3::X, DOOR, DVec3::X, 0.5));
+    let again = s.add_constraint(Constraint::angle(GROUND, DVec3::X, DOOR, DVec3::X, 0.5));
     assert_eq!(again, 7);
     assert!(!s.remove_constraint(angle_dim), "already removed");
     assert!(s.is_active(again));
@@ -283,7 +273,6 @@ fn removing_a_component_takes_its_constraints_with_it() {
     let part = s.add_component();
     assert_eq!(part, 3);
     s.add_constraint(Constraint::lock(
-        7,
         GROUND,
         part,
         DVec3::new(1.0, 2.0, 3.0),
@@ -312,13 +301,13 @@ fn structural_edits_bump_the_topology_revision() {
     let a = s.add_component();
     bumped(&s, "adding a component");
     let b = s.add_component();
-    let c = s.add_constraint(Constraint::distance(0, a, DVec3::ZERO, b, DVec3::ZERO, 1.0));
+    let c = s.add_constraint(Constraint::distance(a, DVec3::ZERO, b, DVec3::ZERO, 1.0));
     bumped(&s, "adding a constraint");
     s.set_constraint_enabled(c, false);
     bumped(&s, "suppressing");
     s.set_constraint_enabled(c, true);
     bumped(&s, "enabling");
-    s.replace_constraint(c, Constraint::coincident(0, a, DVec3::ZERO, b, DVec3::ZERO));
+    s.replace_constraint(c, Constraint::coincident(a, DVec3::ZERO, b, DVec3::ZERO));
     bumped(&s, "replacing");
     s.remove_constraint(c);
     bumped(&s, "removing a constraint");
@@ -326,7 +315,7 @@ fn structural_edits_bump_the_topology_revision() {
     bumped(&s, "removing a component");
 
     // Enabling what is already enabled is not a change.
-    let c2 = s.add_constraint(Constraint::fixed(1, a, DVec3::ZERO));
+    let c2 = s.add_constraint(Constraint::fixed(a, DVec3::ZERO));
     let before = s.topology_revision();
     s.set_constraint_enabled(c2, true);
     assert_eq!(s.topology_revision(), before);
@@ -339,7 +328,6 @@ fn validate_reports_what_is_wrong_with_the_model() {
 
     // A component that was never added.
     let missing = s.add_constraint(Constraint::distance(
-        10,
         GROUND,
         DVec3::ZERO,
         7,
@@ -348,7 +336,6 @@ fn validate_reports_what_is_wrong_with_the_model() {
     ));
     // A value that is not a number.
     let nan = s.add_constraint(Constraint::distance(
-        11,
         GROUND,
         DVec3::ZERO,
         DOOR,
@@ -356,15 +343,9 @@ fn validate_reports_what_is_wrong_with_the_model() {
         f64::NAN,
     ));
     // A direction that points nowhere.
-    let no_direction = s.add_constraint(Constraint::parallel(
-        12,
-        GROUND,
-        DVec3::Z,
-        DOOR,
-        DVec3::ZERO,
-    ));
+    let no_direction = s.add_constraint(Constraint::parallel(GROUND, DVec3::Z, DOOR, DVec3::ZERO));
     // The same part on both sides.
-    let both_sides = s.add_constraint(Constraint::coincident(13, DOOR, DVec3::X, DOOR, DVec3::Y));
+    let both_sides = s.add_constraint(Constraint::coincident(DOOR, DVec3::X, DOOR, DVec3::Y));
 
     let errors = s.validate().expect_err("four defects");
     assert_eq!(
@@ -395,7 +376,6 @@ fn validate_reports_what_is_wrong_with_the_model() {
     // A constraint added against a component that is already gone.
     s.remove_component(SLIDER);
     let stale = s.add_constraint(Constraint::coincident(
-        14,
         GROUND,
         DVec3::ZERO,
         SLIDER,
@@ -433,7 +413,7 @@ fn the_edit_state_round_trips_through_json() {
     // A system written without any edit state reads as all active.
     let plain = r#"{
         "constraints": [
-            {"id": 5, "kind": {"Fixed": {"body": 0, "position": [1.0, 2.0, 3.0], "orientation": null}}}
+            {"kind": {"Fixed": {"body": 0, "position": [1.0, 2.0, 3.0], "orientation": null}}}
         ],
         "num_components": 1
     }"#;
@@ -456,14 +436,12 @@ fn compacting_takes_out_what_was_removed() {
     let mut s = ConstraintSystem::with_components(4);
     s.add_constraint(Constraint::fixed_with_orientation(
         0,
-        0,
         DVec3::ZERO,
         DQuat::IDENTITY,
     ));
-    let lock = s.add_constraint(Constraint::lock(1, 0, 1, DVec3::X, DQuat::IDENTITY));
-    let hinge = |id, x: f64, body| {
+    let lock = s.add_constraint(Constraint::lock(0, 1, DVec3::X, DQuat::IDENTITY));
+    let hinge = |x: f64, body| {
         Constraint::joint(
-            id,
             0,
             at(DVec3::new(x, 0.0, 0.0)),
             body,
@@ -471,11 +449,11 @@ fn compacting_takes_out_what_was_removed() {
             Joint::Revolute,
         )
     };
-    let a = s.add_constraint(hinge(2, 2.0, 2));
-    let spare = s.add_constraint(Constraint::angle(3, 2, DVec3::X, 3, DVec3::X, 0.3));
-    let b = s.add_constraint(hinge(4, 5.0, 3));
-    let gear = s.add_constraint(Constraint::gear(5, a, b, [20, 40]));
-    let drive = s.add_constraint(Constraint::drive(6, a, Coordinate::Angle, 0.4));
+    let a = s.add_constraint(hinge(2.0, 2));
+    let spare = s.add_constraint(Constraint::angle(2, DVec3::X, 3, DVec3::X, 0.3));
+    let b = s.add_constraint(hinge(5.0, 3));
+    let gear = s.add_constraint(Constraint::gear(a, b, [20, 40]));
+    let drive = s.add_constraint(Constraint::drive(a, Coordinate::Angle, 0.4));
     assert_eq!(s.remove_component(1), vec![lock]);
     s.remove_constraint(spare);
     let positions = vec![

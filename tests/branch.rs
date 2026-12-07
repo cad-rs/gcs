@@ -340,28 +340,24 @@ fn a_body_assembled_the_other_way_round_says_so() {
     let mut system = ConstraintSystem::with_components(2);
     system.add_constraint(Mate::fixed_with_orientation(
         0,
-        0,
         DVec3::ZERO,
         DQuat::IDENTITY,
     ));
     // Two coincident pairs pin the body's position and all but one turn;
     // the parallel mate is the one that holds either way round.
     system.add_constraint(Mate::coincident(
-        1,
         0,
         DVec3::new(1.0, 0.0, 0.0),
         1,
         DVec3::new(1.0, 0.0, 0.0),
     ));
     system.add_constraint(Mate::coincident(
-        2,
         0,
         DVec3::new(0.0, 1.0, 0.0),
         1,
         DVec3::new(0.0, 1.0, 0.0),
     ));
     system.add_constraint(Mate::parallel(
-        3,
         0,
         DVec3::new(1.0, 0.0, 0.0),
         1,

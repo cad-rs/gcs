@@ -34,34 +34,13 @@ use glam::{DQuat, DVec3};
 
 pub use crate::diagnosis::{CONSIST_TOL, PARTIAL_TOL, RANK_REL_TOL};
 
-/// Structured diagnosis of an assembly constraint system. The reported
-/// constraint identifiers are each `Constraint`'s `id` field.
-#[derive(Debug, Clone, Default, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct AssemblyDiagnosis {
-    /// True assembly DOF: 6·num_components − Σ cluster rank.
-    pub dof: i64,
-    /// Rank of the constraint Jacobian over all clusters
-    /// (`6·num_components − dof`).
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub rank: usize,
-    /// Mate ids that are dependent but consistent.
-    pub redundant: Vec<usize>,
-    /// Mate ids whose demands are inconsistent with the rest.
-    pub conflicting: Vec<usize>,
-    /// Dependent rows in the gray band. Informational.
-    pub partially_redundant: Vec<usize>,
-    /// Mutually-dependent mate groups, by id: each group is every mate that
-    /// takes part in one linear dependency among the rows — the answer to
-    /// "which mates are redundant together" that does not depend on which
-    /// member the pivoting happened to single out.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub dependency_groups: Vec<Vec<usize>>,
-}
-
 /// Diagnose an assembly at the given pose (see the pose discipline in the
 /// module docs): a cluster that reads as conflicting there is solved first,
 /// from that pose, and read where the solve leaves it.
+///
+/// The constraints are reported by their slot in `system.constraints`, as
+/// [`status`] and [`conflicts`] report them (and as the sketches do); a host
+/// reads them by its own names through [`ConstraintSystem::names`].
 ///
 /// This is the shared diagnosis of the crate-internal `system` module run
 /// over the rigid-pose equations: six columns per body. Suppressed and
@@ -71,45 +50,23 @@ pub fn diagnose(
     system: &ConstraintSystem,
     positions: &[Point3],
     rots: &[DQuat],
-) -> AssemblyDiagnosis {
+) -> crate::Diagnosis {
     let params = pack(positions, rots);
     let fixed = system.held_columns();
     let settle = |d: &crate::Diagnosis| settled(system, positions, rots, d);
-    let d = system::diagnose_settled(
+    system::diagnose_settled(
         &RigidEquations::new(system),
         &params,
         &fixed,
         &NoGauge,
         &settle,
-    );
-
-    // Constraint indices → mate ids, keeping the order and dropping repeats
-    // (two constraints may carry the same id).
-    let ids = |indices: &[usize]| -> Vec<usize> {
-        let mut out: Vec<usize> = Vec::with_capacity(indices.len());
-        for &i in indices {
-            let id = system.constraints[i].id;
-            if !out.contains(&id) {
-                out.push(id);
-            }
-        }
-        out
-    };
-    AssemblyDiagnosis {
-        dof: d.dof,
-        rank: d.rank,
-        redundant: ids(&d.redundant),
-        conflicting: ids(&d.conflicting),
-        partially_redundant: ids(&d.partially_redundant),
-        dependency_groups: d.dependency_groups.iter().map(|g| ids(g)).collect(),
-    }
+    )
 }
 
 /// The state of every body and every constraint of an assembly at the
 /// given pose (see [`crate::status`] and [`crate::Sketch::status`]): the
 /// entities are the bodies (`ComponentId`s; `None` for a removed one), the
-/// constraints are indexed by their slot in `system.constraints` — not by
-/// mate id, which two constraints may share. A body is under-defined when
+/// constraints are indexed by their slot in `system.constraints`. A body is under-defined when
 /// some coordinate of it can still move ([`mobility`]); grounded bodies are
 /// held by their rows. As with [`diagnose`], read it at a solved pose: a
 /// cluster that reads as conflicting at the given pose is read where a solve
@@ -403,14 +360,13 @@ mod tests {
                     (2.0, 0.0, 0.0),
                     (0.0, 0.0, 3.0),
                 ][kind % 4];
-                s.add_constraint(Constraint::fixed(0, 0, DVec3::ZERO));
-                s.add_constraint(Constraint::fixed(1, 0, DVec3::new(dx, dy, dz)));
+                s.add_constraint(Constraint::fixed(0, DVec3::ZERO));
+                s.add_constraint(Constraint::fixed(0, DVec3::new(dx, dy, dz)));
             }
             // 4-6: duplicate distance with different values.
             4..=6 => {
-                s.add_constraint(Constraint::fixed(0, 0, DVec3::ZERO));
+                s.add_constraint(Constraint::fixed(0, DVec3::ZERO));
                 s.add_constraint(Constraint::distance(
-                    1,
                     0,
                     DVec3::ZERO,
                     1,
@@ -418,7 +374,6 @@ mod tests {
                     2.0,
                 ));
                 s.add_constraint(Constraint::distance(
-                    2,
                     0,
                     DVec3::ZERO,
                     1,
@@ -428,9 +383,8 @@ mod tests {
             }
             // 7-9: duplicate angle with different values.
             7..=9 => {
-                s.add_constraint(Constraint::fixed(0, 0, DVec3::ZERO));
+                s.add_constraint(Constraint::fixed(0, DVec3::ZERO));
                 s.add_constraint(Constraint::angle(
-                    1,
                     0,
                     DVec3::new(1.0, 0.0, 0.0),
                     1,
@@ -438,7 +392,6 @@ mod tests {
                     0.5,
                 ));
                 s.add_constraint(Constraint::angle(
-                    2,
                     0,
                     DVec3::new(1.0, 0.0, 0.0),
                     1,
@@ -477,7 +430,6 @@ mod tests {
             let mut s = ConstraintSystem::with_components(2);
             s.add_constraint(Constraint::fixed_with_orientation(
                 0,
-                0,
                 DVec3::ZERO,
                 DQuat::IDENTITY,
             ));
@@ -485,14 +437,12 @@ mod tests {
                 // 0-1: duplicate coincident.
                 0 | 1 => {
                     s.add_constraint(Constraint::coincident(
-                        1,
                         0,
                         DVec3::ZERO,
                         1,
                         DVec3::new(1.0, 0.5, 0.0),
                     ));
                     s.add_constraint(Constraint::coincident(
-                        2,
                         0,
                         DVec3::ZERO,
                         1,
@@ -502,7 +452,6 @@ mod tests {
                 // 2-3: duplicate distance, same value.
                 2 | 3 => {
                     s.add_constraint(Constraint::distance(
-                        1,
                         0,
                         DVec3::ZERO,
                         1,
@@ -510,7 +459,6 @@ mod tests {
                         2.0,
                     ));
                     s.add_constraint(Constraint::distance(
-                        2,
                         0,
                         DVec3::ZERO,
                         1,
@@ -525,7 +473,6 @@ mod tests {
                 // solve stalls.
                 4 | 5 => {
                     s.add_constraint(Constraint::angle(
-                        1,
                         0,
                         DVec3::new(1.0, 0.0, 0.0),
                         1,
@@ -533,7 +480,6 @@ mod tests {
                         0.6,
                     ));
                     s.add_constraint(Constraint::angle(
-                        2,
                         0,
                         DVec3::new(1.0, 0.0, 0.0),
                         1,
@@ -544,7 +490,6 @@ mod tests {
                 // 6-7: angle 90° + perpendicular (identical demands).
                 6 | 7 => {
                     s.add_constraint(Constraint::angle(
-                        1,
                         0,
                         DVec3::new(1.0, 0.0, 0.0),
                         1,
@@ -552,7 +497,6 @@ mod tests {
                         std::f64::consts::FRAC_PI_2,
                     ));
                     s.add_constraint(Constraint::perpendicular(
-                        2,
                         0,
                         DVec3::new(1.0, 0.0, 0.0),
                         1,
@@ -562,14 +506,12 @@ mod tests {
                 // 8-9: duplicate parallel.
                 _ => {
                     s.add_constraint(Constraint::parallel(
-                        1,
                         0,
                         DVec3::new(0.0, 1.0, 0.0),
                         1,
                         DVec3::new(0.0, 1.0, 0.0),
                     ));
                     s.add_constraint(Constraint::parallel(
-                        2,
                         0,
                         DVec3::new(0.0, 1.0, 0.0),
                         1,
@@ -608,7 +550,6 @@ mod tests {
                 2 | 3 => {
                     s.add_constraint(Constraint::coincident(
                         0,
-                        0,
                         DVec3::ZERO,
                         1,
                         DVec3::new(1.0, 0.0, 0.0),
@@ -617,7 +558,6 @@ mod tests {
                 // 4-5: one distance between two free bodies.
                 4 | 5 => {
                     s.add_constraint(Constraint::distance(
-                        0,
                         0,
                         DVec3::ZERO,
                         1,
@@ -628,7 +568,6 @@ mod tests {
                 // 6-7: one concentric between two free bodies.
                 6 | 7 => {
                     s.add_constraint(Constraint::concentric(
-                        0,
                         0,
                         DVec3::ZERO,
                         DVec3::new(0.0, 0.0, 1.0),
@@ -641,13 +580,11 @@ mod tests {
                 _ => {
                     s.add_constraint(Constraint::coincident(
                         0,
-                        0,
                         DVec3::ZERO,
                         1,
                         DVec3::new(1.0, 0.0, 0.0),
                     ));
                     s.add_constraint(Constraint::parallel(
-                        1,
                         0,
                         DVec3::new(0.0, 1.0, 0.0),
                         1,
@@ -677,19 +614,16 @@ mod tests {
         let mut s = ConstraintSystem::with_components(2);
         s.add_constraint(Constraint::fixed_with_orientation(
             0,
-            0,
             DVec3::ZERO,
             DQuat::IDENTITY,
         ));
         s.add_constraint(Constraint::coincident(
-            1,
             0,
             DVec3::new(1.0, 0.0, 1.0),
             1,
             DVec3::new(0.0, 0.0, 0.0),
         ));
         s.add_constraint(Constraint::concentric(
-            2,
             0,
             DVec3::new(1.0, 0.0, 1.0),
             DVec3::new(0.0, 0.0, 1.0),

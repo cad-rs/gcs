@@ -41,7 +41,7 @@ impl Mechanism {
     /// The ground alone.
     fn new() -> Self {
         let mut s = ConstraintSystem::with_components(1);
-        s.add_constraint(Constraint::fixed_with_orientation(0, 0, O, DQuat::IDENTITY));
+        s.add_constraint(Constraint::fixed_with_orientation(0, O, DQuat::IDENTITY));
         Self {
             s,
             pos: vec![O],
@@ -62,9 +62,8 @@ impl Mechanism {
             let turned = self.rot[body].inverse();
             Frame::new(turned * (at.origin - self.pos[body]), turned * at.rotation)
         };
-        let id = self.s.constraints.len();
         self.s
-            .add_constraint(Constraint::joint(id, a, on(a), b, on(b), joint))
+            .add_constraint(Constraint::joint(a, on(a), b, on(b), joint))
     }
 
     /// A hinge about `axis` through `at`.
@@ -80,8 +79,7 @@ impl Mechanism {
     }
 
     fn add(&mut self, kind: ConstraintKind) -> usize {
-        let id = self.s.constraints.len();
-        self.s.add_constraint(Constraint::new(id, kind))
+        self.s.add_constraint(Constraint::new(kind))
     }
 
     fn drive(&mut self, joint: usize, coordinate: Coordinate) -> usize {
@@ -409,7 +407,7 @@ fn a_cylinder_lifts_a_boom() {
     let piston = m.slide(barrel, rod, q, along);
     m.hinge(rod, boom, p, Z);
     assert_eq!(m.count(), (planar(3, 4), 3));
-    let stroke = Constraint::limit(9, piston, Coordinate::Z, -0.7, 0.8);
+    let stroke = Constraint::limit(piston, Coordinate::Z, -0.7, 0.8);
     m.s.add_constraint(stroke);
     let drive = m.drive(piston, Coordinate::Z);
     let long = (p - q).length();
@@ -521,17 +519,12 @@ fn bennetts_linkage_moves_against_the_count() {
     let mut at = DAffine3::IDENTITY;
     let mut hinges = Vec::new();
     let mut body = 0;
-    for (n, (&turn, (long, twist))) in turns
-        .iter()
-        .zip([(a, alpha), (b, beta), (a, alpha)])
-        .enumerate()
-    {
+    for (&turn, (long, twist)) in turns.iter().zip([(a, alpha), (b, beta), (a, alpha)]) {
         // The next body turns about the hinge at `at`, as far as `turn`.
         let next = at * DAffine3::from_rotation_z(turn);
         let (p, q) = pose(next);
         let made = m.body(p, q);
         let hinge = Constraint::joint(
-            n,
             body,
             frame(pose_in(&m, body, at)),
             made,
@@ -545,7 +538,6 @@ fn bennetts_linkage_moves_against_the_count() {
     // The last hinge closes the loop on the ground where the first link began.
     let closing = DAffine3::from_translation(X * b) * DAffine3::from_rotation_x(beta);
     let hinge = Constraint::joint(
-        3,
         body,
         frame(pose_in(&m, body, at)),
         0,
@@ -683,10 +675,8 @@ fn a_stewart_platform_goes_where_its_legs_put_it() {
         let upper = m.body(head, DQuat::IDENTITY);
         let cross = Frame::from_axes(*foot, across, along);
         let arm = Frame::from_axes(*foot, along, across.cross(along));
-        let id = m.s.constraints.len();
         let on = |body: usize, f: Frame| Frame::new(f.origin - m.pos[body], f.rotation);
-        let universal =
-            Constraint::joint(id, 0, on(0, cross), lower, on(lower, arm), Joint::Universal);
+        let universal = Constraint::joint(0, on(0, cross), lower, on(lower, arm), Joint::Universal);
         m.s.add_constraint(universal);
         slides.push(m.slide(lower, upper, (*foot + head) / 2.0, along));
         m.join(
@@ -792,7 +782,7 @@ fn a_rack_goes_with_its_pinion() {
     let rack = m.body(Y, DQuat::IDENTITY);
     let shaft = m.hinge(0, pinion, O, Z);
     let guide = m.slide(0, rack, Y, X);
-    m.s.add_constraint(Constraint::rack(9, shaft, guide, travel));
+    m.s.add_constraint(Constraint::rack(shaft, guide, travel));
     assert_eq!(m.count(), (1, 0));
     let drive = m.drive(shaft, Coordinate::Angle);
     let mut motion = m.moving();

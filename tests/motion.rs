@@ -46,7 +46,7 @@ impl Stood {
     /// The ground and `bodies` bodies at its origin.
     fn new(bodies: usize) -> Self {
         let mut s = ConstraintSystem::with_components(1 + bodies);
-        s.add_constraint(Constraint::fixed_with_orientation(0, 0, O, DQuat::IDENTITY));
+        s.add_constraint(Constraint::fixed_with_orientation(0, O, DQuat::IDENTITY));
         Self {
             s,
             pos: vec![O; 1 + bodies],
@@ -55,12 +55,12 @@ impl Stood {
     }
 
     fn hinge(&mut self, a: usize, p: DVec3, b: usize, q: DVec3) -> usize {
-        let hinge = Constraint::joint(1, a, at(p), b, at(q), Joint::Revolute);
+        let hinge = Constraint::joint(a, at(p), b, at(q), Joint::Revolute);
         self.s.add_constraint(hinge)
     }
 
     fn drive(&mut self, joint: usize, coordinate: Coordinate, value: f64) -> usize {
-        let drive = Constraint::drive(2, joint, coordinate, value);
+        let drive = Constraint::drive(joint, coordinate, value);
         self.s.add_constraint(drive)
     }
 
@@ -251,7 +251,7 @@ fn a_limit_stops_a_drive() {
     let mut arm = Stood::new(1);
     let hinge = arm.hinge(0, O, 1, O);
     let drive = arm.drive(hinge, Coordinate::Angle, 0.2);
-    let limit = Constraint::limit(3, hinge, Coordinate::Angle, -0.5, 1.2);
+    let limit = Constraint::limit(hinge, Coordinate::Angle, -0.5, 1.2);
     arm.s.add_constraint(limit);
     arm.rot[1] = DQuat::from_rotation_z(0.2);
     let mut motion = arm.moving();
@@ -271,7 +271,6 @@ fn a_limit_stops_a_drive() {
     let drive = bars.of.drive(bars.crank, Coordinate::Angle, 0.9);
     let most = rocker(1.7);
     let limit = Constraint::limit(
-        3,
         4,
         Coordinate::Angle,
         rocker(0.9).min(most),
@@ -293,7 +292,7 @@ fn a_dimension_is_driven_as_well() {
     let mut arms = Stood::new(2);
     arms.hinge(0, O, 1, O);
     arms.hinge(1, X * 3.0, 2, O);
-    let reach = Constraint::distance(3, 0, O, 2, X * 2.0, 13.0_f64.sqrt());
+    let reach = Constraint::distance(0, O, 2, X * 2.0, 13.0_f64.sqrt());
     let reach = arms.s.add_constraint(reach);
     arms.pos[2] = X * 3.0;
     arms.rot[2] = DQuat::from_rotation_z(FRAC_PI_2);
@@ -317,7 +316,7 @@ fn a_dimension_is_driven_as_well() {
     let touch = Relation::Touch { gap: 1.0 };
     let gap = lift
         .s
-        .add_constraint(Constraint::mate(4, 0, plane(Z), 1, plane(-Z), touch));
+        .add_constraint(Constraint::mate(0, plane(Z), 1, plane(-Z), touch));
     lift.pos[1] = Z;
     let mut motion = lift.moving();
     assert!(motion.drive_to(&[(gap, -70.0)]).reached);
@@ -331,7 +330,7 @@ fn an_angle_goes_through_a_half_turn() {
     for steps in [1, 5, 12] {
         let mut arm = Stood::new(1);
         arm.hinge(0, O, 1, O);
-        let angle = arm.s.add_constraint(Constraint::angle(3, 0, X, 1, X, 1.0));
+        let angle = arm.s.add_constraint(Constraint::angle(0, X, 1, X, 1.0));
         arm.rot[1] = DQuat::from_rotation_z(1.0);
         let mut motion = arm.moving();
         for k in 1..=steps {
@@ -351,7 +350,7 @@ fn an_angle_goes_on_over_a_half_turn_from_the_first() {
     for (from, to) in [(3.0, 3.5), (3.1, 4.5), (-3.0, -3.6), (0.1, -0.3)] {
         let mut arm = Stood::new(1);
         arm.hinge(0, O, 1, O);
-        let angle = arm.s.add_constraint(Constraint::angle(3, 0, X, 1, X, from));
+        let angle = arm.s.add_constraint(Constraint::angle(0, X, 1, X, from));
         arm.rot[1] = DQuat::from_rotation_z(from);
         let mut motion = arm.moving();
         assert!(motion.drive_to(&[(angle, to)]).reached);
@@ -368,7 +367,7 @@ fn several_are_driven_at_once() {
     arms.pos[2] = X * 2.0;
     let one = arms.drive(first, Coordinate::Angle, 0.0);
     let two = arms.drive(second, Coordinate::Angle, 0.0);
-    let limit = Constraint::limit(3, second, Coordinate::Angle, -1.0, 1.0);
+    let limit = Constraint::limit(second, Coordinate::Angle, -1.0, 1.0);
     arms.s.add_constraint(limit);
     let mut motion = arms.moving();
     assert!(motion.drive_to(&[(one, 5.0), (two, -0.5)]).reached);
@@ -387,7 +386,7 @@ fn gears_keep_their_teeth() {
     let mut train = Stood::new(2);
     let (first, second) = (train.hinge(0, O, 1, O), train.hinge(0, X * 5.0, 2, O));
     train.pos[2] = X * 5.0;
-    let gear = Constraint::gear(3, first, second, [10, 40]);
+    let gear = Constraint::gear(first, second, [10, 40]);
     train.s.add_constraint(gear);
     let drive = train.drive(first, Coordinate::Angle, 0.0);
     let mut motion = train.moving();
@@ -406,12 +405,8 @@ fn what_cannot_be_driven_is_left_alone() {
     let mut arm = Stood::new(2);
     let hinge = arm.hinge(0, O, 1, O);
     let drive = arm.drive(hinge, Coordinate::Angle, 0.0);
-    let far = arm
-        .s
-        .add_constraint(Constraint::distance(3, 0, O, 2, O, 0.0));
-    let off = arm
-        .s
-        .add_constraint(Constraint::distance(4, 0, O, 2, X, 1.0));
+    let far = arm.s.add_constraint(Constraint::distance(0, O, 2, O, 0.0));
+    let off = arm.s.add_constraint(Constraint::distance(0, O, 2, X, 1.0));
     arm.s.set_constraint_enabled(off, false);
     let mut motion = arm.moving();
     for to in [
@@ -431,7 +426,7 @@ fn what_cannot_be_driven_is_left_alone() {
 
     arm.s.set_constraint_enabled(off, true);
     arm.s.set_constraint_value(far, 5.0);
-    let impossible = Constraint::distance(5, 0, O, 2, O, 1.0);
+    let impossible = Constraint::distance(0, O, 2, O, 1.0);
     arm.s.add_constraint(impossible);
     let mut motion = arm.moving();
     let frame = motion.drive_to(&[(far, 6.0)]);
@@ -532,7 +527,7 @@ fn a_part_on_a_table_stays_on_it() {
     let touch = Relation::Touch { gap: 0.0 };
     table
         .s
-        .add_constraint(Constraint::mate(1, 0, plane(Z), 1, plane(-Z), touch));
+        .add_constraint(Constraint::mate(0, plane(Z), 1, plane(-Z), touch));
     let grip = Grip {
         body: 1,
         point: v(1.0, 1.0, 0.5),
@@ -639,7 +634,7 @@ fn a_piston_stops_at_its_dead_point() {
     engine.hinge(1, X, 2, O);
     engine.hinge(2, X * 3.0, 3, O);
     let along = Frame::from_axes(O, X, Y);
-    let slide = Constraint::joint(1, 0, along, 3, along, Joint::Prismatic);
+    let slide = Constraint::joint(0, along, 3, along, Joint::Prismatic);
     engine.s.add_constraint(slide);
     let place = |angle: f64| {
         let lean = -(angle.sin() / 3.0).asin();
@@ -678,7 +673,7 @@ fn a_limit_stops_a_drag() {
     let elbow = arms.hinge(1, X * 2.0, 2, O);
     arms.rot[2] = DQuat::from_rotation_z(0.8);
     arms.pos[2] = X * 2.0;
-    let limit = Constraint::limit(3, elbow, Coordinate::Angle, 0.5, 1.5);
+    let limit = Constraint::limit(elbow, Coordinate::Angle, 0.5, 1.5);
     arms.s.add_constraint(limit);
     let tip = Grip {
         body: 2,
@@ -794,7 +789,7 @@ fn size_and_place_do_not_matter() {
         let drive = bars.of.drive(bars.crank, Coordinate::Angle, 0.9);
         // The ground is there, and all the rest with it.
         let there = v(place, -place, 0.5 * place);
-        bars.of.s.constraints[0] = Constraint::fixed_with_orientation(0, 0, there, DQuat::IDENTITY);
+        bars.of.s.constraints[0] = Constraint::fixed_with_orientation(0, there, DQuat::IDENTITY);
         bars.of.pos.iter_mut().for_each(|p| *p += there);
         let mut motion = bars.of.moving();
         for k in 1..=12 {
@@ -854,7 +849,7 @@ fn loop_in_space(seed: u64) -> (Stood, usize) {
             let q = of.rot[b].inverse();
             Frame::new(q * (at - of.pos[b]), q * turned)
         };
-        of.s.add_constraint(Constraint::joint(1, a, on(a), b, on(b), joint))
+        of.s.add_constraint(Constraint::joint(a, on(a), b, on(b), joint))
     };
     let crank = joint(&mut of, 0, 1, Joint::Revolute);
     joint(&mut of, 1, 2, Joint::Ball);

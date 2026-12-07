@@ -109,8 +109,8 @@ fn torus(center: DVec3, axis: DVec3, major_radius: f64, minor_radius: f64) -> Fa
 /// The ground and a body, with mates between them.
 fn mated(mates: &[(Face, Face, Relation, bool)]) -> ConstraintSystem {
     let mut s = ConstraintSystem::with_components(2);
-    s.add_constraint(Constraint::fixed_with_orientation(0, 0, O, DQuat::IDENTITY));
-    for (k, &(face1, face2, relation, flipped)) in mates.iter().enumerate() {
+    s.add_constraint(Constraint::fixed_with_orientation(0, O, DQuat::IDENTITY));
+    for &(face1, face2, relation, flipped) in mates {
         let kind = ConstraintKind::Mate {
             body1: 0,
             face1,
@@ -119,7 +119,7 @@ fn mated(mates: &[(Face, Face, Relation, bool)]) -> ConstraintSystem {
             relation,
             flipped,
         };
-        s.add_constraint(Constraint::new(1 + k, kind));
+        s.add_constraint(Constraint::new(kind));
     }
     s
 }
@@ -451,7 +451,6 @@ fn a_mate_is_a_constraint_like_any_other() {
     let (pos, rot) = (r.positions, r.rotations);
     let far = |gap| {
         Constraint::mate(
-            5,
             0,
             plane(Z * -1.0, Z),
             1,
@@ -467,7 +466,7 @@ fn a_mate_is_a_constraint_like_any_other() {
     // Of a ball out to the side of the body the height is also how it is
     // tilted, which the mate says too, but not by its gap.
     let ball = sphere(DVec3::new(1.0, 2.0, 0.5), 0.0);
-    let over = Constraint::mate(5, 0, plane(O, Z), 1, ball, Relation::Touch { gap: 0.0 });
+    let over = Constraint::mate(0, plane(O, Z), 1, ball, Relation::Touch { gap: 0.0 });
     let by = assembly_sensitivities(&s, &pos, &rot, &over).unwrap();
     assert!(by.len() == 1 && (by[0].1 - 1.0).abs() < 1e-9, "{by:?}");
     // A bar that lies on a face can roll, and take the ball up.
@@ -475,7 +474,7 @@ fn a_mate_is_a_constraint_like_any_other() {
     let gap = Relation::Touch { gap: 0.2 };
     let lying = mated(&[(plane(O, Z), bar, gap, false)]);
     let l = solve(&lying, Z, DQuat::from_rotation_z(0.3));
-    let height = Constraint::mate(5, 0, plane(O, Z), 1, bar, Relation::Touch { gap: 0.0 });
+    let height = Constraint::mate(0, plane(O, Z), 1, bar, Relation::Touch { gap: 0.0 });
     let by = assembly_sensitivities(&lying, &l.positions, &l.rotations, &height).unwrap();
     assert!(by.len() == 1 && (by[0].1 - 1.0).abs() < 1e-9, "{by:?}");
     let by = assembly_sensitivities(&lying, &l.positions, &l.rotations, &over);
@@ -511,7 +510,7 @@ fn a_body_is_not_mated_with_itself() {
         for k in 1..3 {
             let mut s = mated(&[]);
             let (a, b) = (g.faces(0.5)[k], g.faces(0.7)[k]);
-            let mate = s.add_constraint(Constraint::mate(1, 1, a, 1, b, relation));
+            let mate = s.add_constraint(Constraint::mate(1, a, 1, b, relation));
             let component = 1;
             let own = AssemblyError::SameComponent {
                 constraint: mate,

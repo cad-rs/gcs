@@ -355,15 +355,11 @@ fn an_assembly_solves_far_from_the_origin() {
         let ground = DVec3::new(o, -0.6 * o, 0.25 * o) * std::f64::consts::FRAC_PI_3;
         let ground_turn = DQuat::from_rotation_z(0.3);
         let mut system = ConstraintSystem::with_components(3);
-        system.add_constraint(Mate::fixed_with_orientation(0, 0, ground, ground_turn));
-        system.add_constraint(Mate::lock(1, 0, 1, relative, turn));
+        system.add_constraint(Mate::fixed_with_orientation(0, ground, ground_turn));
+        system.add_constraint(Mate::lock(0, 1, relative, turn));
         // A second part hung on the first by three points.
-        for (k, local) in [DVec3::ZERO, DVec3::X * 2.0, DVec3::new(0.0, 3.0, 1.0)]
-            .into_iter()
-            .enumerate()
-        {
+        for local in [DVec3::ZERO, DVec3::X * 2.0, DVec3::new(0.0, 3.0, 1.0)] {
             system.add_constraint(Mate::coincident(
-                10 + k,
                 1,
                 local + DVec3::new(0.0, 0.0, 4.0),
                 2,
@@ -703,11 +699,11 @@ fn small_assembly(
     use glam::{DQuat, DVec3};
     let ground = DVec3::new(o, -0.6 * o, 0.25 * o);
     let mut system = ConstraintSystem::with_components(2);
-    system.add_constraint(Mate::fixed_with_orientation(0, 0, ground, DQuat::IDENTITY));
-    system.add_constraint(Mate::coincident(1, 0, DVec3::X * s, 1, DVec3::ZERO));
-    system.add_constraint(Mate::angle(2, 0, DVec3::X, 1, DVec3::X, 0.5));
+    system.add_constraint(Mate::fixed_with_orientation(0, ground, DQuat::IDENTITY));
+    system.add_constraint(Mate::coincident(0, DVec3::X * s, 1, DVec3::ZERO));
+    system.add_constraint(Mate::angle(0, DVec3::X, 1, DVec3::X, 0.5));
     let (far0, far1) = (DVec3::new(0.0, 2.0, 0.0) * s, DVec3::new(1.0, 1.0, 0.5) * s);
-    system.add_constraint(Mate::distance(3, 0, far0, 1, far1, 2.2 * s));
+    system.add_constraint(Mate::distance(0, far0, 1, far1, 2.2 * s));
     let start = vec![ground, ground + s * DVec3::new(1.02, 0.02, -0.01)];
     let turns = vec![
         DQuat::IDENTITY,
@@ -893,9 +889,9 @@ fn an_assembly_diagnosis_tells_redundant_from_conflicting_at_any_size() {
         ] {
             let mut system = system.clone();
             let extra = system.add_constraint(match what {
-                "distance" => Mate::distance(4, 0, far0, 1, far1, 2.2 * s * stretch),
-                "angle" => Mate::angle(4, 0, DVec3::X, 1, DVec3::X, 0.5 * stretch),
-                _ => Mate::angle(4, 0, -DVec3::X, 1, DVec3::X, std::f64::consts::PI - 0.5),
+                "distance" => Mate::distance(0, far0, 1, far1, 2.2 * s * stretch),
+                "angle" => Mate::angle(0, DVec3::X, 1, DVec3::X, 0.5 * stretch),
+                _ => Mate::angle(0, -DVec3::X, 1, DVec3::X, std::f64::consts::PI - 0.5),
             });
             let d = diagnose_assembly(&system, &solved.positions, &solved.rotations);
             if expect_conflict {

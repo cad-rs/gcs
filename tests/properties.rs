@@ -369,17 +369,15 @@ fn assembly(links: &[(bool, [f64; 3], [f64; 3], f64)]) -> ConstraintSystem {
     let mut system = ConstraintSystem::with_components(links.len() + 1);
     system.add_constraint(Mate::fixed_with_orientation(
         0,
-        0,
         DVec3::ZERO,
         DQuat::IDENTITY,
     ));
     for (k, &(coincident, a, b, d)) in links.iter().enumerate() {
         let (a, b) = (DVec3::from(a), DVec3::from(b));
-        let id = k + 1;
         system.add_constraint(if coincident {
-            Mate::coincident(id, k, a, k + 1, b)
+            Mate::coincident(k, a, k + 1, b)
         } else {
-            Mate::distance(id, k, a, k + 1, b, d)
+            Mate::distance(k, a, k + 1, b, d)
         });
     }
     system

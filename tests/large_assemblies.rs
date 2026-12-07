@@ -38,7 +38,7 @@ fn at(p: DVec3) -> Frame {
 
 fn grounded(bodies: usize) -> ConstraintSystem {
     let mut s = ConstraintSystem::with_components(bodies);
-    s.add_constraint(Constraint::fixed_with_orientation(0, 0, O, DQuat::IDENTITY));
+    s.add_constraint(Constraint::fixed_with_orientation(0, O, DQuat::IDENTITY));
     s
 }
 
@@ -60,7 +60,7 @@ fn chain(n: usize) -> Chain {
         rot: vec![DQuat::IDENTITY],
     };
     for k in 1..n {
-        let hinge = Constraint::joint(k, k - 1, at(X), k, at(O), Joint::Revolute);
+        let hinge = Constraint::joint(k - 1, at(X), k, at(O), Joint::Revolute);
         c.hinges.push(c.s.add_constraint(hinge));
         let turn = 0.25 * (k as f64 * 0.7).sin();
         c.turns.push(turn);
@@ -74,8 +74,7 @@ impl Chain {
     /// The first `count` hinges held where they are.
     fn drive(&mut self, count: usize) {
         for k in 0..count {
-            let id = self.s.constraints.len();
-            let drive = Constraint::drive(id, self.hinges[k], Coordinate::Angle, self.turns[k]);
+            let drive = Constraint::drive(self.hinges[k], Coordinate::Angle, self.turns[k]);
             self.s.add_constraint(drive);
         }
     }
@@ -84,7 +83,7 @@ impl Chain {
     fn apart(&self, a: usize, b: usize, more: f64) -> Constraint {
         let middle = |k: usize| self.pos[k] + self.rot[k] * (X * 0.5);
         let distance = (middle(a) - middle(b)).length() + more;
-        Constraint::distance(self.s.constraints.len(), a, X * 0.5, b, X * 0.5, distance)
+        Constraint::distance(a, X * 0.5, b, X * 0.5, distance)
     }
 }
 
@@ -153,8 +152,7 @@ fn tower(levels: usize) -> (ConstraintSystem, Vec<DVec3>, Vec<DQuat>) {
             (left, X, rung, O),
             (right, X, rung, Y * 2.0),
         ] {
-            let id = s.constraints.len();
-            s.add_constraint(Constraint::joint(id, a, at(p), b, at(q), Joint::Revolute));
+            s.add_constraint(Constraint::joint(a, at(p), b, at(q), Joint::Revolute));
         }
     }
     (s, pos, rot)
@@ -201,7 +199,7 @@ fn a_tower_is_free_once_a_level_and_at_one_with_itself() {
     let mut s = s;
     let (slot, below) = (3 + 4 * (levels / 2), 3 * (levels / 2));
     let [left, rung] = [below + 1, below + 3];
-    let off = Constraint::joint(slot, left, at(X + Z * 0.1), rung, at(O), Joint::Revolute);
+    let off = Constraint::joint(left, at(X + Z * 0.1), rung, at(O), Joint::Revolute);
     s.replace_constraint(slot, off);
     let d = diagnose_assembly(&s, &pos, &rot);
     assert_eq!(d.dof, levels as i64);
@@ -297,7 +295,7 @@ fn a_chain_is_held_as_far_as_it_is_driven() {
 
     let drive = |k: usize, more: f64| {
         let turn = c.turns[k - 1] + more;
-        Constraint::drive(9999, c.hinges[k - 1], Coordinate::Angle, turn)
+        Constraint::drive(c.hinges[k - 1], Coordinate::Angle, turn)
     };
     let what_if = assembly_what_if(s, pos, rot);
     for (candidate, verdict, removes) in [

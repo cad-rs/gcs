@@ -145,18 +145,11 @@ fn an_assembly_solve_replays() {
     // (The first argument of each is its id.)
     system.add_constraint(Mate::fixed_with_orientation(
         0,
-        0,
         DVec3::ZERO,
         DQuat::IDENTITY,
     ));
-    system.add_constraint(Mate::distance(1, 0, DVec3::X, 1, DVec3::ZERO, 2.5));
-    system.add_constraint(Mate::coincident(
-        2,
-        0,
-        DVec3::Y,
-        1,
-        DVec3::new(0.0, 1.0, 0.0),
-    ));
+    system.add_constraint(Mate::distance(0, DVec3::X, 1, DVec3::ZERO, 2.5));
+    system.add_constraint(Mate::coincident(0, DVec3::Y, 1, DVec3::new(0.0, 1.0, 0.0)));
     let positions = vec![DVec3::ZERO, DVec3::new(0.3, 0.7, 1.9)];
     let rotations = vec![DQuat::IDENTITY, DQuat::from_rotation_z(0.4)];
     let options = PoseSolveOptions::default();
@@ -249,7 +242,7 @@ fn a_model_that_is_not_one_to_solve_is_not_read() {
     let wp = space.add_workplane([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
     space.workplane_mut(wp).add_point(0.5, 0.25);
     let mut system = ConstraintSystem::with_components(2);
-    system.add_constraint(Mate::fixed(0, 0, DVec3::ZERO));
+    system.add_constraint(Mate::fixed(0, DVec3::ZERO));
     let assembly = Model::Assembly {
         system: Box::new(system),
         positions: vec![DVec3::ZERO; 2],

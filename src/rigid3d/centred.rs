@@ -384,20 +384,13 @@ mod tests {
     /// ground, and a third that nothing is on.
     fn assembly() -> (ConstraintSystem, Vec<f64>, Vec<Grip>) {
         let mut s = ConstraintSystem::with_components(4);
-        let ground = Constraint::fixed_with_orientation(0, 0, DVec3::ZERO, DQuat::IDENTITY);
+        let ground = Constraint::fixed_with_orientation(0, DVec3::ZERO, DQuat::IDENTITY);
         s.add_constraint(ground);
         let frame = |p| Frame::new(p, DQuat::from_scaled_axis(v(0.4, -0.2, 0.9)));
         let (p, q) = (v(3.0, 1.0, 0.5), v(-2.0, 0.3, 0.1));
-        s.add_constraint(Constraint::joint(
-            1,
-            1,
-            frame(p),
-            2,
-            frame(q),
-            Joint::Revolute,
-        ));
+        s.add_constraint(Constraint::joint(1, frame(p), 2, frame(q), Joint::Revolute));
         let (p, q) = (v(0.0, 1.0, 0.0), v(7.0, 8.0, 9.0));
-        s.add_constraint(Constraint::distance(2, 0, p, 1, q, 4.0));
+        s.add_constraint(Constraint::distance(0, p, 1, q, 4.0));
         let mut next = uniform(5);
         let mut vec = |by: f64| DVec3::from_array(std::array::from_fn(|_| by * (next() - 0.5)));
         let positions: Vec<DVec3> = (0..4).map(|_| vec(6.0)).collect();

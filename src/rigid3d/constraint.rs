@@ -752,160 +752,114 @@ impl ConstraintKind {
     }
 }
 
-/// A constraint of an assembly: what it asks for, under the id the host
-/// knows it by.
+/// A constraint of an assembly: what it asks for. A host that knows it by a
+/// word of its own names it ([`ConstraintSystem::set_constraint_name`]).
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Constraint {
-    /// The host's identifier for this constraint (a mate id). The diagnosis
-    /// reports by it. Ids need not be unique or dense.
-    pub id: usize,
     /// What the constraint asks for.
     pub kind: ConstraintKind,
 }
 
 impl Constraint {
     /// A constraint of the given kind.
-    pub fn new(id: usize, kind: ConstraintKind) -> Self {
-        Self { id, kind }
+    pub fn new(kind: ConstraintKind) -> Self {
+        Self { kind }
     }
 
     /// Hold a component's origin at `point` (its orientation stays free).
-    pub fn fixed(id: usize, component: ComponentId, point: Point3) -> Self {
-        Self::new(
-            id,
-            ConstraintKind::Fixed {
-                body: component,
-                position: point,
-                orientation: None,
-            },
-        )
+    pub fn fixed(component: ComponentId, point: Point3) -> Self {
+        Self::new(ConstraintKind::Fixed {
+            body: component,
+            position: point,
+            orientation: None,
+        })
     }
 
     /// Ground a component at a pose (position + world orientation quaternion).
     pub fn fixed_with_orientation(
-        id: usize,
         component: ComponentId,
         position: Point3,
         orientation: DQuat,
     ) -> Self {
-        Self::new(
-            id,
-            ConstraintKind::Fixed {
-                body: component,
-                position,
-                orientation: Some(orientation.normalize()),
-            },
-        )
+        Self::new(ConstraintKind::Fixed {
+            body: component,
+            position,
+            orientation: Some(orientation.normalize()),
+        })
     }
 
     /// Create a coincident constraint.
-    pub fn coincident(
-        id: usize,
-        comp1: ComponentId,
-        pt1: Point3,
-        comp2: ComponentId,
-        pt2: Point3,
-    ) -> Self {
-        Self::new(
-            id,
-            ConstraintKind::Coincident {
-                body1: comp1,
-                point1: pt1,
-                body2: comp2,
-                point2: pt2,
-            },
-        )
+    pub fn coincident(comp1: ComponentId, pt1: Point3, comp2: ComponentId, pt2: Point3) -> Self {
+        Self::new(ConstraintKind::Coincident {
+            body1: comp1,
+            point1: pt1,
+            body2: comp2,
+            point2: pt2,
+        })
     }
 
     /// Create a distance constraint.
     pub fn distance(
-        id: usize,
         comp1: ComponentId,
         pt1: Point3,
         comp2: ComponentId,
         pt2: Point3,
         dist: f64,
     ) -> Self {
-        Self::new(
-            id,
-            ConstraintKind::Distance {
-                body1: comp1,
-                point1: pt1,
-                body2: comp2,
-                point2: pt2,
-                distance: dist,
-            },
-        )
+        Self::new(ConstraintKind::Distance {
+            body1: comp1,
+            point1: pt1,
+            body2: comp2,
+            point2: pt2,
+            distance: dist,
+        })
     }
 
     /// Create an angle constraint between two directions (in component
     /// space).
     pub fn angle(
-        id: usize,
         comp1: ComponentId,
         dir1: DVec3,
         comp2: ComponentId,
         dir2: DVec3,
         ang: f64,
     ) -> Self {
-        Self::new(
-            id,
-            ConstraintKind::Angle {
-                body1: comp1,
-                dir1,
-                body2: comp2,
-                dir2,
-                angle: ang,
-            },
-        )
+        Self::new(ConstraintKind::Angle {
+            body1: comp1,
+            dir1,
+            body2: comp2,
+            dir2,
+            angle: ang,
+        })
     }
 
     /// Create a parallel constraint between two directions (in component
     /// space).
-    pub fn parallel(
-        id: usize,
-        comp1: ComponentId,
-        dir1: DVec3,
-        comp2: ComponentId,
-        dir2: DVec3,
-    ) -> Self {
-        Self::new(
-            id,
-            ConstraintKind::Parallel {
-                body1: comp1,
-                dir1,
-                body2: comp2,
-                dir2,
-            },
-        )
+    pub fn parallel(comp1: ComponentId, dir1: DVec3, comp2: ComponentId, dir2: DVec3) -> Self {
+        Self::new(ConstraintKind::Parallel {
+            body1: comp1,
+            dir1,
+            body2: comp2,
+            dir2,
+        })
     }
 
     /// Create a perpendicular constraint between two directions (in
     /// component space).
-    pub fn perpendicular(
-        id: usize,
-        comp1: ComponentId,
-        dir1: DVec3,
-        comp2: ComponentId,
-        dir2: DVec3,
-    ) -> Self {
-        Self::new(
-            id,
-            ConstraintKind::Perpendicular {
-                body1: comp1,
-                dir1,
-                body2: comp2,
-                dir2,
-            },
-        )
+    pub fn perpendicular(comp1: ComponentId, dir1: DVec3, comp2: ComponentId, dir2: DVec3) -> Self {
+        Self::new(ConstraintKind::Perpendicular {
+            body1: comp1,
+            dir1,
+            body2: comp2,
+            dir2,
+        })
     }
 
     /// Create a concentric-axes constraint: the two body axes (a point on
     /// the axis plus the axis direction, both in component space) must be
     /// collinear — the shaft/bore mate (4 DOF removed).
     pub fn concentric(
-        id: usize,
         comp1: ComponentId,
         axis_point1: Point3,
         axis_dir1: DVec3,
@@ -913,168 +867,136 @@ impl Constraint {
         axis_point2: Point3,
         axis_dir2: DVec3,
     ) -> Self {
-        Self::new(
-            id,
-            ConstraintKind::Concentric {
-                body1: comp1,
-                point1: axis_point1,
-                dir1: axis_dir1,
-                body2: comp2,
-                point2: axis_point2,
-                dir2: axis_dir2,
-            },
-        )
+        Self::new(ConstraintKind::Concentric {
+            body1: comp1,
+            point1: axis_point1,
+            dir1: axis_dir1,
+            body2: comp2,
+            point2: axis_point2,
+            dir2: axis_dir2,
+        })
     }
 
     /// Create a point-on-plane constraint: the plane is carried by the
     /// FIRST body (`plane_point` + `plane_normal`), the point is `point` on
     /// the SECOND body. One DOF removed.
     pub fn point_on_plane(
-        id: usize,
         comp1: ComponentId,
         plane_point: Point3,
         plane_normal: DVec3,
         comp2: ComponentId,
         point: Point3,
     ) -> Self {
-        Self::new(
-            id,
-            ConstraintKind::PointOnPlane {
-                body1: comp1,
-                plane_point,
-                plane_normal,
-                body2: comp2,
-                point,
-            },
-        )
+        Self::new(ConstraintKind::PointOnPlane {
+            body1: comp1,
+            plane_point,
+            plane_normal,
+            body2: comp2,
+            point,
+        })
     }
 
     /// Create a relative-pose lock: the second body's pose equals the first
     /// body's pose composed with `lock_translation` / `lock_rotation`
     /// (both expressed in the FIRST body's frame). Six DOF removed.
     pub fn lock(
-        id: usize,
         comp1: ComponentId,
         comp2: ComponentId,
         lock_translation: DVec3,
         lock_rotation: DQuat,
     ) -> Self {
-        Self::new(
-            id,
-            ConstraintKind::Lock {
-                body1: comp1,
-                body2: comp2,
-                translation: lock_translation,
-                rotation: lock_rotation.normalize(),
-            },
-        )
+        Self::new(ConstraintKind::Lock {
+            body1: comp1,
+            body2: comp2,
+            translation: lock_translation,
+            rotation: lock_rotation.normalize(),
+        })
     }
 
     /// Create a joint between a frame on the first component and one on the
     /// second.
     pub fn joint(
-        id: usize,
         comp1: ComponentId,
         frame1: Frame,
         comp2: ComponentId,
         frame2: Frame,
         joint: Joint,
     ) -> Self {
-        Self::new(
-            id,
-            ConstraintKind::Joint {
-                body1: comp1,
-                frame1,
-                body2: comp2,
-                frame2,
-                joint,
-            },
-        )
+        Self::new(ConstraintKind::Joint {
+            body1: comp1,
+            frame1,
+            body2: comp2,
+            frame2,
+            joint,
+        })
     }
 
     /// Give a coordinate of the joint at index `joint` a value.
-    pub fn drive(id: usize, joint: usize, coordinate: Coordinate, value: f64) -> Self {
-        Self::new(
-            id,
-            ConstraintKind::Drive {
-                joint,
-                coordinate,
-                value,
-            },
-        )
+    pub fn drive(joint: usize, coordinate: Coordinate, value: f64) -> Self {
+        Self::new(ConstraintKind::Drive {
+            joint,
+            coordinate,
+            value,
+        })
     }
 
     /// Gear the joints at two indices to each other, with so many teeth: an
     /// external pair, at a phase of nothing ([`ConstraintKind::Gear`] has the
     /// rest).
-    pub fn gear(id: usize, joint1: usize, joint2: usize, teeth: [u32; 2]) -> Self {
-        Self::new(
-            id,
-            ConstraintKind::Gear {
-                joint1,
-                joint2,
-                teeth,
-                internal: false,
-                phase: 0.0,
-            },
-        )
+    pub fn gear(joint1: usize, joint2: usize, teeth: [u32; 2]) -> Self {
+        Self::new(ConstraintKind::Gear {
+            joint1,
+            joint2,
+            teeth,
+            internal: false,
+            phase: 0.0,
+        })
     }
 
     /// Let the joint at index `slide` go `travel` along for each turn of the
     /// one at `pinion`.
-    pub fn rack(id: usize, pinion: usize, slide: usize, travel: f64) -> Self {
-        Self::new(
-            id,
-            ConstraintKind::Rack {
-                pinion,
-                slide,
-                travel,
-                phase: 0.0,
-            },
-        )
+    pub fn rack(pinion: usize, slide: usize, travel: f64) -> Self {
+        Self::new(ConstraintKind::Rack {
+            pinion,
+            slide,
+            travel,
+            phase: 0.0,
+        })
     }
 
     /// Keep a coordinate of the joint at index `joint` between two values.
-    pub fn limit(id: usize, joint: usize, coordinate: Coordinate, min: f64, max: f64) -> Self {
-        Self::new(
-            id,
-            ConstraintKind::Limit {
-                joint,
-                coordinate,
-                min,
-                max,
-            },
-        )
+    pub fn limit(joint: usize, coordinate: Coordinate, min: f64, max: f64) -> Self {
+        Self::new(ConstraintKind::Limit {
+            joint,
+            coordinate,
+            min,
+            max,
+        })
     }
 
     /// Mate a face of the first component with one of the second. (For a
     /// `flipped` mate: [`ConstraintKind::Mate`].)
     pub fn mate(
-        id: usize,
         comp1: ComponentId,
         face1: Face,
         comp2: ComponentId,
         face2: Face,
         relation: Relation,
     ) -> Self {
-        Self::new(
-            id,
-            ConstraintKind::Mate {
-                body1: comp1,
-                face1,
-                body2: comp2,
-                face2,
-                relation,
-                flipped: false,
-            },
-        )
+        Self::new(ConstraintKind::Mate {
+            body1: comp1,
+            face1,
+            body2: comp2,
+            face2,
+            relation,
+            flipped: false,
+        })
     }
 
     /// Two faces, of the first component and the second, mirror images of
     /// each other in the plane `mirror` of the third: see
     /// [`ConstraintKind::Symmetric`].
     pub fn symmetric(
-        id: usize,
         comp1: ComponentId,
         face1: Face,
         comp2: ComponentId,
@@ -1082,17 +1004,14 @@ impl Constraint {
         mirror_comp: ComponentId,
         mirror: Face,
     ) -> Self {
-        Self::new(
-            id,
-            ConstraintKind::Symmetric {
-                body1: comp1,
-                face1,
-                body2: comp2,
-                face2,
-                mirror_body: mirror_comp,
-                mirror,
-            },
-        )
+        Self::new(ConstraintKind::Symmetric {
+            body1: comp1,
+            face1,
+            body2: comp2,
+            face2,
+            mirror_body: mirror_comp,
+            mirror,
+        })
     }
 
     /// The kind of the constraint, without its data.
@@ -1600,7 +1519,7 @@ impl ConstraintSystem {
                 .kind
                 .map_bodies(|b| body_of[b].expect("its bodies are there"));
             kind.renumber_joints(&mut |j| constraint_of[j].expect("its joints are there"));
-            constraints.push(Constraint { id: c.id, kind });
+            constraints.push(Constraint { kind });
             states.push(self.constraint_state(index));
         }
         (self.constraints, self.states) = (constraints, states);
@@ -1727,7 +1646,7 @@ mod tests {
 
     #[test]
     fn test_fixed_constraint() {
-        let c = Constraint::fixed(0, 1, DVec3::ZERO);
+        let c = Constraint::fixed(1, DVec3::ZERO);
         assert_eq!(c.constraint_type(), ConstraintType::Fixed);
         assert_eq!(c.dof_removed(), 3);
         assert_eq!((c.component1(), c.component2()), (Some(1), None));
@@ -1735,7 +1654,7 @@ mod tests {
 
     #[test]
     fn test_fixed_with_orientation_dof() {
-        let c = Constraint::fixed_with_orientation(0, 0, DVec3::ZERO, DQuat::IDENTITY);
+        let c = Constraint::fixed_with_orientation(0, DVec3::ZERO, DQuat::IDENTITY);
         assert_eq!(c.dof_removed(), 6);
         assert!(matches!(
             c.kind,
@@ -1748,7 +1667,7 @@ mod tests {
 
     #[test]
     fn test_coincident_constraint() {
-        let c = Constraint::coincident(0, 1, DVec3::ZERO, 2, DVec3::new(1.0, 0.0, 0.0));
+        let c = Constraint::coincident(1, DVec3::ZERO, 2, DVec3::new(1.0, 0.0, 0.0));
         assert_eq!(c.constraint_type(), ConstraintType::Coincident);
         assert_eq!(c.dof_removed(), 3);
         assert_eq!((c.component1(), c.component2()), (Some(1), Some(2)));
@@ -1757,9 +1676,8 @@ mod tests {
     #[test]
     fn test_constraint_system() {
         let mut system = ConstraintSystem::with_components(2);
-        system.add_constraint(Constraint::fixed(0, 1, DVec3::ZERO));
+        system.add_constraint(Constraint::fixed(1, DVec3::ZERO));
         system.add_constraint(Constraint::coincident(
-            1,
             1,
             DVec3::ZERO,
             2,
@@ -1776,18 +1694,18 @@ mod tests {
         let d = DVec3::X;
         let frame = Frame::new(d, DQuat::IDENTITY);
         let kinds = [
-            Constraint::fixed(0, 3, d).kind,
-            Constraint::fixed_with_orientation(0, 3, d, DQuat::IDENTITY).kind,
-            Constraint::coincident(0, 3, d, 5, d).kind,
-            Constraint::distance(0, 3, d, 5, d, 1.0).kind,
-            Constraint::angle(0, 3, d, 5, d, 1.0).kind,
-            Constraint::parallel(0, 3, d, 5, d).kind,
-            Constraint::perpendicular(0, 3, d, 5, d).kind,
-            Constraint::concentric(0, 3, d, d, 5, d, d).kind,
-            Constraint::point_on_plane(0, 3, d, d, 5, d).kind,
-            Constraint::lock(0, 3, 5, d, DQuat::IDENTITY).kind,
-            Constraint::joint(0, 3, frame, 5, frame, Joint::Ball).kind,
-            Constraint::drive(0, 3, Coordinate::Angle, 1.0).kind,
+            Constraint::fixed(3, d).kind,
+            Constraint::fixed_with_orientation(3, d, DQuat::IDENTITY).kind,
+            Constraint::coincident(3, d, 5, d).kind,
+            Constraint::distance(3, d, 5, d, 1.0).kind,
+            Constraint::angle(3, d, 5, d, 1.0).kind,
+            Constraint::parallel(3, d, 5, d).kind,
+            Constraint::perpendicular(3, d, 5, d).kind,
+            Constraint::concentric(3, d, d, 5, d, d).kind,
+            Constraint::point_on_plane(3, d, d, 5, d).kind,
+            Constraint::lock(3, 5, d, DQuat::IDENTITY).kind,
+            Constraint::joint(3, frame, 5, frame, Joint::Ball).kind,
+            Constraint::drive(3, Coordinate::Angle, 1.0).kind,
         ];
         for kind in kinds {
             let named: Vec<ComponentId> = kind.bodies().collect();

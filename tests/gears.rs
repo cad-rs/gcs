@@ -33,7 +33,7 @@ impl Train {
     /// The ground and `bodies` bodies.
     fn new(bodies: usize) -> Self {
         let mut s = ConstraintSystem::with_components(1 + bodies);
-        s.add_constraint(Constraint::fixed_with_orientation(0, 0, O, DQuat::IDENTITY));
+        s.add_constraint(Constraint::fixed_with_orientation(0, O, DQuat::IDENTITY));
         Self {
             s,
             pos: vec![O; 1 + bodies],
@@ -48,7 +48,7 @@ impl Train {
     /// A hinge of `body` at `p` of the body that carries it, and both there.
     fn hinge(&mut self, carrier: usize, p: DVec3, body: usize) -> usize {
         self.pos[body] = self.pos[carrier] + p;
-        let hinge = Constraint::joint(1, carrier, at(p), body, at(O), Joint::Revolute);
+        let hinge = Constraint::joint(carrier, at(p), body, at(O), Joint::Revolute);
         self.add(hinge)
     }
 
@@ -79,18 +79,15 @@ impl Train {
 fn pair(teeth: [u32; 2], internal: bool, phase: f64, driven: usize) -> (Train, [usize; 2], usize) {
     let mut t = Train::new(2);
     let joints = [t.hinge(0, O, 1), t.hinge(0, X * 3.0, 2)];
-    t.add(Constraint::new(
-        2,
-        ConstraintKind::Gear {
-            joint1: joints[0],
-            joint2: joints[1],
-            teeth,
-            internal,
-            phase,
-        },
-    ));
+    t.add(Constraint::new(ConstraintKind::Gear {
+        joint1: joints[0],
+        joint2: joints[1],
+        teeth,
+        internal,
+        phase,
+    }));
     assert_eq!(t.dof(), 1);
-    let drive = Constraint::drive(3, joints[driven], Coordinate::Angle, 0.0);
+    let drive = Constraint::drive(joints[driven], Coordinate::Angle, 0.0);
     let drive = t.add(drive);
     assert_eq!(t.dof(), 0);
     (t, joints, drive)
@@ -158,7 +155,7 @@ fn gears_go_into_the_gaps_that_are_asked_for() {
         let (mut t, joints, drive) = pair([20, 40], false, 0.0, 0);
         t.s.set_constraint_value(drive, 0.6);
         let other = -0.3 + teeth * pitch;
-        let other = t.add(Constraint::drive(4, joints[1], Coordinate::Angle, other));
+        let other = t.add(Constraint::drive(joints[1], Coordinate::Angle, other));
         t.solve();
         assert!(apart(t.angle(joints[0]), 0.6).abs() < 1e-6);
         assert!(apart(t.angle(joints[1]), -0.3 + teeth * pitch).abs() < 1e-6);
@@ -181,20 +178,17 @@ fn a_planet_gear_goes_round_its_sun() {
     // the ring, which is the ground, seen from the carrier.
     let on_ground = [t.hinge(0, O, 1), t.hinge(0, O, 2)];
     let planets = t.hinge(2, X * 2.1, 3);
-    let still = t.add(Constraint::joint(4, 2, at(O), 0, at(O), Joint::Revolute));
-    let seen = t.add(Constraint::joint(5, 2, at(O), 1, at(O), Joint::Revolute));
-    t.add(Constraint::gear(6, seen, planets, [sun, planet]));
-    t.add(Constraint::new(
-        7,
-        ConstraintKind::Gear {
-            joint1: planets,
-            joint2: still,
-            teeth: [planet, ring],
-            internal: true,
-            phase: 0.0,
-        },
-    ));
-    let drive = t.add(Constraint::drive(8, on_ground[0], Coordinate::Angle, 0.0));
+    let still = t.add(Constraint::joint(2, at(O), 0, at(O), Joint::Revolute));
+    let seen = t.add(Constraint::joint(2, at(O), 1, at(O), Joint::Revolute));
+    t.add(Constraint::gear(seen, planets, [sun, planet]));
+    t.add(Constraint::new(ConstraintKind::Gear {
+        joint1: planets,
+        joint2: still,
+        teeth: [planet, ring],
+        internal: true,
+        phase: 0.0,
+    }));
+    let drive = t.add(Constraint::drive(on_ground[0], Coordinate::Angle, 0.0));
     t.solve();
     assert_eq!(t.dof(), 0);
     let by = f64::from(sun) / f64::from(sun + ring);
@@ -208,7 +202,7 @@ fn a_planet_gear_goes_round_its_sun() {
         let own = -(turned - by * turned) * f64::from(sun) / f64::from(planet);
         assert!(apart(t.angle(planets), own).abs() < 1e-5, "{k}");
     }
-    let driven = Constraint::drive(9, on_ground[1], Coordinate::Angle, 0.0);
+    let driven = Constraint::drive(on_ground[1], Coordinate::Angle, 0.0);
     let follows = assembly_sensitivities(&t.s, &t.pos, &t.rot, &driven).unwrap();
     assert_eq!(follows.len(), 1);
     assert!(follows[0].0 == drive && (follows[0].1 - by).abs() < 1e-9);
@@ -223,9 +217,9 @@ fn a_rack_goes_with_its_pinion() {
             let mut t = Train::new(2);
             let pinion = t.hinge(0, O, 1);
             let along = Frame::from_axes(O, X, DVec3::Y);
-            let slide = Constraint::joint(2, 0, along, 2, along, Joint::Prismatic);
+            let slide = Constraint::joint(0, along, 2, along, Joint::Prismatic);
             let slide = t.add(slide);
-            let rack = t.add(Constraint::rack(3, pinion, slide, travel));
+            let rack = t.add(Constraint::rack(pinion, slide, travel));
             assert_eq!(t.s.bodies_of(rack).collect::<Vec<_>>(), [0, 1, 0, 2]);
             assert_eq!(t.dof(), 1);
             let (driven, what) = if push {
@@ -233,7 +227,7 @@ fn a_rack_goes_with_its_pinion() {
             } else {
                 (pinion, Coordinate::Angle)
             };
-            let drive = t.add(Constraint::drive(4, driven, what, 0.0));
+            let drive = t.add(Constraint::drive(driven, what, 0.0));
             for k in 1..=40 {
                 let turned = 1.9 * f64::from(k);
                 let gone = travel * turned / TAU;
@@ -252,9 +246,9 @@ fn a_rack_goes_with_its_pinion() {
 fn a_rack_without_travel_stands_still() {
     let mut t = Train::new(2);
     let pinion = t.hinge(0, O, 1);
-    let slide = t.add(Constraint::joint(2, 0, at(O), 2, at(O), Joint::Prismatic));
-    t.add(Constraint::rack(3, pinion, slide, 0.0));
-    let drive = t.add(Constraint::drive(4, pinion, Coordinate::Angle, 0.0));
+    let slide = t.add(Constraint::joint(0, at(O), 2, at(O), Joint::Prismatic));
+    t.add(Constraint::rack(pinion, slide, 0.0));
+    let drive = t.add(Constraint::drive(pinion, Coordinate::Angle, 0.0));
     t.pos[2] = DVec3::Z * 3.0;
     for turned in [0.0, 1.0, 4.0] {
         t.s.set_constraint_value(drive, turned);
@@ -286,14 +280,14 @@ fn a_gear_goes_with_its_joints() {
     assert_eq!(s.remove_component(2), [joints[1], gear]);
     // The second is held by the gear: what it is driven to is said already.
     let added = |value| {
-        let c = Constraint::drive(9, joints[1], Coordinate::Angle, value);
+        let c = Constraint::drive(joints[1], Coordinate::Angle, value);
         let probe = assembly_what_if(&t.s, &t.pos, &t.rot);
         probe.would_add(&c).verdict
     };
     assert_eq!(added(0.0), Verdict::Redundant);
     assert_eq!(added(0.05), Verdict::Conflicting);
     let mut s = t.s.clone();
-    let other = s.add_constraint(Constraint::drive(9, joints[1], Coordinate::Angle, 0.05));
+    let other = s.add_constraint(Constraint::drive(joints[1], Coordinate::Angle, 0.05));
     let conflicts = assembly_conflicts(&s, &t.pos, &t.rot);
     assert_eq!(conflicts.len(), 1);
     let mut all = vec![other, drive, gear, joints[1], joints[0]];
@@ -307,7 +301,7 @@ fn a_gear_goes_with_its_joints() {
 fn the_model_check_knows_what_is_no_gear() {
     let mut t = Train::new(2);
     let hinge = t.hinge(0, O, 1);
-    let slide = t.add(Constraint::joint(2, 0, at(O), 2, at(X), Joint::Prismatic));
+    let slide = t.add(Constraint::joint(0, at(O), 2, at(X), Joint::Prismatic));
     let constraint = slide + 1;
     let error = |c: Constraint| {
         let mut s = t.s.clone();
@@ -317,21 +311,18 @@ fn the_model_check_knows_what_is_no_gear() {
         s.validate().err()
     };
     let none = |joint| Some(vec![AssemblyError::NoSuchCoordinate { constraint, joint }]);
-    assert_eq!(error(Constraint::rack(3, hinge, slide, 2.0)), None);
-    assert_eq!(error(Constraint::rack(3, hinge, slide, 0.0)), None);
-    assert_eq!(error(Constraint::rack(3, slide, slide, 2.0)), none(slide));
-    assert_eq!(error(Constraint::rack(3, hinge, hinge, 2.0)), none(hinge));
-    assert_eq!(
-        error(Constraint::gear(3, hinge, slide, [1, 2])),
-        none(slide)
-    );
-    assert_eq!(error(Constraint::gear(3, 0, hinge, [1, 2])), none(0));
-    assert_eq!(error(Constraint::gear(3, hinge, 77, [1, 2])), none(77));
+    assert_eq!(error(Constraint::rack(hinge, slide, 2.0)), None);
+    assert_eq!(error(Constraint::rack(hinge, slide, 0.0)), None);
+    assert_eq!(error(Constraint::rack(slide, slide, 2.0)), none(slide));
+    assert_eq!(error(Constraint::rack(hinge, hinge, 2.0)), none(hinge));
+    assert_eq!(error(Constraint::gear(hinge, slide, [1, 2])), none(slide));
+    assert_eq!(error(Constraint::gear(0, hinge, [1, 2])), none(0));
+    assert_eq!(error(Constraint::gear(hinge, 77, [1, 2])), none(77));
     let bare = Some(vec![AssemblyError::NoTeeth { constraint }]);
-    assert_eq!(error(Constraint::gear(3, hinge, hinge, [20, 0])), bare);
-    assert_eq!(error(Constraint::gear(3, hinge, hinge, [0, 20])), bare);
+    assert_eq!(error(Constraint::gear(hinge, hinge, [20, 0])), bare);
+    assert_eq!(error(Constraint::gear(hinge, hinge, [0, 20])), bare);
     let infinite = Some(vec![AssemblyError::NonFiniteValue { constraint }]);
-    assert_eq!(error(Constraint::rack(3, hinge, slide, f64::NAN)), infinite);
+    assert_eq!(error(Constraint::rack(hinge, slide, f64::NAN)), infinite);
 }
 
 #[cfg(feature = "serde")]
@@ -341,15 +332,8 @@ fn gears_are_stored_and_read_back() {
     let body = t.s.add_component();
     t.pos.push(O);
     t.rot.push(DQuat::IDENTITY);
-    let slide = t.add(Constraint::joint(
-        5,
-        0,
-        at(O),
-        body,
-        at(O),
-        Joint::Prismatic,
-    ));
-    t.add(Constraint::rack(6, joints[0], slide, 3.0));
+    let slide = t.add(Constraint::joint(0, at(O), body, at(O), Joint::Prismatic));
+    t.add(Constraint::rack(joints[0], slide, 3.0));
     let json = serde_json::to_string(&t.s).unwrap();
     let back: ConstraintSystem = serde_json::from_str(&json).unwrap();
     assert_eq!(back, t.s);

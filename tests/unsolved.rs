@@ -170,30 +170,18 @@ fn assembly_three_four_twelve(distance: f64) -> ConstraintSystem {
     let mut s = ConstraintSystem::with_components(2);
     s.add_constraint(Constraint::fixed_with_orientation(
         0,
-        0,
         DVec3::ZERO,
         DQuat::IDENTITY,
     ));
     s.add_constraint(Constraint::distance(
-        1,
         0,
         DVec3::ZERO,
         1,
         DVec3::ZERO,
         distance,
     ));
-    for (k, (n, v)) in [(DVec3::X, 3.0), (DVec3::Y, 4.0), (DVec3::Z, 12.0)]
-        .into_iter()
-        .enumerate()
-    {
-        s.add_constraint(Constraint::point_on_plane(
-            2 + k,
-            0,
-            n * v,
-            n,
-            1,
-            DVec3::ZERO,
-        ));
+    for (n, v) in [(DVec3::X, 3.0), (DVec3::Y, 4.0), (DVec3::Z, 12.0)] {
+        s.add_constraint(Constraint::point_on_plane(0, n * v, n, 1, DVec3::ZERO));
     }
     s
 }
@@ -260,12 +248,11 @@ fn an_assembly_drawn_with_no_slope_reads_as_conflicts_has_it() {
     for second in [5.0, 6.0] {
         let real = second != 5.0;
         let mut s = ConstraintSystem::with_components(2);
-        let ground =
-            rigid3d::Constraint::fixed_with_orientation(0, 0, DVec3::ZERO, DQuat::IDENTITY);
+        let ground = rigid3d::Constraint::fixed_with_orientation(0, DVec3::ZERO, DQuat::IDENTITY);
         s.add_constraint(ground);
-        let distance = |id, d| rigid3d::Constraint::distance(id, 0, DVec3::ZERO, 1, DVec3::ZERO, d);
-        s.add_constraint(distance(1, 5.0));
-        let copy = s.add_constraint(distance(2, second));
+        let distance = |d| rigid3d::Constraint::distance(0, DVec3::ZERO, 1, DVec3::ZERO, d);
+        s.add_constraint(distance(5.0));
+        let copy = s.add_constraint(distance(second));
         let (p, q) = (vec![DVec3::ZERO; 2], vec![DQuat::IDENTITY; 2]);
         let d = rigid3d::diagnose_assembly(&s, &p, &q);
         assert_eq!(d.conflicting.contains(&copy), real, "{second}: {d:?}");

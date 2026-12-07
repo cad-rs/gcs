@@ -868,7 +868,7 @@ mod tests {
     #[test]
     fn test_solve_fixed_constraint() {
         let mut system = ConstraintSystem::with_components(1);
-        system.add_constraint(Constraint::fixed(0, 0, DVec3::new(1.0, 2.0, 3.0)));
+        system.add_constraint(Constraint::fixed(0, DVec3::new(1.0, 2.0, 3.0)));
 
         let solver = ConstraintSolver::new();
         let result = solver.solve(&system);
@@ -884,7 +884,6 @@ mod tests {
         let tgt = DQuat::from_rotation_z(std::f64::consts::FRAC_PI_4);
         let mut system = ConstraintSystem::with_components(1);
         system.add_constraint(Constraint::fixed_with_orientation(
-            0,
             0,
             DVec3::new(0.0, 1.0, 2.0),
             tgt,
@@ -904,9 +903,8 @@ mod tests {
     #[test]
     fn test_solve_coincident_constraint() {
         let mut system = ConstraintSystem::with_components(2);
-        system.add_constraint(Constraint::fixed(0, 0, DVec3::ZERO));
+        system.add_constraint(Constraint::fixed(0, DVec3::ZERO));
         system.add_constraint(Constraint::coincident(
-            1,
             0,
             DVec3::ZERO,
             1,
@@ -927,7 +925,7 @@ mod tests {
         // pose BITWISE — not merely within tolerance.
         let target = DVec3::new(1.0, 2.0, 3.0);
         let mut system = ConstraintSystem::with_components(1);
-        system.add_constraint(Constraint::fixed(0, 0, target));
+        system.add_constraint(Constraint::fixed(0, target));
 
         let solver = ConstraintSolver::new();
         let start = target + DVec3::new(1.0e-11, -2.0e-11, 5.0e-12);
@@ -950,9 +948,8 @@ mod tests {
     #[test]
     fn test_solve_distance_constraint() {
         let mut system = ConstraintSystem::with_components(2);
-        system.add_constraint(Constraint::fixed(0, 0, DVec3::ZERO));
+        system.add_constraint(Constraint::fixed(0, DVec3::ZERO));
         system.add_constraint(Constraint::distance(
-            1,
             0,
             DVec3::ZERO,
             1,
@@ -978,16 +975,14 @@ mod tests {
     #[test]
     fn test_three_component_chain() {
         let mut system = ConstraintSystem::with_components(3);
-        system.add_constraint(Constraint::fixed(0, 0, DVec3::ZERO));
+        system.add_constraint(Constraint::fixed(0, DVec3::ZERO));
         system.add_constraint(Constraint::coincident(
-            1,
             0,
             DVec3::new(1.0, 0.0, 0.0),
             1,
             DVec3::ZERO,
         ));
         system.add_constraint(Constraint::coincident(
-            2,
             1,
             DVec3::new(1.0, 0.0, 0.0),
             2,
@@ -1003,42 +998,14 @@ mod tests {
     #[test]
     fn test_four_component_square() {
         let mut system = ConstraintSystem::with_components(4);
-        system.add_constraint(Constraint::fixed(0, 0, DVec3::ZERO));
+        system.add_constraint(Constraint::fixed(0, DVec3::ZERO));
 
-        system.add_constraint(Constraint::distance(
-            1,
-            0,
-            DVec3::ZERO,
-            1,
-            DVec3::ZERO,
-            10.0,
-        ));
+        system.add_constraint(Constraint::distance(0, DVec3::ZERO, 1, DVec3::ZERO, 10.0));
 
-        system.add_constraint(Constraint::distance(
-            2,
-            1,
-            DVec3::ZERO,
-            2,
-            DVec3::ZERO,
-            10.0,
-        ));
+        system.add_constraint(Constraint::distance(1, DVec3::ZERO, 2, DVec3::ZERO, 10.0));
 
-        system.add_constraint(Constraint::distance(
-            3,
-            0,
-            DVec3::ZERO,
-            3,
-            DVec3::ZERO,
-            10.0,
-        ));
-        system.add_constraint(Constraint::distance(
-            4,
-            2,
-            DVec3::ZERO,
-            3,
-            DVec3::ZERO,
-            10.0,
-        ));
+        system.add_constraint(Constraint::distance(0, DVec3::ZERO, 3, DVec3::ZERO, 10.0));
+        system.add_constraint(Constraint::distance(2, DVec3::ZERO, 3, DVec3::ZERO, 10.0));
 
         let solver = ConstraintSolver::new();
         let result = solver.solve(&system);
@@ -1049,9 +1016,8 @@ mod tests {
     #[test]
     fn test_parallel_constraints() {
         let mut system = ConstraintSystem::with_components(2);
-        system.add_constraint(Constraint::fixed(0, 0, DVec3::ZERO));
+        system.add_constraint(Constraint::fixed(0, DVec3::ZERO));
         system.add_constraint(Constraint::parallel(
-            1,
             0,
             DVec3::new(0.0, 0.0, 1.0),
             1,
@@ -1071,9 +1037,8 @@ mod tests {
     #[test]
     fn test_perpendicular_constraint() {
         let mut system = ConstraintSystem::with_components(2);
-        system.add_constraint(Constraint::fixed(0, 0, DVec3::ZERO));
+        system.add_constraint(Constraint::fixed(0, DVec3::ZERO));
         system.add_constraint(Constraint::perpendicular(
-            1,
             0,
             DVec3::new(0.0, 0.0, 1.0),
             1,
@@ -1089,9 +1054,8 @@ mod tests {
     #[test]
     fn test_angle_constraint_aligned() {
         let mut system = ConstraintSystem::with_components(2);
-        system.add_constraint(Constraint::fixed(0, 0, DVec3::ZERO));
+        system.add_constraint(Constraint::fixed(0, DVec3::ZERO));
         system.add_constraint(Constraint::angle(
-            1,
             0,
             DVec3::new(0.0, 0.0, 1.0),
             1,
@@ -1108,8 +1072,8 @@ mod tests {
     #[test]
     fn test_overconstrained_system() {
         let mut system = ConstraintSystem::with_components(1);
-        system.add_constraint(Constraint::fixed(0, 0, DVec3::ZERO));
-        system.add_constraint(Constraint::fixed(1, 0, DVec3::new(1.0, 0.0, 0.0)));
+        system.add_constraint(Constraint::fixed(0, DVec3::ZERO));
+        system.add_constraint(Constraint::fixed(0, DVec3::new(1.0, 0.0, 0.0)));
 
         // Two pins that disagree cannot both hold. By default the body is
         // left where the solve started: the seed, which is the last `Fixed`.
@@ -1142,11 +1106,10 @@ mod tests {
         let n = 10;
         let mut system = ConstraintSystem::with_components(n);
 
-        system.add_constraint(Constraint::fixed(0, 0, DVec3::ZERO));
+        system.add_constraint(Constraint::fixed(0, DVec3::ZERO));
 
         for i in 1..n {
             system.add_constraint(Constraint::distance(
-                i,
                 i - 1,
                 DVec3::ZERO,
                 i,
@@ -1165,13 +1128,13 @@ mod tests {
     fn test_tree_structure() {
         let mut system = ConstraintSystem::with_components(5);
 
-        system.add_constraint(Constraint::fixed(0, 0, DVec3::ZERO));
+        system.add_constraint(Constraint::fixed(0, DVec3::ZERO));
 
-        system.add_constraint(Constraint::distance(1, 0, DVec3::ZERO, 1, DVec3::ZERO, 5.0));
-        system.add_constraint(Constraint::distance(2, 1, DVec3::ZERO, 2, DVec3::ZERO, 3.0));
+        system.add_constraint(Constraint::distance(0, DVec3::ZERO, 1, DVec3::ZERO, 5.0));
+        system.add_constraint(Constraint::distance(1, DVec3::ZERO, 2, DVec3::ZERO, 3.0));
 
-        system.add_constraint(Constraint::distance(3, 0, DVec3::ZERO, 3, DVec3::ZERO, 7.0));
-        system.add_constraint(Constraint::distance(4, 3, DVec3::ZERO, 4, DVec3::ZERO, 4.0));
+        system.add_constraint(Constraint::distance(0, DVec3::ZERO, 3, DVec3::ZERO, 7.0));
+        system.add_constraint(Constraint::distance(3, DVec3::ZERO, 4, DVec3::ZERO, 4.0));
 
         let solver = ConstraintSolver::new();
         let result = solver.solve(&system);
@@ -1182,8 +1145,8 @@ mod tests {
     #[test]
     fn test_solver_options() {
         let mut system = ConstraintSystem::with_components(2);
-        system.add_constraint(Constraint::fixed(0, 0, DVec3::new(5.0, 5.0, 5.0)));
-        system.add_constraint(Constraint::coincident(1, 0, DVec3::ZERO, 1, DVec3::ZERO));
+        system.add_constraint(Constraint::fixed(0, DVec3::new(5.0, 5.0, 5.0)));
+        system.add_constraint(Constraint::coincident(0, DVec3::ZERO, 1, DVec3::ZERO));
 
         let options = PoseSolveOptions {
             max_iterations: 50,
@@ -1292,8 +1255,8 @@ mod gate_tests {
             (positions[1] + rots[1].mul_vec3(point2)) - (positions[0] + rots[0].mul_vec3(point1));
 
         let mut system = ConstraintSystem::with_components(2);
-        system.add_constraint(Constraint::parallel(0, 0, dir1, 1, dir2));
-        system.add_constraint(Constraint::concentric(1, 0, point1, dir1, 1, point2, dir2));
+        system.add_constraint(Constraint::parallel(0, dir1, 1, dir2));
+        system.add_constraint(Constraint::concentric(0, point1, dir1, 1, point2, dir2));
         let r = stacked(&system, &positions, &rots).r;
         assert_eq!(r.len(), 2 + 4);
 
@@ -1310,19 +1273,16 @@ mod gate_tests {
         let mut system = ConstraintSystem::with_components(3);
         system.add_constraint(Constraint::fixed_with_orientation(
             0,
-            0,
             DVec3::ZERO,
             DQuat::from_rotation_y(0.7),
         ));
         system.add_constraint(Constraint::coincident(
-            1,
             0,
             DVec3::new(0.5, -0.2, 0.3),
             1,
             DVec3::new(1.0, 0.5, -0.5),
         ));
         system.add_constraint(Constraint::distance(
-            2,
             0,
             DVec3::new(0.2, 0.4, 0.1),
             1,
@@ -1333,14 +1293,12 @@ mod gate_tests {
         // are UNIT local directions (the analytic form omits the
         // normalization derivative by authoring contract).
         system.add_constraint(Constraint::parallel(
-            3,
             1,
             DVec3::new(0.0, 1.0, 0.0),
             2,
             DVec3::new(0.6, 0.8, 0.0),
         ));
         system.add_constraint(Constraint::angle(
-            4,
             0,
             DVec3::new(0.0, 0.0, 1.0),
             1,
@@ -1348,14 +1306,12 @@ mod gate_tests {
             1.1,
         ));
         system.add_constraint(Constraint::perpendicular(
-            5,
             1,
             DVec3::new(0.0, 0.0, 1.0),
             2,
             DVec3::new(0.0, 1.0, 0.0),
         ));
         system.add_constraint(Constraint::concentric(
-            6,
             1,
             DVec3::new(0.4, -0.1, 0.2),
             DVec3::new(0.0, 0.0, 1.0),
@@ -1365,7 +1321,6 @@ mod gate_tests {
         ));
         // Point-on-plane: the plane rides body 1, the point is on body 2.
         system.add_constraint(Constraint::point_on_plane(
-            7,
             1,
             DVec3::new(0.3, 0.2, -0.1),
             DVec3::new(0.0, 0.0, 1.0),
@@ -1374,7 +1329,6 @@ mod gate_tests {
         ));
         // Relative-pose lock between bodies 1 and 2.
         system.add_constraint(Constraint::lock(
-            8,
             1,
             2,
             DVec3::new(0.7, -0.2, 0.4),
@@ -1386,14 +1340,12 @@ mod gate_tests {
         // of the plane across the first direction, and its choice must not
         // show in the derivative.
         system.add_constraint(Constraint::parallel(
-            9,
             2,
             DVec3::new(0.3, -1.2, 0.5),
             1,
             DVec3::new(2.0, 0.1, -0.7),
         ));
         system.add_constraint(Constraint::concentric(
-            10,
             2,
             DVec3::new(0.6, 0.1, -0.3),
             DVec3::new(-0.4, 0.2, 1.5),
@@ -1403,7 +1355,6 @@ mod gate_tests {
         ));
         // Both directions on one body: the residual cannot change.
         system.add_constraint(Constraint::parallel(
-            11,
             1,
             DVec3::new(0.2, 0.9, -0.4),
             1,
@@ -1413,13 +1364,12 @@ mod gate_tests {
         // So with every other mate between a body and itself, but for the
         // vector between two of its points.
         let (p, q) = (DVec3::new(0.4, -0.3, 0.2), DVec3::new(-0.1, 0.5, 0.7));
-        system.add_constraint(Constraint::coincident(13, 1, p, 1, q));
-        system.add_constraint(Constraint::distance(14, 1, p, 1, q, 0.9));
-        system.add_constraint(Constraint::angle(15, 1, p, 1, q, 0.8));
-        system.add_constraint(Constraint::perpendicular(16, 1, p, 1, q));
-        system.add_constraint(Constraint::point_on_plane(17, 1, p, q, 1, q));
+        system.add_constraint(Constraint::coincident(1, p, 1, q));
+        system.add_constraint(Constraint::distance(1, p, 1, q, 0.9));
+        system.add_constraint(Constraint::angle(1, p, 1, q, 0.8));
+        system.add_constraint(Constraint::perpendicular(1, p, 1, q));
+        system.add_constraint(Constraint::point_on_plane(1, p, q, 1, q));
         system.add_constraint(Constraint::lock(
-            18,
             1,
             1,
             DVec3::new(0.1, 0.2, 0.3),
@@ -1429,7 +1379,6 @@ mod gate_tests {
         // A full pose asked of body 2 that it is far from: the orientation
         // rows away from zero error.
         system.add_constraint(Constraint::fixed_with_orientation(
-            12,
             2,
             DVec3::new(0.5, 1.5, -0.5),
             DQuat::from_euler(EulerRot::XYZ, 0.3, -0.2, 0.9),
@@ -1500,28 +1449,24 @@ mod assembly_acceptance {
         let mut system = ConstraintSystem::with_components(2);
         system.add_constraint(Constraint::fixed_with_orientation(
             0,
-            0,
             DVec3::ZERO,
             DQuat::IDENTITY,
         ));
         // Body 1 authored at t=(1,0,1), R=I: its locals (0,0,0)/(2,0,0)/
         // (0,3,1) land on the ground targets below.
         system.add_constraint(Constraint::coincident(
-            1,
             0,
             DVec3::new(1.0, 0.0, 1.0),
             1,
             DVec3::new(0.0, 0.0, 0.0),
         ));
         system.add_constraint(Constraint::coincident(
-            2,
             0,
             DVec3::new(3.0, 0.0, 1.0),
             1,
             DVec3::new(2.0, 0.0, 0.0),
         ));
         system.add_constraint(Constraint::coincident(
-            3,
             0,
             DVec3::new(1.0, 3.0, 2.0),
             1,
@@ -1586,7 +1531,6 @@ mod assembly_acceptance {
         let mut system = build();
         system.num_components = 3;
         system.add_constraint(Constraint::fixed_with_orientation(
-            4,
             2,
             DVec3::new(50.0, 0.0, 0.0),
             DQuat::from_rotation_z(0.3),

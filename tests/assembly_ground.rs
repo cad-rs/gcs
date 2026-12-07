@@ -19,14 +19,14 @@ fn ground_pose() -> (DVec3, DQuat) {
 fn grounded_system() -> ConstraintSystem {
     let (t, q) = ground_pose();
     let mut system = ConstraintSystem::with_components(1);
-    system.add_constraint(Constraint::fixed_with_orientation(0, 0, t, q));
+    system.add_constraint(Constraint::fixed_with_orientation(0, t, q));
     system
 }
 
 /// Add a body pinned to the ground at `pose` by three coincident point
 /// pairs (nine consistent equations for its six freedoms). Returns its
 /// component index.
-fn pin_to_ground(system: &mut ConstraintSystem, pose: (DVec3, DQuat), first_id: usize) -> usize {
+fn pin_to_ground(system: &mut ConstraintSystem, pose: (DVec3, DQuat)) -> usize {
     let (ground_t, ground_q) = ground_pose();
     let body = system.num_components;
     system.num_components += 1;
@@ -35,17 +35,11 @@ fn pin_to_ground(system: &mut ConstraintSystem, pose: (DVec3, DQuat), first_id: 
         DVec3::new(2.0, 0.0, 0.0),
         DVec3::new(0.0, 3.0, 1.0),
     ];
-    for (k, local) in locals.into_iter().enumerate() {
+    for local in locals {
         // Where the body point sits in the world, seen from the ground frame.
         let world = pose.0 + pose.1.mul_vec3(local);
         let on_ground = ground_q.inverse().mul_vec3(world - ground_t);
-        system.add_constraint(Constraint::coincident(
-            first_id + k,
-            0,
-            on_ground,
-            body,
-            local,
-        ));
+        system.add_constraint(Constraint::coincident(0, on_ground, body, local));
     }
     body
 }
@@ -69,7 +63,7 @@ fn a_grounded_body_is_placed_exactly_from_any_start() {
         DVec3::new(4.0, -1.0, 0.5),
         DQuat::from_rotation_x(0.4).normalize(),
     );
-    let part = pin_to_ground(&mut system, part_pose, 10);
+    let part = pin_to_ground(&mut system, part_pose);
 
     // The warm start has the ground somewhere else entirely.
     let (positions, rots) = all_at_origin(&system);
@@ -97,7 +91,7 @@ fn parts_pinned_to_the_ground_do_not_interact() {
 
     // Part A alone.
     let mut alone = grounded_system();
-    let a_alone = pin_to_ground(&mut alone, pose_a, 10);
+    let a_alone = pin_to_ground(&mut alone, pose_a);
     let (positions, rots) = all_at_origin(&alone);
     let solved_alone = ConstraintSolver::new().solve_from(&alone, positions, rots);
     assert!(solved_alone.converged);
@@ -105,12 +99,11 @@ fn parts_pinned_to_the_ground_do_not_interact() {
     // Part A next to a part B that cannot be assembled: two of its points
     // are 2 apart, the ground points they must meet are 5 apart.
     let mut both = grounded_system();
-    let a = pin_to_ground(&mut both, pose_a, 10);
+    let a = pin_to_ground(&mut both, pose_a);
     let b = both.num_components;
     both.num_components += 1;
-    both.add_constraint(Constraint::coincident(20, 0, DVec3::ZERO, b, DVec3::ZERO));
+    both.add_constraint(Constraint::coincident(0, DVec3::ZERO, b, DVec3::ZERO));
     both.add_constraint(Constraint::coincident(
-        21,
         0,
         DVec3::new(5.0, 0.0, 0.0),
         b,
@@ -133,7 +126,6 @@ fn parts_pinned_to_the_ground_do_not_interact() {
 fn a_second_full_fix_at_another_pose_fails_the_solve() {
     let mut system = grounded_system();
     system.add_constraint(Constraint::fixed_with_orientation(
-        1,
         0,
         DVec3::new(9.0, 9.0, 9.0),
         DQuat::IDENTITY,
@@ -151,7 +143,7 @@ fn a_second_full_fix_at_another_pose_fails_the_solve() {
 fn a_second_full_fix_at_the_same_pose_is_harmless() {
     let (t, q) = ground_pose();
     let mut system = grounded_system();
-    system.add_constraint(Constraint::fixed_with_orientation(1, 0, t, q));
+    system.add_constraint(Constraint::fixed_with_orientation(0, t, q));
 
     let result = ConstraintSolver::new().solve(&system);
 
@@ -165,7 +157,7 @@ fn a_translation_only_fix_is_still_an_equation() {
     // solved for, not placed.
     let target = DVec3::new(1.0, 2.0, 3.0);
     let mut system = ConstraintSystem::with_components(1);
-    system.add_constraint(Constraint::fixed(0, 0, target));
+    system.add_constraint(Constraint::fixed(0, target));
 
     let start_rotation = DQuat::from_rotation_y(0.7).normalize();
     let result = ConstraintSolver::new().solve_from(

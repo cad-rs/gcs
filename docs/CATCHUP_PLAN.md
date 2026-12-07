@@ -2787,3 +2787,9 @@ criterion 快速读数（预热 1 s、测 3 s、一轮，不是三轮中位数�
 发现的不一致（下一个提交）：装配的 `diagnose` 按宿主的数字 mate id 报约束（可以重复），而 `status`、`conflicts` 按槽位报——名字没法可靠地对上诊断。按“方便和正确”统一成按槽位报，mate id 由名字取代。
 
 测试：`tests/names.rs` 6 个（一一对应、拒绝的三种原因、删除带走、compact 保持并按名字读冲突、3D 与工作平面各自命名和报告编号、装配、写出读回与读入检查），`bindings/host/tests/host.rs` 新增 1 个、随机调用不 panic 的测试加了命名和压缩，WASM、Python 测试各补一段。变异 14 条全抓（2D / 3D / 装配的删除忘名、compact 搬名、`misfits` 的越界和已删、报告编号读工作平面的名字、同名再设、改名空出旧名）；有一条一开始抓不到（3D 删实体忘名：测试只在 compact 之后查），补了断言后抓到。
+
+### 18.2 装配的诊断按槽位报，去掉 mate id（2026-12-07）
+
+先量：把 `diagnose_assembly` 的“槽位 → mate id”换成恒等，全测试集只有 `tests/named.rs` 一个测试变红（它的 mate id 是 10–14，槽位是 0–4）；其余测试里 id 恰好等于槽位。也就是说，按 id 报的诊断只在一个测试里有别于按槽位报，而 `assembly_status`、`assembly_conflicts` 一直按槽位。
+
+做法（自己定）：诊断按槽位报，直接返回和草图一样的 `Diagnosis`，删掉 `AssemblyDiagnosis`；`rigid3d::Constraint` 去掉 `id` 字段，18 个构造函数去掉第一个参数——名字（18.1）取代它，而且名字经得住 `compact()`，id 没有用处了。调用点约 450 处，用一个按参数个数认调用的脚本删第一个实参（`coincident` 和 2D 同名：2D 两个参数、装配五个，按个数区分）；第一次跑脚本有 Perl 插值错误（`$prefix::` 被当成包变量，正则退化成匹配所有同名函数），改坏的文件全部 `git checkout` 回到 `48c5feb` 再跑修好的脚本。之后剩下的是只喂 id 的循环变量和辅助函数参数（语料的 `push_pinned_body` / `push_chain_body`、`pin_to_ground` 等），逐个清掉。`tests/named.rs` 改成按槽位断言；`tests/names.rs` 加一段：装配的诊断按名字读出冗余的那条。

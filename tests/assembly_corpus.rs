@@ -78,7 +78,6 @@ fn new_ground() -> ConstraintSystem {
     let mut s = ConstraintSystem::with_components(1);
     s.add_constraint(Constraint::fixed_with_orientation(
         0,
-        0,
         DVec3::ZERO,
         DQuat::IDENTITY,
     ));
@@ -88,7 +87,7 @@ fn new_ground() -> ConstraintSystem {
 /// Add a body pinned to the GROUND by three coincident pairs (9 consistent
 /// equations over its 6 DOF) at world target `t`, identity orientation.
 /// Returns the new body's component id.
-fn push_pinned_body(s: &mut ConstraintSystem, t: DVec3, cid: usize) -> usize {
+fn push_pinned_body(s: &mut ConstraintSystem, t: DVec3) -> usize {
     let body = s.num_components;
     s.num_components += 1;
     let pairs = [
@@ -99,8 +98,8 @@ fn push_pinned_body(s: &mut ConstraintSystem, t: DVec3, cid: usize) -> usize {
             DVec3::new(0.0, 3.0, 1.0),
         ),
     ];
-    for (i, (w, local)) in pairs.iter().enumerate() {
-        s.add_constraint(Constraint::coincident(cid + i, 0, *w, body, *local));
+    for (w, local) in pairs.iter() {
+        s.add_constraint(Constraint::coincident(0, *w, body, *local));
     }
     body
 }
@@ -108,23 +107,21 @@ fn push_pinned_body(s: &mut ConstraintSystem, t: DVec3, cid: usize) -> usize {
 /// Add a body pinned to `base` by one Coincident + one Angle + one
 /// Parallel (exactly 6 equations over its 6 relative DOF), authored at
 /// world position `t` with identity orientation.
-fn push_chain_body(s: &mut ConstraintSystem, base: usize, t: DVec3, cid: usize) -> usize {
+fn push_chain_body(s: &mut ConstraintSystem, base: usize, t: DVec3) -> usize {
     let body = s.num_components;
     s.num_components += 1;
     // Two coincident pairs (rank 5: spin about the pair axis free) + one
     // angle between NON-parallel directions (rank +1). An angle-0 between
     // currently-parallel dirs would be first-order singular (M6.2's
     // parallel-dirs lesson).
-    s.add_constraint(Constraint::coincident(cid, base, t, body, DVec3::ZERO));
+    s.add_constraint(Constraint::coincident(base, t, body, DVec3::ZERO));
     s.add_constraint(Constraint::coincident(
-        cid + 1,
         base,
         DVec3::new(t.x + 2.0, t.y, t.z),
         body,
         DVec3::new(2.0, 0.0, 0.0),
     ));
     s.add_constraint(Constraint::angle(
-        cid + 2,
         base,
         DVec3::new(0.0, 1.0, 0.0),
         body,
@@ -140,9 +137,8 @@ fn push_chain_body(s: &mut ConstraintSystem, base: usize, t: DVec3, cid: usize) 
 fn push_shaft_body(s: &mut ConstraintSystem, axis: DVec3, cid: usize) -> (usize, usize, usize) {
     let body = s.num_components;
     s.num_components += 1;
-    s.add_constraint(Constraint::coincident(cid, 0, axis, body, DVec3::ZERO));
+    s.add_constraint(Constraint::coincident(0, axis, body, DVec3::ZERO));
     s.add_constraint(Constraint::concentric(
-        cid + 1,
         0,
         axis,
         DVec3::new(0.0, 0.0, 1.0),
@@ -193,7 +189,7 @@ fn generate() -> Vec<Case> {
                     expect: Expect::Solve,
                     build: Box::new(move || {
                         let mut s = new_ground();
-                        let body = push_pinned_body(&mut s, t, 1);
+                        let body = push_pinned_body(&mut s, t);
                         // Authored drift: shove the body's start pose off
                         // its solution (drift 1: translation; drift 2:
                         // translation + rotation). The constraints pull it
@@ -223,7 +219,6 @@ fn generate() -> Vec<Case> {
                         &mut s,
                         base,
                         DVec3::new((i % 5) as f64 * 2.0, (i / 5) as f64 * 1.5, 1.0),
-                        10 + i * 10,
                     );
                 }
                 s
@@ -246,7 +241,6 @@ fn generate() -> Vec<Case> {
                         push_pinned_body(
                             &mut s,
                             DVec3::new((i % 5) as f64 * 8.0, (i / 5) as f64 * 6.0, 1.0),
-                            10 + i * 10,
                         );
                     }
                     let _ = drift;
@@ -298,7 +292,6 @@ fn push_fault_families(cases: &mut Vec<Case>) {
             let mut s = ConstraintSystem::with_components(2);
             s.add_constraint(Constraint::coincident(
                 0,
-                0,
                 DVec3::ZERO,
                 1,
                 DVec3::new(1.0, 0.0, 0.0),
@@ -308,7 +301,6 @@ fn push_fault_families(cases: &mut Vec<Case>) {
         Box::new(|| {
             let mut s = ConstraintSystem::with_components(2);
             s.add_constraint(Constraint::distance(
-                0,
                 0,
                 DVec3::ZERO,
                 1,
@@ -321,7 +313,6 @@ fn push_fault_families(cases: &mut Vec<Case>) {
             let mut s = ConstraintSystem::with_components(2);
             s.add_constraint(Constraint::parallel(
                 0,
-                0,
                 DVec3::new(0.0, 1.0, 0.0),
                 1,
                 DVec3::new(0.0, 1.0, 0.0),
@@ -331,7 +322,6 @@ fn push_fault_families(cases: &mut Vec<Case>) {
         Box::new(|| {
             let mut s = ConstraintSystem::with_components(2);
             s.add_constraint(Constraint::angle(
-                0,
                 0,
                 DVec3::new(1.0, 0.0, 0.0),
                 1,
@@ -343,7 +333,6 @@ fn push_fault_families(cases: &mut Vec<Case>) {
         Box::new(|| {
             let mut s = ConstraintSystem::with_components(2);
             s.add_constraint(Constraint::concentric(
-                0,
                 0,
                 DVec3::ZERO,
                 DVec3::new(0.0, 0.0, 1.0),
@@ -358,13 +347,11 @@ fn push_fault_families(cases: &mut Vec<Case>) {
             let mut s = ConstraintSystem::with_components(2);
             s.add_constraint(Constraint::coincident(
                 0,
-                0,
                 DVec3::ZERO,
                 1,
                 DVec3::new(1.0, 0.0, 0.0),
             ));
             s.add_constraint(Constraint::parallel(
-                1,
                 0,
                 DVec3::new(0.0, 1.0, 0.0),
                 1,
@@ -404,8 +391,8 @@ fn push_fault_families(cases: &mut Vec<Case>) {
             expect: Expect::Conflict,
             build: Box::new(move || {
                 let mut s = ConstraintSystem::with_components(1);
-                s.add_constraint(Constraint::fixed(0, 0, DVec3::ZERO));
-                s.add_constraint(Constraint::fixed(1, 0, DVec3::new(off.0, off.1, off.2)));
+                s.add_constraint(Constraint::fixed(0, DVec3::ZERO));
+                s.add_constraint(Constraint::fixed(0, DVec3::new(off.0, off.1, off.2)));
                 s
             }),
         });
@@ -419,9 +406,8 @@ fn push_fault_families(cases: &mut Vec<Case>) {
             expect: Expect::Conflict,
             build: Box::new(move || {
                 let mut s = ConstraintSystem::with_components(2);
-                s.add_constraint(Constraint::fixed(0, 0, DVec3::ZERO));
+                s.add_constraint(Constraint::fixed(0, DVec3::ZERO));
                 s.add_constraint(Constraint::distance(
-                    1,
                     0,
                     DVec3::ZERO,
                     1,
@@ -429,7 +415,6 @@ fn push_fault_families(cases: &mut Vec<Case>) {
                     2.0,
                 ));
                 s.add_constraint(Constraint::distance(
-                    2,
                     0,
                     DVec3::ZERO,
                     1,
@@ -449,9 +434,8 @@ fn push_fault_families(cases: &mut Vec<Case>) {
             expect: Expect::Conflict,
             build: Box::new(move || {
                 let mut s = ConstraintSystem::with_components(2);
-                s.add_constraint(Constraint::fixed(0, 0, DVec3::ZERO));
+                s.add_constraint(Constraint::fixed(0, DVec3::ZERO));
                 s.add_constraint(Constraint::angle(
-                    1,
                     0,
                     DVec3::new(1.0, 0.0, 0.0),
                     1,
@@ -459,7 +443,6 @@ fn push_fault_families(cases: &mut Vec<Case>) {
                     0.6,
                 ));
                 s.add_constraint(Constraint::angle(
-                    2,
                     0,
                     DVec3::new(1.0, 0.0, 0.0),
                     1,
@@ -479,9 +462,8 @@ fn push_fault_families(cases: &mut Vec<Case>) {
             expect: Expect::Conflict,
             build: Box::new(move || {
                 let mut s = ConstraintSystem::with_components(2);
-                s.add_constraint(Constraint::fixed(0, 0, DVec3::ZERO));
+                s.add_constraint(Constraint::fixed(0, DVec3::ZERO));
                 s.add_constraint(Constraint::angle(
-                    1,
                     0,
                     DVec3::new(1.0, 0.0, 0.0),
                     1,
@@ -489,7 +471,6 @@ fn push_fault_families(cases: &mut Vec<Case>) {
                     deg.to_radians(),
                 ));
                 s.add_constraint(Constraint::perpendicular(
-                    2,
                     0,
                     DVec3::new(1.0, 0.0, 0.0),
                     1,
@@ -508,16 +489,14 @@ fn push_fault_families(cases: &mut Vec<Case>) {
             expect: Expect::Conflict,
             build: Box::new(move || {
                 let mut s = ConstraintSystem::with_components(2);
-                s.add_constraint(Constraint::fixed(0, 0, DVec3::ZERO));
+                s.add_constraint(Constraint::fixed(0, DVec3::ZERO));
                 s.add_constraint(Constraint::coincident(
-                    1,
                     0,
                     DVec3::ZERO,
                     1,
                     DVec3::new(1.0, 0.0, 0.0),
                 ));
                 s.add_constraint(Constraint::distance(
-                    2,
                     0,
                     DVec3::ZERO,
                     1,
@@ -546,7 +525,6 @@ fn push_fault_families(cases: &mut Vec<Case>) {
                 let mut s = ConstraintSystem::with_components(2);
                 s.add_constraint(Constraint::concentric(
                     0,
-                    0,
                     DVec3::ZERO,
                     DVec3::new(0.0, 0.0, 1.0),
                     1,
@@ -557,7 +535,6 @@ fn push_fault_families(cases: &mut Vec<Case>) {
                 // AND with `dir` (concentric 1) — a genuine axis conflict
                 // unless dir is Z.
                 s.add_constraint(Constraint::concentric(
-                    1,
                     0,
                     DVec3::ZERO,
                     dir,
@@ -579,12 +556,10 @@ fn push_fault_families(cases: &mut Vec<Case>) {
             let mut s = ConstraintSystem::with_components(1);
             s.add_constraint(Constraint::fixed_with_orientation(
                 0,
-                0,
                 DVec3::ZERO,
                 DQuat::IDENTITY,
             ));
             s.add_constraint(Constraint::fixed_with_orientation(
-                1,
                 0,
                 DVec3::ZERO,
                 DQuat::IDENTITY,
@@ -601,9 +576,8 @@ fn push_fault_families(cases: &mut Vec<Case>) {
             expect: Expect::Redundant,
             build: Box::new(move || {
                 let mut s = ConstraintSystem::with_components(2);
-                s.add_constraint(Constraint::fixed(0, 0, DVec3::ZERO));
+                s.add_constraint(Constraint::fixed(0, DVec3::ZERO));
                 s.add_constraint(Constraint::angle(
-                    1,
                     0,
                     DVec3::new(1.0, 0.0, 0.0),
                     1,
@@ -611,7 +585,6 @@ fn push_fault_families(cases: &mut Vec<Case>) {
                     std::f64::consts::FRAC_PI_2,
                 ));
                 s.add_constraint(Constraint::perpendicular(
-                    2,
                     0,
                     DVec3::new(1.0, 0.0, 0.0),
                     1,
@@ -639,7 +612,7 @@ fn push_joint_families(cases: &mut Vec<Case>) {
         let mut s = new_ground();
         let body = s.add_component();
         let [on_ground, on_body] = frames(i);
-        let joint = s.add_constraint(Constraint::joint(1, 0, on_ground, body, on_body, joint));
+        let joint = s.add_constraint(Constraint::joint(0, on_ground, body, on_body, joint));
         (s, joint)
     };
     let screw = Joint::Screw { pitch: 0.75 };
@@ -669,9 +642,9 @@ fn push_joint_families(cases: &mut Vec<Case>) {
                 expect: Expect::Solve,
                 build: Box::new(move || {
                     let (mut s, joint) = grounded(i, joint);
-                    for (k, &(coordinate, value)) in values.iter().enumerate() {
+                    for &(coordinate, value) in values.iter() {
                         let value = value + 0.2 * i as f64;
-                        s.add_constraint(Constraint::drive(2 + k, joint, coordinate, value));
+                        s.add_constraint(Constraint::drive(joint, coordinate, value));
                     }
                     s
                 }),
@@ -691,24 +664,21 @@ fn push_joint_families(cases: &mut Vec<Case>) {
                 Some(_) => [plain, Frame::new(DVec3::Z, DQuat::IDENTITY)],
                 None => frames(i + k),
             };
-            let hinge = Constraint::joint(1 + k, 0, on_ground, body, on_body, Joint::Revolute);
+            let hinge = Constraint::joint(0, on_ground, body, on_body, Joint::Revolute);
             s.add_constraint(hinge)
         });
-        s.add_constraint(Constraint::new(
-            3,
-            ConstraintKind::Gear {
-                joint1: pinion,
-                joint2: wheel,
-                teeth: [9, 14],
-                internal: i % 2 == 1,
-                phase: 0.1,
-            },
-        ));
-        s.add_constraint(Constraint::drive(4, pinion, Angle, 0.3));
+        s.add_constraint(Constraint::new(ConstraintKind::Gear {
+            joint1: pinion,
+            joint2: wheel,
+            teeth: [9, 14],
+            internal: i % 2 == 1,
+            phase: 0.1,
+        }));
+        s.add_constraint(Constraint::drive(pinion, Angle, 0.3));
         if let Some(off) = off {
             let way = if i % 2 == 1 { 1.0 } else { -1.0 };
             let turned = way * 0.3 * 9.0 / 14.0 + 0.1;
-            s.add_constraint(Constraint::drive(5, wheel, Angle, turned + off));
+            s.add_constraint(Constraint::drive(wheel, Angle, turned + off));
         }
         (s, pinion)
     };
@@ -727,9 +697,9 @@ fn push_joint_families(cases: &mut Vec<Case>) {
                 let (mut s, pinion) = geared(i, None);
                 let body = s.add_component();
                 let [on_ground, on_body] = frames(i + 2);
-                let slide = Constraint::joint(5, 0, on_ground, body, on_body, Joint::Prismatic);
+                let slide = Constraint::joint(0, on_ground, body, on_body, Joint::Prismatic);
                 let slide = s.add_constraint(slide);
-                s.add_constraint(Constraint::rack(6, pinion, slide, 4.0 - 3.0 * i as f64));
+                s.add_constraint(Constraint::rack(pinion, slide, 4.0 - 3.0 * i as f64));
                 s
             }),
         });
@@ -752,8 +722,8 @@ fn push_joint_families(cases: &mut Vec<Case>) {
         expect: Expect::Solve,
         build: Box::new(move || {
             let (mut s, joint) = grounded(1, Joint::Revolute);
-            s.add_constraint(Constraint::limit(2, joint, Angle, -1.0, 2.0));
-            s.add_constraint(Constraint::drive(3, joint, Angle, 1.5));
+            s.add_constraint(Constraint::limit(joint, Angle, -1.0, 2.0));
+            s.add_constraint(Constraint::drive(joint, Angle, 1.5));
             s
         }),
     });
@@ -768,8 +738,8 @@ fn push_joint_families(cases: &mut Vec<Case>) {
             expect,
             build: Box::new(move || {
                 let (mut s, joint) = grounded(0, Joint::Revolute);
-                for (id, value) in [(2, 1.2), (3, 1.2 + off)] {
-                    s.add_constraint(Constraint::drive(id, joint, Angle, value));
+                for value in [1.2, 1.2 + off] {
+                    s.add_constraint(Constraint::drive(joint, Angle, value));
                 }
                 s
             }),
@@ -808,7 +778,7 @@ fn push_mate_families(cases: &mut Vec<Case>) {
                     let wall = plane(corner, turn(i) * DVec3::AXES[k]);
                     let gap = 0.1 * k as f64;
                     let touch = Relation::Touch { gap };
-                    s.add_constraint(Constraint::mate(1 + k, 0, wall, body, side, touch));
+                    s.add_constraint(Constraint::mate(0, wall, body, side, touch));
                 }
                 s
             }),
@@ -829,12 +799,11 @@ fn push_mate_families(cases: &mut Vec<Case>) {
                 };
                 let bore = bar(origin, axis);
                 let shaft = bar(DVec3::ZERO, DVec3::X);
-                let coaxial = Constraint::mate(1, 0, bore, body, shaft, Relation::Concentric);
+                let coaxial = Constraint::mate(0, bore, body, shaft, Relation::Concentric);
                 s.add_constraint(coaxial);
                 let collar = plane(DVec3::X * 1.5, -DVec3::X);
                 let touch = Relation::Touch { gap: 0.2 };
                 s.add_constraint(Constraint::mate(
-                    2,
                     0,
                     plane(origin, axis),
                     body,
@@ -844,7 +813,7 @@ fn push_mate_families(cases: &mut Vec<Case>) {
                 let side = plane(origin, turn(i) * DVec3::X);
                 let flat = plane(DVec3::Y * 0.4, DVec3::Y);
                 let angle = Relation::Angle { angle: 0.8 };
-                s.add_constraint(Constraint::mate(3, 0, side, body, flat, angle));
+                s.add_constraint(Constraint::mate(0, side, body, flat, angle));
                 s
             }),
         });
@@ -862,11 +831,11 @@ fn push_mate_families(cases: &mut Vec<Case>) {
             build: Box::new(move || {
                 let mut s = new_ground();
                 let body = s.add_component();
-                for (id, gap) in [(1, 0.3), (2, 0.3 + off)] {
+                for gap in [0.3, 0.3 + off] {
                     let face = plane(DVec3::ZERO, -DVec3::Z);
                     let touch = Relation::Touch { gap };
                     let wall = plane(DVec3::ZERO, DVec3::Z);
-                    s.add_constraint(Constraint::mate(id, 0, wall, body, face, touch));
+                    s.add_constraint(Constraint::mate(0, wall, body, face, touch));
                 }
                 s
             }),
@@ -1583,17 +1552,15 @@ fn what_if_candidates(system: &ConstraintSystem, pos: &[DVec3], rot: &[DQuat]) -
     let local = |b: usize, world: DVec3| rot[b].inverse() * (world - pos[b]);
     let world = |b: usize, p: DVec3| pos[b] + rot[b] * p;
     let mut out = Vec::new();
-    let id = 1000;
     for b in 0..n {
-        out.push(Constraint::fixed(id, b, pos[b]));
-        out.push(Constraint::fixed(id, b, pos[b] + DVec3::new(0.4, 0.0, 0.0)));
-        out.push(Constraint::fixed_with_orientation(id, b, pos[b], rot[b]));
+        out.push(Constraint::fixed(b, pos[b]));
+        out.push(Constraint::fixed(b, pos[b] + DVec3::new(0.4, 0.0, 0.0)));
+        out.push(Constraint::fixed_with_orientation(b, pos[b], rot[b]));
         for c in b + 1..n {
             let a = DVec3::new(0.5, 0.2, 0.0);
             let w = world(b, a);
-            out.push(Constraint::coincident(id, b, a, c, local(c, w)));
+            out.push(Constraint::coincident(b, a, c, local(c, w)));
             out.push(Constraint::coincident(
-                id,
                 b,
                 a,
                 c,
@@ -1602,18 +1569,17 @@ fn what_if_candidates(system: &ConstraintSystem, pos: &[DVec3], rot: &[DQuat]) -
             let q = DVec3::new(0.0, 0.7, 0.1);
             let d = (world(c, q) - w).length();
             for off in [0.0, 0.6] {
-                out.push(Constraint::distance(id, b, a, c, q, d + off));
+                out.push(Constraint::distance(b, a, c, q, d + off));
             }
             let x = DVec3::X;
             let along = local(c, pos[c] + rot[b] * x);
-            out.push(Constraint::parallel(id, b, x, c, along.normalize()));
-            out.push(Constraint::perpendicular(id, b, x, c, DVec3::Y));
+            out.push(Constraint::parallel(b, x, c, along.normalize()));
+            out.push(Constraint::perpendicular(b, x, c, DVec3::Y));
             let angle = (rot[b] * x).angle_between(rot[c] * DVec3::Y);
             for off in [0.0, 0.25] {
-                out.push(Constraint::angle(id, b, x, c, DVec3::Y, angle + off));
+                out.push(Constraint::angle(b, x, c, DVec3::Y, angle + off));
             }
             out.push(Constraint::concentric(
-                id,
                 b,
                 a,
                 DVec3::Z,
@@ -1628,8 +1594,8 @@ fn what_if_candidates(system: &ConstraintSystem, pos: &[DVec3], rot: &[DQuat]) -
             };
             let (here, there) = (at(b), at(c));
             let off = Frame::new(there.origin + DVec3::X * 0.2, there.rotation);
-            out.push(Constraint::joint(id, b, here, c, there, Joint::Revolute));
-            out.push(Constraint::joint(id, b, here, c, off, Joint::Prismatic));
+            out.push(Constraint::joint(b, here, c, there, Joint::Revolute));
+            out.push(Constraint::joint(b, here, c, off, Joint::Prismatic));
             // Faces that are 0.2 apart, as far or not.
             let up = rot[b].inverse() * DVec3::Z;
             let wall = Face::Plane {
@@ -1646,7 +1612,7 @@ fn what_if_candidates(system: &ConstraintSystem, pos: &[DVec3], rot: &[DQuat]) -
             };
             for (face, gap) in [(ball, 0.2), (ball, 0.0), (other, 0.2), (other, 0.5)] {
                 let touch = Relation::Touch { gap };
-                out.push(Constraint::mate(id, b, wall, c, face, touch));
+                out.push(Constraint::mate(b, wall, c, face, touch));
             }
         }
     }
@@ -1658,7 +1624,7 @@ fn what_if_candidates(system: &ConstraintSystem, pos: &[DVec3], rot: &[DQuat]) -
             let is = system.joint_coordinate(joint, coordinate, pos, rot);
             let is = is.expect("a coordinate of the joint");
             for off in [0.0, 0.3] {
-                out.push(Constraint::drive(id, joint, coordinate, is + off));
+                out.push(Constraint::drive(joint, coordinate, is + off));
             }
         }
     }

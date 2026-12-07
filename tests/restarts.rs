@@ -48,7 +48,7 @@ fn linkage(g: &mut Spread) -> ConstraintSystem {
     let n = 8;
     let mut s = ConstraintSystem::with_components(n);
     let home = (DVec3::new(1.0, 2.0, 3.0), DQuat::from_rotation_y(0.4));
-    s.add_constraint(Constraint::fixed_with_orientation(0, 0, home.0, home.1));
+    s.add_constraint(Constraint::fixed_with_orientation(0, home.0, home.1));
     let mut poses = vec![home];
     for b in 1..n {
         let (on, of) = (g.frame(), g.frame());
@@ -56,13 +56,13 @@ fn linkage(g: &mut Spread) -> ConstraintSystem {
         let turn = q * on.rotation * DQuat::from_rotation_z(3.0 * g.next());
         let q_b = turn * of.rotation.inverse();
         poses.push((p + q * on.origin - q_b * of.origin, q_b));
-        s.add_constraint(Constraint::joint(b, b - 1, on, b, of, Joint::Revolute));
+        s.add_constraint(Constraint::joint(b - 1, on, b, of, Joint::Revolute));
     }
-    for (k, (a, b)) in [(0, 4), (3, 7)].into_iter().enumerate() {
+    for (a, b) in [(0, 4), (3, 7)] {
         let on = g.vec();
         let at = poses[a].0 + poses[a].1 * on;
         let of = poses[b].1.inverse() * (at - poses[b].0);
-        s.add_constraint(Constraint::coincident(n + k, a, on, b, of));
+        s.add_constraint(Constraint::coincident(a, on, b, of));
     }
     s
 }
@@ -120,26 +120,16 @@ fn out_of_reach() -> ConstraintSystem {
     let mut s = ConstraintSystem::with_components(5);
     let (o, x) = (DVec3::ZERO, DVec3::X);
     let at = |p: DVec3| Frame::new(p, DQuat::IDENTITY);
-    s.add_constraint(Constraint::fixed_with_orientation(0, 0, o, DQuat::IDENTITY));
-    for (c, (a, p, b, q)) in [
+    s.add_constraint(Constraint::fixed_with_orientation(0, o, DQuat::IDENTITY));
+    for (a, p, b, q) in [
         (0, o, 1, o),
         (1, x, 2, o),
         (2, 2.0 * x, 0, 4.0 * x),
         (0, o, 3, o),
         (3, x, 4, o),
         (4, 2.0 * x, 0, 2.0 * x),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        s.add_constraint(Constraint::joint(
-            c + 1,
-            a,
-            at(p),
-            b,
-            at(q),
-            Joint::Revolute,
-        ));
+    ] {
+        s.add_constraint(Constraint::joint(a, at(p), b, at(q), Joint::Revolute));
     }
     s
 }

@@ -41,16 +41,16 @@ fn assembly_json_roundtrip() {
     let turn = DQuat::from_xyzw(0.0, 0.0, 1.0, 0.0);
     let mut system = ConstraintSystem::with_components(4);
     for constraint in [
-        Constraint::fixed_with_orientation(10, 0, DVec3::ZERO, DQuat::IDENTITY),
-        Constraint::fixed(11, 1, DVec3::new(2.0, 0.0, 0.0)),
-        Constraint::coincident(12, 0, DVec3::X, 2, DVec3::ZERO),
-        Constraint::distance(13, 0, DVec3::ZERO, 3, DVec3::ZERO, 3.0),
-        Constraint::angle(14, 0, DVec3::X, 1, DVec3::X, 0.75),
-        Constraint::parallel(15, 0, DVec3::Z, 2, DVec3::Z),
-        Constraint::perpendicular(16, 0, DVec3::X, 3, DVec3::Y),
-        Constraint::concentric(17, 0, DVec3::ZERO, DVec3::Z, 1, DVec3::ZERO, DVec3::Z),
-        Constraint::point_on_plane(18, 0, DVec3::ZERO, DVec3::Z, 3, DVec3::ZERO),
-        Constraint::lock(19, 0, 2, DVec3::X, turn),
+        Constraint::fixed_with_orientation(0, DVec3::ZERO, DQuat::IDENTITY),
+        Constraint::fixed(1, DVec3::new(2.0, 0.0, 0.0)),
+        Constraint::coincident(0, DVec3::X, 2, DVec3::ZERO),
+        Constraint::distance(0, DVec3::ZERO, 3, DVec3::ZERO, 3.0),
+        Constraint::angle(0, DVec3::X, 1, DVec3::X, 0.75),
+        Constraint::parallel(0, DVec3::Z, 2, DVec3::Z),
+        Constraint::perpendicular(0, DVec3::X, 3, DVec3::Y),
+        Constraint::concentric(0, DVec3::ZERO, DVec3::Z, 1, DVec3::ZERO, DVec3::Z),
+        Constraint::point_on_plane(0, DVec3::ZERO, DVec3::Z, 3, DVec3::ZERO),
+        Constraint::lock(0, 2, DVec3::X, turn),
     ] {
         system.add_constraint(constraint);
     }

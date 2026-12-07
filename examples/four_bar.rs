@@ -15,28 +15,12 @@ fn main() {
     let mut system = ConstraintSystem::with_components(4);
     system.add_constraint(Constraint::fixed_with_orientation(
         0,
-        0,
         DVec3::ZERO,
         DQuat::IDENTITY,
     ));
-    let shaft = system.add_constraint(Constraint::joint(
-        1,
-        0,
-        at(0.0),
-        1,
-        at(0.0),
-        Joint::Revolute,
-    ));
+    let shaft = system.add_constraint(Constraint::joint(0, at(0.0), 1, at(0.0), Joint::Revolute));
+    system.add_constraint(Constraint::joint(1, at(crank), 2, at(0.0), Joint::Revolute));
     system.add_constraint(Constraint::joint(
-        2,
-        1,
-        at(crank),
-        2,
-        at(0.0),
-        Joint::Revolute,
-    ));
-    system.add_constraint(Constraint::joint(
-        3,
         2,
         at(coupler),
         3,
@@ -44,14 +28,13 @@ fn main() {
         Joint::Revolute,
     ));
     system.add_constraint(Constraint::joint(
-        4,
         0,
         at(ground),
         3,
         at(0.0),
         Joint::Revolute,
     ));
-    let drive = system.add_constraint(Constraint::drive(5, shaft, Coordinate::Angle, 0.0));
+    let drive = system.add_constraint(Constraint::drive(shaft, Coordinate::Angle, 0.0));
 
     // Where the parts are to start: roughly put together, with the crank along x.
     let positions = vec![

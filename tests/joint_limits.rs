@@ -31,7 +31,7 @@ impl Spread {
 
 fn grounded(bodies: usize) -> ConstraintSystem {
     let mut s = ConstraintSystem::with_components(1 + bodies);
-    s.add_constraint(Constraint::fixed_with_orientation(0, 0, O, DQuat::IDENTITY));
+    s.add_constraint(Constraint::fixed_with_orientation(0, O, DQuat::IDENTITY));
     s
 }
 
@@ -42,8 +42,8 @@ fn solve(s: &ConstraintSystem, pos: &[DVec3], rot: &[DQuat]) -> PoseSolveResult 
 /// One body on the ground by a joint with one coordinate limited.
 fn limited(joint: Joint, what: Coordinate, min: f64, max: f64) -> (ConstraintSystem, usize) {
     let mut s = grounded(1);
-    let joint = s.add_constraint(Constraint::joint(1, 0, at(O), 1, at(O), joint));
-    let limit = s.add_constraint(Constraint::limit(2, joint, what, min, max));
+    let joint = s.add_constraint(Constraint::joint(0, at(O), 1, at(O), joint));
+    let limit = s.add_constraint(Constraint::limit(joint, what, min, max));
     (s, limit)
 }
 
@@ -111,7 +111,7 @@ fn a_coordinate_stays_in_its_range() {
 fn a_drive_stops_at_a_limit() {
     let (mut s, limit) = limited(Joint::Revolute, Coordinate::Angle, -1.0, 2.0);
     let joint = limit - 1;
-    let drive = s.add_constraint(Constraint::drive(3, joint, Coordinate::Angle, 0.0));
+    let drive = s.add_constraint(Constraint::drive(joint, Coordinate::Angle, 0.0));
     let mut r = solve(&s, &[O, O], &[DQuat::IDENTITY; 2]);
     for value in [1.0, 2.0, -1.0, 0.5] {
         s.set_constraint_value(drive, value);
@@ -145,14 +145,14 @@ fn a_drive_stops_at_a_limit() {
 #[test]
 fn a_limit_is_kept_by_what_is_free() {
     let mut s = grounded(3);
-    let hinge = |a, p, b| Constraint::joint(1, a, at(p), b, at(O), Joint::Revolute);
+    let hinge = |a, p, b| Constraint::joint(a, at(p), b, at(O), Joint::Revolute);
     let crank = s.add_constraint(hinge(0, O, 1));
     s.add_constraint(hinge(1, X * 2.0, 2));
     s.add_constraint(hinge(2, X * 5.0, 3));
     let along = Frame::from_axes(O, X, DVec3::Y);
-    let slide = Constraint::joint(4, 0, along, 3, along, Joint::Prismatic);
+    let slide = Constraint::joint(0, along, 3, along, Joint::Prismatic);
     let slide = s.add_constraint(slide);
-    let limit = s.add_constraint(Constraint::limit(5, slide, Coordinate::Z, 4.0, 5.5));
+    let limit = s.add_constraint(Constraint::limit(slide, Coordinate::Z, 4.0, 5.5));
     let slid = |angle: f64| 2.0 * angle.cos() + (25.0 - 4.0 * angle.sin().powi(2)).sqrt();
     for k in 1..24 {
         let angle = TAU * f64::from(k) / 24.0 + 0.02;
@@ -188,7 +188,7 @@ fn an_arm_reaches_with_its_hinges_in_range() {
         let hinges: Vec<usize> = (1..=4)
             .map(|k| {
                 let p = if k == 1 { O } else { X * 2.0 };
-                let hinge = Constraint::joint(k, k - 1, at(p), k, at(O), Joint::Revolute);
+                let hinge = Constraint::joint(k - 1, at(p), k, at(O), Joint::Revolute);
                 s.add_constraint(hinge)
             })
             .collect();
@@ -200,7 +200,7 @@ fn an_arm_reaches_with_its_hinges_in_range() {
             .collect();
         let limits: Vec<usize> = (hinges.iter().zip(&ranges))
             .map(|(&hinge, &[min, max])| {
-                s.add_constraint(Constraint::limit(9, hinge, Coordinate::Angle, min, max))
+                s.add_constraint(Constraint::limit(hinge, Coordinate::Angle, min, max))
             })
             .collect();
         let mut pose = || {
@@ -218,7 +218,7 @@ fn an_arm_reaches_with_its_hinges_in_range() {
         };
         let (_, _, target) = pose();
         let (pos, rot, _) = pose();
-        s.add_constraint(Constraint::coincident(10, 0, target, 4, X * 2.0));
+        s.add_constraint(Constraint::coincident(0, target, 4, X * 2.0));
         let r = solve(&s, &pos, &rot);
         if !r.converged {
             continue;
@@ -242,11 +242,11 @@ fn a_localized_solve_keeps_its_own_limits() {
     // (Two bodies that are grounded on their own: the ground joins nothing.)
     let mut s = ConstraintSystem::with_components(4);
     for body in [0, 2] {
-        let ground = Constraint::fixed_with_orientation(body, body, O, DQuat::IDENTITY);
+        let ground = Constraint::fixed_with_orientation(body, O, DQuat::IDENTITY);
         s.add_constraint(ground);
-        let slide = Constraint::joint(4, body, at(O), body + 1, at(O), Joint::Prismatic);
+        let slide = Constraint::joint(body, at(O), body + 1, at(O), Joint::Prismatic);
         let slide = s.add_constraint(slide);
-        s.add_constraint(Constraint::limit(5, slide, Coordinate::Z, 0.0, 1.0));
+        s.add_constraint(Constraint::limit(slide, Coordinate::Z, 0.0, 1.0));
     }
     let pos = vec![O, Z * 3.0, O, Z * 4.0];
     let components = ConstraintSolver::components(&s);
@@ -278,12 +278,12 @@ fn a_localized_solve_keeps_its_own_limits() {
 #[test]
 fn a_geared_wheel_is_stopped_with_its_pinion() {
     let mut s = grounded(2);
-    let hinge = |p, body| Constraint::joint(1, 0, at(p), body, at(O), Joint::Revolute);
+    let hinge = |p, body| Constraint::joint(0, at(p), body, at(O), Joint::Revolute);
     let pinion = s.add_constraint(hinge(O, 1));
     let wheel = s.add_constraint(hinge(X * 3.0, 2));
-    s.add_constraint(Constraint::gear(2, pinion, wheel, [20, 40]));
-    s.add_constraint(Constraint::limit(3, wheel, Coordinate::Angle, -2.0, 2.0));
-    let drive = s.add_constraint(Constraint::drive(4, pinion, Coordinate::Angle, 0.0));
+    s.add_constraint(Constraint::gear(pinion, wheel, [20, 40]));
+    s.add_constraint(Constraint::limit(wheel, Coordinate::Angle, -2.0, 2.0));
+    let drive = s.add_constraint(Constraint::drive(pinion, Coordinate::Angle, 0.0));
     let mut r = solve(&s, &[O, O, X * 3.0], &[DQuat::IDENTITY; 3]);
     // The wheel is at its end after more than a half turn of the pinion.
     for k in 1..=10 {
@@ -314,7 +314,7 @@ fn a_limit_goes_with_its_joint() {
     assert_eq!(off.constraint_state(limit), removed);
     // One more takes no freedom.
     let probe = assembly_what_if(&s, &pos, &rot);
-    let other = Constraint::limit(3, joint, Coordinate::Angle, 0.0, 1.0);
+    let other = Constraint::limit(joint, Coordinate::Angle, 0.0, 1.0);
     assert_eq!(probe.would_add(&other).removes, 0);
     // What is no range, and what is not limited by one.
     let error = |c: Constraint| {
@@ -326,22 +326,16 @@ fn a_limit_goes_with_its_joint() {
     let constraint = limit + 1;
     let none = Some(vec![AssemblyError::NoRange { constraint }]);
     let angle = Coordinate::Angle;
-    assert_eq!(error(Constraint::limit(3, joint, angle, 2.0, 1.0)), none);
+    assert_eq!(error(Constraint::limit(joint, angle, 2.0, 1.0)), none);
+    assert_eq!(error(Constraint::limit(joint, angle, f64::NAN, 1.0)), none);
     assert_eq!(
-        error(Constraint::limit(3, joint, angle, f64::NAN, 1.0)),
-        none
-    );
-    assert_eq!(
-        error(Constraint::limit(3, joint, angle, 1.0, f64::INFINITY)),
+        error(Constraint::limit(joint, angle, 1.0, f64::INFINITY)),
         None
     );
     let no_such = |joint| Some(vec![AssemblyError::NoSuchCoordinate { constraint, joint }]);
     let x = Coordinate::X;
-    assert_eq!(
-        error(Constraint::limit(3, joint, x, 0.0, 1.0)),
-        no_such(joint)
-    );
-    assert_eq!(error(Constraint::limit(3, 0, angle, 0.0, 1.0)), no_such(0));
+    assert_eq!(error(Constraint::limit(joint, x, 0.0, 1.0)), no_such(joint));
+    assert_eq!(error(Constraint::limit(0, angle, 0.0, 1.0)), no_such(0));
 }
 
 #[cfg(feature = "serde")]
@@ -361,10 +355,10 @@ fn limits_are_stored_and_read_back() {
 #[test]
 fn a_limit_with_an_open_end_is_stored_and_read_back() {
     let mut s = ConstraintSystem::with_components(2);
-    let hinge = Constraint::joint(0, 0, at(O), 1, at(O), Joint::Revolute);
+    let hinge = Constraint::joint(0, at(O), 1, at(O), Joint::Revolute);
     let joint = s.add_constraint(hinge);
-    for (id, (min, max)) in [(1, (1.0, f64::INFINITY)), (2, (f64::NEG_INFINITY, -1.0))] {
-        s.add_constraint(Constraint::limit(id, joint, Coordinate::Angle, min, max));
+    for (min, max) in [(1.0, f64::INFINITY), (f64::NEG_INFINITY, -1.0)] {
+        s.add_constraint(Constraint::limit(joint, Coordinate::Angle, min, max));
     }
     let json = serde_json::to_string(&s).unwrap();
     let back: ConstraintSystem = serde_json::from_str(&json).unwrap();

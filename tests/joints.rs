@@ -52,7 +52,7 @@ impl Spread {
 /// The ground and as many bodies as asked for.
 fn grounded(bodies: usize) -> ConstraintSystem {
     let mut s = ConstraintSystem::with_components(1 + bodies);
-    let ground = Constraint::fixed_with_orientation(0, 0, O, DQuat::IDENTITY);
+    let ground = Constraint::fixed_with_orientation(0, O, DQuat::IDENTITY);
     s.add_constraint(ground);
     s
 }
@@ -86,7 +86,7 @@ fn a_body_goes_into_its_joint_from_anywhere() {
                 Frame::new(g.vec(2.0), g.turn(PI)),
             );
             let mut s = grounded(1);
-            let c = s.add_constraint(Constraint::joint(1, 0, f1, 1, f2, joint));
+            let c = s.add_constraint(Constraint::joint(0, f1, 1, f2, joint));
             let r = solve(&s, &[O, g.vec(3.0)], &[DQuat::IDENTITY, g.turn(PI)]);
             assert_eq!(r.status, SolveStatus::Converged, "{joint:?}");
             assert!(r.iterations <= 10, "{joint:?}: {}", r.iterations);
@@ -137,7 +137,7 @@ fn a_body_goes_into_its_joint_from_anywhere() {
 fn a_part_that_is_upside_down_is_turned_over() {
     for joint in JOINTS {
         let mut s = grounded(1);
-        s.add_constraint(Constraint::joint(1, 0, at(O), 1, at(O), joint));
+        s.add_constraint(Constraint::joint(0, at(O), 1, at(O), joint));
         for about in [X, Y, DVec3::new(0.6, -0.8, 0.0)] {
             let turned = DQuat::from_axis_angle(about, PI);
             let r = solve(&s, &[O, X], &[DQuat::IDENTITY, turned]);
@@ -170,8 +170,8 @@ fn a_coordinate_is_driven_to_any_value() {
     ] {
         for step in [0.2, 1.0, 3.0] {
             let mut s = grounded(1);
-            let c = s.add_constraint(Constraint::joint(1, 0, at(O), 1, on_body, joint));
-            let drive = s.add_constraint(Constraint::drive(2, c, coordinate, 0.0));
+            let c = s.add_constraint(Constraint::joint(0, at(O), 1, on_body, joint));
+            let drive = s.add_constraint(Constraint::drive(c, coordinate, 0.0));
             let mut r = solve(&s, &[O, -DVec3::Y], &[DQuat::IDENTITY; 2]);
             for k in 1..=20 {
                 let value = step * f64::from(k);
@@ -214,14 +214,14 @@ struct Slider {
 
 fn slider() -> Slider {
     let mut s = grounded(3);
-    let hinge = |a, p, b| Constraint::joint(1, a, at(p), b, at(O), Joint::Revolute);
+    let hinge = |a, p, b| Constraint::joint(a, at(p), b, at(O), Joint::Revolute);
     let crank = s.add_constraint(hinge(0, O, 1));
     s.add_constraint(hinge(1, X * 2.0, 2));
     s.add_constraint(hinge(2, X * 5.0, 3));
     let along = Frame::from_axes(O, X, Y);
-    let slide = Constraint::joint(4, 0, along, 3, along, Joint::Prismatic);
+    let slide = Constraint::joint(0, along, 3, along, Joint::Prismatic);
     let slide = s.add_constraint(slide);
-    let drive = s.add_constraint(Constraint::drive(5, crank, Coordinate::Angle, 0.0));
+    let drive = s.add_constraint(Constraint::drive(crank, Coordinate::Angle, 0.0));
     Slider {
         s,
         drive,
@@ -260,7 +260,7 @@ fn a_crank_goes_round_and_round() {
         // (By way of the middle: the rod stays on its side.)
         let r = solve(&s, &pos, &rot);
         assert!(r.converged);
-        let driven = Constraint::drive(9, slide, Coordinate::Z, 0.0);
+        let driven = Constraint::drive(slide, Coordinate::Z, 0.0);
         let by = assembly_sensitivities(&s, &r.positions, &r.rotations, &driven).unwrap();
         let h = 1e-6;
         let want = (slid(angle + h) - slid(angle - h)) / (2.0 * h);
@@ -280,14 +280,7 @@ fn a_loop_of_hinges_closes_from_anywhere() {
         let j = (k + 1) % 4;
         let p = if k == 0 { O } else { X * links[k] };
         let q = if j == 0 { X * links[0] } else { O };
-        s.add_constraint(Constraint::joint(
-            k + 1,
-            k,
-            at(p),
-            j,
-            at(q),
-            Joint::Revolute,
-        ));
+        s.add_constraint(Constraint::joint(k, at(p), j, at(q), Joint::Revolute));
     }
     let mut g = Spread(3);
     for _ in 0..100 {
@@ -303,7 +296,7 @@ fn a_loop_of_hinges_closes_from_anywhere() {
         assert_eq!(status.entities[1], Some(EntityStatus::UnderDefined));
         // Held at what it is, it is a structure.
         let mut held = s.clone();
-        let angle = Constraint::drive(9, 1, Coordinate::Angle, crank.unwrap());
+        let angle = Constraint::drive(1, Coordinate::Angle, crank.unwrap());
         held.add_constraint(angle);
         assert_eq!(diagnose_assembly(&held, &r.positions, &r.rotations).dof, 0);
     }
@@ -317,20 +310,20 @@ fn two_universal_joints_make_up_for_each_other() {
     let tilted = DQuat::from_rotation_x(bend);
     // The first shaft along Z, the middle one tilted, the last along Z again.
     let mut s = grounded(3);
-    let first = s.add_constraint(Constraint::joint(1, 0, at(O), 1, at(O), Joint::Revolute));
+    let first = s.add_constraint(Constraint::joint(0, at(O), 1, at(O), Joint::Revolute));
     // The arms of either cross lie across the shafts they are on, and those
     // of the middle one the same way at both its ends.
     // (Z of the frame on the outer shafts, X of the one on the middle one.)
     let arms = |p| Frame::from_axes(p, X, Y);
     let [one, two] = [(1, Z, O), (3, O, Z * 3.0)].map(|(shaft, p, q)| {
         let cross = Joint::Universal;
-        Constraint::joint(shaft + 1, shaft, arms(p), 2, arms(q), cross)
+        Constraint::joint(shaft, arms(p), 2, arms(q), cross)
     });
     s.add_constraint(one);
     s.add_constraint(two);
     let far = Z + tilted * Z * 3.0;
-    let last = s.add_constraint(Constraint::joint(4, 0, at(far), 3, at(O), Joint::Revolute));
-    let drive = s.add_constraint(Constraint::drive(5, first, Coordinate::Angle, 0.0));
+    let last = s.add_constraint(Constraint::joint(0, at(far), 3, at(O), Joint::Revolute));
+    let drive = s.add_constraint(Constraint::drive(first, Coordinate::Angle, 0.0));
     let mut pos = vec![O, O, Z, far];
     let mut rot = vec![DQuat::IDENTITY, DQuat::IDENTITY, tilted, DQuat::IDENTITY];
     let mut uneven = 0.0_f64;
@@ -360,8 +353,8 @@ fn two_universal_joints_make_up_for_each_other() {
 fn a_screw_without_a_pitch_stays_where_it_is() {
     let mut s = grounded(1);
     let screw = Joint::Screw { pitch: 0.0 };
-    let c = s.add_constraint(Constraint::joint(1, 0, at(O), 1, at(O), screw));
-    s.add_constraint(Constraint::drive(2, c, Coordinate::Angle, 2.0));
+    let c = s.add_constraint(Constraint::joint(0, at(O), 1, at(O), screw));
+    s.add_constraint(Constraint::drive(c, Coordinate::Angle, 2.0));
     let r = solve(&s, &[O, Z * 3.0 + X], &[DQuat::IDENTITY; 2]);
     assert!(r.converged);
     assert!(r.positions[1].length() < 1e-9, "{}", r.positions[1]);
@@ -372,9 +365,9 @@ fn a_screw_without_a_pitch_stays_where_it_is() {
 #[test]
 fn what_a_joint_reads() {
     let mut s = grounded(1);
-    let hinge = s.add_constraint(Constraint::joint(1, 0, at(O), 1, at(O), Joint::Revolute));
-    let between = s.add_constraint(Constraint::angle(2, 0, X, 1, X, 0.7));
-    let off = s.add_constraint(Constraint::drive(3, hinge, Coordinate::Angle, 9.0));
+    let hinge = s.add_constraint(Constraint::joint(0, at(O), 1, at(O), Joint::Revolute));
+    let between = s.add_constraint(Constraint::angle(0, X, 1, X, 0.7));
+    let off = s.add_constraint(Constraint::drive(hinge, Coordinate::Angle, 9.0));
     s.set_constraint_enabled(off, false);
     for side in [1.0, -1.0] {
         let turned = DQuat::from_rotation_z(0.5 * side);
@@ -386,7 +379,7 @@ fn what_a_joint_reads() {
         }
         assert_eq!(read(between, Coordinate::Angle), None);
         assert_eq!(read(99, Coordinate::Angle), None);
-        let driven = Constraint::drive(4, hinge, Coordinate::Angle, 0.0);
+        let driven = Constraint::drive(hinge, Coordinate::Angle, 0.0);
         let by = assembly_sensitivities(&s, &r.positions, &r.rotations, &driven).unwrap();
         assert_eq!(by.len(), 1);
         assert!(
@@ -431,7 +424,7 @@ fn a_drive_goes_with_its_joint() {
 #[test]
 fn the_model_check_knows_what_is_no_joint() {
     let mut s = grounded(1);
-    let joint = s.add_constraint(Constraint::joint(1, 0, at(O), 1, at(O), Joint::Revolute));
+    let joint = s.add_constraint(Constraint::joint(0, at(O), 1, at(O), Joint::Revolute));
     let error = |c: Constraint| {
         let mut s = s.clone();
         s.add_constraint(c);
@@ -439,7 +432,7 @@ fn the_model_check_knows_what_is_no_joint() {
         solve(&s, &[O, X], &[DQuat::IDENTITY; 2]);
         s.validate().err()
     };
-    let drive = |joint, coordinate| error(Constraint::drive(2, joint, coordinate, 1.0));
+    let drive = |joint, coordinate| error(Constraint::drive(joint, coordinate, 1.0));
     let constraint = 2;
     let none = |joint| Some(vec![AssemblyError::NoSuchCoordinate { constraint, joint }]);
     assert_eq!(drive(joint, Coordinate::Angle), None);
@@ -449,16 +442,16 @@ fn the_model_check_knows_what_is_no_joint() {
     assert_eq!(drive(7, Coordinate::Angle), none(7));
     let infinite = Some(vec![AssemblyError::NonFiniteValue { constraint }]);
     assert_eq!(
-        error(Constraint::drive(2, joint, Coordinate::Angle, f64::NAN)),
+        error(Constraint::drive(joint, Coordinate::Angle, f64::NAN)),
         infinite
     );
-    let with = |frame, joint| error(Constraint::joint(2, 0, at(O), 1, frame, joint));
+    let with = |frame, joint| error(Constraint::joint(0, at(O), 1, frame, joint));
     assert_eq!(with(at(X * f64::INFINITY), Joint::Ball), infinite);
     assert_eq!(with(at(X), Joint::Screw { pitch: f64::NAN }), infinite);
     let flat = Frame::new(O, DQuat::from_xyzw(0.0, 0.0, 0.0, 0.0));
     let zero = Some(vec![AssemblyError::ZeroLength { constraint }]);
     assert_eq!(with(flat, Joint::Ball), zero);
-    let same = Constraint::joint(2, 1, at(O), 1, at(X), Joint::Ball);
+    let same = Constraint::joint(1, at(O), 1, at(X), Joint::Ball);
     let component = 1;
     let same_body = AssemblyError::SameComponent {
         constraint,
@@ -473,7 +466,7 @@ fn the_model_check_knows_what_is_no_joint() {
 fn a_joint_is_what_it_leaves_free() {
     let f1 = Frame::from_axes(DVec3::new(1.0, 2.0, 3.0), DVec3::new(0.0, 1.0, 1.0), X);
     let mut s = grounded(1);
-    let joint = Constraint::joint(1, 0, f1, 1, at(Y), Joint::Cylindrical);
+    let joint = Constraint::joint(0, f1, 1, at(Y), Joint::Cylindrical);
     let joint = s.add_constraint(joint);
     let r = solve(&s, &[O, O], &[DQuat::IDENTITY; 2]);
     assert!(r.converged);
@@ -498,10 +491,10 @@ fn a_joint_is_what_it_leaves_free() {
     }
     assert_eq!(assembly_mobility(&s, &pos, &rot)[0], [false; 6]);
     let added = |c: &Constraint| assembly_what_if(&s, &pos, &rot).would_add(c).verdict;
-    let angle = Constraint::drive(2, joint, Coordinate::Angle, 0.4);
+    let angle = Constraint::drive(joint, Coordinate::Angle, 0.4);
     assert_eq!(added(&angle), Verdict::Independent);
     s.add_constraint(angle);
-    let other = s.add_constraint(Constraint::drive(3, joint, Coordinate::Angle, 1.4));
+    let other = s.add_constraint(Constraint::drive(joint, Coordinate::Angle, 1.4));
     let r = solve(&s, &pos, &rot);
     assert!(!r.converged);
     let conflicts = assembly_conflicts(&s, &pos, &rot);
@@ -522,7 +515,7 @@ fn joints_are_stored_and_read_back() {
     let mut s = s;
     let body = s.add_component();
     let screw = Joint::Screw { pitch: 0.5 };
-    s.add_constraint(Constraint::joint(6, 3, at(X), body, at(O), screw));
+    s.add_constraint(Constraint::joint(3, at(X), body, at(O), screw));
     let json = serde_json::to_string(&s).unwrap();
     let back: ConstraintSystem = serde_json::from_str(&json).unwrap();
     assert_eq!(back, s);

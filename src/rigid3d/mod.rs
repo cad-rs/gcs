@@ -41,8 +41,8 @@ pub use constraint::{
 pub use diagnosis::{
     conflicts as assembly_conflicts, diagnose as diagnose_assembly, freedoms as assembly_freedoms,
     mobility as assembly_mobility, sensitivities as assembly_sensitivities,
-    status as assembly_status, what_if as assembly_what_if, AssemblyDiagnosis, AssemblyWhatIf,
-    CONSIST_TOL, PARTIAL_TOL, RANK_REL_TOL,
+    status as assembly_status, what_if as assembly_what_if, AssemblyWhatIf, CONSIST_TOL,
+    PARTIAL_TOL, RANK_REL_TOL,
 };
 pub use joint::{Coordinate, Frame, Joint};
 pub use mate::{Face, Relation};

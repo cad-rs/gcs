@@ -241,19 +241,17 @@ mod assembly {
         let mut system = ConstraintSystem::with_components(3);
         system.add_constraint(Constraint::fixed_with_orientation(
             0,
-            0,
             DVec3::ZERO,
             DQuat::IDENTITY,
         ));
         system.add_constraint(Constraint::coincident(
-            1,
             0,
             DVec3::new(2.0, 0.0, 0.0),
             1,
             DVec3::new(0.0, 1.0, 0.0),
         ));
-        system.add_constraint(Constraint::fixed(2, 2, DVec3::new(5.0, 0.0, 0.0)));
-        system.add_constraint(Constraint::fixed(3, 2, DVec3::new(5.0, 4.0, 0.0)));
+        system.add_constraint(Constraint::fixed(2, DVec3::new(5.0, 0.0, 0.0)));
+        system.add_constraint(Constraint::fixed(2, DVec3::new(5.0, 4.0, 0.0)));
         system
     }
 

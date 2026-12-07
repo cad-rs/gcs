@@ -100,12 +100,10 @@ fn off(faces: [Face; 3], bodies: [usize; 3], r: &PoseSolveResult) -> f64 {
 /// over the three, the faces on bodies `bodies`.
 fn system(faces: [Face; 3], bodies: [usize; 3], held: (DVec3, DQuat)) -> ConstraintSystem {
     let mut s = ConstraintSystem::with_components(3);
-    s.add_constraint(Constraint::fixed_with_orientation(0, 0, O, DQuat::IDENTITY));
-    s.add_constraint(Constraint::fixed_with_orientation(1, 1, held.0, held.1));
+    s.add_constraint(Constraint::fixed_with_orientation(0, O, DQuat::IDENTITY));
+    s.add_constraint(Constraint::fixed_with_orientation(1, held.0, held.1));
     let [a, b, c] = bodies;
-    s.add_constraint(Constraint::symmetric(
-        2, a, faces[0], b, faces[1], c, faces[2],
-    ));
+    s.add_constraint(Constraint::symmetric(a, faces[0], b, faces[1], c, faces[2]));
     s
 }
 
@@ -175,10 +173,8 @@ fn a_body_is_centred_on_a_plane() {
         normal: X,
     };
     let mut s = ConstraintSystem::with_components(2);
-    s.add_constraint(Constraint::fixed_with_orientation(0, 0, O, DQuat::IDENTITY));
-    s.add_constraint(Constraint::symmetric(
-        1, 1, sides[0], 1, sides[1], 0, middle,
-    ));
+    s.add_constraint(Constraint::fixed_with_orientation(0, O, DQuat::IDENTITY));
+    s.add_constraint(Constraint::symmetric(1, sides[0], 1, sides[1], 0, middle));
     let turn = DQuat::from_rotation_z(0.7) * DQuat::from_rotation_x(0.4);
     let r = ConstraintSolver::new().solve_from(
         &s,

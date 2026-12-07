@@ -91,14 +91,14 @@ fn the_second_is_named_in_space_and_between_bodies() {
 
     let mut s = ConstraintSystem::with_components(2);
     let (o, turned) = (DVec3::ZERO, DQuat::IDENTITY);
-    s.add_constraint(Mate::fixed_with_orientation(10, 0, o, turned));
+    s.add_constraint(Mate::fixed_with_orientation(0, o, turned));
     let frame = Frame::new(o, turned);
-    let hinge = s.add_constraint(Mate::joint(11, 0, frame, 1, frame, Joint::Revolute));
-    s.add_constraint(Mate::drive(12, hinge, Coordinate::Angle, 0.0));
-    s.add_constraint(Mate::parallel(13, 0, DVec3::X, 1, DVec3::X));
+    let hinge = s.add_constraint(Mate::joint(0, frame, 1, frame, Joint::Revolute));
+    s.add_constraint(Mate::drive(hinge, Coordinate::Angle, 0.0));
+    let level = s.add_constraint(Mate::parallel(0, DVec3::X, 1, DVec3::X));
     let d = diagnose_assembly(&s, &[o; 2], &[turned; 2]);
-    assert_eq!((d.redundant, d.conflicting), (vec![13], vec![]));
-    s.add_constraint(Mate::drive(14, hinge, Coordinate::Angle, 0.3));
+    assert_eq!((d.redundant, d.conflicting), (vec![level], vec![]));
+    let turn = s.add_constraint(Mate::drive(hinge, Coordinate::Angle, 0.3));
     let d = diagnose_assembly(&s, &[o; 2], &[turned; 2]);
-    assert_eq!((d.redundant, d.conflicting), (vec![13], vec![14]));
+    assert_eq!((d.redundant, d.conflicting), (vec![level], vec![turn]));
 }

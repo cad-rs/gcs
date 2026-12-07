@@ -6,7 +6,7 @@
 use gcs::constraint::Constraint;
 use gcs::entity::PointRef;
 use gcs::interchange::{Error, Model};
-use gcs::rigid3d::{Constraint as Mate, ConstraintSystem};
+use gcs::rigid3d::{diagnose_assembly, Constraint as Mate, ConstraintSystem};
 use gcs::space3d::{SpaceConstraint, SpacePointRef, SpaceSketch};
 use gcs::{NameError, Sketch};
 use glam::{DQuat, DVec3};
@@ -198,13 +198,14 @@ fn a_three_d_sketch_and_its_workplanes_have_names() {
 }
 
 /// An assembly names its bodies and constraints: a body removed takes its
-/// name and those of its constraints, and compacted, the rest hold.
+/// name and those of its constraints, and compacted, the rest hold; its
+/// diagnosis is read by name.
 #[test]
 fn an_assembly_names_its_bodies_and_constraints() {
     let mut system = ConstraintSystem::with_components(3);
-    let junk_fixed = system.add_constraint(Mate::fixed(0, 0, DVec3::ZERO));
-    let ground = system.add_constraint(Mate::fixed(1, 1, DVec3::ZERO));
-    let rod = system.add_constraint(Mate::distance(2, 1, DVec3::ZERO, 2, DVec3::ZERO, 1.0));
+    let junk_fixed = system.add_constraint(Mate::fixed(0, DVec3::ZERO));
+    let ground = system.add_constraint(Mate::fixed(1, DVec3::ZERO));
+    let rod = system.add_constraint(Mate::distance(1, DVec3::ZERO, 2, DVec3::ZERO, 1.0));
     for (body, name) in [(0, "junk"), (1, "ground"), (2, "door")] {
         system.set_component_name(body, name).unwrap();
     }
@@ -225,6 +226,16 @@ fn an_assembly_names_its_bodies_and_constraints() {
     assert_eq!(system.names().entity_named("door"), Some(1));
     assert_eq!(system.names().entity_named("ground"), r.entity(1));
     assert_eq!(system.names().constraint_named("rod"), r.constraint(rod));
+
+    // Its diagnosis numbers constraints by slot, as the sketches do: read by
+    // name, the ground held twice is held again.
+    let again = system.add_constraint(Mate::fixed(0, DVec3::ZERO));
+    system.set_constraint_name(again, "again").unwrap();
+    let d = diagnose_assembly(&system, &[DVec3::ZERO, DVec3::X], &[DQuat::IDENTITY; 2]);
+    let named: Vec<&str> = (d.redundant.iter())
+        .map(|&c| system.names().constraint(c).unwrap())
+        .collect();
+    assert_eq!(named, ["again"], "{d:?}");
 }
 
 /// Written out and read back, a model has its names; a name of what is not
@@ -240,7 +251,7 @@ fn names_are_written_out_and_read_back() {
     sk.set_constraint_name(d, "d").unwrap();
     sk.remove_entity(gone);
     let mut system = ConstraintSystem::with_components(1);
-    system.add_constraint(Mate::fixed(0, 0, DVec3::ZERO));
+    system.add_constraint(Mate::fixed(0, DVec3::ZERO));
     system.set_component_name(0, "base").unwrap();
     let mut space = SpaceSketch::new();
     let wp = space.add_workplane([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
