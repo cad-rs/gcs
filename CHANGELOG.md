@@ -24,7 +24,14 @@ priorities and keep to a budget.
   after it comes out as one before it, to the last bit, and so does the
   diagnosis under the new numbers. A drag that is running is over (its stale
   token reports a handle that is no longer there as infinitely far, where it
-  used to panic). In the bindings too.
+  used to panic). In the bindings too. `SpaceSketch::compact` does the same
+  for a 3D sketch and the sketch on each of its workplanes (a 3D constraint
+  on a point gone from its plane goes too), returning a `SpaceRenumbering`;
+  `ConstraintSystem::compact` for an assembly's bodies and constraints, the
+  joints a drive, gear, rack or limit names renumbered with them, and
+  `Renumbering::kept` renumbers the host's poses. Each solves after it as
+  before, to the last bit (tested on a geared, driven assembly and a 3D
+  sketch tied to a workplane).
 - **What is held is let go again: `unfix_param` and `unfix_entity`**, and
   `is_param_fixed` to ask, on the 2D and the 3D sketch (and `unfix_entity` in
   the WebAssembly and Python bindings). `fix_param` and `fix_entity` could

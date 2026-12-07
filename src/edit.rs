@@ -47,6 +47,16 @@ impl Renumbering {
     pub fn constraint(&self, old: usize) -> Option<usize> {
         self.constraints.get(old).copied().flatten()
     }
+
+    /// Of `old`, one for each old entity (of an assembly, each body: its
+    /// positions or its rotations), those of the entities that are left, in
+    /// their new order.
+    pub fn kept<T: Clone>(&self, old: &[T]) -> Vec<T> {
+        let each = self.entities.iter().zip(old);
+        each.filter(|(new, _)| new.is_some())
+            .map(|(_, v)| v.clone())
+            .collect()
+    }
 }
 
 /// That there are more (`len`) of `what` than there are (`count`) of `of`,

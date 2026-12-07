@@ -444,3 +444,92 @@ fn the_edit_state_round_trips_through_json() {
     assert!(result.converged);
     assert_eq!(result.positions[0], DVec3::new(1.0, 2.0, 3.0));
 }
+
+/// Compacting takes out the removed bodies and constraints and numbers the
+/// rest anew, the joints a drive and a gear name included; the poses are
+/// the host's, renumbered by `Renumbering::kept`, and it solves and is
+/// diagnosed as before.
+#[test]
+fn compacting_takes_out_what_was_removed() {
+    use gcs::rigid3d::{Coordinate, Frame, Joint};
+    let at = |o: DVec3| Frame::new(o, DQuat::IDENTITY);
+    let mut s = ConstraintSystem::with_components(4);
+    s.add_constraint(Constraint::fixed_with_orientation(
+        0,
+        0,
+        DVec3::ZERO,
+        DQuat::IDENTITY,
+    ));
+    let lock = s.add_constraint(Constraint::lock(1, 0, 1, DVec3::X, DQuat::IDENTITY));
+    let hinge = |id, x: f64, body| {
+        Constraint::joint(
+            id,
+            0,
+            at(DVec3::new(x, 0.0, 0.0)),
+            body,
+            at(DVec3::ZERO),
+            Joint::Revolute,
+        )
+    };
+    let a = s.add_constraint(hinge(2, 2.0, 2));
+    let spare = s.add_constraint(Constraint::angle(3, 2, DVec3::X, 3, DVec3::X, 0.3));
+    let b = s.add_constraint(hinge(4, 5.0, 3));
+    let gear = s.add_constraint(Constraint::gear(5, a, b, [20, 40]));
+    let drive = s.add_constraint(Constraint::drive(6, a, Coordinate::Angle, 0.4));
+    assert_eq!(s.remove_component(1), vec![lock]);
+    s.remove_constraint(spare);
+    let positions = vec![
+        DVec3::ZERO,
+        DVec3::X,
+        DVec3::new(2.1, 0.1, 0.0),
+        DVec3::new(4.9, -0.1, 0.0),
+    ];
+    let rotations = vec![DQuat::IDENTITY; 4];
+    let before = s.clone();
+    let revision = s.topology_revision();
+    let n = s.compact();
+    assert!(s.topology_revision() > revision);
+    assert_eq!(n.entities, vec![Some(0), None, Some(1), Some(2)]);
+    assert_eq!(
+        n.constraints,
+        vec![Some(0), None, Some(1), None, Some(2), Some(3), Some(4)]
+    );
+    assert_eq!(s.num_components, 3);
+    assert_eq!(s.constraints.len(), 5);
+    assert!(s.validate().is_ok(), "{:?}", s.validate());
+    // The gear and the drive name the joints they did, under their new numbers.
+    let (new_a, new_b) = (n.constraint(a).unwrap(), n.constraint(b).unwrap());
+    assert_eq!(
+        format!("{:?}", s.constraints[n.constraint(gear).unwrap()].kind),
+        format!("{:?}", before.constraints[gear].kind)
+            .replace(&format!("joint1: {a}"), &format!("joint1: {new_a}"))
+            .replace(&format!("joint2: {b}"), &format!("joint2: {new_b}"))
+    );
+    // Solved from the same poses, the two come out the same, to the last bit.
+    let r1 = ConstraintSolver::new().solve_from(&before, positions.clone(), rotations.clone());
+    let r2 = ConstraintSolver::new().solve_from(&s, n.kept(&positions), n.kept(&rotations));
+    assert!(
+        r1.converged && r2.converged,
+        "{:?} {:?}",
+        r1.status,
+        r2.status
+    );
+    assert_eq!(n.kept(&r1.positions), r2.positions);
+    assert_eq!(n.kept(&r1.rotations), r2.rotations);
+    let (d1, d2) = (
+        diagnose_assembly(&before, &r1.positions, &r1.rotations),
+        diagnose_assembly(&s, &r2.positions, &r2.rotations),
+    );
+    assert_eq!((d1.dof, d1.rank), (d2.dof, d2.rank));
+    // The drive drives what it did.
+    let drive = n.constraint(drive).unwrap();
+    assert!(s.set_constraint_value(drive, 0.8));
+    let r3 = ConstraintSolver::new().solve_from(&s, r2.positions.clone(), r2.rotations.clone());
+    assert!(r3.converged);
+    let turned = |q: DQuat| 2.0 * q.z.atan2(q.w);
+    assert!((turned(r3.rotations[1]) - 0.8).abs() < 1e-9);
+    assert!(
+        (turned(r3.rotations[2]) + 0.4).abs() < 1e-9,
+        "the gear turns the other wheel half as far"
+    );
+}

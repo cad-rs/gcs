@@ -377,6 +377,88 @@ pub enum SpaceConstraint {
 
 impl SpaceConstraint {
     /// The points it names, to be changed.
+    /// It with every 3D entity it refers to `f` of that, and every point of a
+    /// workplane `on` of that (see [`crate::space3d::SpaceSketch::compact`]).
+    pub(crate) fn renumber(
+        &mut self,
+        f: &mut dyn FnMut(SpaceEntityId) -> SpaceEntityId,
+        on: &mut dyn FnMut(
+            crate::space3d::WorkplaneId,
+            crate::entity::PointRef,
+        ) -> crate::entity::PointRef,
+    ) {
+        for p in self.points_mut() {
+            *p = p.renumbered(f, on);
+        }
+        let id = |e: &mut SpaceEntityId, f: &mut dyn FnMut(SpaceEntityId) -> SpaceEntityId| {
+            *e = f(*e);
+        };
+        match self {
+            SpaceConstraint::Coincident(..)
+            | SpaceConstraint::Fixed { .. }
+            | SpaceConstraint::PointDistance { .. }
+            | SpaceConstraint::PointDistanceAlongDir { .. } => {}
+            SpaceConstraint::LineLength { line: e, .. }
+            | SpaceConstraint::LineParallelToDir { line: e, .. }
+            | SpaceConstraint::PointOnLine { line: e, .. }
+            | SpaceConstraint::Midpoint { line: e, .. }
+            | SpaceConstraint::PointOnPlane { plane: e, .. }
+            | SpaceConstraint::PointPlaneDistance { plane: e, .. }
+            | SpaceConstraint::PointOnSphere { sphere: e, .. }
+            | SpaceConstraint::PlaneNormal { plane: e, .. }
+            | SpaceConstraint::SphereRadius { sphere: e, .. }
+            | SpaceConstraint::CylinderRadius { cylinder: e, .. }
+            | SpaceConstraint::PointOnCylinder { cylinder: e, .. }
+            | SpaceConstraint::PointOnCircle { circle: e, .. }
+            | SpaceConstraint::PointOnArc { arc: e, .. }
+            | SpaceConstraint::CircleRadius { circle: e, .. }
+            | SpaceConstraint::Symmetric { line: e, .. }
+            | SpaceConstraint::SymmetricPlane { plane: e, .. }
+            | SpaceConstraint::PointLineDistance { line: e, .. }
+            | SpaceConstraint::PointOnCone { cone: e, .. }
+            | SpaceConstraint::ConeAngle { cone: e, .. }
+            | SpaceConstraint::PointOnTorus { torus: e, .. }
+            | SpaceConstraint::TorusMajorRadius { torus: e, .. }
+            | SpaceConstraint::TorusMinorRadius { torus: e, .. }
+            | SpaceConstraint::PointAtArcEndpoint { arc: e, .. }
+            | SpaceConstraint::PointOnSpline { spline: e, .. }
+            | SpaceConstraint::SplineEndpoint { spline: e, .. }
+            | SpaceConstraint::SplineControlPointMidpoint { spline: e, .. } => id(e, f),
+            SpaceConstraint::LineParallelLine(a, b)
+            | SpaceConstraint::LinePerpendicularLine(a, b)
+            | SpaceConstraint::EqualLineLength(a, b)
+            | SpaceConstraint::AngleLineLine { l1: a, l2: b, .. }
+            | SpaceConstraint::PlaneParallel(a, b)
+            | SpaceConstraint::PlanePerpendicular(a, b)
+            | SpaceConstraint::AnglePlanePlane { p1: a, p2: b, .. }
+            | SpaceConstraint::LineInPlane { line: a, plane: b }
+            | SpaceConstraint::LinePerpendicularPlane { line: a, plane: b }
+            | SpaceConstraint::LineParallelPlane { line: a, plane: b }
+            | SpaceConstraint::AngleLinePlane {
+                line: a, plane: b, ..
+            }
+            | SpaceConstraint::SphereTangent { s1: a, s2: b, .. }
+            | SpaceConstraint::EqualSphereRadius(a, b)
+            | SpaceConstraint::Concentric3D(a, b)
+            | SpaceConstraint::CylinderTangent { c1: a, c2: b, .. }
+            | SpaceConstraint::PlaneTangentToSphere {
+                plane: a,
+                sphere: b,
+            }
+            | SpaceConstraint::LineTangentCircle { line: a, circle: b }
+            | SpaceConstraint::CircleCircleTangent { c1: a, c2: b, .. }
+            | SpaceConstraint::EqualRadius(a, b)
+            | SpaceConstraint::LineLineDistance { l1: a, l2: b, .. }
+            | SpaceConstraint::PlanePlaneDistance { p1: a, p2: b, .. }
+            | SpaceConstraint::SplineControlPointSymmetric {
+                spline: a, line: b, ..
+            } => {
+                id(a, f);
+                id(b, f);
+            }
+        }
+    }
+
     pub(crate) fn points_mut(&mut self) -> Vec<&mut SpacePointRef> {
         match self {
             SpaceConstraint::Coincident(p1, p2)

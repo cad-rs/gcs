@@ -348,6 +348,32 @@ pub enum SpacePointRef {
 }
 
 impl SpacePointRef {
+    /// The same point, its 3D entity `f` of that and a point of a workplane
+    /// `on` of that (see [`crate::space3d::SpaceSketch::compact`]).
+    pub(crate) fn renumbered(
+        self,
+        f: &mut dyn FnMut(SpaceEntityId) -> SpaceEntityId,
+        on: &mut dyn FnMut(
+            crate::space3d::WorkplaneId,
+            crate::entity::PointRef,
+        ) -> crate::entity::PointRef,
+    ) -> Self {
+        match self {
+            SpacePointRef::Point(id) => SpacePointRef::Point(f(id)),
+            SpacePointRef::LineStart(id) => SpacePointRef::LineStart(f(id)),
+            SpacePointRef::LineEnd(id) => SpacePointRef::LineEnd(f(id)),
+            SpacePointRef::SphereCenter(id) => SpacePointRef::SphereCenter(f(id)),
+            SpacePointRef::CircleCenter(id) => SpacePointRef::CircleCenter(f(id)),
+            SpacePointRef::ArcCenter(id) => SpacePointRef::ArcCenter(f(id)),
+            SpacePointRef::ConeApex(id) => SpacePointRef::ConeApex(f(id)),
+            SpacePointRef::TorusCenter(id) => SpacePointRef::TorusCenter(f(id)),
+            SpacePointRef::OnWorkplane { workplane, point } => SpacePointRef::OnWorkplane {
+                workplane,
+                point: on(workplane, point),
+            },
+        }
+    }
+
     /// A point of the sketch on workplane `workplane`.
     pub fn on(workplane: crate::space3d::WorkplaneId, point: crate::entity::PointRef) -> Self {
         SpacePointRef::OnWorkplane { workplane, point }

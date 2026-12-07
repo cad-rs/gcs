@@ -670,3 +670,96 @@ fn a_held_entity_is_let_go_again() {
     assert!(sk.is_param_fixed(x));
     assert!(!sk.unfix_entity(99) && !sk.unfix_param(999));
 }
+
+/// Compacting a 3D sketch takes out what was removed of it and of the sketch
+/// on each workplane, numbers the rest anew, points on a workplane included,
+/// and it solves and is diagnosed as before.
+#[test]
+fn compacting_takes_out_what_was_removed() {
+    use gcs::entity::PointRef;
+    let mut sk = SpaceSketch::new();
+    let doomed = sk.add_point(9.0, 9.0, 9.0);
+    let a = sk.add_point(0.0, 0.0, 0.0);
+    let line = sk.add_line(0.1, 0.0, 0.0, 3.2, 0.1, 0.3);
+    let b = sk.add_point(1.0, 1.0, 2.1);
+    let wp = sk.add_workplane([0.0, 0.0, 2.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let (gone_on_plane, on_plane) = {
+        let plane = sk.workplane_mut(wp);
+        let gone = plane.add_point(5.0, 5.0);
+        let kept = plane.add_point(1.1, 0.9);
+        (gone, kept)
+    };
+    sk.fix_entity(a);
+    sk.add_constraint(SpaceConstraint::Coincident(
+        SpacePointRef::Point(a),
+        SpacePointRef::LineStart(line),
+    ));
+    let spare = sk.add_constraint(SpaceConstraint::LineLength { line, length: 9.0 });
+    sk.add_constraint(SpaceConstraint::LineLength { line, length: 3.0 });
+    sk.add_constraint(SpaceConstraint::point_distance(doomed, b, 1.0));
+    let tied = sk.add_constraint(SpaceConstraint::Coincident(
+        SpacePointRef::Point(b),
+        SpacePointRef::on(wp, PointRef::Point(on_plane)),
+    ));
+    let orphan = sk.add_constraint(SpaceConstraint::point_distance(a, b, 2.5));
+    let loose = sk.add_constraint(SpaceConstraint::Coincident(
+        SpacePointRef::LineEnd(line),
+        SpacePointRef::on(wp, PointRef::Point(gone_on_plane)),
+    ));
+    sk.remove_entity(doomed);
+    sk.remove_constraint(spare);
+    assert_eq!(sk.remove_workplane_entity(wp, gone_on_plane)[0], loose);
+    let before = sk.clone();
+    let revision = sk.topology_revision();
+    let n = sk.compact();
+    assert!(sk.topology_revision() > revision);
+    assert_eq!(n.sketch.entities, vec![None, Some(0), Some(1), Some(2)]);
+    assert_eq!(n.workplanes.len(), 1);
+    assert_eq!(n.workplanes[0].entities, vec![None, Some(0)]);
+    // The removed length, the distance to the removed point and the point on
+    // the plane that went are gone; what ties a point to the plane is kept.
+    assert_eq!(n.sketch.constraint(spare), None);
+    assert_eq!(n.sketch.constraint(loose), None);
+    assert!(n.sketch.constraint(tied).is_some() && n.sketch.constraint(orphan).is_some());
+    assert_eq!(sk.constraints.len(), 4);
+    assert!(sk.validate().is_ok(), "{:?}", sk.validate());
+    // Solved, the two come out the same.
+    let mut once = before.clone();
+    let (r1, r2) = (once.solve(), sk.solve());
+    assert!(r1.converged && r2.converged, "{r1:?} {r2:?}");
+    for (old, new) in n.sketch.entities.iter().enumerate() {
+        let Some(new) = *new else { continue };
+        let (e1, e2) = (&once.entities[old], &sk.entities[new]);
+        let p1 = &once.params[e1.param_start..e1.param_start + e1.kind.param_count()];
+        let p2 = &sk.params[e2.param_start..e2.param_start + e2.kind.param_count()];
+        assert_eq!(p1, p2, "entity {old}");
+    }
+    let at = sk.workplane(wp).point_coords(PointRef::Point(0));
+    assert_eq!(
+        at,
+        once.workplane(wp).point_coords(PointRef::Point(on_plane))
+    );
+    assert_eq!(once.diagnose().dof, sk.diagnose().dof);
+}
+
+/// A 3D constraint on a point removed from its workplane's sketch behind the
+/// 3D sketch's back (not by `remove_workplane_entity`), which `validate`
+/// reports, goes when the sketch is compacted.
+#[test]
+fn compacting_drops_a_constraint_on_a_point_gone_from_its_plane() {
+    use gcs::entity::PointRef;
+    let mut sk = SpaceSketch::new();
+    let a = sk.add_point(0.0, 0.0, 0.0);
+    let wp = sk.add_workplane([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let p = sk.workplane_mut(wp).add_point(1.0, 1.0);
+    let c = sk.add_constraint(SpaceConstraint::Coincident(
+        SpacePointRef::Point(a),
+        SpacePointRef::on(wp, PointRef::Point(p)),
+    ));
+    sk.workplane_mut(wp).remove_entity(p);
+    assert!(sk.validate().is_err());
+    let n = sk.compact();
+    assert_eq!(n.sketch.constraint(c), None);
+    assert!(sk.validate().is_ok(), "{:?}", sk.validate());
+    assert!(sk.solve().converged);
+}

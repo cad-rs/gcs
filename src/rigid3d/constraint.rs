@@ -407,6 +407,23 @@ impl ConstraintKind {
         named.into_iter().flatten()
     }
 
+    /// It with every constraint index it names (a joint) `f` of that (see
+    /// [`ConstraintSystem::compact`]).
+    pub(crate) fn renumber_joints(&mut self, f: &mut dyn FnMut(usize) -> usize) {
+        match self {
+            ConstraintKind::Drive { joint, .. } | ConstraintKind::Limit { joint, .. } => {
+                *joint = f(*joint);
+            }
+            ConstraintKind::Gear { joint1, joint2, .. } => {
+                (*joint1, *joint2) = (f(*joint1), f(*joint2))
+            }
+            ConstraintKind::Rack { pinion, slide, .. } => {
+                (*pinion, *slide) = (f(*pinion), f(*slide))
+            }
+            _ => {}
+        }
+    }
+
     /// The range of a limit, or of a mate that has one, when its ends are
     /// those of one.
     pub(crate) fn range(&self) -> Option<Range> {
@@ -1483,6 +1500,68 @@ impl ConstraintSystem {
     /// Whether component `id` has been removed.
     pub fn is_component_removed(&self, id: ComponentId) -> bool {
         self.removed.get(id).copied().unwrap_or(false)
+    }
+
+    /// Takes out the slots of the components (bodies) and constraints that
+    /// were removed, and numbers what is left anew, in the order it was (see
+    /// [`crate::Sketch::compact`]): the `entities` of the result are the
+    /// bodies. The poses are the host's to renumber:
+    /// [`Renumbering::kept`](crate::Renumbering::kept) takes those of the
+    /// bodies that are left out of a list of old ones. A constraint left on a
+    /// body that is not there, or naming a joint that is not, goes too. The
+    /// topology revision moves.
+    pub fn compact(&mut self) -> crate::edit::Renumbering {
+        let mut body_of: Vec<Option<ComponentId>> = vec![None; self.num_components];
+        let mut bodies = 0;
+        for (body, new) in body_of.iter_mut().enumerate() {
+            if !self.is_component_removed(body) {
+                *new = Some(bodies);
+                bodies += 1;
+            }
+        }
+        let there = |b: ComponentId| body_of.get(b).copied().flatten().is_some();
+        let count = self.constraints.len();
+        let mut kept: Vec<bool> = (0..count)
+            .map(|index| {
+                self.constraint_state(index) != ConstraintState::Removed
+                    && self.bodies_of(index).all(there)
+            })
+            .collect();
+        // (A joint names no joint: one pass sees every one that is kept.)
+        for index in 0..count {
+            let mut named = self.constraints[index].kind.joints();
+            if named.any(|(joint, _)| !kept.get(joint).copied().unwrap_or(false)) {
+                kept[index] = false;
+            }
+        }
+        let mut constraint_of: Vec<Option<usize>> = vec![None; count];
+        let mut next = 0;
+        for (index, new) in constraint_of.iter_mut().enumerate() {
+            if kept[index] {
+                *new = Some(next);
+                next += 1;
+            }
+        }
+        let (mut constraints, mut states) = (Vec::new(), Vec::new());
+        for (index, c) in self.constraints.iter().enumerate() {
+            if !kept[index] {
+                continue;
+            }
+            let mut kind = c
+                .kind
+                .map_bodies(|b| body_of[b].expect("its bodies are there"));
+            kind.renumber_joints(&mut |j| constraint_of[j].expect("its joints are there"));
+            constraints.push(Constraint { id: c.id, kind });
+            states.push(self.constraint_state(index));
+        }
+        (self.constraints, self.states) = (constraints, states);
+        self.num_components = bodies;
+        self.removed.clear();
+        self.revision += 1;
+        crate::edit::Renumbering {
+            entities: body_of,
+            constraints: constraint_of,
+        }
     }
 
     /// A counter that changes whenever the structure of the system does: a

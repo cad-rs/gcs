@@ -283,12 +283,6 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
 
 ## 4. API and engineering
 
-- **Reclaim removed slots.** All three containers (`Sketch`, `SpaceSketch`,
-  the rigid-pose `ConstraintSystem`) can remove and suppress constraints,
-  remove entities or components, change dimension values in place, measure,
-  and validate, with stable indices. Removed slots are never reclaimed: a
-  `compact()` that returns the index remapping is missing, so a long
-  editing session only grows.
 - **What a drag session still owes.** `begin_drag` / `drag_to` /
   `end_drag` (2D) keep the constraints hard and track the cursor over the
   motions they leave free, hold the configuration to the branch it

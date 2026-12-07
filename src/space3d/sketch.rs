@@ -13,7 +13,7 @@ use crate::space3d::entity::{
 use crate::space3d::solver::SpaceEquations;
 use crate::space3d::workplane::{Workplane, WorkplaneId};
 use crate::system;
-use crate::{EntityId, Sketch};
+use crate::{EntityId, PointRef, Sketch};
 
 /// A defect found by [`SpaceSketch::validate`].
 pub type SpaceSketchError = SketchError<SpaceEntityKind>;
@@ -509,6 +509,77 @@ impl SpaceSketch {
     }
 
     // ── Entity removal ───────────────────────────────────────────────────────
+
+    /// Takes out the slots of the entities and constraints that were removed,
+    /// of the 3D sketch and of the sketch on each workplane, and numbers what
+    /// is left anew, in the order it was (see [`crate::Sketch::compact`]).
+    /// The workplanes are kept, and keep their numbers; a 3D constraint left
+    /// on an entity that is not there, or on a point of a workplane that is
+    /// not, goes too. What a host keeps by index has to be renumbered with the
+    /// result, the reports' numbering of constraints (the 3D ones, then those
+    /// of each workplane) with it. The topology revision moves.
+    pub fn compact(&mut self) -> SpaceRenumbering {
+        let workplanes: Vec<crate::edit::Renumbering> = self
+            .workplanes
+            .iter_mut()
+            .map(|w| w.sketch.compact())
+            .collect();
+        let mut entity_of: Vec<Option<SpaceEntityId>> = vec![None; self.entities.len()];
+        let (mut entities, mut params, mut fixed) = (Vec::new(), Vec::new(), Vec::new());
+        for (id, e) in self.entities.iter().enumerate() {
+            if self.is_entity_removed(id) {
+                continue;
+            }
+            entity_of[id] = Some(entities.len());
+            let range = e.params();
+            let mut kept = e.clone();
+            kept.param_start = params.len();
+            params.extend_from_slice(&self.params[range.clone()]);
+            fixed.extend_from_slice(&self.fixed[range]);
+            entities.push(kept);
+        }
+        let there = |e: SpaceEntityId| entity_of.get(e).copied().flatten();
+        let on_plane =
+            |(w, p): (WorkplaneId, PointRef)| workplanes.get(w).and_then(|n| n.entity(p.entity()));
+        let mut constraint_of: Vec<Option<usize>> = vec![None; self.constraints.len()];
+        let (mut constraints, mut states) = (Vec::new(), Vec::new());
+        for (index, c) in self.constraints.iter().enumerate() {
+            let removed = self.constraint_state(index) == ConstraintState::Removed;
+            let on_planes = c.points().into_iter().filter_map(|p| p.workplane());
+            if removed
+                || c.references().iter().any(|&(e, _)| there(e).is_none())
+                || on_planes.clone().any(|at| on_plane(at).is_none())
+            {
+                continue;
+            }
+            let mut kept = c.clone();
+            kept.renumber(
+                &mut |e| there(e).expect("every entity it refers to is there"),
+                &mut |w, p| {
+                    let n = &workplanes[w];
+                    p.renumbered(&mut |e| n.entity(e).expect("its point is there"))
+                },
+            );
+            constraint_of[index] = Some(constraints.len());
+            constraints.push(kept);
+            states.push(self.constraint_state(index));
+        }
+        let pending = self.pending.iter().filter_map(|&(slot, value)| {
+            Some((constraint_of.get(slot).copied().flatten()?, value))
+        });
+        self.pending = pending.collect();
+        (self.entities, self.params, self.fixed) = (entities, params, fixed);
+        (self.constraints, self.states) = (constraints, states);
+        self.removed.clear();
+        self.revision += 1;
+        SpaceRenumbering {
+            sketch: crate::edit::Renumbering {
+                entities: entity_of,
+                constraints: constraint_of,
+            },
+            workplanes,
+        }
+    }
 
     /// Delete an entity together with every constraint that refers to it.
     /// Returns the indices of the constraints removed with it.
@@ -1605,4 +1676,15 @@ impl crate::restart::Restartable for SpaceSketch {
     fn state(&mut self) -> (&mut Vec<f64>, &mut Vec<(usize, f64)>) {
         (&mut self.params, &mut self.pending)
     }
+}
+
+/// What [`SpaceSketch::compact`] did: the new ids of the 3D sketch's entities
+/// and constraints, and those of the sketch on each workplane, in the
+/// workplanes' order.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SpaceRenumbering {
+    /// Of the 3D sketch.
+    pub sketch: crate::edit::Renumbering,
+    /// Of the sketch on each workplane.
+    pub workplanes: Vec<crate::edit::Renumbering>,
 }

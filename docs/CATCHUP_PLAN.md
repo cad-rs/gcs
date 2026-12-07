@@ -2699,3 +2699,11 @@ ROADMAP §4 “Reclaim removed slots”：三族删除都留槽位、永不回�
 **量 / 测**（`tests/compact.rs`）：一个什么都有的草图（矩形、接触点上的圆、变量给尺寸、镜像复制、刚性组、偏移、优先级、限位、停用的约束，中间夹着删掉的实体和约束）压缩后：映射对、`validate` 通过、每个留下的实体参数和约束的状态 / 优先级 / 限位 / 值 / 量值不变；**压缩前后各解一次，状态、迭代数、残差、每个实体的参数逐位相同**，诊断换号后相同；再压缩一次是恒等映射。改了尺寸还没解就压缩，之后照样走到（迭代数相同）。删实体后才加的约束被去掉。读写文档往返。
 
 **顺带修的**：拖拽令牌过期后 `drag_to` 要算追踪误差，会读令牌里的手柄——压缩前实体只增不减所以安全，压缩后旧编号可能越界（`tests/compact.rs` 先在这里 panic）。改成手柄已不是本草图的点就当无穷远。绑定（gcs-host、WASM `compact()` + TS `Renumbering`、Python `compact()` + `Renumbering` TypedDict）跟上，Node 和 pytest 各一例。3D 草图（带工作平面）和装配的 `compact` 下一个提交。
+
+### 17.22 回收删除的槽位：3D 草图和装配的 `compact()`（2026-12-07）
+
+接 §17.21，ROADMAP 这一项做完删掉。
+
+- **装配** `ConstraintSystem::compact() -> Renumbering`（`entities` 是体）：删掉的体和约束去掉，留下的按原序编号；约束里的体用已有的 `map_bodies` 换号，驱动 / 齿轮 / 齿条 / 限位里写的关节约束编号用新的 `ConstraintKind::renumber_joints` 换；体不在了、或者点名的关节不在了的约束一起去掉（关节不点名关节，一遍就够）。位姿是宿主的，`Renumbering::kept(&old)` 从旧的逐体列表里取留下的、按新顺序。测试（`tests/assembly_editing.rs`）：接地 + 锁在地上的体（删掉，锁跟着去）+ 两个转动副 + 中间一个删掉的角度 + 齿轮 + 驱动：映射、齿轮点名的关节换成新号、**压缩前后从同样的位姿各解一次逐位相同**、诊断 dof/rank 相同、改驱动值后两个轮子照齿比转。
+- **3D 草图** `SpaceSketch::compact() -> SpaceRenumbering { sketch, workplanes }`：先压缩每个工作平面上的 2D 草图（平面本身不删、编号不变），再压缩 3D 部分；3D 约束换号用新的 `SpaceConstraint::renumber`（点经 `points_mut` + `SpacePointRef::renumbered`，工作平面上的点按那个平面的 `Renumbering` 换；实体字段按 `entity_references` 逐变体写的可变版，编译器查穷尽）。3D 约束引用的实体不在、或者引用的平面点不在（宿主绕过 `remove_workplane_entity` 直接在平面草图上删点，`validate` 会报）就去掉。测试（`tests/space3d_editing.rs`）：3D 实体和约束、平面上的点、把 3D 点绑到平面点上的约束，中间删掉一些：映射对、`validate` 通过、压缩前后解出的每个实体参数逐位相同、平面点位置相同、dof 相同；绕过删除的情况压缩后约束被去掉、能解。
+- 写测试时撞到的：用 `workplane_mut(wp).remove_entity` 删平面点会留下引用它的 3D 约束，解的时候 panic——那是绕过了 `remove_workplane_entity`，`validate` 本来就报，不是新问题；压缩会把它清掉。
