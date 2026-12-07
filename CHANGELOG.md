@@ -288,7 +288,8 @@ priorities and keep to a budget.
   (an angle stated the other way round, whose residual does not cancel
   exactly, read as a contradiction there with every row in the size's unit).
   Assemblies of a unit and larger solve as before, to the last bit; a
-  `Motion`'s drives take the units too, its drags keep the absolute ones.
+  `Motion`'s drives take the units too; its drags, which step in lengths
+  already, are alike at every size (measured and gated).
 - **A small 3D sketch is held to its own size**, as a 2D one is: a component
   smaller than a unit meets the tolerance in proportion to its size (the
   larger side of the box around the entities its constraints act on), and

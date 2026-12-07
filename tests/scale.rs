@@ -912,3 +912,60 @@ fn an_assembly_diagnosis_tells_redundant_from_conflicting_at_any_size() {
         }
     }
 }
+
+/// The small assembly dragged by the far end of its body, out of its reach, is
+/// dragged alike at every size from 1 to 1e-8: it gets as far, relative to its
+/// size, in as many iterations, its relations held. (A drag steps in lengths,
+/// a turn times the radius of its body: what the solve needed units per
+/// equation for, it has by its columns.)
+#[test]
+fn a_small_assembly_is_dragged_alike_at_any_size() {
+    let mut seen: Option<(f64, usize)> = None;
+    use gcs::rigid3d::{ConstraintSolver, Cursor, Grip, Motion};
+    use glam::DVec3;
+    for s in [1.0, 1.0e-2, 1.0e-4, 1.0e-6, 1.0e-8] {
+        let (system, start, turns) = small_assembly(s, 0.0);
+        let solved = ConstraintSolver::new().solve_from(&system, start, turns);
+        let mut motion = Motion::new(&system, solved.positions.clone(), solved.rotations.clone());
+        let grip = Grip {
+            body: 1,
+            point: DVec3::new(1.0, 1.0, 0.5) * s,
+        };
+        let (p, q) = motion.poses();
+        let from = p[1] + q[1] * grip.point;
+        let mut worst = (0.0_f64, 0.0_f64);
+        let mut last = None;
+        for k in 1..=10 {
+            let to = from + s * 0.03 * f64::from(k) * DVec3::new(0.0, 0.0, 1.0);
+            let frame = motion.drag_to(&[(grip, Cursor::At(to))]);
+            let (p, q) = motion.poses();
+            let point = |b: usize, l: DVec3| p[b] + q[b] * l;
+            let (far0, far1) = (DVec3::new(0.0, 2.0, 0.0) * s, DVec3::new(1.0, 1.0, 0.5) * s);
+            let lengths = ((point(0, DVec3::X * s) - point(1, DVec3::ZERO)).length() / s)
+                .max(((point(0, far0) - point(1, far1)).length() - 2.2 * s).abs() / s);
+            let angle = ((q[0] * DVec3::X).angle_between(q[1] * DVec3::X) - 0.5).abs();
+            worst = (worst.0.max(lengths), worst.1.max(angle));
+            last = Some((
+                frame.status,
+                frame.reached,
+                frame.tracking_error / s,
+                frame.iterations,
+            ));
+        }
+        let (status, _, tracking, iterations) = last.unwrap();
+        assert!(
+            status <= gcs::SolveStatus::ConvergedToPrecision,
+            "size {s:e}: {status:?}"
+        );
+        assert!(
+            worst.0 <= 1e-12 && worst.1 <= 1e-12,
+            "size {s:e}: {worst:?}"
+        );
+        let (was, its) = *seen.get_or_insert((tracking, iterations));
+        assert!(
+            (tracking - was).abs() <= 1e-6 * was,
+            "size {s:e}: {tracking} of the size, at 1: {was}"
+        );
+        assert_eq!(iterations, its, "size {s:e}");
+    }
+}

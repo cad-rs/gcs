@@ -2719,3 +2719,7 @@ ROADMAP §4 “Reclaim removed slots”：三族删除都留槽位、永不回�
 接 §17.17 留下的空缺。`solve_planes`：没被 3D 约束点名的平面照旧各自用 2D 的 `solve_with`（现在带着 `restarts`，按 2D 的规矩重启）；其余的（3D 约束 + 被点名的平面）一起由 `Joint` 解，`Joint` 实现 `Restartable`（合成参数 + 待走尺寸），外面套 `restart::restarted`。重启的幅度用新的 `SpaceSketch::plain_reach`：在合成方程组 `Whole` 上按分量求 `unmet_reach`，只留合成参数（替身点的参数跟着它们算，不抖）里允许动的——`Joint` 只许 3D 草图和被点名平面的参数（各自单独解过的平面不会再解，不能抖它们）。选定求解 `solve_planes_selected` 用一个小包装 `Plain`（合成参数 + 3D 的待走尺寸）同样套上。`SolveOptions::restarts` 的文档、CHANGELOG、ROADMAP 里“带工作平面的不重启”都改掉了。
 
 测试：`tests/sketch_restarts.rs` 的 `a_space_sketch_with_workplanes_restarts_too`（3D 冲突绑在一个平面上，另一个平面单独解：整解和选定解各一遍，重启 3 次与 0 次参数逐位相同、迭代更多、单独的平面解好）。变异：两条路径各把 restarts 换成 0，测试都失败。测不出的：`Joint` 只许动被点名平面这条限制——只有联合部分重启成功、而某个单独解的平面失败时才看得出，构造不出这样的夹具。
+
+### 17.25 小装配的拖拽：量过，没问题（2026-12-07）
+
+§17.19 写了“`Motion` 的拖拽走 `Centred` 方程，没接 `row_units`，小装配的拖拽仍按绝对单位”。量：§17.19 的小装配（体用点挂在接地体上、角度、距离）用 `Motion::drag_to` 抓体上远端的点，往够不着的方向拖 10 帧，尺寸 1 到 1e-8：相对尺寸的追踪误差都是 0.16663、每帧 4 次迭代、关系保持在 7e-16 以内——各尺寸一样。原因：拖拽的步进空间本来就是长度（体中点的平移 + 转角 × 体的半径），对角度行和长度行的权衡已经按尺寸了，不需要逐行单位。没改代码；探针改成门 `a_small_assembly_is_dragged_alike_at_any_size`（相对追踪误差各尺寸一致到 1e-6、迭代数相同、关系 ≤ 1e-12），ROADMAP 和 CHANGELOG 里的说法改正。

@@ -66,9 +66,10 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   to it as well, and meet it). So is an assembly's, whose equations are
   lengths beside pure numbers: each is measured in its own unit (the size for
   one that moves with a body's slide, one for an angle or an alignment), in
-  the solve, `status` and the diagnosis, and a `Motion`'s drives. Not yet: the
-  drags of a `Motion`, which go through the equations of its own step space
-  and keep the absolute units; an equation is told to be a length by
+  the solve, `status` and the diagnosis, and a `Motion`'s drives; its drags step
+  in lengths already (a turn times its body's radius) and are alike at every
+  size (`a_small_assembly_is_dragged_alike_at_any_size`). Not yet: an equation
+  is told to be a length by
   its derivative at the start, so one that has none there (a distance between
   points that coincide) is taken for a pure number. The diagnosis allows no rounding of its own: a redundancy
   that is not a literal copy, on coordinates far from the origin, might
