@@ -15,6 +15,7 @@ use crate::system::{self, Eliminated, Equations, Spare};
 /// gets the most serious one that applies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum EntityStatus {
     /// Nothing about it can move, and nothing on it is redundant.
     WellDefined,
@@ -41,6 +42,7 @@ pub enum EntityStatus {
 /// constraint gets the most serious one that applies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum ConstraintStatus {
     /// Met, and independent of the others.
     Met,
@@ -77,6 +79,7 @@ pub enum ConstraintStatus {
 /// groups of the diagnosis it is built from.
 #[derive(Debug, Clone, Default, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Status {
     /// Degrees of freedom left: free parameters − rank (see
     /// [`Diagnosis::dof`]).

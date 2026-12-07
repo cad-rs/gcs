@@ -1,0 +1,5877 @@
+{
+  "$defs": {
+    "By": {
+      "description": "How a copy lies to its original.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "On the other side of this line.",
+          "properties": {
+            "Mirror": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "Mirror"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "As far from it as `times` the way from one point to another: the ends\nof a guide line, say, which its own dimensions give a direction and a\nlength.",
+          "properties": {
+            "Move": {
+              "properties": {
+                "from": {
+                  "$ref": "#/$defs/PointRef",
+                  "description": "Where the way starts."
+                },
+                "times": {
+                  "description": "How many times the way.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "to": {
+                  "$ref": "#/$defs/PointRef",
+                  "description": "Where it ends."
+                }
+              },
+              "required": [
+                "from",
+                "to",
+                "times"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Move"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Turned about a point, counter-clockwise. The angle is the value of the\nconstraint ([`Constraint::value`](crate::Constraint::value)).",
+          "properties": {
+            "Turn": {
+              "properties": {
+                "about": {
+                  "$ref": "#/$defs/PointRef",
+                  "description": "The point it turns about."
+                },
+                "angle_rad": {
+                  "description": "By how much, in radians.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "about",
+                "angle_rad"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Turn"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Call": {
+      "description": "A solve that was made (see the [module docs](self)).",
+      "oneOf": [
+        {
+          "description": "`solve_with(options)` of a sketch, 2D or 3D.",
+          "properties": {
+            "call": {
+              "const": "solve",
+              "type": "string"
+            },
+            "options": {
+              "$ref": "#/$defs/SolveOptions",
+              "description": "The options of the solve."
+            }
+          },
+          "required": [
+            "call",
+            "options"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "`solve_selected_with(only, options)` of a sketch, 2D or 3D.",
+          "properties": {
+            "call": {
+              "const": "solve_selected",
+              "type": "string"
+            },
+            "only": {
+              "description": "The constraints whose components are solved; all, if none.",
+              "items": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "options": {
+              "$ref": "#/$defs/SolveOptions",
+              "description": "The options of the solve."
+            }
+          },
+          "required": [
+            "call",
+            "options"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "`solve_incremental_with(changed, options)` of a 3D sketch.",
+          "properties": {
+            "call": {
+              "const": "solve_incremental",
+              "type": "string"
+            },
+            "changed": {
+              "description": "The entities that changed.",
+              "items": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "options": {
+              "$ref": "#/$defs/SolveOptions",
+              "description": "The options of the solve."
+            }
+          },
+          "required": [
+            "call",
+            "changed",
+            "options"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Of an assembly: [`ConstraintSolver::solve_components_from`] with\n`options`, the poses logged and [`ConstraintSolver::components`],\n`only` those (all, if none). [`ConstraintSolver::solve_from`] is this\nwith `only` none.",
+          "properties": {
+            "call": {
+              "const": "solve_poses",
+              "type": "string"
+            },
+            "only": {
+              "description": "The clusters solved, by their place in the list of them; all, if\nnone.",
+              "items": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "options": {
+              "$ref": "#/$defs/PoseSolveOptions",
+              "description": "The options of the solve."
+            }
+          },
+          "required": [
+            "call",
+            "options"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Constraint": {
+      "description": "A geometric constraint between sketch entities.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Two points occupy the same location. (2 equations)",
+          "properties": {
+            "Coincident": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "$ref": "#/$defs/PointRef"
+                },
+                {
+                  "$ref": "#/$defs/PointRef"
+                }
+              ],
+              "type": "array"
+            }
+          },
+          "required": [
+            "Coincident"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A point is fixed at a specific (x, y) location. (2 equations)",
+          "properties": {
+            "Fixed": {
+              "properties": {
+                "point": {
+                  "$ref": "#/$defs/PointRef"
+                },
+                "x": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "y": {
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "point",
+                "x",
+                "y"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Fixed"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Euclidean distance between two points equals `distance`. (1 equation)",
+          "properties": {
+            "PointDistance": {
+              "properties": {
+                "distance": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "p1": {
+                  "$ref": "#/$defs/PointRef"
+                },
+                "p2": {
+                  "$ref": "#/$defs/PointRef"
+                }
+              },
+              "required": [
+                "p1",
+                "p2",
+                "distance"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "PointDistance"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Directed distance between two points along the X axis: `x1 − x2`\nequals `distance`. (1 equation)\n\nThe residual is the signed difference, not `|Δx| − distance`: the\nlinear form keeps the residual smooth at `Δx = 0` (an absolute-value\nresidual has a vanishing/discontinuous Jacobian entry exactly at the\nsymmetric initial guesses sketches commonly start from), and the\nfinite-difference Jacobian integrates it exactly. An edge margin is\nexpressed by the argument order — `DistanceX(edge_point, hole, m)`\nplaces the hole `m` units before `edge_point` along −X.",
+          "properties": {
+            "DistanceX": {
+              "properties": {
+                "distance": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "p1": {
+                  "$ref": "#/$defs/PointRef"
+                },
+                "p2": {
+                  "$ref": "#/$defs/PointRef"
+                }
+              },
+              "required": [
+                "p1",
+                "p2",
+                "distance"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "DistanceX"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Directed distance between two points along the Y axis: `y1 − y2`\nequals `distance`. (1 equation)\n\nSigned for the same reason as [`Constraint::DistanceX`].",
+          "properties": {
+            "DistanceY": {
+              "properties": {
+                "distance": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "p1": {
+                  "$ref": "#/$defs/PointRef"
+                },
+                "p2": {
+                  "$ref": "#/$defs/PointRef"
+                }
+              },
+              "required": [
+                "p1",
+                "p2",
+                "distance"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "DistanceY"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Length of a Line entity equals `length`. (1 equation)",
+          "properties": {
+            "LineLength": {
+              "properties": {
+                "length": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "line": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "line",
+                "length"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "LineLength"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Distance from a line (infinite extension) to a point equals\n`distance`: positive when the point is on the line's left, seen from\nits start to its end, negative on its right. (1 equation)\n\nSigned for the same reason as [`Constraint::DistanceX`], and so that\nthe point stays on the side it is asked for. Two lines a distance\napart are [`Constraint::Parallel`] and the distance of one's start\nfrom the other.",
+          "properties": {
+            "PointLineDistance": {
+              "properties": {
+                "distance": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "line": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "point": {
+                  "$ref": "#/$defs/PointRef"
+                }
+              },
+              "required": [
+                "point",
+                "line",
+                "distance"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "PointLineDistance"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The gap between a circle (or arc circle) and a line (infinite\nextension) equals `distance`, with the circle on the line's left or on\nits right. (1 equation)\n\nIt is how far the nearest point of the circle is from the line. At\nzero the two are tangent (as with [`Constraint::Tangent`], which has\nthe circle on whichever side it is), and a negative gap is an overlap.",
+          "properties": {
+            "CircleLineDistance": {
+              "properties": {
+                "circle": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "distance": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "left": {
+                  "type": "boolean"
+                },
+                "line": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "circle",
+                "line",
+                "left",
+                "distance"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "CircleLineDistance"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Distance of a point from a circle (or arc circle) equals `distance`:\npositive outside it, negative inside. (1 equation)",
+          "properties": {
+            "PointCircleDistance": {
+              "properties": {
+                "circle": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "distance": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "point": {
+                  "$ref": "#/$defs/PointRef"
+                }
+              },
+              "required": [
+                "point",
+                "circle",
+                "distance"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "PointCircleDistance"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The gap between two circles (or arc circles) equals `distance`. (1\nequation)\n\nOutside one another (`external: true`) it is what is between them on\nthe line through their centres, dist(c1, c2) − r1 − r2; one inside the\nother, |r1 − r2| − dist(c1, c2). At zero they are tangent\n([`Constraint::CircleCircleTangent`]), and a negative gap is an\noverlap. Concentric circles a distance apart are\n[`Constraint::Concentric`] and the inner gap.",
+          "properties": {
+            "CircleCircleDistance": {
+              "properties": {
+                "c1": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "c2": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "distance": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "external": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "c1",
+                "c2",
+                "external",
+                "distance"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "CircleCircleDistance"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A Line entity is horizontal (y1 == y2). (1 equation)",
+          "properties": {
+            "Horizontal": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "Horizontal"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A Line entity is vertical (x1 == x2). (1 equation)",
+          "properties": {
+            "Vertical": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "Vertical"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two points are at the same height (y1 == y2). (1 equation)",
+          "properties": {
+            "HorizontalPoints": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "$ref": "#/$defs/PointRef"
+                },
+                {
+                  "$ref": "#/$defs/PointRef"
+                }
+              ],
+              "type": "array"
+            }
+          },
+          "required": [
+            "HorizontalPoints"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two points are one above the other (x1 == x2). (1 equation)",
+          "properties": {
+            "VerticalPoints": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "$ref": "#/$defs/PointRef"
+                },
+                {
+                  "$ref": "#/$defs/PointRef"
+                }
+              ],
+              "type": "array"
+            }
+          },
+          "required": [
+            "VerticalPoints"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Angle of a line, from its start to its end, from +X (counter-clockwise)\nequals `angle_rad`. (1 equation: the length of the line times\n`sin(angle_rad − θ)`, as [`Constraint::Angle`])",
+          "properties": {
+            "LineAngle": {
+              "properties": {
+                "angle_rad": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "line": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "line",
+                "angle_rad"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "LineAngle"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two Line entities are parallel. (1 equation: the sine of the angle\nbetween them, so either sense of the second line satisfies it)",
+          "properties": {
+            "Parallel": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            }
+          },
+          "required": [
+            "Parallel"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two Line entities are perpendicular. (1 equation: the cosine of the\nangle between them)",
+          "properties": {
+            "Perpendicular": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            }
+          },
+          "required": [
+            "Perpendicular"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two Line entities have equal length. (1 equation: the difference of\nthe lengths)",
+          "properties": {
+            "EqualLength": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            }
+          },
+          "required": [
+            "EqualLength"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The length of line `l1` is `ratio` times that of line `l2`. (1\nequation: `|l1| − ratio · |l2|`)",
+          "properties": {
+            "LengthRatio": {
+              "properties": {
+                "l1": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "l2": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "ratio": {
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "l1",
+                "l2",
+                "ratio"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "LengthRatio"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two lines lie on one line. (2 equations: the distances of the ends of\nthe second from the first) They may run the same way or opposite ways.",
+          "properties": {
+            "Collinear": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            }
+          },
+          "required": [
+            "Collinear"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The angle from line `l1` to line `l2` equals the one from `l3` to\n`l4`. (1 equation: the sine of their difference, times the geometric\nmean of the four lengths) The same line may appear twice: `m` bisects\nthe angle from `a` to `b` when the one from `a` to `m` equals the one\nfrom `m` to `b`.",
+          "properties": {
+            "EqualAngle": {
+              "properties": {
+                "l1": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "l2": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "l3": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "l4": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "l1",
+                "l2",
+                "l3",
+                "l4"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "EqualAngle"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Angle from line `l1` to line `l2` equals `angle_rad`. (1 equation:\n`sin(angle_rad − θ)` for the angle `θ` the lines make, which also\nholds at `angle_rad + π`)\n\nThe three angular relations are stated on the unit directions of the\nlines and multiplied by the geometric mean of the two lengths, so\nthat their residual is a length like that of every other 2D\nequation: roughly how far the end of a line is from where the\nrelation would put it.",
+          "properties": {
+            "Angle": {
+              "properties": {
+                "angle_rad": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "l1": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "l2": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "l1",
+                "l2",
+                "angle_rad"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Angle"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The angle at `vertex` from the direction to `a` to the direction to\n`b`, counter-clockwise, equals `angle_rad`: a three-point angle, with\nno lines drawn for it. (1 equation, that of [`Constraint::Angle`] on\nthe two directions from the vertex, which also holds at\n`angle_rad + π`; which of the two the geometry is on is its side, as an\nangle between lines has it.)",
+          "properties": {
+            "PointAngle": {
+              "properties": {
+                "a": {
+                  "$ref": "#/$defs/PointRef"
+                },
+                "angle_rad": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "b": {
+                  "$ref": "#/$defs/PointRef"
+                },
+                "vertex": {
+                  "$ref": "#/$defs/PointRef"
+                }
+              },
+              "required": [
+                "a",
+                "vertex",
+                "b",
+                "angle_rad"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "PointAngle"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The angle an arc sweeps, counter-clockwise from its start to its end,\nequals `angle_rad`: its central angle. (1 equation, in radians: how\nmuch more it sweeps, taken round to within half a turn.)",
+          "properties": {
+            "ArcAngle": {
+              "properties": {
+                "angle_rad": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "arc": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "arc",
+                "angle_rad"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "ArcAngle"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two Circle or Arc entities have equal radius. (1 equation)",
+          "properties": {
+            "EqualRadius": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            }
+          },
+          "required": [
+            "EqualRadius"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A point lies on a circle (or arc circle). (1 equation)",
+          "properties": {
+            "PointOnCircle": {
+              "properties": {
+                "circle": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "point": {
+                  "$ref": "#/$defs/PointRef"
+                }
+              },
+              "required": [
+                "point",
+                "circle"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "PointOnCircle"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A point lies on a line (infinite extension). (1 equation)",
+          "properties": {
+            "PointOnLine": {
+              "properties": {
+                "line": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "point": {
+                  "$ref": "#/$defs/PointRef"
+                }
+              },
+              "required": [
+                "point",
+                "line"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "PointOnLine"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A circle is tangent to a line. (1 equation)\n\nThe distance from the centre to the line, `|(C − P) × d| / |d|`, is\nthe radius: the circle is on whichever side of the line it is drawn,\nand a solve keeps it there (the side is a branch witness: a solve\nthat ends on the other side says\n[`SolveStatus::BranchFlip`](crate::SolveStatus::BranchFlip)). When another\nactive constraint puts an end of the line on the circle —\n`PointOnCircle`, or a coincidence with an end of the arc — the solve\nand the diagnosis take the tangency at that point instead, as the\nline running along the circle's tangent there: the same solution,\nbut a simple root rather than a double one, so it is found exactly\nand in a few steps, and the sketch reads as determined when it is\n(see `tests/tangency.rs`).",
+          "properties": {
+            "Tangent": {
+              "properties": {
+                "circle": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "line": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "circle",
+                "line"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Tangent"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two circles are externally or internally tangent. (1 equation)\n\nExternal tangency: dist(c1, c2) = r1 + r2.\nInternal tangency: dist(c1, c2) = |r1 - r2|.\nThe solver finds whichever solution is closest to the initial guess.\nUse `external: true` for external tangency, `false` for internal.",
+          "properties": {
+            "CircleCircleTangent": {
+              "properties": {
+                "c1": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "c2": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "external": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "c1",
+                "c2",
+                "external"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "CircleCircleTangent"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Circle radius equals a fixed value. (1 equation)",
+          "properties": {
+            "Radius": {
+              "properties": {
+                "circle": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "radius": {
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "circle",
+                "radius"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Radius"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two arcs (or arc and circle) are tangent. (1 equation)\n\nUses the same residual as `CircleCircleTangent` — arcs share the same\ncenter/radius parameter layout as circles.",
+          "properties": {
+            "ArcArcTangent": {
+              "properties": {
+                "a1": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "a2": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "external": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "a1",
+                "a2",
+                "external"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "ArcArcTangent"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two points are symmetric about a line. (2 equations)\n\nThe midpoint of p1–p2 lies on the line, and the segment p1–p2 is\nperpendicular to the line direction.",
+          "properties": {
+            "Symmetric": {
+              "properties": {
+                "line": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "p1": {
+                  "$ref": "#/$defs/PointRef"
+                },
+                "p2": {
+                  "$ref": "#/$defs/PointRef"
+                }
+              },
+              "required": [
+                "p1",
+                "p2",
+                "line"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Symmetric"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two points are symmetric about a third point: `p1 + p2 = 2·about`.\n(2 equations)\n\nThe point-centered counterpart of [`Constraint::Symmetric`] — e.g.\nkeeping a bore centered between two skeleton endpoints.",
+          "properties": {
+            "SymmetricPoint": {
+              "properties": {
+                "about": {
+                  "$ref": "#/$defs/PointRef"
+                },
+                "p1": {
+                  "$ref": "#/$defs/PointRef"
+                },
+                "p2": {
+                  "$ref": "#/$defs/PointRef"
+                }
+              },
+              "required": [
+                "p1",
+                "p2",
+                "about"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "SymmetricPoint"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two circles, ellipses or arcs of either share the same center.\n(2 equations)",
+          "properties": {
+            "Concentric": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            }
+          },
+          "required": [
+            "Concentric"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A point is the midpoint of a Line segment, or of an Arc: halfway along\nit, on it. (2 equations)",
+          "properties": {
+            "Midpoint": {
+              "properties": {
+                "line": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "point": {
+                  "$ref": "#/$defs/PointRef"
+                }
+              },
+              "required": [
+                "point",
+                "line"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Midpoint"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Circle/Arc diameter equals a fixed value. (1 equation)",
+          "properties": {
+            "Diameter": {
+              "properties": {
+                "circle": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "diameter": {
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "circle",
+                "diameter"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Diameter"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The major radius of an ellipse, from its centre to its major end,\nequals a fixed value. (1 equation)",
+          "properties": {
+            "MajorRadius": {
+              "properties": {
+                "ellipse": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "radius": {
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "ellipse",
+                "radius"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "MajorRadius"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The minor radius of an ellipse equals a fixed value. (1 equation)\nIt may be the larger of the two.",
+          "properties": {
+            "MinorRadius": {
+              "properties": {
+                "ellipse": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "radius": {
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "ellipse",
+                "radius"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "MinorRadius"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two ellipses have equal major radii. (1 equation)",
+          "properties": {
+            "EqualMajorRadius": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            }
+          },
+          "required": [
+            "EqualMajorRadius"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two ellipses have equal minor radii. (1 equation)",
+          "properties": {
+            "EqualMinorRadius": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            }
+          },
+          "required": [
+            "EqualMinorRadius"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A variable has this value: its dimension. (1 equation) Given an\nexpression instead ([`crate::Sketch::set_constraint_expression`]) it\nmakes the variable follow others.",
+          "properties": {
+            "VariableValue": {
+              "properties": {
+                "value": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "variable": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "variable",
+                "value"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "VariableValue"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The entity `is` is the image of the entity `of`, which is of the same\nkind, under a mirror, a move or a turn (see [`crate::copies`]). (As many\nequations as they have parameters) [`crate::Sketch::add_copy`] draws\nthe image and adds this. Either of the two can be what is dimensioned;\nthe other follows.\n\nThe angle of a turn is its value: it can be driven\n([`crate::Sketch::set_constraint_value`]) and be an expression\n([`crate::Sketch::set_constraint_expression`]), which is how a pattern\nround a centre is spaced.",
+          "properties": {
+            "Copy": {
+              "properties": {
+                "by": {
+                  "$ref": "#/$defs/By"
+                },
+                "is": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "of": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "of",
+                "is",
+                "by"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Copy"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The entities of a group only move as a whole: they slide and turn, and\nkeep the shape they were given. (Three equations less than they have\nparameters, or two less when nothing in the shape tells a turn of it,\nas in circles about one centre.) `shape` is the parameters of each in\nturn, wherever the shape was drawn;\n[`crate::Sketch::add_rigid`] takes it from the sketch.",
+          "properties": {
+            "Rigid": {
+              "properties": {
+                "group": {
+                  "items": {
+                    "format": "uint",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                "shape": {
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "group",
+                "shape"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Rigid"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A line is at a distance from another, or a circle or an arc from\nanother of those, all along it: parallel and the distance to the side,\nor about the same centre and that much smaller. Of any other curve, how\nfar its offset ([`crate::Sketch::add_offset_curve`]) is from it, or\nfrom another offset of the same. (2 equations for a line, 3 for a\ncircle, 1 for the rest, and one for each end that is `opposite`)\n\nThe distance is signed, like that of a\n[`Constraint::PointLineDistance`]: positive to the left of the\noriginal, seen the way it runs, and a circle, an ellipse and an arc\nrun counter-clockwise, so that a positive one is inside.\n\n`opposite` says of the start and of the end whether it is straight\nacross from that of the original (of a whole ellipse both are at its\nmajor end). An end that is not is free to be where the offset meets its\nneighbour.\n[`crate::Sketch::add_offset`] knows which is which along an outline.\n\nFurther in than a piece of an outline is long, there is nothing left of\nits offset: the equations go on to hold with a line that runs\nbackwards and an arc of a negative radius, and the solve says\n[`crate::SolveStatus::BranchFlip`].",
+          "properties": {
+            "Offset": {
+              "properties": {
+                "distance": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "is": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "of": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "opposite": {
+                  "items": {
+                    "type": "boolean"
+                  },
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "of",
+                "is",
+                "distance",
+                "opposite"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Offset"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two curves run the same way at a point of each: their tangents there\nare parallel. (1 equation: the sine of the angle between them)\n\n`a` and `b` are points *on curves* — an end of a line, an end of an\narc, an axis end of an ellipse, a contact ([`PointRef::OnCurve`]) —\nand the curve is the one the point belongs to. The relation is between\nthe directions alone: that the two points are one, which is what makes\nthe curves tangent, is a [`Constraint::Coincident`] of its own. So a\nline leaving an arc smoothly is\n\n```text\nCoincident(LineStart(line), ArcEnd(arc))\nTangentAt { a: LineStart(line), b: ArcEnd(arc) }\n```\n\nand the same line tangent to the arc somewhere along it has a\ncontact `c` on the arc, with `PointOnLine { point: OnCurve(c), line }`\nand `TangentAt { a: OnCurve(c), b: LineStart(line) }` (a line runs\nthe same way all along, so either end will do).\n\nStated at a shared point the tangency is a simple root, which a\nsolve finds exactly and in a few steps; the distance between a\ncentre and a line, or between two centres, is a double root when the\ncontact point is also held by something else.\n\nEither sense of the second curve satisfies it; a solve keeps the\nsense the curves are drawn with, and says\n[`crate::SolveStatus::BranchFlip`] when it cannot. Between two\ncircles the sense is what tells outside from inside: counter-clockwise\nboth, they run opposite ways where they touch from outside.\n\nThe three relations at a point, like those between lines, are\nmultiplied by the geometric mean of the two tangents' lengths (a\nline's length, a circle's radius, something between an ellipse's two),\nso that the residual is a length.",
+          "properties": {
+            "TangentAt": {
+              "properties": {
+                "a": {
+                  "$ref": "#/$defs/PointRef"
+                },
+                "b": {
+                  "$ref": "#/$defs/PointRef"
+                }
+              },
+              "required": [
+                "a",
+                "b"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "TangentAt"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two curves cross at right angles at a point of each: the cosine of\nthe angle between their tangents is zero. (1 equation) The points\nare as for [`Constraint::TangentAt`]; `b` a line's end makes the line\nnormal to the curve of `a`.",
+          "properties": {
+            "NormalAt": {
+              "properties": {
+                "a": {
+                  "$ref": "#/$defs/PointRef"
+                },
+                "b": {
+                  "$ref": "#/$defs/PointRef"
+                }
+              },
+              "required": [
+                "a",
+                "b"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "NormalAt"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two curves that are tangent at a point of each are as strongly curved\nthere, and to the same side. (1 equation: the difference of the\ncurvatures, times the square of a length)\n\nThe points are as for [`Constraint::TangentAt`], which goes with it:\nwhat it says of curves that are not tangent is no more than a way to\nget there. With the points in one place ([`Constraint::Coincident`])\nas well, the joint is smooth to the second order (G2): two splines, or\na spline and an arc or a line, with no jump in curvature. A line has\nnone, so the other curve runs out flat.",
+          "properties": {
+            "EqualCurvatureAt": {
+              "properties": {
+                "a": {
+                  "$ref": "#/$defs/PointRef"
+                },
+                "b": {
+                  "$ref": "#/$defs/PointRef"
+                }
+              },
+              "required": [
+                "a",
+                "b"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "EqualCurvatureAt"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "How far it is along a curve from one point of it to another equals\n`length`. (1 equation)\n\n`from` and `to` are points on one curve, as for\n[`Constraint::TangentAt`]: the length of an arc is from its `ArcStart`\nto its `ArcEnd`, that of a piece of it from an end to a contact, or\nbetween two contacts. It is measured the way the curve's parameter\ngrows — from start to end of a line, counter-clockwise round a circle,\nan ellipse and an arc of either — so a line's is negative when `to`\ncomes first. Round a circle or an ellipse it is less than once round:\nwhat is measured is the piece that is drawn, and a length of more than\nthere is cannot be met. A length of zero puts the two in one place,\nwhichever way round is shorter.",
+          "properties": {
+            "CurveLength": {
+              "properties": {
+                "from": {
+                  "$ref": "#/$defs/PointRef"
+                },
+                "length": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "to": {
+                  "$ref": "#/$defs/PointRef"
+                }
+              },
+              "required": [
+                "from",
+                "to",
+                "length"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "CurveLength"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A contact stays between the ends of its curve, the ends included. (No\nequation while it does; past an end, the length of curve between the\ntwo is none)\n\nA **limit**, like a dimension given a range\n([`crate::Sketch::set_constraint_limits`]): it takes no freedom away\nand the diagnosis does not count it, and a solve that would leave the\ncontact past an end goes on to bring it back. It says nothing on a\nwhole circle or ellipse, which have no ends.",
+          "properties": {
+            "BetweenEnds": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "BetweenEnds"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The angle from the tangent at `a` to the tangent at `b` equals\n`angle_rad`. (1 equation: `sin(angle_rad − θ)` for the angle `θ` they\nmake, as [`Constraint::Angle`]) The points are as for\n[`Constraint::TangentAt`], and the tangent of a circle, an ellipse or\nan arc runs counter-clockwise.",
+          "properties": {
+            "AngleAt": {
+              "properties": {
+                "a": {
+                  "$ref": "#/$defs/PointRef"
+                },
+                "angle_rad": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "b": {
+                  "$ref": "#/$defs/PointRef"
+                }
+              },
+              "required": [
+                "a",
+                "b",
+                "angle_rad"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "AngleAt"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Constraint2": {
+      "description": "A constraint of an assembly: what it asks for. A host that knows it by a\nword of its own names it ([`ConstraintSystem::set_constraint_name`]).",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/ConstraintKind",
+          "description": "What the constraint asks for."
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "ConstraintKind": {
+      "description": "What a constraint asks for, with exactly the data that takes.\n\nPoints and directions are in the local frame of the body they belong to;\nthe solver carries them to world space with the body's pose. Directions\nneed not be unit length: they are normalized where they are used.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The body's origin is at `position`, and, when `orientation` is\ngiven, the body is turned to it. With an orientation the body is\npinned in full and the solver treats it as ground.",
+          "properties": {
+            "Fixed": {
+              "properties": {
+                "body": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "orientation": {
+                  "description": "World orientation of the body (`None`: only the position is\nheld).",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 4,
+                  "minItems": 4,
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "position": {
+                  "description": "World position of the body origin.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "body",
+                "position"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Fixed"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "`point1` on `body1` and `point2` on `body2` are the same world point.",
+          "properties": {
+            "Coincident": {
+              "properties": {
+                "body1": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "body2": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "point1": {
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "point2": {
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "body1",
+                "point1",
+                "body2",
+                "point2"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Coincident"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "`point1` on `body1` and `point2` on `body2` are `distance` apart.",
+          "properties": {
+            "Distance": {
+              "properties": {
+                "body1": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "body2": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "distance": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "point1": {
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "point2": {
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "body1",
+                "point1",
+                "body2",
+                "point2",
+                "distance"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Distance"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The directions `dir1` on `body1` and `dir2` on `body2` enclose\n`angle` (radians).",
+          "properties": {
+            "Angle": {
+              "properties": {
+                "angle": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "body1": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "body2": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "dir1": {
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "dir2": {
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "body1",
+                "dir1",
+                "body2",
+                "dir2",
+                "angle"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Angle"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The directions `dir1` on `body1` and `dir2` on `body2` are parallel\n(either way round).",
+          "properties": {
+            "Parallel": {
+              "properties": {
+                "body1": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "body2": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "dir1": {
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "dir2": {
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "body1",
+                "dir1",
+                "body2",
+                "dir2"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Parallel"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The directions `dir1` on `body1` and `dir2` on `body2` are at right\nangles.",
+          "properties": {
+            "Perpendicular": {
+              "properties": {
+                "body1": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "body2": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "dir1": {
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "dir2": {
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "body1",
+                "dir1",
+                "body2",
+                "dir2"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Perpendicular"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The axis through `point1` along `dir1` on `body1` and the axis\nthrough `point2` along `dir2` on `body2` are one line — the\nshaft-in-bore mate.",
+          "properties": {
+            "Concentric": {
+              "properties": {
+                "body1": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "body2": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "dir1": {
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "dir2": {
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "point1": {
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "point2": {
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "body1",
+                "point1",
+                "dir1",
+                "body2",
+                "point2",
+                "dir2"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Concentric"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "`point` on `body2` lies on the plane through `plane_point` with\nnormal `plane_normal`, which rides on `body1`.",
+          "properties": {
+            "PointOnPlane": {
+              "properties": {
+                "body1": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "body2": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "plane_normal": {
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "plane_point": {
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "point": {
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "body1",
+                "plane_point",
+                "plane_normal",
+                "body2",
+                "point"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "PointOnPlane"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The pose of `body2` is the pose of `body1` composed with a fixed\nrelative transform, `translation` and `rotation` both expressed in\nthe frame of `body1`.",
+          "properties": {
+            "Lock": {
+              "properties": {
+                "body1": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "body2": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "rotation": {
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 4,
+                  "minItems": 4,
+                  "type": "array"
+                },
+                "translation": {
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "body1",
+                "body2",
+                "translation",
+                "rotation"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Lock"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "`frame2` on `body2` moves against `frame1` on `body1` as the joint\nleaves it free to, and no other way: a hinge, a slide and the rest of\n[`Joint`]. The Z axes of the two run the same way.",
+          "properties": {
+            "Joint": {
+              "properties": {
+                "body1": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "body2": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "frame1": {
+                  "$ref": "#/$defs/Frame"
+                },
+                "frame2": {
+                  "$ref": "#/$defs/Frame"
+                },
+                "joint": {
+                  "$ref": "#/$defs/Joint"
+                }
+              },
+              "required": [
+                "body1",
+                "frame1",
+                "body2",
+                "frame2",
+                "joint"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Joint"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A coordinate of a joint has a value: an angle in radians, any number of\nturns further on the same, or a length.\n\n`joint` is the index of the joint in [`ConstraintSystem::constraints`].\nA drive goes with it: it is removed with the joint, and not enforced\nwhile that is not.",
+          "properties": {
+            "Drive": {
+              "properties": {
+                "coordinate": {
+                  "$ref": "#/$defs/Coordinate"
+                },
+                "joint": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "value": {
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "joint",
+                "coordinate",
+                "value"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Drive"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two joints that turn together, as gears with so many teeth do: the\nsecond turns `teeth[0] / teeth[1]` times as far as the first, the other\nway round, or the same way if one is `internal`, a ring around the\nother. Both about the Z axes of their joints, of any kind that has an\n[`Coordinate::Angle`], and most often both against one body that\ncarries them.\n\nThe second is at `phase` where the first is at nothing, or any whole\ntooth from there. Which one it is is in no pose: a solve stays with the\nmesh that is nearest where it starts, however far it turns the two, and\ntakes another only where there is no solution with that.\n\n`joint1` and `joint2` are indices in [`ConstraintSystem::constraints`],\nand the gear goes with the joints as a `Drive` does.",
+          "properties": {
+            "Gear": {
+              "properties": {
+                "internal": {
+                  "type": "boolean"
+                },
+                "joint1": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "joint2": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "phase": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "teeth": {
+                  "items": {
+                    "format": "uint32",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "joint1",
+                "joint2",
+                "teeth",
+                "internal",
+                "phase"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Gear"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A pinion and a rack: where the joint `slide` is along Z goes with the\nturn of the joint `pinion`, `travel` further for a whole turn, and is\n`phase` where that is at nothing, or any number of turns from there (as\nfor `Gear`).",
+          "properties": {
+            "Rack": {
+              "properties": {
+                "phase": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "pinion": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "slide": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "travel": {
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "pinion",
+                "slide",
+                "travel",
+                "phase"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Rack"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A coordinate of a joint stays between `min` and `max`, both included;\ninfinite for no end there.\n\nInside it is no equation: it takes no freedom away and the diagnosis\ndoes not count it. A solve that comes out past an end goes on with the\ncoordinate held to it as long as it is past, and has failed where that\ncannot be.\n\nAn angle is inside at any number of turns from there, and past the end\nthat it is nearer to. It is where the solve comes out that counts, not\nthe way there: driven from one end to the other by more than a half\nturn it goes through what is left out.\n\nIt goes with its joint as a `Drive` does.",
+          "properties": {
+            "Limit": {
+              "properties": {
+                "coordinate": {
+                  "$ref": "#/$defs/Coordinate"
+                },
+                "joint": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "max": {
+                  "format": "double",
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "min": {
+                  "format": "double",
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "joint",
+                "coordinate"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Limit"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A face of `body1` lies to a face of `body2` as `relation` says:\ntouching or a gap apart, about one axis or centre, at an angle.\n[`Relation`] has what `flipped` is for each.\n\nThe gap and the angle are the value of the mate; one with a range in\nplace of them (`TouchWithin`, `AngleWithin`) has none, and its range\ngoes as a `Limit` does.",
+          "properties": {
+            "Mate": {
+              "properties": {
+                "body1": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "body2": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "face1": {
+                  "$ref": "#/$defs/Face"
+                },
+                "face2": {
+                  "$ref": "#/$defs/Face"
+                },
+                "flipped": {
+                  "type": "boolean"
+                },
+                "relation": {
+                  "$ref": "#/$defs/Relation"
+                }
+              },
+              "required": [
+                "body1",
+                "face1",
+                "body2",
+                "face2",
+                "relation",
+                "flipped"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Mate"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A face of `body1` and one of `body2` are mirror images of each other in\nthe plane `mirror` of `mirror_body`: two centres of spheres (points, of\nno radius) one where the other is reflected to; two planes, the second\nthe first reflected, its normal the first's reflected; two axes of\ncylinders (lines, of no radius), the second the first reflected, the\nsame way. The radii are not compared. Three equations for points and\nplanes, four for axes.\n\nAny of the three bodies may be the ground, and two of them may be one:\na body's two faces mirrored in a plane of another centre it on that\nplane.",
+          "properties": {
+            "Symmetric": {
+              "properties": {
+                "body1": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "body2": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "face1": {
+                  "$ref": "#/$defs/Face"
+                },
+                "face2": {
+                  "$ref": "#/$defs/Face"
+                },
+                "mirror": {
+                  "$ref": "#/$defs/Face"
+                },
+                "mirror_body": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "body1",
+                "face1",
+                "body2",
+                "face2",
+                "mirror_body",
+                "mirror"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Symmetric"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ConstraintState": {
+      "description": "Whether a constraint takes part in solving.",
+      "oneOf": [
+        {
+          "const": "Active",
+          "description": "Enforced by the solver.",
+          "type": "string"
+        },
+        {
+          "const": "Suppressed",
+          "description": "Kept but not enforced: a reference (\"driven\") dimension that is only\nmeasured, or a constraint switched off for the moment. It can be\nmade active again.",
+          "type": "string"
+        },
+        {
+          "const": "Removed",
+          "description": "Deleted. The slot stays so the indices of other constraints do not\nshift; it cannot be brought back.",
+          "type": "string"
+        }
+      ]
+    },
+    "ConstraintSystem": {
+      "description": "A system of constraints.\n\nConstraints are addressed by their position in\n[`ConstraintSystem::constraints`], and components by their id; both stay\nput when something is removed (the slot is left behind, marked). Edit\nthrough the methods: pushing into or deleting from the public list\ndirectly goes unnoticed by [`ConstraintSystem::topology_revision`], and\ndeleting from it shifts indices.",
+      "properties": {
+        "constraints": {
+          "description": "Constraint slots, including suppressed and removed ones (see\n[`ConstraintSystem::constraint_state`]).",
+          "items": {
+            "$ref": "#/$defs/Constraint2"
+          },
+          "type": "array"
+        },
+        "names": {
+          "$ref": "#/$defs/Names",
+          "description": "What the host calls its bodies and constraints (see\n[`ConstraintSystem::set_component_name`])."
+        },
+        "num_components": {
+          "description": "Number of component slots, removed ones included.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "removed": {
+          "default": [],
+          "description": "Per component: removed (a missing entry means present).",
+          "items": {
+            "type": "boolean"
+          },
+          "type": "array"
+        },
+        "revision": {
+          "default": 0,
+          "description": "See [`ConstraintSystem::topology_revision`].",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "states": {
+          "default": [],
+          "description": "The state of each constraint slot (a missing entry means active).",
+          "items": {
+            "$ref": "#/$defs/ConstraintState"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "constraints",
+        "num_components"
+      ],
+      "type": "object"
+    },
+    "Coordinate": {
+      "description": "Where a joint is: one number for each way it can move.",
+      "oneOf": [
+        {
+          "const": "Angle",
+          "description": "The turn about Z of the first frame, in radians and between −π and π:\nof all joints but the prismatic and the ball joint.",
+          "type": "string"
+        },
+        {
+          "const": "Bend",
+          "description": "The turn about X of the second frame, after that one: of a universal\njoint.",
+          "type": "string"
+        },
+        {
+          "const": "X",
+          "description": "How far the second origin is from the first along X of the first frame:\nof a planar joint.",
+          "type": "string"
+        },
+        {
+          "const": "Y",
+          "description": "The same along Y.",
+          "type": "string"
+        },
+        {
+          "const": "Z",
+          "description": "The same along Z: of a prismatic, a cylindrical and a screw joint.",
+          "type": "string"
+        }
+      ]
+    },
+    "Entity": {
+      "description": "Metadata for a single entity stored in a [`crate::Sketch`].",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/EntityKind",
+          "description": "What it is."
+        },
+        "on": {
+          "default": null,
+          "description": "The curve a [`EntityKind::Contact`] is on, or an\n[`EntityKind::Offset`] is of; `None` for every other kind.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "param_start": {
+          "description": "Index of the first parameter in the sketch's flat `params` vector.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "spline": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Spline"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The degree, knots and weights of a [`EntityKind::Spline`]; `None` for\nevery other kind."
+        }
+      },
+      "required": [
+        "kind",
+        "param_start"
+      ],
+      "type": "object"
+    },
+    "EntityKind": {
+      "description": "The geometric kind of an entity.",
+      "oneOf": [
+        {
+          "const": "Point",
+          "description": "A point: `x y`.",
+          "type": "string"
+        },
+        {
+          "const": "Line",
+          "description": "A line segment: `x y` of its start, then of its end.",
+          "type": "string"
+        },
+        {
+          "const": "Circle",
+          "description": "A circle: `x y` of its centre, then its radius.",
+          "type": "string"
+        },
+        {
+          "const": "Arc",
+          "description": "An arc of a circle, counter-clockwise from its start angle to its end\nangle: `x y` of its centre, its radius, the two angles.",
+          "type": "string"
+        },
+        {
+          "const": "Ellipse",
+          "description": "A whole ellipse: see [`crate::Sketch::add_ellipse`].",
+          "type": "string"
+        },
+        {
+          "const": "EllipseArc",
+          "description": "The piece of an ellipse between two values of its parameter: see\n[`crate::Sketch::add_ellipse_arc`].",
+          "type": "string"
+        },
+        {
+          "const": "Spline",
+          "description": "A B-spline: see [`crate::Sketch::add_spline`].",
+          "type": "string"
+        },
+        {
+          "const": "Offset",
+          "description": "The curve at a distance from another: see\n[`crate::Sketch::add_offset_curve`].",
+          "type": "string"
+        },
+        {
+          "const": "Contact",
+          "description": "A point on a curve, which stores where on it: see\n[`crate::Sketch::add_contact`].",
+          "type": "string"
+        },
+        {
+          "const": "Variable",
+          "description": "A number that the values of dimensions are worked out from, no\ngeometry itself: see [`crate::Sketch::add_variable`].",
+          "type": "string"
+        }
+      ]
+    },
+    "Expr": {
+      "description": "A number worked out from variables (see the [module docs](self)).",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A number as it is.",
+          "properties": {
+            "Number": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "Number"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The value of a variable, by its entity id.",
+          "properties": {
+            "Variable": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "Variable"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A function of an expression.",
+          "properties": {
+            "Apply": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "$ref": "#/$defs/Function"
+                },
+                {
+                  "$ref": "#/$defs/Expr"
+                }
+              ],
+              "type": "array"
+            }
+          },
+          "required": [
+            "Apply"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "An operation on two expressions, the first on the left.",
+          "properties": {
+            "Combine": {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "$ref": "#/$defs/Operator"
+                },
+                {
+                  "$ref": "#/$defs/Expr"
+                },
+                {
+                  "$ref": "#/$defs/Expr"
+                }
+              ],
+              "type": "array"
+            }
+          },
+          "required": [
+            "Combine"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Face": {
+      "description": "A face of a body, in the body's own coordinates.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The plane through `origin` across `normal`, which points away from the\nmaterial.",
+          "properties": {
+            "Plane": {
+              "properties": {
+                "normal": {
+                  "description": "Which way it faces.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "origin": {
+                  "description": "A point of it.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "origin",
+                "normal"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Plane"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The cylinder of `radius` about the line through `origin` along `axis`:\na shaft or a bore, and with a radius of nothing the line itself.",
+          "properties": {
+            "Cylinder": {
+              "properties": {
+                "axis": {
+                  "description": "The direction of its axis.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "origin": {
+                  "description": "A point of its axis.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "radius": {
+                  "description": "Its radius.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "origin",
+                "axis",
+                "radius"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Cylinder"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The sphere of `radius` about `center`, and with a radius of nothing the\npoint.",
+          "properties": {
+            "Sphere": {
+              "properties": {
+                "center": {
+                  "description": "Its centre.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "radius": {
+                  "description": "Its radius.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "center",
+                "radius"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Sphere"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The cone about the line through `origin` along `axis`, `radius` across\nat `origin` and widening along `axis` at `angle` to it, more than\nnothing and less than a quarter turn: a taper, a countersink, a seat.\nWith a radius of nothing `origin` is its apex.",
+          "properties": {
+            "Cone": {
+              "properties": {
+                "angle": {
+                  "description": "The angle between its axis and its side, in radians.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "axis": {
+                  "description": "The direction of its axis, the way it widens.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "origin": {
+                  "description": "A point of its axis, where it is `radius` across.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "radius": {
+                  "description": "Its radius at `origin`.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "origin",
+                "axis",
+                "radius",
+                "angle"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Cone"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The torus about the line through `center` along `axis`: the tube of\n`minor_radius` about the circle of `major_radius` round that line,\nacross it — a ring, a tyre, the groove a ball runs in. With a tube of\nnothing it is the circle: a round edge.",
+          "properties": {
+            "Torus": {
+              "properties": {
+                "axis": {
+                  "description": "The axis of that circle.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "center": {
+                  "description": "The centre of the circle its tube is round.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "major_radius": {
+                  "description": "The radius of that circle.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "minor_radius": {
+                  "description": "The radius of its tube.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "center",
+                "axis",
+                "major_radius",
+                "minor_radius"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Torus"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "FailurePolicy": {
+      "description": "What a failed solve leaves in the parameter vector.",
+      "oneOf": [
+        {
+          "const": "Restore",
+          "description": "Put back the parameters the solve started from, so a failed solve\nleaves the geometry untouched. Applies per connected component: a\ncomponent that converged keeps its solution.",
+          "type": "string"
+        },
+        {
+          "const": "KeepLast",
+          "description": "Keep the last iterate (what 0.1.0 always did) — useful to inspect\nhow far a failed solve got.",
+          "type": "string"
+        }
+      ]
+    },
+    "Frame": {
+      "description": "A coordinate system on a body: where its origin is, and how it is turned,\nboth against the body's own.",
+      "properties": {
+        "origin": {
+          "description": "Where its origin is.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "rotation": {
+          "description": "How it is turned.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        }
+      },
+      "required": [
+        "origin",
+        "rotation"
+      ],
+      "type": "object"
+    },
+    "Function": {
+      "description": "A function of one number. Angles are in radians.",
+      "oneOf": [
+        {
+          "const": "Negate",
+          "description": "`−x`.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "`x` to a whole power.",
+          "properties": {
+            "Power": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "Power"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "Sqrt",
+          "description": "The square root.",
+          "type": "string"
+        },
+        {
+          "const": "Sin",
+          "description": "The sine.",
+          "type": "string"
+        },
+        {
+          "const": "Cos",
+          "description": "The cosine.",
+          "type": "string"
+        },
+        {
+          "const": "Tan",
+          "description": "The tangent.",
+          "type": "string"
+        },
+        {
+          "const": "Asin",
+          "description": "The arcsine.",
+          "type": "string"
+        },
+        {
+          "const": "Acos",
+          "description": "The arccosine.",
+          "type": "string"
+        },
+        {
+          "const": "Atan",
+          "description": "The arctangent.",
+          "type": "string"
+        }
+      ]
+    },
+    "Joint": {
+      "description": "What a joint leaves free between two frames, the second of them moving\nagainst the first.",
+      "oneOf": [
+        {
+          "const": "Revolute",
+          "description": "A turn about the Z axis they share: a hinge.",
+          "type": "string"
+        },
+        {
+          "const": "Prismatic",
+          "description": "A slide along it, without a turn.",
+          "type": "string"
+        },
+        {
+          "const": "Cylindrical",
+          "description": "Both: a shaft in a bore.",
+          "type": "string"
+        },
+        {
+          "const": "Ball",
+          "description": "Any turn about the origin they share.",
+          "type": "string"
+        },
+        {
+          "const": "Planar",
+          "description": "A slide in the XY plane they share, and a turn in it: a face on a face.",
+          "type": "string"
+        },
+        {
+          "const": "Universal",
+          "description": "A turn about Z of the first frame and one about X of the second, which\nstay at right angles where the origins meet: the arms of the cross in a\nHooke joint, each across the shaft it is on.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A turn about the Z axis they share that goes with a slide along it,\n`pitch` for a whole turn: positive for a right-handed screw.",
+          "properties": {
+            "Screw": {
+              "properties": {
+                "pitch": {
+                  "description": "How far it slides for a whole turn.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "pitch"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Screw"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Model": {
+      "description": "One system of one family (see the [module docs](self)).",
+      "oneOf": [
+        {
+          "description": "A 2D sketch.",
+          "properties": {
+            "family": {
+              "const": "sketch",
+              "type": "string"
+            },
+            "sketch": {
+              "$ref": "#/$defs/Sketch",
+              "description": "The sketch."
+            }
+          },
+          "required": [
+            "family",
+            "sketch"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A 3D sketch, with its workplanes.",
+          "properties": {
+            "family": {
+              "const": "space",
+              "type": "string"
+            },
+            "sketch": {
+              "$ref": "#/$defs/SpaceSketch",
+              "description": "The sketch."
+            }
+          },
+          "required": [
+            "family",
+            "sketch"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "An assembly and the poses of its bodies, by component id.",
+          "properties": {
+            "family": {
+              "const": "assembly",
+              "type": "string"
+            },
+            "positions": {
+              "description": "Where each body is.",
+              "items": {
+                "items": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "rotations": {
+              "description": "How each body is turned.",
+              "items": {
+                "items": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "system": {
+              "$ref": "#/$defs/ConstraintSystem",
+              "description": "Its bodies and constraints."
+            }
+          },
+          "required": [
+            "family",
+            "system",
+            "positions",
+            "rotations"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Names": {
+      "description": "The names of the entities and the constraints of a container (see the\n[module docs](self)).",
+      "properties": {
+        "constraints": {
+          "additionalProperties": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "description": "The constraints'.",
+          "type": "object"
+        },
+        "entities": {
+          "additionalProperties": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "description": "The entities' (an assembly's: its bodies').",
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "Operator": {
+      "description": "An operation on two numbers.",
+      "oneOf": [
+        {
+          "const": "Add",
+          "description": "`a + b`.",
+          "type": "string"
+        },
+        {
+          "const": "Subtract",
+          "description": "`a − b`.",
+          "type": "string"
+        },
+        {
+          "const": "Multiply",
+          "description": "`a × b`.",
+          "type": "string"
+        },
+        {
+          "const": "Divide",
+          "description": "`a / b`.",
+          "type": "string"
+        }
+      ]
+    },
+    "PointRef": {
+      "description": "A reference to a specific 2D point within an entity.\n\nUsed by constraints that operate on points (e.g. Coincident, Fixed).",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A `Point` entity — the entity itself is the point.",
+          "properties": {
+            "Point": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "Point"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The start endpoint of a `Line` entity (params `[0,1]`).",
+          "properties": {
+            "LineStart": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "LineStart"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The end endpoint of a `Line` entity (params `[2,3]`).",
+          "properties": {
+            "LineEnd": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "LineEnd"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The center of a `Circle`, an `Ellipse` or an arc of either (params\n`[0,1]`).",
+          "properties": {
+            "Center": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "Center"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The start endpoint of an `Arc` or an `EllipseArc` (derived: where its\ncurve is at the parameter it starts at).",
+          "properties": {
+            "ArcStart": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "ArcStart"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The end endpoint of an `Arc` or an `EllipseArc` (derived likewise).",
+          "properties": {
+            "ArcEnd": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "ArcEnd"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The end of the major axis of an ellipse (params `[2,3]`): the point\nat `t = 0`, whether or not an elliptical arc reaches it.",
+          "properties": {
+            "MajorEnd": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "MajorEnd"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The end of the minor axis of an ellipse, a quarter turn\ncounter-clockwise from the major one (derived: the point at\n`t = π/2`).",
+          "properties": {
+            "MinorEnd": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "MinorEnd"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A control point of a `Spline` entity (params `[2 index, 2 index + 1]`).\nIt is on no curve, the first and the last one of a spline that starts\nand ends there included: for the direction the curve has at those\nthere are [`PointRef::SplineStart`] and [`PointRef::SplineEnd`].",
+          "properties": {
+            "Control": {
+              "properties": {
+                "index": {
+                  "description": "Which of its control points, from nought.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "spline": {
+                  "description": "The spline.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "spline",
+                "index"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Control"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The point a `Spline` entity starts at: its first control point, unless\nits knots have it start somewhere else (then it is derived).",
+          "properties": {
+            "SplineStart": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "SplineStart"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The point a `Spline` entity ends at, likewise.",
+          "properties": {
+            "SplineEnd": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "SplineEnd"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The point of a `Contact` entity: where its curve is at its `t`\n(derived from the curve's parameters and `t`).",
+          "properties": {
+            "OnCurve": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "OnCurve"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "PoseSolveOptions": {
+      "description": "Options of the rigid-pose solve.",
+      "properties": {
+        "damping": {
+          "description": "Scale factor applied to each Gauss–Newton step.",
+          "format": "double",
+          "type": "number"
+        },
+        "lm_lambda": {
+          "description": "Ridge added to the diagonal of `JᵀJ` for Levenberg–Marquardt-style\nstability. Where the normal equations are ill-conditioned or\nrank-deficient (smallest pivot below `1e-8` of the largest) the step\ncomes from a rank-truncated QR of the Jacobian instead, without the\nridge: in a direction the ridge would dominate, it set the step\nrather than the geometry.",
+          "format": "double",
+          "type": "number"
+        },
+        "max_iterations": {
+          "description": "Maximum Newton iterations per cluster, as\n[`crate::SolveOptions::max_iterations`] ([`MAX_ITER`] by default).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "on_failure": {
+          "$ref": "#/$defs/FailurePolicy",
+          "description": "What a cluster that does not converge leaves behind: the poses it\nstarted from (the default, as in the other families) or the last\niterate."
+        },
+        "restarts": {
+          "description": "How many times a cluster that does not converge is started again from\nelsewhere: none, unless asked for.\n\nJoints that form no loop come together from any pose. A loop that is far\nfrom closed can stall on the way, in a place where every small step opens\nit further, and then it takes another start: first the mates that form no\nloop are met where the cluster started, and the rest from there; then from\nplaces further and further away, the same on every run. So an assembly\nwhose parts lie anywhere is put together for the first time, and it can\ncome out as another of its solutions than the nearest. One that has no\nsolution takes that many times as long to say so.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tolerance": {
+          "description": "Convergence tolerance on the RMS residual, as\n[`crate::SolveOptions::tolerance`] ([`RESIDUAL_TOL`] by default).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "max_iterations",
+        "tolerance",
+        "damping",
+        "lm_lambda",
+        "on_failure",
+        "restarts"
+      ],
+      "type": "object"
+    },
+    "Range": {
+      "description": "The range a dimension is to stay in: either end may be missing.",
+      "properties": {
+        "max": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "min": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Relation": {
+      "description": "How two faces lie to each other.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "They touch, or are `gap` apart all along: less than nothing where they\ngo into each other.\n\nTwo planes face each other, or run the same way if the mate is\n`flipped`. A cylinder lies along a plane, a cone lies on it by a side and\na torus rests on it, and they or a sphere are in front of it, or behind\nit if `flipped`. Of a cylinder, a torus's tube or a sphere and a sphere,\nor two cylinders, each is outside of the other, cylinders side by side;\nor, `flipped`, the smaller is inside of the larger, a shaft against the\nwall of its bore, a ball in the groove it runs in. A sphere is outside of\na cone, or inside it if `flipped`, a ball in its seat. Two cones that\nopen as wide lie one on the other, on one axis the same way, the second\noutside of the first or, `flipped`, inside it: a taper in its socket.\nCones and tori touch nothing else.\n\n(Where that puts a centre on an axis, on the circle in a tube or on\nanother centre, say `Concentric`: how far from it is no direction to go\nin.)",
+          "properties": {
+            "Touch": {
+              "properties": {
+                "gap": {
+                  "description": "How far apart they are.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "gap"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Touch"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "Concentric",
+          "description": "Two of cylinders, cones and tori have one axis, the same way, or the\nopposite way if the mate is `flipped`; a sphere has its centre on the\naxis of a cylinder or a cone, on the circle in the middle of the tube of\na torus, or in that of another sphere.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The normals of planes and the axes of cylinders, cones and tori are at\n`angle`, between nothing and a half turn; with the second taken the\nother way if the mate is `flipped`.",
+          "properties": {
+            "Angle": {
+              "properties": {
+                "angle": {
+                  "description": "The angle, in radians.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "angle"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Angle"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "As `Touch`, with the gap anywhere from `min` to `max`: nothing holds it\nin between, and what would pass an end is held at it, as a limit is\n(see [`super::ConstraintKind::Limit`]). What else `Touch` says — two\nplanes parallel, a cylinder along a plane — holds as it does there. An\nend may be infinite: a ball kept above a floor is a sphere on a plane\nwith the gap from nothing up.",
+          "properties": {
+            "TouchWithin": {
+              "properties": {
+                "max": {
+                  "description": "The greatest gap; infinity for none.",
+                  "format": "double",
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "min": {
+                  "description": "The least gap; minus infinity for none.",
+                  "format": "double",
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "TouchWithin"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "As `Angle`, with the angle anywhere from `min` to `max`.",
+          "properties": {
+            "AngleWithin": {
+              "properties": {
+                "max": {
+                  "description": "The greatest angle, in radians.",
+                  "format": "double",
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "min": {
+                  "description": "The least angle, in radians.",
+                  "format": "double",
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "AngleWithin"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Sketch": {
+      "description": "A 2D parametric sketch.\n\nHolds geometric entities (points, lines, circles, arcs, and contacts on\nthose curves) and constraints between them.  Call [`solve`][Sketch::solve] to run the GCS solver.",
+      "properties": {
+        "constraints": {
+          "description": "Constraint list. Slots are never reused: see `states`.",
+          "items": {
+            "$ref": "#/$defs/Constraint"
+          },
+          "type": "array"
+        },
+        "entities": {
+          "description": "Entity metadata.",
+          "items": {
+            "$ref": "#/$defs/Entity"
+          },
+          "type": "array"
+        },
+        "expressions": {
+          "default": [],
+          "description": "Per constraint slot: the expression that is its dimension's value, if\nit has one (see [`Sketch::set_constraint_expression`]).",
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Expr"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "array"
+        },
+        "fixed": {
+          "description": "`fixed[i] == true` means `params[i]` is held constant during solving.",
+          "items": {
+            "type": "boolean"
+          },
+          "type": "array"
+        },
+        "names": {
+          "$ref": "#/$defs/Names",
+          "description": "What the host calls its entities and constraints (see\n[`Sketch::set_entity_name`])."
+        },
+        "params": {
+          "description": "Flat parameter vector shared by all entities.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "pending": {
+          "description": "Per dimension slot a host has changed since the last solve that\narrived: the value that solve met (see [`crate::jump`]). What a\nsolve that cannot reach the new value walks from. Stored with the\nsketch, so that one read back goes on as this one would.",
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "format": "double",
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "priorities": {
+          "default": [],
+          "description": "Per constraint slot: its priority level (see\n[`Sketch::set_constraint_priority`]). A missing entry is level 0,\na constraint that has to be satisfied.",
+          "items": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "ranges": {
+          "default": [],
+          "description": "Per constraint slot: the range its dimension is to stay in, if it is\na limit (see [`Sketch::set_constraint_limits`]).",
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Range"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "array"
+        },
+        "removed": {
+          "default": [],
+          "description": "Per entity: removed (a missing entry means present).",
+          "items": {
+            "type": "boolean"
+          },
+          "type": "array"
+        },
+        "revision": {
+          "default": 0,
+          "description": "See [`Sketch::topology_revision`].",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "states": {
+          "default": [],
+          "description": "The state of each constraint slot (a missing entry means active).",
+          "items": {
+            "$ref": "#/$defs/ConstraintState"
+          },
+          "type": "array"
+        },
+        "weights": {
+          "default": [],
+          "description": "Per entity: how reluctant it is to move in a drag (see\n[`Sketch::set_entity_weight`]). A missing entry is the default of\none.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "params",
+        "fixed",
+        "entities",
+        "constraints"
+      ],
+      "type": "object"
+    },
+    "SolveOptions": {
+      "description": "Options for the 2D-sketch and 3D-geometric solver families.\n\nThe rigid-pose family has its own [`crate::rigid3d::PoseSolveOptions`],\nwith these three under the same names, meanings and defaults, and three\nknobs more; `PoseSolveOptions::from` one of these takes them over.",
+      "properties": {
+        "max_iterations": {
+          "default": 100,
+          "description": "Maximum Newton iterations per connected component.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "on_failure": {
+          "$ref": "#/$defs/FailurePolicy",
+          "default": "Restore",
+          "description": "What a failed solve leaves in the parameter vector."
+        },
+        "restarts": {
+          "default": 0,
+          "description": "How many times a solve that does not converge is started again from\nelsewhere: none, unless asked for.\n\nEach time the free parameters of the connected components that are not\nmet are moved off where the failed solve left them, by a tenth of the\ncomponent's size more each time (up to its whole size; an angle, or a\nplace on a curve, by as much of the step it is limited to), the same\nway on every run, and the solve is made again from there; the first\nthat converges is kept, with the iterations of all of them. When none\ndoes, the sketch is as the first left it, and so is the result but for\nthe iterations. What converged in the first is moved by none of them.\n\nA start from far off is solved nearly always without: of the 2D\ncorpus's solvable cases drawn off by 3 to 30 times the size of their\nparts, one in 200 did not converge, and nine in ten of those did from\nanother start. A restart finds a solution, not the one nearest the\nstart, so what is to find the one near a place does not restart: a\nflip, a help point (`solve_near`), the end of a drag, a drag's frames\nand the steps of a dimension's walk. A 3D sketch with workplanes restarts\na plane solved on its own as a 2D sketch, and the rest together as one.\nA sketch with no solution takes that many times as long to\nsay so. The assembly's [`crate::rigid3d::PoseSolveOptions::restarts`]\nis the same for its clusters (and taken over by\n`PoseSolveOptions::from` these).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tolerance": {
+          "default": 1e-10,
+          "description": "Convergence tolerance on the RMS constraint residual.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
+    "SpaceConstraint": {
+      "description": "A geometric constraint between 3D space entities.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Two points occupy the same location in 3D. (3 equations)",
+          "properties": {
+            "Coincident": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "$ref": "#/$defs/SpacePointRef"
+                },
+                {
+                  "$ref": "#/$defs/SpacePointRef"
+                }
+              ],
+              "type": "array"
+            }
+          },
+          "required": [
+            "Coincident"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A point is fixed at a specific (x, y, z) location. (3 equations)",
+          "properties": {
+            "Fixed": {
+              "properties": {
+                "point": {
+                  "$ref": "#/$defs/SpacePointRef"
+                },
+                "x": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "y": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "z": {
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "point",
+                "x",
+                "y",
+                "z"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Fixed"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Euclidean distance between two points equals `distance`. (1 equation)",
+          "properties": {
+            "PointDistance": {
+              "properties": {
+                "distance": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "p1": {
+                  "$ref": "#/$defs/SpacePointRef"
+                },
+                "p2": {
+                  "$ref": "#/$defs/SpacePointRef"
+                }
+              },
+              "required": [
+                "p1",
+                "p2",
+                "distance"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "PointDistance"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Directed distance between two points along a direction:\n`(p1 − p2)·dir̂ = distance`. (1 equation)\n\nThe direction is normalized internally; the sign follows the\nargument order, matching the 2D `DistanceX`/`DistanceY` discipline.",
+          "properties": {
+            "PointDistanceAlongDir": {
+              "properties": {
+                "distance": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "dx": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "dy": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "dz": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "p1": {
+                  "$ref": "#/$defs/SpacePointRef"
+                },
+                "p2": {
+                  "$ref": "#/$defs/SpacePointRef"
+                }
+              },
+              "required": [
+                "p1",
+                "p2",
+                "dx",
+                "dy",
+                "dz",
+                "distance"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "PointDistanceAlongDir"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Length of a SpaceLine entity equals `length`. (1 equation)",
+          "properties": {
+            "LineLength": {
+              "properties": {
+                "length": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "line": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "line",
+                "length"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "LineLength"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A point lies on a line (infinite extension). (2 equations)",
+          "properties": {
+            "PointOnLine": {
+              "properties": {
+                "line": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "point": {
+                  "$ref": "#/$defs/SpacePointRef"
+                }
+              },
+              "required": [
+                "point",
+                "line"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "PointOnLine"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A point lies on a plane. (1 equation)",
+          "properties": {
+            "PointOnPlane": {
+              "properties": {
+                "plane": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "point": {
+                  "$ref": "#/$defs/SpacePointRef"
+                }
+              },
+              "required": [
+                "point",
+                "plane"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "PointOnPlane"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A point lies on a sphere surface. (1 equation)",
+          "properties": {
+            "PointOnSphere": {
+              "properties": {
+                "point": {
+                  "$ref": "#/$defs/SpacePointRef"
+                },
+                "sphere": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "point",
+                "sphere"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "PointOnSphere"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A SpaceLine is parallel to a given direction vector (dx, dy, dz). (2 equations)\nThe direction is normalized internally.",
+          "properties": {
+            "LineParallelToDir": {
+              "properties": {
+                "dx": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "dy": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "dz": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "line": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "line",
+                "dx",
+                "dy",
+                "dz"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "LineParallelToDir"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A SpaceLine is parallel to another SpaceLine. (2 equations)",
+          "properties": {
+            "LineParallelLine": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            }
+          },
+          "required": [
+            "LineParallelLine"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A SpaceLine is perpendicular to another SpaceLine. (1 equation)",
+          "properties": {
+            "LinePerpendicularLine": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            }
+          },
+          "required": [
+            "LinePerpendicularLine"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two SpaceLines have equal length. (1 equation: the difference of the\nlengths)",
+          "properties": {
+            "EqualLineLength": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            }
+          },
+          "required": [
+            "EqualLineLength"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A plane has a fixed normal direction (nx, ny, nz). (2 equations)\nThe normal is normalized internally.",
+          "properties": {
+            "PlaneNormal": {
+              "properties": {
+                "nx": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "ny": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "nz": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "plane": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "plane",
+                "nx",
+                "ny",
+                "nz"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "PlaneNormal"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two planes are parallel (normals are parallel). (2 equations)",
+          "properties": {
+            "PlaneParallel": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            }
+          },
+          "required": [
+            "PlaneParallel"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two planes are perpendicular (normals are orthogonal). (1 equation)",
+          "properties": {
+            "PlanePerpendicular": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            }
+          },
+          "required": [
+            "PlanePerpendicular"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A line lies in a plane (both endpoints on the plane). (2 equations)",
+          "properties": {
+            "LineInPlane": {
+              "properties": {
+                "line": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "plane": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "line",
+                "plane"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "LineInPlane"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A line is perpendicular to a plane (line direction parallel to plane normal). (2 equations)",
+          "properties": {
+            "LinePerpendicularPlane": {
+              "properties": {
+                "line": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "plane": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "line",
+                "plane"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "LinePerpendicularPlane"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A line is parallel to a plane (line direction perpendicular to plane normal). (1 equation)",
+          "properties": {
+            "LineParallelPlane": {
+              "properties": {
+                "line": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "plane": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "line",
+                "plane"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "LineParallelPlane"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Sphere radius equals a fixed value. (1 equation)",
+          "properties": {
+            "SphereRadius": {
+              "properties": {
+                "radius": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "sphere": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "sphere",
+                "radius"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "SphereRadius"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two spheres are tangent (distance between centers = sum/diff of radii). (1 equation)",
+          "properties": {
+            "SphereTangent": {
+              "properties": {
+                "external": {
+                  "type": "boolean"
+                },
+                "s1": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "s2": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "s1",
+                "s2",
+                "external"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "SphereTangent"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two spheres have equal radius. (1 equation)",
+          "properties": {
+            "EqualSphereRadius": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            }
+          },
+          "required": [
+            "EqualSphereRadius"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Angle between two lines equals `angle_rad`. (1 equation)",
+          "properties": {
+            "AngleLineLine": {
+              "properties": {
+                "angle_rad": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "l1": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "l2": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "l1",
+                "l2",
+                "angle_rad"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "AngleLineLine"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Angle between two planes equals `angle_rad`. (1 equation)",
+          "properties": {
+            "AnglePlanePlane": {
+              "properties": {
+                "angle_rad": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "p1": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "p2": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "p1",
+                "p2",
+                "angle_rad"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "AnglePlanePlane"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Angle between a line and a plane equals `angle_rad`. (1 equation)",
+          "properties": {
+            "AngleLinePlane": {
+              "properties": {
+                "angle_rad": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "line": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "plane": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "line",
+                "plane",
+                "angle_rad"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "AngleLinePlane"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Distance from a point to a plane equals `distance`. (1 equation)",
+          "properties": {
+            "PointPlaneDistance": {
+              "properties": {
+                "distance": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "plane": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "point": {
+                  "$ref": "#/$defs/SpacePointRef"
+                }
+              },
+              "required": [
+                "point",
+                "plane",
+                "distance"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "PointPlaneDistance"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Distance from a point to the infinite line through the ends of a line\nequals `distance`. (1 equation)\n\nIt has no slope where it is nothing: a point on a line is\n[`SpaceConstraint::PointOnLine`].",
+          "properties": {
+            "PointLineDistance": {
+              "properties": {
+                "distance": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "line": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "point": {
+                  "$ref": "#/$defs/SpacePointRef"
+                }
+              },
+              "required": [
+                "point",
+                "line",
+                "distance"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "PointLineDistance"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Distance between two lines along the one line square to both equals\n`distance`, signed by the direction of `d1 × d2` (the directions from\nstart to end): nothing where they cross. (1 equation)\n\nTwo parallel lines have no such line, and this has no slope where they\nare: the distance between them is a [`SpaceConstraint::PointLineDistance`]\nfrom an end of one to the other.",
+          "properties": {
+            "LineLineDistance": {
+              "properties": {
+                "distance": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "l1": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "l2": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "l1",
+                "l2",
+                "distance"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "LineLineDistance"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "How far the second plane is from the first along the first's normal\nequals `distance`, signed: of two parallel planes, the distance between\nthem. (1 equation)",
+          "properties": {
+            "PlanePlaneDistance": {
+              "properties": {
+                "distance": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "p1": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "p2": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "p1",
+                "p2",
+                "distance"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "PlanePlaneDistance"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two Cylinder/Sphere entities share the same center. (3 equations)",
+          "properties": {
+            "Concentric3D": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            }
+          },
+          "required": [
+            "Concentric3D"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Cylinder radius equals a fixed value. (1 equation)",
+          "properties": {
+            "CylinderRadius": {
+              "properties": {
+                "cylinder": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "radius": {
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "cylinder",
+                "radius"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "CylinderRadius"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A point lies on a cylinder surface. (1 equation)",
+          "properties": {
+            "PointOnCylinder": {
+              "properties": {
+                "cylinder": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "point": {
+                  "$ref": "#/$defs/SpacePointRef"
+                }
+              },
+              "required": [
+                "point",
+                "cylinder"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "PointOnCylinder"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two cylinders with parallel axes are tangent. (1 equation)",
+          "properties": {
+            "CylinderTangent": {
+              "properties": {
+                "c1": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "c2": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "external": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "c1",
+                "c2",
+                "external"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "CylinderTangent"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A plane is tangent to a sphere. (1 equation)",
+          "properties": {
+            "PlaneTangentToSphere": {
+              "properties": {
+                "plane": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "sphere": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "plane",
+                "sphere"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "PlaneTangentToSphere"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A point lies on a cone: on the half of it that its axis points into.\n(1 equation: the distance from the surface, near it)",
+          "properties": {
+            "PointOnCone": {
+              "properties": {
+                "cone": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "point": {
+                  "$ref": "#/$defs/SpacePointRef"
+                }
+              },
+              "required": [
+                "point",
+                "cone"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "PointOnCone"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The angle between a cone's axis and its side equals `angle` (radians).\n(1 equation)",
+          "properties": {
+            "ConeAngle": {
+              "properties": {
+                "angle": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "cone": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "cone",
+                "angle"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "ConeAngle"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A point lies on a torus. (1 equation: the distance from the surface)",
+          "properties": {
+            "PointOnTorus": {
+              "properties": {
+                "point": {
+                  "$ref": "#/$defs/SpacePointRef"
+                },
+                "torus": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "point",
+                "torus"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "PointOnTorus"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The radius of the circle the middle of a torus goes round equals\n`radius`. (1 equation)",
+          "properties": {
+            "TorusMajorRadius": {
+              "properties": {
+                "radius": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "torus": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "torus",
+                "radius"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "TorusMajorRadius"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The radius of the tube of a torus equals `radius`. (1 equation)",
+          "properties": {
+            "TorusMinorRadius": {
+              "properties": {
+                "radius": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "torus": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "torus",
+                "radius"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "TorusMinorRadius"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A point lies on a circle: it is in the circle's plane and at the\nradius in that plane. (2 equations)\n\nEquation 1 is the signed plane distance; equation 2 is the squared\nin-plane radius `|u|² − (u·n)² − r²` (smooth everywhere, no square\nroot, and exactly the squared 2D radial residual when the circle lies\non a workplane).",
+          "properties": {
+            "PointOnCircle": {
+              "properties": {
+                "circle": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "point": {
+                  "$ref": "#/$defs/SpacePointRef"
+                }
+              },
+              "required": [
+                "point",
+                "circle"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "PointOnCircle"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A point lies on the supporting circle of an arc. (2 equations)\n\nThe equations are [`SpaceConstraint::PointOnCircle`]'s; the arc span\nis enforced by the editable-model translation, which projects an\nout-of-span point onto the nearer arc endpoint before solving (the\nsame stick-to-the-endpoint behavior a 2D point-on-arc constraint has\nwhen dragged past its span).",
+          "properties": {
+            "PointOnArc": {
+              "properties": {
+                "arc": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "point": {
+                  "$ref": "#/$defs/SpacePointRef"
+                }
+              },
+              "required": [
+                "point",
+                "arc"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "PointOnArc"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A line is tangent to a circle/arc: the distance from the center to\nthe infinite line equals the radius. (1 equation)\n\nIn 3D the distance is the perpendicular distance to the line; when\nthe line and the circle share the workplane this is exactly the 2D\n`dist(center, line) − r` equation.",
+          "properties": {
+            "LineTangentCircle": {
+              "properties": {
+                "circle": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "line": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "line",
+                "circle"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "LineTangentCircle"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two circles/arcs are tangent (center distance = sum or absolute\ndifference of radii). (1 equation)",
+          "properties": {
+            "CircleCircleTangent": {
+              "properties": {
+                "c1": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "c2": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "external": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "c1",
+                "c2",
+                "external"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "CircleCircleTangent"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two circles/arcs have equal radius. (1 equation)",
+          "properties": {
+            "EqualRadius": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            }
+          },
+          "required": [
+            "EqualRadius"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Circle/arc radius equals a fixed value. (1 equation)",
+          "properties": {
+            "CircleRadius": {
+              "properties": {
+                "circle": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "radius": {
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "circle",
+                "radius"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "CircleRadius"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A point is the midpoint of a line segment. (3 equations)",
+          "properties": {
+            "Midpoint": {
+              "properties": {
+                "line": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "point": {
+                  "$ref": "#/$defs/SpacePointRef"
+                }
+              },
+              "required": [
+                "point",
+                "line"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Midpoint"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two points are mirror images about a line: their midpoint lies on the\nline (2 equations) and the segment joining them is perpendicular to\nthe line (1 equation). (3 equations)",
+          "properties": {
+            "Symmetric": {
+              "properties": {
+                "line": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "p1": {
+                  "$ref": "#/$defs/SpacePointRef"
+                },
+                "p2": {
+                  "$ref": "#/$defs/SpacePointRef"
+                }
+              },
+              "required": [
+                "p1",
+                "p2",
+                "line"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Symmetric"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two points are mirror images in a plane: the second is where the first\nis reflected to. (3 equations)",
+          "properties": {
+            "SymmetricPlane": {
+              "properties": {
+                "p1": {
+                  "$ref": "#/$defs/SpacePointRef"
+                },
+                "p2": {
+                  "$ref": "#/$defs/SpacePointRef"
+                },
+                "plane": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "p1",
+                "p2",
+                "plane"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "SymmetricPlane"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A point coincides with one endpoint of an arc (the frame's start\nangle or its normalized end angle). (3 equations)",
+          "properties": {
+            "PointAtArcEndpoint": {
+              "properties": {
+                "arc": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "at_start": {
+                  "type": "boolean"
+                },
+                "point": {
+                  "$ref": "#/$defs/SpacePointRef"
+                }
+              },
+              "required": [
+                "point",
+                "arc",
+                "at_start"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "PointAtArcEndpoint"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A point lies on a Bezier spline curve. (2 equations)\n\nThe residual is the vector from the point to the nearest point on the\ncurve, projected onto the plane perpendicular to the curve tangent at\nthat point. The component along the tangent is free (the point can\nslide along the curve).",
+          "properties": {
+            "PointOnSpline": {
+              "properties": {
+                "point": {
+                  "$ref": "#/$defs/SpacePointRef"
+                },
+                "spline": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "point",
+                "spline"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "PointOnSpline"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A point coincides with a spline endpoint (start or end control point).\n(3 equations)",
+          "properties": {
+            "SplineEndpoint": {
+              "properties": {
+                "at_start": {
+                  "type": "boolean"
+                },
+                "point": {
+                  "$ref": "#/$defs/SpacePointRef"
+                },
+                "spline": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "point",
+                "spline",
+                "at_start"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "SplineEndpoint"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A control point is the midpoint of two other control points on the\nsame spline. (3 equations)",
+          "properties": {
+            "SplineControlPointMidpoint": {
+              "properties": {
+                "first_index": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "midpoint_index": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "second_index": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "spline": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "spline",
+                "midpoint_index",
+                "first_index",
+                "second_index"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "SplineControlPointMidpoint"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two control points on the same spline are mirror images about a line.\n(3 equations)",
+          "properties": {
+            "SplineControlPointSymmetric": {
+              "properties": {
+                "first_index": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "line": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "second_index": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "spline": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "spline",
+                "first_index",
+                "second_index",
+                "line"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "SplineControlPointSymmetric"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "SpaceEntity": {
+      "description": "Metadata for a single 3D entity stored in a [`crate::space3d::SpaceSketch`].",
+      "properties": {
+        "control_point_count": {
+          "default": 0,
+          "description": "Number of control points for [`SpaceEntityKind::SpaceSpline`]; 0 for\nevery other kind.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "frame": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SpaceFrame3"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Fixed in-plane frame for [`SpaceEntityKind::SpaceCircle`] and\n[`SpaceEntityKind::SpaceArc`]; `None` for every other kind."
+        },
+        "kind": {
+          "$ref": "#/$defs/SpaceEntityKind",
+          "description": "What it is."
+        },
+        "param_start": {
+          "description": "Index of the first parameter in the sketch's flat `params` vector.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "param_start"
+      ],
+      "type": "object"
+    },
+    "SpaceEntityKind": {
+      "description": "The geometric kind of a 3D entity.",
+      "oneOf": [
+        {
+          "const": "SpacePoint",
+          "description": "A point: `x y z`.",
+          "type": "string"
+        },
+        {
+          "const": "SpaceLine",
+          "description": "A line segment: `x y z` of its start, then of its end.",
+          "type": "string"
+        },
+        {
+          "const": "Plane",
+          "description": "A plane: its unit normal `x y z`, then its distance from the origin\nalong it.",
+          "type": "string"
+        },
+        {
+          "const": "Sphere",
+          "description": "A sphere: `x y z` of its centre, then its radius.",
+          "type": "string"
+        },
+        {
+          "const": "Cylinder",
+          "description": "A cylinder: `x y z` of a point of its axis, the direction of its axis,\nthen its radius.",
+          "type": "string"
+        },
+        {
+          "const": "SpaceCircle",
+          "description": "A full circle: center + radius parameters over a fixed frame.",
+          "type": "string"
+        },
+        {
+          "const": "SpaceArc",
+          "description": "A circular arc: center + radius parameters over a fixed frame plus a\nstart/end angle span in the frame.",
+          "type": "string"
+        },
+        {
+          "const": "SpaceSpline",
+          "description": "A Bezier spline: `3 * num_control_points` parameters (each control\npoint is a world-space (x, y, z) triple).",
+          "type": "string"
+        },
+        {
+          "const": "Cone",
+          "description": "A cone: its apex, the direction of its axis into it, and the angle\nbetween the axis and its side. One half of it: the other side of the\napex is another cone.",
+          "type": "string"
+        },
+        {
+          "const": "Torus",
+          "description": "A torus: its centre, the direction of its axis, the radius of the circle\nthe middle of its tube goes round and the radius of the tube.",
+          "type": "string"
+        }
+      ]
+    },
+    "SpaceFrame3": {
+      "description": "The fixed in-plane frame of a circle/arc entity.\n\n`normal` and `x_dir` are unit length and orthogonal; the in-plane Y axis\nis `normal × x_dir`. Angles are measured in that frame (radians, right\nhanded around `normal`). The frame origin is the entity center itself.",
+      "properties": {
+        "end_angle": {
+          "description": "Arc end angle in radians (ignored by full circles).",
+          "format": "double",
+          "type": "number"
+        },
+        "normal": {
+          "description": "Unit plane normal.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "start_angle": {
+          "description": "Arc start angle in radians (ignored by full circles).",
+          "format": "double",
+          "type": "number"
+        },
+        "x_dir": {
+          "description": "Unit in-plane X direction (start-angle reference).",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "normal",
+        "x_dir",
+        "start_angle",
+        "end_angle"
+      ],
+      "type": "object"
+    },
+    "SpacePointRef": {
+      "description": "A reference to a specific 3D point within an entity.\n\nUsed by constraints that operate on points.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A `SpacePoint` entity — the entity itself is the point.",
+          "properties": {
+            "Point": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "Point"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The start endpoint of a `SpaceLine` entity (params `[0,1,2]`).",
+          "properties": {
+            "LineStart": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "LineStart"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The end endpoint of a `SpaceLine` entity (params `[3,4,5]`).",
+          "properties": {
+            "LineEnd": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "LineEnd"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The center of a `Sphere` entity (params `[0,1,2]`).",
+          "properties": {
+            "SphereCenter": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "SphereCenter"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The center of a `SpaceCircle` entity (params `[0,1,2]`).",
+          "properties": {
+            "CircleCenter": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "CircleCenter"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The center of a `SpaceArc` entity (params `[0,1,2]`).",
+          "properties": {
+            "ArcCenter": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "ArcCenter"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The apex of a `Cone` entity (params `[0,1,2]`).",
+          "properties": {
+            "ConeApex": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "ConeApex"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The centre of a `Torus` entity (params `[0,1,2]`).",
+          "properties": {
+            "TorusCenter": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "TorusCenter"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A point of the 2D sketch on a workplane of the 3D sketch (see\n[`crate::space3d::SpaceSketch::add_workplane`]): where it is in space is\nwhere the plane has it.",
+          "properties": {
+            "OnWorkplane": {
+              "properties": {
+                "point": {
+                  "$ref": "#/$defs/PointRef",
+                  "description": "The point of its sketch."
+                },
+                "workplane": {
+                  "description": "The workplane.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "workplane",
+                "point"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "OnWorkplane"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "SpaceSketch": {
+      "description": "A 3D geometric constraint sketch.\n\nHolds a flat parameter vector and a list of 3D entities and constraints,\nand the workplanes with a 2D sketch on each (see\n[`crate::space3d::workplane`]). Call [`SpaceSketch::solve`] to run the\nNewton-Raphson solver.\n\nEntity ids and constraint indices are stable: removing something leaves\nits slot behind instead of shifting what comes after it. Edit through\nthe methods ([`SpaceSketch::add_constraint`],\n[`SpaceSketch::remove_constraint`], [`SpaceSketch::remove_entity`], …);\npushing into or deleting from the public lists directly goes unnoticed\nby [`SpaceSketch::topology_revision`], and deleting from them shifts\nindices.",
+      "properties": {
+        "constraints": {
+          "description": "Constraint slots, including suppressed and removed ones (see\n[`SpaceSketch::constraint_state`]).",
+          "items": {
+            "$ref": "#/$defs/SpaceConstraint"
+          },
+          "type": "array"
+        },
+        "entities": {
+          "description": "Entity metadata.",
+          "items": {
+            "$ref": "#/$defs/SpaceEntity"
+          },
+          "type": "array"
+        },
+        "fixed": {
+          "items": {
+            "type": "boolean"
+          },
+          "type": "array"
+        },
+        "names": {
+          "$ref": "#/$defs/Names",
+          "description": "What the host calls its entities and constraints (see\n[`SpaceSketch::set_entity_name`]); those of a workplane are of its\nsketch."
+        },
+        "params": {
+          "description": "Flat parameter vector shared by all entities.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "pending": {
+          "description": "Per dimension slot a host has changed since the last solve that\narrived: the value that solve met (see [`crate::jump`]). What a\nsolve that cannot reach the new value walks from. Stored with the\nsketch, so that one read back goes on as this one would.",
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "format": "double",
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "removed": {
+          "default": [],
+          "description": "Per entity: removed (a missing entry means present).",
+          "items": {
+            "type": "boolean"
+          },
+          "type": "array"
+        },
+        "revision": {
+          "default": 0,
+          "description": "See [`SpaceSketch::topology_revision`].",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "states": {
+          "default": [],
+          "description": "The state of each constraint slot (a missing entry means active).",
+          "items": {
+            "$ref": "#/$defs/ConstraintState"
+          },
+          "type": "array"
+        },
+        "workplanes": {
+          "default": [],
+          "description": "The workplanes, each with a 2D sketch on it (see\n[`crate::space3d::workplane`]).",
+          "items": {
+            "$ref": "#/$defs/Workplane"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "params",
+        "entities",
+        "constraints",
+        "fixed"
+      ],
+      "type": "object"
+    },
+    "Spline": {
+      "description": "The degree, the knots and the weights of a B-spline in a sketch (see\n[`crate::Sketch::add_nurbs`]).\n\nWith `n` control points `Pᵢ` the curve is\n\n```text\nC(t) = Σ wᵢ Nᵢ(t) Pᵢ / Σ wᵢ Nᵢ(t)\n```\n\nover the B-spline functions `Nᵢ` of that degree on the knots, for `t`\nfrom the knot at `degree` to the one at `n`. Before and after that the\ncurve goes on as the polynomial its first and its last piece are.",
+      "properties": {
+        "degree": {
+          "description": "The degree of its pieces: 1 is a chain of lines, 3 the usual one.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "knots": {
+          "description": "The knots, in ascending order, each as often as it counts: one more\nthan there are control points plus the degree.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "weights": {
+          "default": [],
+          "description": "The weight of each control point, all positive; empty when they are\nall the same.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "degree",
+        "knots"
+      ],
+      "type": "object"
+    },
+    "Workplane": {
+      "description": "A plane of a 3D sketch with a 2D sketch on it (see the [module docs](self)).",
+      "properties": {
+        "axes": {
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "origin": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "sketch": {
+          "$ref": "#/$defs/Sketch"
+        }
+      },
+      "required": [
+        "origin",
+        "axes",
+        "sketch"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "What `request` is asked: a solve of a model with a call, or a diagnosis of a model.",
+  "oneOf": [
+    {
+      "properties": {
+        "call": {
+          "$ref": "#/$defs/Call"
+        },
+        "model": {
+          "$ref": "#/$defs/Model"
+        },
+        "request": {
+          "const": "solve",
+          "type": "string"
+        }
+      },
+      "required": [
+        "request",
+        "model",
+        "call"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "model": {
+          "$ref": "#/$defs/Model"
+        },
+        "request": {
+          "const": "diagnose",
+          "type": "string"
+        }
+      },
+      "required": [
+        "request",
+        "model"
+      ],
+      "type": "object"
+    }
+  ],
+  "properties": {
+    "format": {
+      "const": "gcs"
+    },
+    "version": {
+      "const": 1
+    }
+  },
+  "required": [
+    "format",
+    "version"
+  ],
+  "title": "gcs request (format version 1)",
+  "type": "object"
+}

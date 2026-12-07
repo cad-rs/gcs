@@ -23,18 +23,21 @@ use crate::edit::Renumbering;
 /// [module docs](self)).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Names {
     /// The entities' (an assembly's: its bodies').
     #[cfg_attr(
         feature = "serde",
         serde(default, skip_serializing_if = "Table::is_empty")
     )]
+    #[cfg_attr(feature = "schema", schemars(with = "BTreeMap<String, usize>"))]
     entities: Table,
     /// The constraints'.
     #[cfg_attr(
         feature = "serde",
         serde(default, skip_serializing_if = "Table::is_empty")
     )]
+    #[cfg_attr(feature = "schema", schemars(with = "BTreeMap<String, usize>"))]
     constraints: Table,
 }
 

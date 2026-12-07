@@ -31,6 +31,7 @@ pub type SpaceEntityId = usize;
 
 /// The geometric kind of a 3D entity.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SpaceEntityKind {
     /// A point: `x y z`.
@@ -99,11 +100,14 @@ impl SpaceEntityKind {
 /// is `normal × x_dir`. Angles are measured in that frame (radians, right
 /// handed around `normal`). The frame origin is the entity center itself.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SpaceFrame3 {
     /// Unit plane normal.
+    #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
     pub normal: DVec3,
     /// Unit in-plane X direction (start-angle reference).
+    #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
     pub x_dir: DVec3,
     /// Arc start angle in radians (ignored by full circles).
     pub start_angle: f64,
@@ -192,6 +196,7 @@ impl SpaceFrame3 {
 
 /// Metadata for a single 3D entity stored in a [`crate::space3d::SpaceSketch`].
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone)]
 pub struct SpaceEntity {
     /// What it is.
@@ -318,6 +323,7 @@ pub(crate) fn has_collapsed(kind: SpaceEntityKind, p: &[f64], tiny: f64) -> bool
 ///
 /// Used by constraints that operate on points.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SpacePointRef {
     /// A `SpacePoint` entity — the entity itself is the point.

@@ -59,28 +59,33 @@ pub struct DriveFrame {
 
 /// A point of a body that is taken hold of, in the body's own coordinates.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Grip {
     /// The body.
     pub body: ComponentId,
     /// The point, in the body's coordinates.
+    #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
     pub point: Point3,
 }
 
 /// Where a [`Grip`] is to go.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Cursor {
     /// To a point.
-    At(Point3),
+    At(#[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))] Point3),
     /// Anywhere on the line through `origin` along `direction`, which is what is
     /// under a pixel of the screen. How far away the grip is is then up to the
     /// assembly, and it is seen to be under the cursor even where its way leads
     /// towards the viewer or away.
     On {
         /// A point of the line.
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
         origin: Point3,
         /// Its direction.
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
         direction: DVec3,
     },
 }

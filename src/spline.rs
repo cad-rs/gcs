@@ -20,6 +20,7 @@ use glam::DVec2;
 /// from the knot at `degree` to the one at `n`. Before and after that the
 /// curve goes on as the polynomial its first and its last piece are.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq)]
 pub struct Spline {
     /// The degree of its pieces: 1 is a chain of lines, 3 the usual one.

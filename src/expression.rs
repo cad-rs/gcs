@@ -26,6 +26,7 @@ use crate::entity::EntityId;
 
 /// A function of one number. Angles are in radians.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Function {
     /// `−x`.
@@ -68,6 +69,7 @@ impl Function {
 
 /// An operation on two numbers.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Operator {
     /// `a + b`.
@@ -94,6 +96,7 @@ impl Operator {
 
 /// A number worked out from variables (see the [module docs](self)).
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq)]
 pub enum Expr {
     /// A number as it is.

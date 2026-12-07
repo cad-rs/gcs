@@ -58,6 +58,7 @@ pub type EntityId = usize;
 
 /// The geometric kind of an entity.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EntityKind {
     /// A point: `x y`.
@@ -123,6 +124,7 @@ impl EntityKind {
 
 /// Metadata for a single entity stored in a [`crate::Sketch`].
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone)]
 pub struct Entity {
     /// What it is.
@@ -199,6 +201,7 @@ pub(crate) const CENTRED: &[EntityKind] = &[
 ///
 /// Used by constraints that operate on points (e.g. Coincident, Fixed).
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PointRef {
     /// A `Point` entity — the entity itself is the point.

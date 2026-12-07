@@ -273,6 +273,7 @@ impl Drag {
 /// What one frame of a drag did.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct DragFrame {
     /// How the correctors of the frame ended, the worst of them, or
     /// [`SolveStatus::Converged`] for a frame whose cursors were already

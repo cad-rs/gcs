@@ -15,6 +15,7 @@ use crate::space3d::entity::{SpaceEntity, SpaceEntityId, SpaceEntityKind, SpaceP
 // each field would only say again.
 #[allow(missing_docs)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone)]
 pub enum SpaceConstraint {
     // ── Point constraints ────────────────────────────────────────────────────

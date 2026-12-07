@@ -70,6 +70,7 @@ pub const PARTIAL_TOL: f64 = 1.0e-6;
 /// Structured diagnosis of a constraint system.
 #[derive(Debug, Clone, Default, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Diagnosis {
     /// True degrees of freedom: free parameters − Jacobian rank.
     pub dof: i64,

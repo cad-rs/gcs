@@ -37,6 +37,7 @@ use crate::spline::control_points;
 /// A measure of an entity's shape that a motion can change on its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum Measure {
     /// A line's length.
     Length,
@@ -66,15 +67,18 @@ pub enum Measure {
 /// One way a 2D entity can move (see the [module docs](self)).
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum Motion2 {
     /// Slides along `direction` (unit length) without turning.
     Translate {
         /// Which way.
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 2]"))]
         direction: DVec2,
     },
     /// Turns rigidly about `center`.
     Rotate {
         /// The point it turns about.
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 2]"))]
         center: DVec2,
     },
     /// The measure `what` changes, with the rest of the shape kept.
@@ -96,26 +100,32 @@ pub enum Motion2 {
 /// [module docs](self)).
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum Motion3 {
     /// Slides along `direction` (unit length) without turning.
     Translate {
         /// Which way.
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
         direction: DVec3,
     },
     /// Turns rigidly about the line through `point` along `axis` (unit
     /// length).
     Rotate {
         /// The direction of the line.
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
         axis: DVec3,
         /// A point of it.
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
         point: DVec3,
     },
     /// Turns about the line through `point` along `axis` (unit length)
     /// while sliding along it, `pitch` units of length per radian.
     Screw {
         /// The direction of the line.
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
         axis: DVec3,
         /// A point of it.
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
         point: DVec3,
         /// How far it slides for a radian it turns.
         pitch: f64,
@@ -138,6 +148,7 @@ pub enum Motion3 {
 /// How an entity can still move (see the [module docs](self)).
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct EntityFreedom<M> {
     /// The motions of the entity while the rest of the system may move
     /// along; empty exactly when the entity is not under-defined.

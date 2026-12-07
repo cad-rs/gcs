@@ -73,9 +73,12 @@ pub type WorkplaneId = usize;
 
 /// A plane of a 3D sketch with a 2D sketch on it (see the [module docs](self)).
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone)]
 pub struct Workplane {
+    #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
     origin: DVec3,
+    #[cfg_attr(feature = "schema", schemars(with = "[[f64; 3]; 2]"))]
     axes: [DVec3; 2],
     pub(crate) sketch: Sketch,
 }
@@ -144,6 +147,7 @@ impl Workplane {
 /// Where a constraint or an entity that a report of a 3D sketch numbers is (see
 /// the [module docs](self)).
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Slot {
     /// Of the 3D sketch itself, at this index.

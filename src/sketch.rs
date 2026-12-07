@@ -23,6 +23,7 @@ use crate::variables;
 
 /// Detailed DOF analysis result.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone)]
 pub struct DofReport {
     /// Number of free (non-fixed) parameters.
@@ -50,6 +51,7 @@ pub struct DofReport {
 /// those curves) and constraints between them.  Call [`solve`][Sketch::solve] to run the GCS solver.
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Sketch {
     /// Flat parameter vector shared by all entities.
     pub(crate) params: Vec<f64>,
@@ -3243,6 +3245,7 @@ fn leave_group(
 /// [`Sketch::sides`]), to put it back to with [`Sketch::restore_sides`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Sides {
     /// Per constraint slot, the signs of its branch witnesses: 1 or −1 for a
     /// side, 0 for none (a configuration on the boundary between two).

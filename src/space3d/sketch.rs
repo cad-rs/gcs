@@ -21,6 +21,7 @@ pub type SpaceSketchError = SketchError<SpaceEntityKind>;
 
 /// Detailed DOF analysis result for 3D sketches.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone)]
 pub struct SpaceDofReport {
     /// Number of free (non-fixed) parameters.
@@ -56,6 +57,7 @@ pub struct SpaceDofReport {
 /// by [`SpaceSketch::topology_revision`], and deleting from them shifts
 /// indices.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone)]
 pub struct SpaceSketch {
     /// Flat parameter vector shared by all entities.

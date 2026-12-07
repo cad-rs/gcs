@@ -20,6 +20,7 @@ pub type ComponentId = usize;
 /// without equations are deliberately not modeled (a host implements them
 /// as combinations of these, or waits until they get real equations).
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ConstraintType {
     /// Fix component in place (3 DOF removed, 6 with an orientation)
@@ -66,6 +67,7 @@ pub enum ConstraintType {
 // each field would only say again.
 #[allow(missing_docs)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ConstraintKind {
     /// The body's origin is at `position`, and, when `orientation` is
@@ -74,23 +76,29 @@ pub enum ConstraintKind {
     Fixed {
         body: ComponentId,
         /// World position of the body origin.
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
         position: Point3,
         /// World orientation of the body (`None`: only the position is
         /// held).
+        #[cfg_attr(feature = "schema", schemars(with = "Option<[f64; 4]>"))]
         orientation: Option<DQuat>,
     },
     /// `point1` on `body1` and `point2` on `body2` are the same world point.
     Coincident {
         body1: ComponentId,
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
         point1: Point3,
         body2: ComponentId,
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
         point2: Point3,
     },
     /// `point1` on `body1` and `point2` on `body2` are `distance` apart.
     Distance {
         body1: ComponentId,
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
         point1: Point3,
         body2: ComponentId,
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
         point2: Point3,
         distance: f64,
     },
@@ -98,8 +106,10 @@ pub enum ConstraintKind {
     /// `angle` (radians).
     Angle {
         body1: ComponentId,
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
         dir1: DVec3,
         body2: ComponentId,
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
         dir2: DVec3,
         angle: f64,
     },
@@ -107,16 +117,20 @@ pub enum ConstraintKind {
     /// (either way round).
     Parallel {
         body1: ComponentId,
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
         dir1: DVec3,
         body2: ComponentId,
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
         dir2: DVec3,
     },
     /// The directions `dir1` on `body1` and `dir2` on `body2` are at right
     /// angles.
     Perpendicular {
         body1: ComponentId,
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
         dir1: DVec3,
         body2: ComponentId,
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
         dir2: DVec3,
     },
     /// The axis through `point1` along `dir1` on `body1` and the axis
@@ -124,19 +138,26 @@ pub enum ConstraintKind {
     /// shaft-in-bore mate.
     Concentric {
         body1: ComponentId,
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
         point1: Point3,
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
         dir1: DVec3,
         body2: ComponentId,
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
         point2: Point3,
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
         dir2: DVec3,
     },
     /// `point` on `body2` lies on the plane through `plane_point` with
     /// normal `plane_normal`, which rides on `body1`.
     PointOnPlane {
         body1: ComponentId,
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
         plane_point: Point3,
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
         plane_normal: DVec3,
         body2: ComponentId,
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
         point: Point3,
     },
     /// The pose of `body2` is the pose of `body1` composed with a fixed
@@ -145,7 +166,9 @@ pub enum ConstraintKind {
     Lock {
         body1: ComponentId,
         body2: ComponentId,
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
         translation: DVec3,
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 4]"))]
         rotation: DQuat,
     },
     /// `frame2` on `body2` moves against `frame1` on `body1` as the joint
@@ -218,8 +241,10 @@ pub enum ConstraintKind {
         joint: usize,
         coordinate: Coordinate,
         #[cfg_attr(feature = "serde", serde(with = "crate::limits::open_end::min"))]
+        #[cfg_attr(feature = "schema", schemars(with = "Option<f64>"))]
         min: f64,
         #[cfg_attr(feature = "serde", serde(with = "crate::limits::open_end::max"))]
+        #[cfg_attr(feature = "schema", schemars(with = "Option<f64>"))]
         max: f64,
     },
     /// A face of `body1` lies to a face of `body2` as `relation` says:
@@ -755,6 +780,7 @@ impl ConstraintKind {
 /// A constraint of an assembly: what it asks for. A host that knows it by a
 /// word of its own names it ([`ConstraintSystem::set_constraint_name`]).
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Constraint {
     /// What the constraint asks for.
@@ -1165,6 +1191,7 @@ impl std::error::Error for AssemblyError {}
 /// directly goes unnoticed by [`ConstraintSystem::topology_revision`], and
 /// deleting from it shifts indices.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ConstraintSystem {
     /// Constraint slots, including suppressed and removed ones (see

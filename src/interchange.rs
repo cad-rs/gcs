@@ -63,6 +63,10 @@
 //!
 //! What cannot be answered is `{ "format": "gcs", "version": 1, "answer":
 //! "error", "message": "…" }`.
+//!
+//! With the `schema` feature, `schema` is the JSON Schema of each of these files
+//! (a document, a log, a request, an answer); the repository has them in
+//! `schema/`.
 
 use glam::{DQuat, DVec3};
 use serde::de::DeserializeOwned;
@@ -81,6 +85,7 @@ pub const VERSION: u32 = 1;
 
 /// One system of one family (see the [module docs](self)).
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "family", rename_all = "snake_case")]
 pub enum Model {
     /// A 2D sketch.
@@ -98,14 +103,17 @@ pub enum Model {
         /// Its bodies and constraints.
         system: Box<ConstraintSystem>,
         /// Where each body is.
+        #[cfg_attr(feature = "schema", schemars(with = "Vec<[f64; 3]>"))]
         positions: Vec<DVec3>,
         /// How each body is turned.
+        #[cfg_attr(feature = "schema", schemars(with = "Vec<[f64; 4]>"))]
         rotations: Vec<DQuat>,
     },
 }
 
 /// A solve that was made (see the [module docs](self)).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "call", rename_all = "snake_case")]
 pub enum Call {
     /// `solve_with(options)` of a sketch, 2D or 3D.
@@ -167,6 +175,7 @@ impl Call {
 
 /// What came of a solve.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Outcome {
     /// `converged` of a sketch or of an assembly.
     pub converged: bool,
@@ -498,6 +507,7 @@ fn solve_poses(
 
 /// A solve as it was made (see the [module docs](self)).
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct SolveLog {
     /// The system as it was before the solve.
     pub model: Model,
@@ -593,6 +603,7 @@ impl SolveLog {
 
 /// A file: what it is, and what it holds.
 #[derive(Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 struct File<T> {
     format: String,
     version: u32,
@@ -602,12 +613,14 @@ struct File<T> {
 
 /// What a document holds.
 #[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 struct Document {
     model: Model,
 }
 
 /// What a file says it is.
 #[derive(Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 struct Header {
     format: String,
     version: u32,
@@ -637,6 +650,7 @@ fn read<T: DeserializeOwned>(text: &str) -> Result<T, Error> {
 
 /// What [`request`] is asked.
 #[derive(Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "request", rename_all = "snake_case")]
 enum Request {
     Solve { model: Model, call: Call },
@@ -645,6 +659,7 @@ enum Request {
 
 /// What [`request`] answers.
 #[derive(Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "answer", rename_all = "snake_case")]
 enum Answer {
     Solved {
@@ -695,6 +710,82 @@ pub fn request(text: &str) -> String {
         let message = format!("the answer cannot be written: {e}");
         serde_json::to_string_pretty(&file(Answer::Error { message })).expect("plain text")
     })
+}
+
+/// Which of the files of this format [`schema`] describes.
+#[cfg(feature = "schema")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Schema {
+    /// A document: one system ([`Model::to_json`]).
+    Document,
+    /// A solve log ([`SolveLog::to_json`]).
+    Log,
+    /// What [`request`] is asked.
+    Request,
+    /// What [`request`] answers.
+    Answer,
+}
+
+#[cfg(feature = "schema")]
+impl Schema {
+    /// Every file there is a schema of.
+    pub const ALL: [Schema; 4] = [
+        Schema::Document,
+        Schema::Log,
+        Schema::Request,
+        Schema::Answer,
+    ];
+
+    /// A short name of it: `document`, `log`, `request` or `answer`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Schema::Document => "document",
+            Schema::Log => "log",
+            Schema::Request => "request",
+            Schema::Answer => "answer",
+        }
+    }
+}
+
+/// The JSON Schema (draft 2020-12) of a file of this format, made from the
+/// types that are written: every family, entity and constraint kind is a
+/// definition of its own, and `format` and `version` are what this writes
+/// and reads. A host in another language, or a model that writes systems,
+/// checks what it writes against it; the schemas of this version are also
+/// in the repository, under `schema/`.
+///
+/// What a schema cannot say, [`Model::check`] does: that what a constraint
+/// refers to is there and of its kind, that the parameters of an entity are
+/// in the list, that a name is of something there.
+#[cfg(feature = "schema")]
+pub fn schema(of: Schema) -> serde_json::Value {
+    let generator = schemars::generate::SchemaSettings::draft2020_12().into_generator();
+    let root = match of {
+        Schema::Document => generator.into_root_schema_for::<File<Document>>(),
+        Schema::Log => generator.into_root_schema_for::<File<SolveLog>>(),
+        Schema::Request => generator.into_root_schema_for::<File<Request>>(),
+        Schema::Answer => generator.into_root_schema_for::<File<Answer>>(),
+    };
+    let mut value = root.to_value();
+    value["title"] = format!("gcs {} (format version {VERSION})", of.name()).into();
+    value["description"] = match of {
+        Schema::Document => {
+            "One system of one family: a 2D sketch, a 3D sketch with its workplanes, or an \n             assembly with the poses of its bodies."
+        }
+        Schema::Log => {
+            "A solve as it was made: the system before it, the call, and what came of it."
+        }
+        Schema::Request => {
+            "What `request` is asked: a solve of a model with a call, or a diagnosis of a model."
+        }
+        Schema::Answer => {
+            "What `request` answers: the model solved and the outcome, a diagnosis and the \n             status, or an error."
+        }
+    }
+    .into();
+    value["properties"]["format"] = serde_json::json!({ "const": FORMAT });
+    value["properties"]["version"] = serde_json::json!({ "const": VERSION });
+    value
 }
 
 impl Model {

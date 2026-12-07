@@ -20,6 +20,10 @@
 //! This is the "修一个崩一个" guard: every solver change runs against the
 //! whole corpus, not just the case that motivated it.
 
+#[cfg(feature = "schema")]
+#[path = "support/schema.rs"]
+mod schema;
+
 use gcs::constraint::Constraint;
 use gcs::constraint::Constraint::*;
 use gcs::entity::PointRef;
@@ -4262,13 +4266,16 @@ fn a_dimension_taken_back_takes_the_sketch_back() {
 
 /// Every case, logged as it is solved, written out and read back, is solved
 /// again the same to the last bit; and so is the solve after a dimension is
-/// changed, which has a jump to walk (P8.1).
+/// changed, which has a jump to walk (P8.1). Each log written meets the schema
+/// of one.
 #[cfg(feature = "serde")]
 #[test]
 fn every_case_replays_from_its_log() {
     use gcs::interchange::{Call, SolveLog};
     let replayed = |log: &SolveLog, id: &str| {
         let text = log.to_json().expect("written");
+        #[cfg(feature = "schema")]
+        schema::assert_meets(gcs::interchange::Schema::Log, &text, id);
         let read = SolveLog::from_json(&text).expect("read back");
         let (again, _) = read.replay().expect("replayed");
         let differences = log.outcome.differences(&again);

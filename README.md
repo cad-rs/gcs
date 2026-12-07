@@ -770,6 +770,14 @@ if !result.converged {
 again, says whether it came out the same to the last bit, and prints a diagnosis
 of the system: what a host sends with a report of a solve that went wrong.
 
+The files have a JSON Schema (draft 2020-12), in [`schema/`](schema): a
+document, a solve log, a request and an answer of `request`, each made from the
+types that are written (`interchange::schema`, with the `schema` feature), every
+family, entity and constraint kind a definition of its own and described in
+words. A host in another language, or a model that writes sketches, checks what
+it writes against it; what a schema cannot say (that a constraint's entity is
+there and of its kind) reading the document checks.
+
 ## Development
 
 ```sh

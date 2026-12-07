@@ -59,6 +59,7 @@ pub(crate) fn worth_retrying(status: SolveStatus) -> bool {
 /// off it does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Conflict {
     /// The constraint indices, newest (highest index, the order they were
     /// added in) first. The first is the one to suggest taking out.

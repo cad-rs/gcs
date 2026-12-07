@@ -30,6 +30,7 @@ use crate::system::{self, Equations, Gauge, Settle};
 /// [module docs](self)).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum Verdict {
     /// Every equation of it is independent of the system: it takes away as
     /// many freedoms as it has equations.
@@ -47,6 +48,7 @@ pub enum Verdict {
 /// The answer of a what-if probe about one candidate constraint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Addition {
     /// What adding it would come to.
     pub verdict: Verdict,

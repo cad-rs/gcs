@@ -64,6 +64,7 @@ pub struct PoseSolveResult {
 
 /// Options of the rigid-pose solve.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq)]
 pub struct PoseSolveOptions {
     /// Maximum Newton iterations per cluster, as

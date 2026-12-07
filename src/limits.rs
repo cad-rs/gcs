@@ -29,6 +29,7 @@ use crate::entity::{Entity, EntityId, PointRef};
 
 /// The range a dimension is to stay in: either end may be missing.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Range {
     min: Option<f64>,

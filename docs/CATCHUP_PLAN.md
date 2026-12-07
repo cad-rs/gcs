@@ -2793,3 +2793,11 @@ criterion 快速读数（预热 1 s、测 3 s、一轮，不是三轮中位数�
 先量：把 `diagnose_assembly` 的“槽位 → mate id”换成恒等，全测试集只有 `tests/named.rs` 一个测试变红（它的 mate id 是 10–14，槽位是 0–4）；其余测试里 id 恰好等于槽位。也就是说，按 id 报的诊断只在一个测试里有别于按槽位报，而 `assembly_status`、`assembly_conflicts` 一直按槽位。
 
 做法（自己定）：诊断按槽位报，直接返回和草图一样的 `Diagnosis`，删掉 `AssemblyDiagnosis`；`rigid3d::Constraint` 去掉 `id` 字段，18 个构造函数去掉第一个参数——名字（18.1）取代它，而且名字经得住 `compact()`，id 没有用处了。调用点约 450 处，用一个按参数个数认调用的脚本删第一个实参（`coincident` 和 2D 同名：2D 两个参数、装配五个，按个数区分）；第一次跑脚本有 Perl 插值错误（`$prefix::` 被当成包变量，正则退化成匹配所有同名函数），改坏的文件全部 `git checkout` 回到 `48c5feb` 再跑修好的脚本。之后剩下的是只喂 id 的循环变量和辅助函数参数（语料的 `push_pinned_body` / `push_chain_body`、`pin_to_ground` 等），逐个清掉。`tests/named.rs` 改成按槽位断言；`tests/names.rs` 加一段：装配的诊断按名字读出冗余的那条。
+
+### 18.3 第一步 2：JSON Schema（2026-12-07）
+
+做法：新特性 `schema = ["serde", "dep:schemars"]`（schemars 1.2.3 在本机缓存里，离线可用）。62 处 serde 派生旁边各加一行 `#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]`（脚本按 serde 派生行插）；glam 没有 schemars 支持，48 个字段加 `schemars(with = "[f64; N]")`（脚本按“在派生了 JsonSchema 的项里、类型含 DVec2/DVec3/DQuat/Point3 的字段”插），另手补一个元组变体 `Cursor::At`；`limits::open_end` 的 6 个字段（无穷存成 null）标 `Option<f64>`；`Names` 的两张表标 `BTreeMap<String, usize>`。`interchange::schema(Schema::Document | Log | Request | Answer)` 生成 draft 2020-12，`format`、`version` 钉成常量，根上写一句说明。四份放 `schema/`（每份约 180 KB，大头是文档注释变成的 description——智能体正好要读）；`tests/schema.rs` 比对仓库里的文件和生成的（`GCS_WRITE_SCHEMA=1` 重写，比较前去掉 CRLF，本机 `core.autocrlf=true`）。
+
+校验：本机没有任何 JSON Schema 校验器 crate，自己写了 `tests/support/schema.rs`：只认 schemars 实际用到的 20 个关键字（逐个按 2020-12 的意思），遇到不认识的关键字在载入时就 panic——不会因为“不认识就放过”而假通过；`format` 按 2020-12 当注解（整数范围在 `minimum`/`maximum` 里）。先短路判“是否满足”，不满足才再跑一遍收集原因。三套语料：2D、装配在原有的“逐例写日志、读回重放”测试里对每份日志校验 Log schema，3D 语料新增一个测试对每例的文档校验 Document schema；`tests/schema.rs` 另有三族文档（带名字）、日志、诊断和求解的请求与回答、错误回答，以及七种应当被拒的（别的格式、别的版本、没有的约束种类、该是列表处是数、负下标、空间点只有两个数、缺字段）。
+
+量：2D 语料 990 份日志共 17 MB，校验访问 1060 万个节点；debug 下这个测试从 4.5 s 变成 21.5 s（第一版 37.7 s：给 oneOf 每个落选分支都拼错误信息；改成先短路、关键字检查挪到载入时、便宜的关键字先查之后降到 21.5 s），release（门禁第 9 步）快得多。没有抽样，全量校验。变异 7 条全抓（oneOf 永远过、required、minItems、minimum、const、type 关掉，`format` 不钉成常量）。

@@ -8,6 +8,10 @@
 
 use std::time::Instant;
 
+#[cfg(feature = "schema")]
+#[path = "support/schema.rs"]
+mod schema;
+
 use gcs::space3d::constraint::SpaceConstraint;
 use gcs::space3d::entity::SpacePointRef;
 use gcs::space3d::SpaceSketch;
@@ -1676,4 +1680,18 @@ fn space3d_corpus_metrics_within_thresholds() {
     assert_eq!(wrong_dof, 0, "freedoms not as built");
     assert_eq!(missed_redundant, 0, "a redundant constraint not named");
     assert_eq!(drifted_away, 0, "a held case did not come back");
+}
+
+/// Every case, written out as a document, meets the schema of one.
+#[cfg(feature = "schema")]
+#[test]
+fn every_case_meets_the_schema_of_a_document() {
+    use gcs::interchange::{Model, Schema};
+    for case in generate() {
+        let model = Model::Space {
+            sketch: Box::new((case.build)()),
+        };
+        let text = model.to_json().expect("written");
+        schema::assert_meets(Schema::Document, &text, &case.id);
+    }
 }

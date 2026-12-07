@@ -28,11 +28,14 @@ use crate::limits::Range;
 /// A coordinate system on a body: where its origin is, and how it is turned,
 /// both against the body's own.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Frame {
     /// Where its origin is.
+    #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
     pub origin: Point3,
     /// How it is turned.
+    #[cfg_attr(feature = "schema", schemars(with = "[f64; 4]"))]
     pub rotation: DQuat,
 }
 
@@ -61,6 +64,7 @@ impl Frame {
 /// What a joint leaves free between two frames, the second of them moving
 /// against the first.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Joint {
     /// A turn about the Z axis they share: a hinge.
@@ -87,6 +91,7 @@ pub enum Joint {
 
 /// Where a joint is: one number for each way it can move.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Coordinate {
     /// The turn about Z of the first frame, in radians and between −π and π:

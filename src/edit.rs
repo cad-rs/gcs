@@ -10,6 +10,7 @@ use crate::entity::EntityKind;
 
 /// Whether a constraint takes part in solving.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum ConstraintState {
     /// Enforced by the solver.
@@ -29,6 +30,7 @@ pub enum ConstraintState {
 /// gone.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Renumbering {
     /// Per old entity id: the new one.
     pub entities: Vec<Option<usize>>,

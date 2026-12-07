@@ -12,6 +12,10 @@
 //! 3. **Manifest** (`write_assembly_corpus_manifest`, `#[ignore]`) —
 //!    regenerates `tests/assembly_corpus/manifest.json`.
 
+#[cfg(feature = "schema")]
+#[path = "support/schema.rs"]
+mod schema;
+
 use gcs::rigid3d::{
     diagnose_assembly, Constraint, ConstraintKind, ConstraintSolver, ConstraintSystem, Coordinate,
     Face, Frame, Joint, PoseSolveOptions, Relation,
@@ -1732,7 +1736,8 @@ fn sensitivities_are_given_exactly_for_determined_dimensions() {
 }
 
 /// Every case, logged as it is solved, written out and read back, is solved
-/// again the same to the last bit (P8.1).
+/// again the same to the last bit (P8.1). Each log written meets the schema of
+/// one.
 #[cfg(feature = "serde")]
 #[test]
 fn every_case_replays_from_its_log() {
@@ -1749,6 +1754,8 @@ fn every_case_replays_from_its_log() {
         let direct = tight_solver().solve_from(&system, pos, rot);
         assert_eq!(result.positions, direct.positions, "{}", case.id);
         let text = log.to_json().expect("written");
+        #[cfg(feature = "schema")]
+        schema::assert_meets(gcs::interchange::Schema::Log, &text, &case.id);
         let (again, _) = SolveLog::from_json(&text)
             .expect("read")
             .replay()

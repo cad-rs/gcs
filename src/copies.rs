@@ -34,6 +34,7 @@ use crate::system::SparseRow;
 
 /// How a copy lies to its original.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum By {
     /// On the other side of this line.

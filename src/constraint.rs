@@ -20,6 +20,7 @@ use crate::system::Alias;
 // each field would only say again.
 #[allow(missing_docs)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone)]
 pub enum Constraint {
     // ── Point constraints ────────────────────────────────────────────────────

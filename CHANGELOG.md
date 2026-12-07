@@ -13,6 +13,16 @@ priorities and keep to a budget.
 
 ### Added
 
+- **A JSON Schema of the interchange format.** With the `schema` feature (which
+  brings `schemars`), `interchange::schema(Schema::Document | Log | Request |
+  Answer)` is the draft 2020-12 schema of a document, a solve log, a request
+  and an answer of `request`, made from the serde types: every family, entity
+  and constraint kind a definition of its own, described by its documentation,
+  `format` and `version` pinned to what this writes. The four are in `schema/`
+  (a test keeps them as the crate makes them; `GCS_WRITE_SCHEMA=1` writes them
+  again). Every document and log of the three corpora meets its schema, and
+  what does not fit (another version, a constraint of no kind, a list too
+  short for a point, a negative index, a field missing) does not.
 - **Names a host gives entities and constraints (`gcs::names`).**
   `set_entity_name` / `set_constraint_name` on the 2D and the 3D sketch (and on
   the sketch of each workplane, apart), `set_component_name` /

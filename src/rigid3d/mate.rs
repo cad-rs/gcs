@@ -22,22 +22,27 @@ use crate::limits::Range;
 
 /// A face of a body, in the body's own coordinates.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Face {
     /// The plane through `origin` across `normal`, which points away from the
     /// material.
     Plane {
         /// A point of it.
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
         origin: Point3,
         /// Which way it faces.
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
         normal: DVec3,
     },
     /// The cylinder of `radius` about the line through `origin` along `axis`:
     /// a shaft or a bore, and with a radius of nothing the line itself.
     Cylinder {
         /// A point of its axis.
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
         origin: Point3,
         /// The direction of its axis.
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
         axis: DVec3,
         /// Its radius.
         radius: f64,
@@ -46,6 +51,7 @@ pub enum Face {
     /// point.
     Sphere {
         /// Its centre.
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
         center: Point3,
         /// Its radius.
         radius: f64,
@@ -56,8 +62,10 @@ pub enum Face {
     /// With a radius of nothing `origin` is its apex.
     Cone {
         /// A point of its axis, where it is `radius` across.
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
         origin: Point3,
         /// The direction of its axis, the way it widens.
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
         axis: DVec3,
         /// Its radius at `origin`.
         radius: f64,
@@ -70,8 +78,10 @@ pub enum Face {
     /// nothing it is the circle: a round edge.
     Torus {
         /// The centre of the circle its tube is round.
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
         center: Point3,
         /// The axis of that circle.
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
         axis: DVec3,
         /// The radius of that circle.
         major_radius: f64,
@@ -82,6 +92,7 @@ pub enum Face {
 
 /// How two faces lie to each other.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Relation {
     /// They touch, or are `gap` apart all along: less than nothing where they
@@ -127,18 +138,22 @@ pub enum Relation {
     TouchWithin {
         /// The least gap; minus infinity for none.
         #[cfg_attr(feature = "serde", serde(with = "crate::limits::open_end::min"))]
+        #[cfg_attr(feature = "schema", schemars(with = "Option<f64>"))]
         min: f64,
         /// The greatest gap; infinity for none.
         #[cfg_attr(feature = "serde", serde(with = "crate::limits::open_end::max"))]
+        #[cfg_attr(feature = "schema", schemars(with = "Option<f64>"))]
         max: f64,
     },
     /// As `Angle`, with the angle anywhere from `min` to `max`.
     AngleWithin {
         /// The least angle, in radians.
         #[cfg_attr(feature = "serde", serde(with = "crate::limits::open_end::min"))]
+        #[cfg_attr(feature = "schema", schemars(with = "Option<f64>"))]
         min: f64,
         /// The greatest angle, in radians.
         #[cfg_attr(feature = "serde", serde(with = "crate::limits::open_end::max"))]
+        #[cfg_attr(feature = "schema", schemars(with = "Option<f64>"))]
         max: f64,
     },
 }

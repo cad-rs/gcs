@@ -31,6 +31,7 @@ use std::cmp::Ordering;
 
 /// Result returned by every [`solve`][`crate::solver::solve`] entry point.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone)]
 pub struct SolveResult {
     /// `true` if every solved component ended with its RMS constraint
@@ -85,6 +86,7 @@ impl SolveResult {
 /// most severe one among them (the variants are declared in increasing
 /// severity).
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum SolveStatus {
     /// The residual is below the tolerance.
@@ -132,6 +134,7 @@ pub enum SolveStatus {
 
 /// What a failed solve leaves in the parameter vector.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum FailurePolicy {
     /// Put back the parameters the solve started from, so a failed solve
@@ -150,6 +153,7 @@ pub enum FailurePolicy {
 /// with these three under the same names, meanings and defaults, and three
 /// knobs more; `PoseSolveOptions::from` one of these takes them over.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "serde", serde(default))]
 #[derive(Debug, Clone, PartialEq)]
 pub struct SolveOptions {
