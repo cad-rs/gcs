@@ -50,6 +50,12 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   where it was drawn put two inconsistently drawn circle chains on the far
   side of their neighbours, and predicting its start from a linearisation
   at the start (tried) brought back the wrong configurations of the serial
+  truss. Measured (2026-12-07, the 2D corpus started from 1 to 30 times its
+  size off, 5748 solves and their restarts): 68 500 small blocks, of which the
+  Newton steps gave up on 9, all of two unknowns, and those went on to the
+  general solve; whether one landed on the farther of two roots was not
+  measured (it would take every root). So the closed forms wait for a case
+  that needs them.
   truss. The over-determined part is solved as one, which is all of an
   assembly or a braced truss, by sparse steps where it is large. The first solve after a change
   of structure pays for laying out every block (rectangle fields +15%).
