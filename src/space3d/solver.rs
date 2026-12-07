@@ -97,6 +97,61 @@ impl Equations for SpaceEquations<'_> {
         self.constraints.len()
     }
 
+    /// The size of a component, as the 2D family has it: the larger side of
+    /// the box around the entities its active constraints act on, round ones
+    /// taken whole (a sphere, a circle, a cylinder's section, a torus about
+    /// its centre). A plane is no place (its offset is from the origin), nor
+    /// is a direction or an angle.
+    fn length_scale(&self, group: &[usize], params: &[f64], enough: f64) -> Option<f64> {
+        let (mut lo, mut hi) = (DVec3::INFINITY, DVec3::NEG_INFINITY);
+        let mut size = f64::NEG_INFINITY;
+        for &index in group {
+            if !self.is_active(index) {
+                continue;
+            }
+            for (id, _) in self.constraints[index].references() {
+                let Some(e) = self.entities.get(id) else {
+                    continue;
+                };
+                let at = |k: usize| {
+                    DVec3::new(
+                        params[e.param(k)],
+                        params[e.param(k + 1)],
+                        params[e.param(k + 2)],
+                    )
+                };
+                let radius = |k: usize| params[e.param(k)].abs();
+                let mut add = |c: DVec3, r: f64| {
+                    lo = lo.min(c - DVec3::splat(r));
+                    hi = hi.max(c + DVec3::splat(r));
+                };
+                match e.kind {
+                    SpaceEntityKind::SpacePoint | SpaceEntityKind::Cone => add(at(0), 0.0),
+                    SpaceEntityKind::SpaceLine => {
+                        add(at(0), 0.0);
+                        add(at(3), 0.0);
+                    }
+                    SpaceEntityKind::Sphere
+                    | SpaceEntityKind::SpaceCircle
+                    | SpaceEntityKind::SpaceArc => add(at(0), radius(3)),
+                    SpaceEntityKind::Cylinder => add(at(0), radius(6)),
+                    SpaceEntityKind::Torus => add(at(0), radius(6) + radius(7)),
+                    SpaceEntityKind::SpaceSpline => {
+                        for k in 0..e.control_point_count {
+                            add(at(3 * k), 0.0);
+                        }
+                    }
+                    SpaceEntityKind::Plane => {}
+                }
+            }
+            size = (hi - lo).max_element();
+            if size >= enough {
+                break;
+            }
+        }
+        size.is_finite().then_some(size)
+    }
+
     fn equation_count(&self, index: usize) -> usize {
         if self.is_active(index) {
             self.constraints[index].equation_count()

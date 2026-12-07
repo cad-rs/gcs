@@ -245,6 +245,15 @@ priorities and keep to a budget.
 
 ### Changed
 
+- **A small 3D sketch is held to its own size**, as a 2D one is: a component
+  smaller than a unit meets the tolerance in proportion to its size (the
+  larger side of the box around the entities its constraints act on), and
+  its diagnosis takes its thresholds from that size too. With the absolute
+  tolerance, two lines from a held point, free to turn, stopped with their
+  lengths 4.2e-8 of their size out at 1e-4 and 1e-6 across and 7.8e-4 at
+  1e-8; now within 1e-15 at every size (`tests/scale.rs`), and a 0.2%
+  conflict on them is told from a redundant copy at a millionth of a unit
+  across. Models of a unit and larger solve as before, to the last bit.
 - **`SolveOptions` read from JSON take the default for what they leave out**
   (`{"tolerance": 1e-8}` is enough), and a `DragFrame` is serialisable.
 - **A file or a request is read only with a model to solve.** A model read

@@ -577,3 +577,232 @@ fn diagnosis_tells_redundant_from_conflicting_at_any_size() {
         }
     }
 }
+
+/// The 3D-geometric family with freedom left: two lines from one held point,
+/// of lengths `3s` and `4s`, at an angle of 0.9 rad (`with_angle`) or with
+/// their ends `5s`-ish apart (lengths only), free to turn about the point; at
+/// `o` from the origin, started 2% of the size off. How far its relations
+/// are from holding after a solve, lengths relative to `s`, the angle in
+/// radians.
+fn free_3d_error(s: f64, o: f64, with_angle: bool) -> (SolveResult, f64) {
+    free_3d_error_with(s, o, with_angle, false)
+}
+
+/// [`free_3d_error`], with a workplane besides (`with_plane`), so that the
+/// sketch is solved as one with workplanes is.
+fn free_3d_error_with(s: f64, o: f64, with_angle: bool, with_plane: bool) -> (SolveResult, f64) {
+    use gcs::space3d::constraint::SpaceConstraint;
+    use gcs::space3d::{SpacePointRef, SpaceSketch};
+    let a = glam::DVec3::new(o, 0.7 * o, -0.2 * o);
+    let (c, k) = (0.9_f64.cos(), 0.9_f64.sin());
+    let off = |v: glam::DVec3| a + s * v;
+    let mut sk = SpaceSketch::new();
+    let b = off(glam::DVec3::new(3.06, 0.05, 0.02));
+    let e = off(glam::DVec3::new(4.0 * c * 1.02, 4.0 * k * 0.98, 0.03));
+    let a2 = off(glam::DVec3::new(0.02, -0.01, 0.01));
+    let l1 = sk.add_line(a.x, a.y, a.z, b.x, b.y, b.z);
+    let l2 = sk.add_line(a2.x, a2.y, a2.z, e.x, e.y, e.z);
+    sk.add_constraint(SpaceConstraint::Fixed {
+        point: SpacePointRef::LineStart(l1),
+        x: a.x,
+        y: a.y,
+        z: a.z,
+    });
+    sk.add_constraint(SpaceConstraint::Coincident(
+        SpacePointRef::LineStart(l1),
+        SpacePointRef::LineStart(l2),
+    ));
+    sk.add_constraint(SpaceConstraint::LineLength {
+        line: l1,
+        length: 3.0 * s,
+    });
+    sk.add_constraint(SpaceConstraint::LineLength {
+        line: l2,
+        length: 4.0 * s,
+    });
+    let apart = (25.0 - 24.0 * c).sqrt();
+    if with_angle {
+        sk.add_constraint(SpaceConstraint::AngleLineLine {
+            l1,
+            l2,
+            angle_rad: 0.9,
+        });
+    } else {
+        sk.add_constraint(SpaceConstraint::PointDistance {
+            p1: SpacePointRef::LineEnd(l1),
+            p2: SpacePointRef::LineEnd(l2),
+            distance: apart * s,
+        });
+    }
+    if with_plane {
+        sk.add_workplane([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    }
+    let r = sk.solve();
+    let p = sk.params_snapshot();
+    let at = |line: usize, k: usize| {
+        let i = sk.entities[line].param_start + 3 * k;
+        glam::DVec3::new(p[i], p[i + 1], p[i + 2])
+    };
+    let (u, v) = (at(l1, 1) - at(l1, 0), at(l2, 1) - at(l2, 0));
+    let mut worst = ((u.length() - 3.0 * s).abs() / s).max((v.length() - 4.0 * s).abs() / s);
+    worst = worst.max((at(l1, 0) - at(l2, 0)).length() / s);
+    worst = worst.max(if with_angle {
+        (u.angle_between(v) - 0.9).abs()
+    } else {
+        ((at(l1, 1) - at(l2, 1)).length() - apart * s).abs() / s
+    });
+    (r, worst)
+}
+
+/// The 3D-geometric family with freedom left, small and large: how far its
+/// relations are from holding after a solve, relative to its size.
+#[test]
+#[ignore]
+fn report_small_geometry_3d() {
+    for with_angle in [false, true] {
+        for s in [1.0e3, 1.0, 1.0e-2, 1.0e-4, 1.0e-6, 1.0e-8] {
+            let (r, worst) = free_3d_error(s, 0.0, with_angle);
+            println!(
+                "3d angle {with_angle} size {s:e}: {:?} it {} residual {:e} worst relative error {worst:e}",
+                r.status, r.iterations, r.residual
+            );
+        }
+    }
+}
+
+/// The rigid-pose family with freedom left: a body hung on a held one by a
+/// point `s` out, its X axis at 0.5 rad to the held one's, and a second point
+/// `2s`-ish from one of the held body's (lengths and an angle), free to turn
+/// within that; started 2% of the size off. How far the relations are from
+/// holding after a solve, lengths relative to `s`, the angle in radians.
+fn free_assembly_error(s: f64, o: f64) -> (gcs::rigid3d::PoseSolveResult, f64) {
+    use gcs::rigid3d::{Constraint as Mate, ConstraintSolver, ConstraintSystem};
+    use glam::{DQuat, DVec3};
+    let ground = DVec3::new(o, -0.6 * o, 0.25 * o);
+    let mut system = ConstraintSystem::with_components(2);
+    system.add_constraint(Mate::fixed_with_orientation(0, 0, ground, DQuat::IDENTITY));
+    system.add_constraint(Mate::coincident(1, 0, DVec3::X * s, 1, DVec3::ZERO));
+    system.add_constraint(Mate::angle(2, 0, DVec3::X, 1, DVec3::X, 0.5));
+    let (far0, far1) = (DVec3::new(0.0, 2.0, 0.0) * s, DVec3::new(1.0, 1.0, 0.5) * s);
+    system.add_constraint(Mate::distance(3, 0, far0, 1, far1, 2.2 * s));
+    let start = vec![ground, ground + s * DVec3::new(1.02, 0.02, -0.01)];
+    let turns = vec![
+        DQuat::IDENTITY,
+        DQuat::from_euler(glam::EulerRot::XYZ, 0.1, 0.2, 0.45),
+    ];
+    let result = ConstraintSolver::new().solve_from(&system, start, turns);
+    let (p, q) = (&result.positions, &result.rotations);
+    let point = |body: usize, local: DVec3| p[body] + q[body] * local;
+    let mut worst = (point(0, DVec3::X * s) - point(1, DVec3::ZERO)).length() / s;
+    worst = worst.max(((q[0] * DVec3::X).angle_between(q[1] * DVec3::X) - 0.5).abs());
+    worst = worst.max(((point(0, far0) - point(1, far1)).length() - 2.2 * s).abs() / s);
+    (result, worst)
+}
+
+/// The rigid-pose family with freedom left, small and large.
+#[test]
+#[ignore]
+fn report_small_geometry_assembly() {
+    for s in [1.0e3, 1.0, 1.0e-2, 1.0e-4, 1.0e-6, 1.0e-8] {
+        let (r, worst) = free_assembly_error(s, 0.0);
+        println!(
+            "assembly size {s:e}: {:?} it {} residual {:e} worst relative error {worst:e}",
+            r.status, r.iterations, r.residual
+        );
+    }
+}
+
+/// A small 3D model with freedom left is held to the tolerance in proportion
+/// to its size, as a 2D one is: with an absolute 1e-10 its lengths stopped
+/// 4.2e-8 of its size out at 1e-4 and at 1e-6 across, and 7.8e-4 at 1e-8
+/// (the variant with an angle, a pure number, did not show it).
+#[test]
+fn a_small_3d_model_with_freedom_left_is_held_to_its_own_size() {
+    for with_angle in [false, true] {
+        for s in [1.0, 1.0e-2, 1.0e-4, 1.0e-6, 1.0e-8] {
+            for factor in [0.0, 1.0e3] {
+                let o = factor * s;
+                let (r, error) = free_3d_error(s, o, with_angle);
+                let (on_plane, error_on_plane) = free_3d_error_with(s, o, with_angle, true);
+                assert!(
+                    on_plane.converged,
+                    "with a workplane: angle {with_angle} size {s:e} at {o:e}: {on_plane:?}"
+                );
+                assert!(
+                    error_on_plane <= 1.0e-12 + 64.0 * f64::EPSILON * factor,
+                    "with a workplane: angle {with_angle} size {s:e} at {o:e}: off by {error_on_plane:e}"
+                );
+                assert!(r.converged, "angle {with_angle} size {s:e} at {o:e}: {r:?}");
+                assert!(
+                    error <= 1.0e-12 + 64.0 * f64::EPSILON * factor,
+                    "angle {with_angle} size {s:e} at {o:e}: off by {error:e} of the size"
+                );
+            }
+        }
+    }
+}
+
+/// The 3D diagnosis at any size, as the 2D one: on the solved two lines, a
+/// second copy of the distance of their ends is redundant, and one that asks
+/// for 0.2% more is a conflict, whether they are a millionth of a unit
+/// across or a thousand units, at the origin or a thousand times their size
+/// away.
+#[test]
+fn a_3d_diagnosis_tells_redundant_from_conflicting_at_any_size() {
+    use gcs::space3d::constraint::SpaceConstraint;
+    use gcs::space3d::{SpacePointRef, SpaceSketch};
+    for s in [1.0e-6, 1.0e-4, 1.0e-2, 1.0, 1.0e3] {
+        for o in [0.0, 1.0e3 * s] {
+            for (stretch, expect_conflict) in [(1.0, false), (1.002, true)] {
+                let mut sk = SpaceSketch::new();
+                let a = glam::DVec3::new(o, 0.7 * o, -0.2 * o);
+                let (b, e) = (
+                    a + s * glam::DVec3::new(3.0, 0.1, 0.0),
+                    a + s * glam::DVec3::new(2.4, 3.3, 0.5),
+                );
+                let l1 = sk.add_line(a.x, a.y, a.z, b.x, b.y, b.z);
+                let l2 = sk.add_line(a.x, a.y, a.z, e.x, e.y, e.z);
+                let (start1, start2) = (SpacePointRef::LineStart(l1), SpacePointRef::LineStart(l2));
+                let (end1, end2) = (SpacePointRef::LineEnd(l1), SpacePointRef::LineEnd(l2));
+                sk.add_constraint(SpaceConstraint::Fixed {
+                    point: start1,
+                    x: a.x,
+                    y: a.y,
+                    z: a.z,
+                });
+                sk.add_constraint(SpaceConstraint::Coincident(start1, start2));
+                sk.add_constraint(SpaceConstraint::LineLength {
+                    line: l1,
+                    length: 3.0 * s,
+                });
+                sk.add_constraint(SpaceConstraint::LineLength {
+                    line: l2,
+                    length: 4.0 * s,
+                });
+                sk.add_constraint(SpaceConstraint::PointDistance {
+                    p1: end1,
+                    p2: end2,
+                    distance: 5.0 * s,
+                });
+                assert!(sk.solve().converged, "size {s:e} at {o:e}");
+                let extra = sk.add_constraint(SpaceConstraint::PointDistance {
+                    p1: end1,
+                    p2: end2,
+                    distance: 5.0 * s * stretch,
+                });
+                let d = sk.diagnose();
+                if expect_conflict {
+                    assert!(
+                        d.conflicting.contains(&extra),
+                        "size {s:e} at {o:e}: a conflict of 0.2% not reported: {d:?}"
+                    );
+                } else {
+                    assert!(
+                        d.conflicting.is_empty() && d.redundant.contains(&extra),
+                        "size {s:e} at {o:e}: a redundant copy not reported as such: {d:?}"
+                    );
+                }
+            }
+        }
+    }
+}

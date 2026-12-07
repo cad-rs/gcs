@@ -53,15 +53,16 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   truss. The over-determined part is solved as one, which is all of an
   assembly or a braced truss, by sparse steps where it is large. The first solve after a change
   of structure pays for laying out every block (rectangle fields +15%).
-- **Small geometry outside 2D solving.** A 2D component is solved at any
-  size: every 2D equation is a length, and a component smaller than one
-  unit is held to the tolerance in proportion to its size
-  (`tests/scale.rs`). Not yet: the 3D-geometric family, whose angular
-  relations are pure numbers beside its lengths, and the rigid-pose family,
-  which mixes lengths and angles, keep an absolute tolerance, so a small 3D
-  model with freedom left stops with its equations within 1e-10 model
-  units; the same goes for their diagnosis, whose thresholds keep a floor
-  of one unit. The diagnosis allows no rounding of its own: a redundancy
+- **Small geometry outside 2D solving.** A 2D or 3D sketch component is
+  solved at any size: one smaller than a unit is held to the tolerance in
+  proportion to its size, and so are the thresholds of its diagnosis
+  (`tests/scale.rs`; the 3D one's angular relations, pure numbers, are held
+  to it as well, and meet it). Not yet: the rigid-pose family, which mixes
+  lengths and angles and keeps an absolute tolerance: a small assembly with
+  freedom left (1e-6 across) does not converge at all, its first step
+  throwing a body ten times its size away to gain a little on an angle,
+  because the length rows count for nothing beside the angle rows in the
+  merit (`report_small_geometry_assembly`). The diagnosis allows no rounding of its own: a redundancy
   that is not a literal copy, on coordinates far from the origin, might
   read as partially redundant (not observed; an exact duplicate cancels
   exactly). Arc angles are columns in radians,

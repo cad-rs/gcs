@@ -683,19 +683,34 @@ impl Equations for Whole<'_> {
         })
     }
 
-    /// That of its workplane, of what is all on one.
+    /// The largest of that of its 3D constraints and of those on each
+    /// workplane (which are lengths of the same unit).
     fn length_scale(&self, group: &[usize], params: &[f64], enough: f64) -> Option<f64> {
-        let Part::Plane(k, _) = self.part(*group.first()?) else {
-            return None;
-        };
-        let plane = &self.planes[k];
-        let mine = plane.first..plane.first + plane.count;
-        let local: Option<Vec<usize>> = (group.iter())
-            .map(|&c| mine.contains(&c).then(|| c - plane.first))
-            .collect();
-        plane
-            .eqs
-            .length_scale(&local?, self.of_plane(k, params), enough)
+        let mut space = Vec::new();
+        let mut planes: Vec<Vec<usize>> = vec![Vec::new(); self.planes.len()];
+        for &index in group {
+            match self.part(index) {
+                Part::Space(c) => space.push(c),
+                Part::Plane(k, j) => planes[k].push(j),
+                Part::Binding(_) => {}
+            }
+        }
+        let mut size = (!space.is_empty())
+            .then(|| self.space().length_scale(&space, params, enough))
+            .flatten();
+        for (k, own) in planes.iter().enumerate() {
+            if own.is_empty() {
+                continue;
+            }
+            let on = self.planes[k]
+                .eqs
+                .length_scale(own, self.of_plane(k, params), enough);
+            size = match (size, on) {
+                (Some(a), Some(b)) => Some(a.max(b)),
+                (a, b) => a.or(b),
+            };
+        }
+        size
     }
 }
 

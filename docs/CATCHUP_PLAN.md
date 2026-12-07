@@ -2650,3 +2650,15 @@ SolveSpace 只有三次曲线：`CUBIC_LINE_TANGENT`、`CURVE_CURVE_TANGENT` 对
 **做法**（不问，见“自己定”）：`SolveOptions::restarts`（默认 0，serde 缺省取默认；`PoseSolveOptions::from` 也带过去）。新模块 `src/restart.rs`：`restarted(sketch, result, restarts, reach, again)` 在第一次求解没收敛时才算 `unmet_reach`（各分量残差 RMS 超过 `tolerance × equation_unit` 的，取其自由参数；每个参数的幅度 = 分量尺寸 `length_scale`，没有就取参数值的跨度；`step_limits` 里有的（角、曲线上的位置）取二者小者），第 k 次从“第一次求解留下的地方”按 `min(0.1k, 1) × 幅度` 均匀抖（固定种子），再整个求解一次（2D 是 `solve_once` = 原来的 `solve_with` 体，含走尺寸和塌缩拒绝；`solve_selected_with` 同样），第一个收敛的留下、迭代数累加；都不收敛就回到第一次的参数和 pending、结果只多迭代数。已经收敛的分量不抖。`Restartable` trait 给 `Sketch` 和 `SpaceSketch`（无工作平面的路径）。要找“某处附近的解”的不重启：flip、flip_turn、帮助点 `solve_near`、`end_drag` 里的内部求解用 `once(options)`（restarts 置 0）；拖拽帧和走尺寸的每一步本来就不经过外层。带工作平面的 3D 草图暂不重启（联合求解没接上，各平面的单独求解也用 `once` 保持一致），写进 ROADMAP。
 
 **量**：同一探针用求解器自己的 restarts = 5：25 / 27 解出（外部探针 24），连失败的第一次在内总迭代各族平均 63–338。`tests/corpus.rs` 的 `a_far_start_that_fails_is_solved_by_restarts`：amp 3 的 8 个失败（固定种子）不带 restarts 都失败、带 5 次都收敛。`tests/sketch_restarts.rs` 4 个：没有一次能解时参数、状态、残差逐位同第一次、迭代更多，第一次就解出的矩形分量不动，`solve_selected_with` 同样；收敛的求解带不带 restarts 逐位相同、迭代数相同；帮助点在两交点正中时带 restarts 也照样停住（而 `solve_with` 带 restarts 能解到其中一个）；3D 草图同样。变异：`restarted` 不重启 → 远起点测试失败；帮助点内部改回传原 options → 帮助点测试失败。没测出的：未满足分量之外的参数也抖（最后都回到第一次的结果，或收敛分量从解出发再解回原处）——没有夹具能区分。
+
+### 17.18 对标分析 §6 第 7 条：内核遗留（二）3D 草图的尺度容差（2026-12-07）
+
+用户定的顺序：推送 → 3D / 装配尺度容差 → 解除固定和 `compact()` → 小块闭式解 → 嵌套剖分。推送已做（origin 到 `6ce37b4`）。
+
+**先量**（`tests/scale.rs` 新的 `report_small_geometry_3d` / `report_small_geometry_assembly`，和 2D 的“自由三角形”同口径：有剩余自由度、从差 2% 起步、量关系相对尺寸差多少）：
+- 3D 只有长度（两条从固定点出发的线，长 3s、4s，端点距 5s 左右）：尺寸 1e-4、1e-6 相对误差 4.2e-8，1e-8 时 7.8e-4——就是 2D 修之前的毛病（绝对容差 1e-10）。带角度的变体（`AngleLineLine`，纯数）各尺寸都在 1.5e-14 以内。
+- 装配（一个体用点挂在接地体上、X 轴夹 0.5 rad、再一个距离）：到 1e-4 都收敛（1e-4 用 21 次迭代），1e-6、1e-8 **不收敛**（100 次、关系差 40%）。
+
+**3D 的做法**：`SpaceEquations` 实现 `length_scale`（同 2D：约束作用的实体的包围盒较长边；球、圆、圆柱截面、圆环按整体，平面、方向、角不算位置）。于是 `equation_unit` = min(1, 尺寸)，容差和诊断阈值都按尺寸缩放，尺寸 ≥ 1 的逐位不变。角度行（余弦，纯数）也按这个单位要求，量下来能达到：带角度的变体各尺寸 ≤ 7e-16，至多多一次迭代。只有长度的变体：1e-4 → 5e-16、1e-6 → 8e-16、1e-8 → 0。带工作平面的 3D 草图走合成方程组 `Whole`，它的 `length_scale` 原来只对“全在一个平面上”的分量给尺寸，3D 分量没有；改成 3D 部分和各平面部分尺寸取大（都是同一长度单位）。新门：`a_small_3d_model_with_freedom_left_is_held_to_its_own_size`（两变体 × 五个尺寸 × 原点 / 千倍尺寸处，每个再加一个工作平面走 `Whole` 再量一遍；变异 `Whole::length_scale` 返回 None → 带平面的断言失败）、`a_3d_diagnosis_tells_redundant_from_conflicting_at_any_size`（1e-6 到 1e3、原点和千倍尺寸处，重复的距离是冗余、多 0.2% 是冲突）。变异（`length_scale` 返回 None）两个都失败。
+
+**装配为什么不收敛**（追踪每步）：1e-6 时第一步就把体甩到十倍尺寸外（重合误差从 0.02 个尺寸到 10.4 个），换角度行一点点下降。求解器按所有行的 RMS 判断，长度行绝对值 1e-5、角度行 4e-3，长度行在合计里等于不存在。试过：只给装配 `length_scale`（容差缩放）→ 1e-8 收敛（57 次）、1e-6 照旧不收敛；再把平移列按尺寸缩放 → 更差（1e-2 要 8 次、1e-4 要 47 次，1e-6、1e-8 都不收敛）；`lm_lambda` 降到 1e-16 无影响。所以要的是行的单位：长度行按尺寸量、纯数行不动——核心要支持逐行单位，单独一个提交。
