@@ -2801,3 +2801,18 @@ criterion 快速读数（预热 1 s、测 3 s、一轮，不是三轮中位数�
 校验：本机没有任何 JSON Schema 校验器 crate，自己写了 `tests/support/schema.rs`：只认 schemars 实际用到的 20 个关键字（逐个按 2020-12 的意思），遇到不认识的关键字在载入时就 panic——不会因为“不认识就放过”而假通过；`format` 按 2020-12 当注解（整数范围在 `minimum`/`maximum` 里）。先短路判“是否满足”，不满足才再跑一遍收集原因。三套语料：2D、装配在原有的“逐例写日志、读回重放”测试里对每份日志校验 Log schema，3D 语料新增一个测试对每例的文档校验 Document schema；`tests/schema.rs` 另有三族文档（带名字）、日志、诊断和求解的请求与回答、错误回答，以及七种应当被拒的（别的格式、别的版本、没有的约束种类、该是列表处是数、负下标、空间点只有两个数、缺字段）。
 
 量：2D 语料 990 份日志共 17 MB，校验访问 1060 万个节点；debug 下这个测试从 4.5 s 变成 21.5 s（第一版 37.7 s：给 oneOf 每个落选分支都拼错误信息；改成先短路、关键字检查挪到载入时、便宜的关键字先查之后降到 21.5 s），release（门禁第 9 步）快得多。没有抽样，全量校验。变异 7 条全抓（oneOf 永远过、required、minItems、minimum、const、type 关掉，`format` 不钉成常量）。
+
+### 18.4 第一步 3（上）：按名字编辑和询问的请求（2026-12-07）
+
+放在哪：`gcs-host`（各绑定共用的、每个调用都先检查、不 panic 的那层），新模块 `bindings/host/src/agent.rs`，`gcs_host::request` 接 `edit` 和 `query` 两种新请求，别的（`solve`、`diagnose`，三族）原样交给 `gcs::interchange::request`。C、WebAssembly、Python 三个绑定的 `request` 都改成调它（C 绑定多了对 gcs-host 的依赖）。先只做 2D 草图——3D 和装配没有带检查的门面（ROADMAP 一直记着），它们照旧按编号求解和诊断。
+
+协议（自己定）：
+- `edit`：`model` 可省（从空草图开始），`edits` 依次在副本上做，**全成或全不成**：哪一条做不了就回错误，`at` 是它的序号，消息说明原因，不回模型（第 6 项“事务”的一半就有了）。编辑：加点、线、圆、弧、椭圆、接触点、变量（可带 `name`），`constrain`（可带 `name`），删实体、删约束，设值、启用、优先级、限位、固定、解除固定、权重、给实体 / 约束命名，`solve`、`flip`、`solve_near`、`compact`。结果按编辑一一对应：`{"entity": 引用}`、`{"constraint": 引用}`、`{"removed": [...]}`、`{"outcome": …}`、`{"renumbering": …}`、`{}`。
+- `query`：`describe`（实体：种类、参数；约束：写出来的样子、状态、值）、`dof`、`diagnose`、`status`、`conflicts`、`freedoms`、`would_add`、`measure`（引用或约束体）、`sensitivities`、`auto_dimensions`。
+- 引用：编辑和询问里接实体 / 约束的地方，数字或名字都行；**约束体和点里，每个字符串都是那个名字的实体**——查过 2D 的 `Constraint`、`PointRef`、`By` 里没有序列化成字符串的东西（没有单元变体，布尔代替枚举），所以不会误认；唯一不是实体编号的整数是 `Control.index`。回答里有名字的都按名字叫，没有的按编号——写出约束时用 `Constraint::renumber` 把实体编号映到 2^50 以上的“占位号”，序列化后再把占位号换成名字或编号，这样只换实体位置（`Control.index` 不动）；为此 `Constraint::renumber`、`PointRef::renumbered` 改成公开（宿主压缩后重编号本来也用得着）。删实体时被连带删掉的约束按删之前的名字报。
+- 拼写错的字段直接拒（`deny_unknown_fields`）：智能体常把 `r` 写成 `radius`。
+- 宿主 `Sketch` 补了 `freedoms`、`sensitivities`、`measure_constraint`、`auto_dimensions`（和其它调用一样先检查、先 validate）。
+
+测试：`bindings/host/tests/agent.rs` 6 个——一次调用按名字搭出矩形并求解、再按名字询问（自由度 0、量宽 4、量对角线 5、灵敏度 0.8 / 0.6、would_add 冗余、describe 按名字写出约束）、改宽度跟着走；冲突 / 诊断 / 状态 / 自由度 / 自动尺寸按名字回；按名字删实体连带的约束按原名报、compact 后照样按名字找；做不了的什么都不做（没有的名字、拼错的字段、重名、越界、没有的编辑种类、询问出错、别的版本）；旧请求照旧（2D 诊断、装配诊断）；随机请求不 panic（60 × 25 轮，做成 415 次编辑、回答 766 次询问）。Python、WebAssembly 各加一段。变异 5 条全抓（不解析名字、写出时不换回名字、删除后才取名字、允许未知字段、约束一律按编号报）。
+
+下一步（下）：MCP 服务。

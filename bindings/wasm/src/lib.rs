@@ -1,7 +1,7 @@
 //! The WebAssembly binding of `gcs`: a typed `Sketch` class to build, solve,
 //! diagnose and drag a 2D sketch a call at a time, and `request`, one JSON
-//! request in and one answer out (see `gcs::interchange::request`), for the
-//! other families.
+//! request in and one answer out (see `gcs_host::agent`: edits and queries of a
+//! 2D sketch by name, and the solves and diagnoses of every family).
 //!
 //! ```sh
 //! cargo build -p gcs-wasm --target wasm32-unknown-unknown --release
@@ -41,11 +41,11 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
 
-/// Answers a request, a JSON text, with a JSON text: a solve, a diagnosis, or
-/// an error with a message.
+/// Answers a request, a JSON text, with a JSON text: edits or queries of a
+/// sketch by name, a solve, a diagnosis, or an error with a message.
 #[wasm_bindgen]
 pub fn request(text: &str) -> String {
-    gcs::interchange::request(text)
+    gcs_host::request(text)
 }
 
 /// Makes a panic an `Error` thrown to the caller with what it was, rather than

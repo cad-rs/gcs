@@ -144,3 +144,25 @@ def test_a_request_is_answered():
     _, _, x, y = answer["model"]["sketch"]["params"]
     assert abs(math.hypot(x, y) - 5) < 1e-9
     assert json.loads(gcs.request("{"))["answer"] == "error"
+
+
+def test_a_sketch_is_edited_and_asked_about_by_name():
+    def ask(body):
+        return json.loads(gcs.request(json.dumps({"format": "gcs", "version": 1, **body})))
+
+    built = ask({"request": "edit", "edits": [
+        {"edit": "add_point", "name": "p", "x": 0, "y": 0},
+        {"edit": "add_point", "name": "q", "x": 3, "y": 1},
+        {"edit": "fix", "entity": "p"},
+        {"edit": "constrain", "name": "d", "constraint": {
+            "PointDistance": {"p1": {"Point": "p"}, "p2": {"Point": "q"}, "distance": 5}}},
+        {"edit": "solve"},
+    ]})
+    assert built["answer"] == "edited", built
+    assert built["results"][3] == {"constraint": "d"}
+    asked = ask({"request": "query", "model": built["model"], "queries": [
+        {"query": "measure", "constraint": "d"}, {"query": "freedoms"}]})
+    assert abs(asked["results"][0] - 5) < 1e-9
+    assert [f["entity"] for f in asked["results"][1]] == ["q"]
+    wrong = ask({"request": "edit", "edits": [{"edit": "fix", "entity": "nowhere"}]})
+    assert (wrong["answer"], wrong["at"]) == ("error", 0)

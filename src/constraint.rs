@@ -1474,9 +1474,11 @@ impl Constraint {
     }
 
     /// It with every entity it refers to `f` of that, its points and the
-    /// members of a group included (see [`crate::Sketch::compact`]); the same
-    /// operands as [`Constraint::references`] lists.
-    pub(crate) fn renumber(&mut self, f: &mut dyn FnMut(EntityId) -> EntityId) {
+    /// members of a group included; the same operands as
+    /// [`Constraint::references`] lists. What a host keeps of a sketch that it
+    /// compacts ([`crate::Sketch::compact`]) it renumbers with this and the
+    /// [`crate::Renumbering`].
+    pub fn renumber(&mut self, f: &mut dyn FnMut(EntityId) -> EntityId) {
         let point = |p: &mut PointRef, f: &mut dyn FnMut(EntityId) -> EntityId| {
             *p = p.renumbered(f);
         };

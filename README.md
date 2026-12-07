@@ -699,8 +699,34 @@ assembly equivalents), solves, and reads the geometry and the reports back.
 ### Other languages
 
 `gcs::interchange::request` answers a request with JSON in and JSON out (a
-solve, a diagnosis), for every family. The bindings in `bindings/` have it, and
-the WebAssembly and Python ones a typed 2D sketch besides:
+solve, a diagnosis), for every family. The bindings in `bindings/` answer it
+through `gcs_host::request`, which also edits a 2D sketch and asks about it, by
+name, in one call: what a program that writes sketches (an agent, a model)
+needs. Every entity and constraint can be called by the name it is given, a
+text in a constraint is the entity of that name, the answers call everything
+that has a name by it, and a list of edits is made whole or not at all:
+
+```json
+{ "format": "gcs", "version": 1, "request": "edit", "edits": [
+    { "edit": "add_point", "name": "p", "x": 0, "y": 0 },
+    { "edit": "add_point", "name": "q", "x": 3, "y": 1 },
+    { "edit": "fix", "entity": "p" },
+    { "edit": "constrain", "name": "d",
+      "constraint": { "PointDistance": { "p1": { "Point": "p" }, "p2": { "Point": "q" }, "distance": 5 } } },
+    { "edit": "solve" } ] }
+→ { …, "answer": "edited", "model": { … },
+    "results": [ { "entity": "p" }, { "entity": "q" }, {}, { "constraint": "d" }, { "outcome": { … } } ] }
+
+{ "format": "gcs", "version": 1, "request": "query", "model": { … },
+  "queries": [ { "query": "conflicts" }, { "query": "freedoms" }, { "query": "describe" } ] }
+```
+
+The edits add points, lines, circles, arcs, ellipses, contacts and variables,
+constrain, remove, set values, limits, priorities, weights and names, fix and
+unfix, solve, flip, solve near a point and compact; the queries describe the
+sketch and ask its freedoms, diagnosis, status, conflicts, what a constraint
+would add, what one measures, sensitivities and dimensions that would define it
+(`gcs_host::agent`). The bindings:
 
 - **C** (`bindings/c`, `gcs.h`): `char *gcs_request(const char *)` and
   `void gcs_free(char *)`; `cargo build -p gcs-c --release` makes a shared and a

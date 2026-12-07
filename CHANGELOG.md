@@ -13,6 +13,23 @@ priorities and keep to a budget.
 
 ### Added
 
+- **Requests by name: a 2D sketch edited and asked about in one JSON call
+  (`gcs_host::request`, `gcs_host::agent`).** An `edit` request makes a list of
+  edits to a sketch (or to a new one): add points, lines, circles, arcs,
+  ellipses, contacts and variables, constrain, remove, set values, limits,
+  priorities, weights and names, fix and unfix, solve, flip, solve near a point,
+  compact; a `query` request asks a list of questions: describe, dof,
+  diagnose, status, conflicts, freedoms, would-add, measure, sensitivities,
+  auto-dimensions. Every entity and constraint may be called by its name or its
+  number, a text in a constraint or a point is the entity of that name, the
+  answers call by name what has one, and the edits of a call are made whole or
+  not at all: an error says which edit (`at`) and why. Other requests (solves
+  and diagnoses of every family) are answered as `gcs::interchange::request`
+  answers them. The C, WebAssembly and Python bindings' `request` is this one.
+  The host's `Sketch` gains `freedoms`, `sensitivities`, `measure_constraint`
+  and `auto_dimensions`, checked as its other calls are.
+- **`Constraint::renumber` and `PointRef::renumbered` are public**: what a host
+  keeps of a sketch it compacts it renumbers with them.
 - **A JSON Schema of the interchange format.** With the `schema` feature (which
   brings `schemars`), `interchange::schema(Schema::Document | Log | Request |
   Answer)` is the draft 2020-12 schema of a document, a solve log, a request

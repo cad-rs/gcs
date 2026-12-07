@@ -142,4 +142,22 @@ assert.equal(diagnosed.answer, "diagnosed");
 assert.equal(diagnosed.diagnosis.dof, 1);
 
 assert.equal(JSON.parse(request("{")).answer, "error");
+
+// Edited and asked about by name.
+const built = ask({
+  request: "edit",
+  edits: [
+    { edit: "add_point", name: "p", x: 0, y: 0 },
+    { edit: "add_point", name: "q", x: 3, y: 1 },
+    { edit: "fix", entity: "p" },
+    { edit: "constrain", name: "d", constraint: { PointDistance: { p1: { Point: "p" }, p2: { Point: "q" }, distance: 5 } } },
+    { edit: "solve" },
+  ],
+});
+assert.equal(built.answer, "edited");
+assert.deepEqual(built.results[3], { constraint: "d" });
+const queried = ask({ request: "query", model: built.model, queries: [{ query: "conflicts" }, { query: "dof" }] });
+assert.deepEqual(queried.results, [[], 1]);
+const unnamed = ask({ request: "edit", edits: [{ edit: "fix", entity: "nowhere" }] });
+assert.deepEqual([unnamed.answer, unnamed.at], ["error", 0]);
 console.log("gcs-wasm: built, solved, diagnosed, dragged and refused as it should");

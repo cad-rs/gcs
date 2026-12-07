@@ -446,12 +446,15 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
 - **Interchange, beyond what there is.** `gcs::interchange` writes systems and
   solve logs as versioned JSON in the shapes of the serde types, with a JSON
   Schema of them (`schema/`) and the names a host gives (`gcs::names`). Not yet:
-  reports and the answers of `request` by name (they number what they report,
-  and the names are there to read them by); logs of drags, of a `Motion` and of
+  logs of drags, of a `Motion` and of
   the queries (diagnosis, conflicts); systems with numbers that are not finite.
 - **Bindings, beyond what there is.** C, WebAssembly and Python take JSON
-  requests (`bindings/`), and the WebAssembly and Python ones have a typed 2D
-  `Sketch` with drags. Not yet: typed classes of the 3D sketch and of an
+  requests (`bindings/`), edits and queries of a 2D sketch by name among them
+  (`gcs_host::agent`), and the WebAssembly and Python ones have a typed 2D
+  `Sketch` with drags. Not yet: edits and queries by name of the 3D sketch and
+  of an assembly (they are solved and diagnosed through `request`, by number);
+  splines, offsets, copies, rigid groups and expressions among the edits; a
+  schema of the edit and query requests; typed classes of the 3D sketch and of an
   assembly with its `Motion` (they go through `request`); the 2D sketch's
   splines, offsets, copies, rigid groups and expressions in the typed class (a
   document read with `from_json` has them); a type for each constraint kind

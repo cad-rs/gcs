@@ -1,7 +1,8 @@
 //! The Python binding of `gcs`: the module `gcs`, with a `Sketch` class to
 //! build, solve, diagnose and drag a 2D sketch a call at a time, and
-//! `request`, one JSON request in and one answer out (see
-//! `gcs::interchange::request`), for the other families.
+//! `request`, one JSON request in and one answer out (see `gcs_host::agent`:
+//! edits and queries of a 2D sketch by name, and the solves and diagnoses of
+//! every family).
 //!
 //! ```sh
 //! cd bindings/python
@@ -61,11 +62,11 @@ fn raised(e: gcs_host::Error) -> PyErr {
     PyValueError::new_err(e.message().to_string())
 }
 
-/// Answers a request, a JSON text, with a JSON text: a solve, a diagnosis, or
-/// an error with a message.
+/// Answers a request, a JSON text, with a JSON text: edits or queries of a
+/// sketch by name, a solve, a diagnosis, or an error with a message.
 #[pyfunction]
 fn request(text: &str) -> String {
-    gcs::interchange::request(text)
+    gcs_host::request(text)
 }
 
 /// An open drag of a sketch: what `begin_drag` gives and `drag_to` and

@@ -20,10 +20,14 @@
 //! [`gcs::interchange`]: a point is `{"LineStart": 3}`, a constraint
 //! `{"PointDistance": {"p1": {"Point": 0}, "p2": {"Point": 1}, "distance": 5}}`.
 
+pub mod agent;
+
+pub use agent::request;
+
 use gcs::interchange::Model;
 use gcs::{
-    Addition, Conflict, Constraint, ConstraintState, Diagnosis, Drag, DragFrame, EntityId,
-    EntityKind, PointRef, SolveOptions, SolveResult, Status,
+    Addition, Conflict, Constraint, ConstraintState, Diagnosis, Drag, DragFrame, EntityFreedom,
+    EntityId, EntityKind, Motion2, PointRef, SolveOptions, SolveResult, Status,
 };
 
 /// What a call could not do, and why, in words.
@@ -502,6 +506,36 @@ impl Sketch {
     pub fn would_add(&self, c: &Constraint) -> Result<Addition> {
         checked(self.sketch.check_constraint(c))?;
         Ok(self.valid()?.what_if().would_add(c))
+    }
+
+    /// How each entity can still move, by id; none for a removed one (see
+    /// [`gcs::Sketch::freedoms`]).
+    pub fn freedoms(&self) -> Result<Vec<Option<EntityFreedom<Motion2>>>> {
+        Ok(self.valid()?.freedoms())
+    }
+
+    /// How what `driven` measures changes with each dimension that drives the
+    /// sketch, by its index; none where that is not determined (see
+    /// [`gcs::Sketch::sensitivities`]).
+    pub fn sensitivities(&self, driven: &Constraint) -> Result<Option<Vec<(usize, f64)>>> {
+        checked(self.sketch.check_constraint(driven))?;
+        Ok(self.valid()?.sensitivities(driven))
+    }
+
+    /// What `c` measures where the sketch stands, without adding it; none
+    /// for a constraint that is no dimension.
+    pub fn measure_constraint(&self, c: &Constraint) -> Result<Option<f64>> {
+        checked(self.sketch.check_constraint(c))?;
+        Ok(self.valid()?.measure_constraint(c))
+    }
+
+    /// Dimensions that would define the sketch fully as it stands, measured
+    /// from `datum` (see [`gcs::Sketch::auto_dimensions`]).
+    pub fn auto_dimensions(&self, datum: Option<PointRef>) -> Result<Vec<Constraint>> {
+        if let Some(p) = datum {
+            self.check_point(p)?;
+        }
+        Ok(self.valid()?.auto_dimensions(datum))
     }
 
     /// Puts constraint `index` on its other side (see [`gcs::Sketch::flip`]);

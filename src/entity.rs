@@ -248,7 +248,7 @@ pub enum PointRef {
 impl PointRef {
     /// The same point of entity `id` (of `f` of its entity, when entities are
     /// numbered anew: see [`crate::Sketch::compact`]).
-    pub(crate) fn renumbered(self, f: &mut dyn FnMut(EntityId) -> EntityId) -> PointRef {
+    pub fn renumbered(self, f: &mut dyn FnMut(EntityId) -> EntityId) -> PointRef {
         match self {
             PointRef::Point(id) => PointRef::Point(f(id)),
             PointRef::LineStart(id) => PointRef::LineStart(f(id)),
