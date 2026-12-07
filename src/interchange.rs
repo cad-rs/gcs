@@ -96,7 +96,7 @@ pub enum Model {
     /// An assembly and the poses of its bodies, by component id.
     Assembly {
         /// Its bodies and constraints.
-        system: ConstraintSystem,
+        system: Box<ConstraintSystem>,
         /// Where each body is.
         positions: Vec<DVec3>,
         /// How each body is turned.
@@ -556,7 +556,7 @@ impl SolveLog {
             .expect("a call that an assembly has");
         let log = SolveLog {
             model: Model::Assembly {
-                system: system.clone(),
+                system: Box::new(system.clone()),
                 positions,
                 rotations,
             },

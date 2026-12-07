@@ -184,7 +184,7 @@ fn documents_read_back() {
             sketch: Box::new(s),
         },
         Model::Assembly {
-            system: ConstraintSystem::with_components(1),
+            system: Box::new(ConstraintSystem::with_components(1)),
             positions: vec![DVec3::new(0.1, 0.2, 0.3)],
             rotations: vec![DQuat::from_rotation_x(0.1)],
         },
@@ -251,7 +251,7 @@ fn a_model_that_is_not_one_to_solve_is_not_read() {
     let mut system = ConstraintSystem::with_components(2);
     system.add_constraint(Mate::fixed(0, 0, DVec3::ZERO));
     let assembly = Model::Assembly {
-        system,
+        system: Box::new(system),
         positions: vec![DVec3::ZERO; 2],
         rotations: vec![DQuat::IDENTITY; 2],
     };

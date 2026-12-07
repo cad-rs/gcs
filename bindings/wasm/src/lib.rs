@@ -297,6 +297,43 @@ impl Sketch {
         self.host.set_entity_weight(id, weight).map_err(thrown)
     }
 
+    /// Names entity `id` `name`: no other entity's name, kept through
+    /// `compact`, gone with the entity.
+    #[wasm_bindgen(js_name = setEntityName)]
+    pub fn set_entity_name(&mut self, id: usize, name: &str) -> Result<(), JsError> {
+        self.host.set_entity_name(id, name).map_err(thrown)
+    }
+
+    /// The name of entity `id`, if it has one.
+    #[wasm_bindgen(js_name = entityName)]
+    pub fn entity_name(&self, id: usize) -> Option<String> {
+        self.host.entity_name(id)
+    }
+
+    /// The entity named `name`, if one is.
+    #[wasm_bindgen(js_name = entityNamed)]
+    pub fn entity_named(&self, name: &str) -> Option<usize> {
+        self.host.entity_named(name)
+    }
+
+    /// Names constraint `index` `name`, as `setEntityName` an entity.
+    #[wasm_bindgen(js_name = setConstraintName)]
+    pub fn set_constraint_name(&mut self, index: usize, name: &str) -> Result<(), JsError> {
+        self.host.set_constraint_name(index, name).map_err(thrown)
+    }
+
+    /// The name of constraint `index`, if it has one.
+    #[wasm_bindgen(js_name = constraintName)]
+    pub fn constraint_name(&self, index: usize) -> Option<String> {
+        self.host.constraint_name(index)
+    }
+
+    /// The constraint named `name`, if one is.
+    #[wasm_bindgen(js_name = constraintNamed)]
+    pub fn constraint_named(&self, name: &str) -> Option<usize> {
+        self.host.constraint_named(name)
+    }
+
     /// How many entity slots there are (ids do not shift on removal).
     #[wasm_bindgen(getter, js_name = entityCount)]
     pub fn entity_count(&self) -> usize {

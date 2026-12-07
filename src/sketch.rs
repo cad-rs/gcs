@@ -13,6 +13,7 @@ use crate::edit::{ConstraintState, SketchError};
 use crate::entity::{carried, Entity, EntityId, EntityKind, PointRef, CENTRED};
 use crate::expression::Expr;
 use crate::limits::Range;
+use crate::names::{NameError, Names};
 use crate::numerics::CoreOptions;
 use crate::offset;
 use crate::solver::{solve_within, SketchEquations, SolveOptions, SolveResult};
@@ -97,6 +98,13 @@ pub struct Sketch {
         serde(default, skip_serializing_if = "Vec::is_empty")
     )]
     pending: Vec<(usize, f64)>,
+    /// What the host calls its entities and constraints (see
+    /// [`Sketch::set_entity_name`]).
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Names::is_empty")
+    )]
+    names: Names,
     /// The drag running on this sketch, if one is (see
     /// [`Sketch::begin_drag`]). Not part of what a sketch is worth
     /// storing: a drag is over by the time one is written out.
@@ -159,6 +167,7 @@ impl Sketch {
             ranges: Vec::new(),
             expressions: Vec::new(),
             pending: Vec::new(),
+            names: Names::default(),
             drag: None,
             drags: 0,
             weak_plans: PlanCache::default(),
@@ -963,6 +972,9 @@ impl Sketch {
             return false;
         }
         self.states[index] = state;
+        if state == ConstraintState::Removed {
+            self.names.forget_constraint(index);
+        }
         self.revision += 1;
         true
     }
@@ -989,6 +1001,7 @@ impl Sketch {
         for &e in &gone {
             self.removed[e] = true;
             self.fixed[self.entities[e].params()].fill(true);
+            self.names.forget_entity(e);
         }
         self.revision += 1;
         for c in &mut self.constraints {
@@ -1089,15 +1102,57 @@ impl Sketch {
         self.plans = PlanCache::default();
         self.weak_plans = PlanCache::default();
         self.revision += 1;
-        crate::edit::Renumbering {
+        let renumbering = crate::edit::Renumbering {
             entities: entity_of,
             constraints: constraint_of,
-        }
+        };
+        self.names.renumber(&renumbering);
+        renumbering
     }
 
     /// Whether entity `id` has been removed.
     pub fn is_entity_removed(&self, id: EntityId) -> bool {
         self.removed.get(id).copied().unwrap_or(false)
+    }
+
+    // ── Names ────────────────────────────────────────────────────────────────
+
+    /// Names entity `id` `name` (see [`crate::names`]). The entity keeps the
+    /// name through every edit and [`Sketch::compact`], and loses it when it
+    /// is removed; a new name for one that has a name takes its place. No
+    /// other entity of the sketch can have it, and an entity that is not there
+    /// (never added, or removed) cannot be named.
+    pub fn set_entity_name(
+        &mut self,
+        id: EntityId,
+        name: impl Into<String>,
+    ) -> Result<(), NameError> {
+        if id >= self.entities.len() || self.is_entity_removed(id) {
+            return Err(NameError::NoSuch);
+        }
+        self.names.set_entity(id, name.into())
+    }
+
+    /// Names constraint `index` `name`, as [`Sketch::set_entity_name`] names
+    /// an entity. The name is of the slot: a constraint put in it
+    /// ([`Sketch::replace_constraint`]) has the name.
+    pub fn set_constraint_name(
+        &mut self,
+        index: usize,
+        name: impl Into<String>,
+    ) -> Result<(), NameError> {
+        if index >= self.constraints.len()
+            || self.constraint_state(index) == ConstraintState::Removed
+        {
+            return Err(NameError::NoSuch);
+        }
+        self.names.set_constraint(index, name.into())
+    }
+
+    /// The names of the entities and the constraints, looked up either way:
+    /// what a report numbers, by name.
+    pub fn names(&self) -> &Names {
+        &self.names
     }
 
     /// A counter that changes whenever the structure of the system does:
@@ -1171,6 +1226,10 @@ impl Sketch {
                 out.push(format!("a change to constraint {slot}, which is not there"));
             }
         }
+        out.extend(self.names.misfits(
+            |id| id < entities && !self.is_entity_removed(id),
+            |index| index < constraints && self.constraint_state(index) != ConstraintState::Removed,
+        ));
         out
     }
 

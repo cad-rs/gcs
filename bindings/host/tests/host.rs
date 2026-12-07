@@ -129,7 +129,7 @@ fn what_is_wrong_is_refused_with_a_reason_and_changes_nothing() {
     );
     // (The drag is left open: ending it would solve the sketch.)
     let assembly = Model::Assembly {
-        system: ConstraintSystem::with_components(1),
+        system: Box::new(ConstraintSystem::with_components(1)),
         positions: vec![Default::default()],
         rotations: vec![Default::default()],
     };
@@ -208,7 +208,8 @@ fn no_call_panics() {
             };
             let q = PointRef::Point(n.below(12));
             let (x, y) = (n.number(), n.number());
-            let ok = match n.below(18) {
+            let name = ["a", "b", ""][n.below(3)];
+            let ok = match n.below(21) {
                 0 => sk.add_point(x, y).is_ok(),
                 1 => sk.add_line(x, y, 1.0, 2.0).is_ok(),
                 2 => sk.add_circle(x, y, 1.0).is_ok(),
@@ -237,6 +238,12 @@ fn no_call_panics() {
                 14 => sk.point_coords(p).is_ok(),
                 15 => sk.flip(id).is_ok(),
                 16 => sk.solve_near(p, x, y).is_ok(),
+                17 => sk.set_entity_name(id, name).is_ok(),
+                18 => sk.set_constraint_name(id, name).is_ok(),
+                19 => {
+                    sk.compact();
+                    true
+                }
                 _ => match sk.begin_drag(&[p], Some(20)) {
                     Ok(drag) => {
                         let frame = sk.drag_to(&drag, &[(x, y)]).is_ok();
@@ -255,6 +262,39 @@ fn no_call_panics() {
     // Both kinds were made often enough to mean something.
     eprintln!("{answered} calls answered, {refused} refused");
     assert!(answered > 400 && refused > 400, "{answered} {refused}");
+}
+
+/// Named, an entity and a constraint are found by name, through a removal of
+/// something before them and a compaction, and in the model written out; a
+/// name taken, an empty one and what is not there are refused with a reason.
+#[test]
+fn names_are_kept_and_refused_with_a_reason() {
+    let (mut sk, right) = rectangle();
+    let width = sk.constraint_count() - 1;
+    sk.set_entity_name(right, "right").unwrap();
+    sk.set_constraint_name(width, "width").unwrap();
+    let refused = |r: gcs_host::Result<()>| r.unwrap_err().message().to_owned();
+    let said = refused(sk.set_entity_name(0, "right"));
+    assert!(
+        said.contains("entity 0 cannot be named \"right\": the name is taken"),
+        "{said}"
+    );
+    assert!(refused(sk.set_constraint_name(0, "")).contains("cannot be empty"));
+    assert!(refused(sk.set_entity_name(9, "x")).contains("there is no entity 9"));
+    assert!(refused(sk.set_constraint_name(99, "x")).contains("there is no constraint 99"));
+    assert_eq!(sk.entity_name(right).as_deref(), Some("right"));
+    assert_eq!(sk.constraint_named("width"), Some(width));
+
+    sk.remove_entity(0).unwrap();
+    sk.compact();
+    let (right, width) = (
+        sk.entity_named("right").unwrap(),
+        sk.constraint_named("width"),
+    );
+    assert_eq!(right, 0, "numbered anew");
+    assert_eq!(width, None, "gone with the side it was of");
+    let back = Sketch::from_json(&sk.to_json().unwrap()).unwrap();
+    assert_eq!(back.entity_named("right"), Some(right));
 }
 
 /// A solve of a sketch that cannot be met says so; it is not an error.

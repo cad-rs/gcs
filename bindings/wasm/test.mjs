@@ -92,12 +92,22 @@ assert.equal(again.dof(), 1);
   const small = new Sketch();
   const gone = small.addPoint(5, 5);
   const line = small.addLine(0, 0, 1, 0);
-  small.addConstraint({ Horizontal: line });
+  const flat = small.addConstraint({ Horizontal: line });
+  small.setEntityName(line, "base");
+  small.setConstraintName(flat, "flat");
+  assert.throws(() => small.setEntityName(gone, "base"), /the name is taken/);
   small.removeEntity(gone);
   const n = small.compact();
   assert.deepEqual(n, { entities: [null, 0], constraints: [0] });
   assert.equal(small.entityCount, 1);
   assert.deepEqual(small.constraint(0), { Horizontal: 0 });
+  // The names are kept, under the new numbers.
+  assert.equal(small.entityNamed("base"), 0);
+  assert.equal(small.entityName(0), "base");
+  assert.equal(small.constraintNamed("flat"), 0);
+  assert.equal(small.constraintName(0), "flat");
+  assert.equal(small.entityNamed("gone"), undefined);
+  assert.equal(Sketch.fromJson(small.toJson()).entityNamed("base"), 0);
 }
 
 // ── Requests ────────────────────────────────────────────────────────────────

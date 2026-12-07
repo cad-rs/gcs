@@ -158,6 +158,24 @@ An assembly (`rigid3d::ConstraintSystem`) is edited the same way, with
 `measure` takes them, and a re-solve continues from the last result through
 `ConstraintSolver::solve_from`.
 
+A host can give entities and constraints names of its own, which stay theirs
+where numbers do not: `sk.compact()` numbers what is left after removals anew,
+and a name is kept through it, as through every other edit and through a model
+written out and read back. A name is one entity's (and one constraint's) in a
+sketch, and goes with what it names when that is removed.
+
+```rust
+sk.set_entity_name(line, "base")?;
+sk.set_constraint_name(width, "width")?;
+sk.compact();
+let width = sk.names().constraint_named("width");   // its new index
+let which = sk.names().constraint(conflict.suggested()); // a report, by name
+```
+
+A 3D sketch names its own and each workplane's sketch its own;
+`reported_constraint_name` reads the numbering of its reports. An assembly
+names its bodies (`set_component_name`) and constraints.
+
 ### Variables
 
 A dimension can be worked out from variables instead of having a number:

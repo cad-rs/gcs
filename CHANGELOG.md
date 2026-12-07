@@ -13,6 +13,18 @@ priorities and keep to a budget.
 
 ### Added
 
+- **Names a host gives entities and constraints (`gcs::names`).**
+  `set_entity_name` / `set_constraint_name` on the 2D and the 3D sketch (and on
+  the sketch of each workplane, apart), `set_component_name` /
+  `set_constraint_name` on an assembly, and `names()`, a `Names` that looks them
+  up both ways. A name is one entity's and one constraint's in its container,
+  is kept through every edit, through `compact()` (on the new numbers) and
+  through a model written out and read back, and goes with what it names when
+  that is removed, free to name something else; `NameError` says why one was
+  not given (empty, taken, nothing there). `SpaceSketch::reported_entity_name`
+  and `reported_constraint_name` read the numbering of its reports. A model
+  read back checks that every name is of something there. The typed `Sketch`
+  of the bindings (`gcs-host`, WebAssembly, Python) names and looks up too.
 - **Two angle dimensions that need no line drawn:
   `Constraint::PointAngle { a, vertex, b, angle_rad }`**, the angle at a vertex
   from the direction to one point to the direction to another
@@ -282,6 +294,9 @@ priorities and keep to a budget.
 
 ### Changed
 
+- **`interchange::Model::Assembly` holds its system boxed**
+  (`system: Box<ConstraintSystem>`), as the two sketches are: with its names an
+  assembly is large to be a variant beside two boxes.
 - **A 2D diagnosis drawn with no slope reads as `conflicts()` does.** A
   component that reads conflicting is solved on a copy first and read where
   that leaves it; from a start with no slope (two points in one place given

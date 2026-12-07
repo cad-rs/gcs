@@ -5,13 +5,14 @@
 //! cylinders, circles, arcs and Bezier splines.
 
 use crate::edit::{ConstraintState, SketchError};
+use crate::names::{NameError, Names};
 use crate::numerics::{SolveOptions, SolveResult};
 use crate::space3d::constraint::SpaceConstraint;
 use crate::space3d::entity::{
     SpaceEntity, SpaceEntityId, SpaceEntityKind, SpaceFrame3, SpacePointRef,
 };
 use crate::space3d::solver::SpaceEquations;
-use crate::space3d::workplane::{Workplane, WorkplaneId};
+use crate::space3d::workplane::{Slot, Workplane, WorkplaneId};
 use crate::system;
 use crate::{EntityId, PointRef, Sketch};
 
@@ -87,6 +88,14 @@ pub struct SpaceSketch {
     /// [`crate::space3d::workplane`]).
     #[cfg_attr(feature = "serde", serde(default))]
     pub(crate) workplanes: Vec<Workplane>,
+    /// What the host calls its entities and constraints (see
+    /// [`SpaceSketch::set_entity_name`]); those of a workplane are of its
+    /// sketch.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Names::is_empty")
+    )]
+    names: Names,
 }
 
 impl Default for SpaceSketch {
@@ -136,6 +145,7 @@ impl SpaceSketch {
             revision: 0,
             pending: Vec::new(),
             workplanes: Vec::new(),
+            names: Names::default(),
         }
     }
 
@@ -504,6 +514,9 @@ impl SpaceSketch {
             return false;
         }
         self.states[index] = state;
+        if state == ConstraintState::Removed {
+            self.names.forget_constraint(index);
+        }
         self.revision += 1;
         true
     }
@@ -572,13 +585,12 @@ impl SpaceSketch {
         (self.constraints, self.states) = (constraints, states);
         self.removed.clear();
         self.revision += 1;
-        SpaceRenumbering {
-            sketch: crate::edit::Renumbering {
-                entities: entity_of,
-                constraints: constraint_of,
-            },
-            workplanes,
-        }
+        let sketch = crate::edit::Renumbering {
+            entities: entity_of,
+            constraints: constraint_of,
+        };
+        self.names.renumber(&sketch);
+        SpaceRenumbering { sketch, workplanes }
     }
 
     /// Delete an entity together with every constraint that refers to it.
@@ -594,6 +606,7 @@ impl SpaceSketch {
         }
         self.removed[id] = true;
         self.fixed[self.entities[id].params()].fill(true);
+        self.names.forget_entity(id);
         self.revision += 1;
 
         let dependents: Vec<usize> = (0..self.constraints.len())
@@ -614,6 +627,65 @@ impl SpaceSketch {
     /// Whether entity `id` has been removed.
     pub fn is_entity_removed(&self, id: SpaceEntityId) -> bool {
         self.removed.get(id).copied().unwrap_or(false)
+    }
+
+    // ── Names ────────────────────────────────────────────────────────────────
+
+    /// Names entity `id` of the 3D sketch `name`, as
+    /// [`Sketch::set_entity_name`] names one of a 2D sketch. Those of a
+    /// workplane are named in its sketch
+    /// ([`SpaceSketch::workplane_mut`]), apart: a name is one entity's in a
+    /// sketch, and may be another's in another.
+    pub fn set_entity_name(
+        &mut self,
+        id: SpaceEntityId,
+        name: impl Into<String>,
+    ) -> Result<(), NameError> {
+        if id >= self.entities.len() || self.is_entity_removed(id) {
+            return Err(NameError::NoSuch);
+        }
+        self.names.set_entity(id, name.into())
+    }
+
+    /// Names constraint `index` of the 3D sketch `name` (see
+    /// [`SpaceSketch::set_entity_name`]).
+    pub fn set_constraint_name(
+        &mut self,
+        index: usize,
+        name: impl Into<String>,
+    ) -> Result<(), NameError> {
+        if index >= self.constraints.len()
+            || self.constraint_state(index) == ConstraintState::Removed
+        {
+            return Err(NameError::NoSuch);
+        }
+        self.names.set_constraint(index, name.into())
+    }
+
+    /// The names of the entities and the constraints of the 3D sketch; those
+    /// of a workplane are its sketch's ([`Sketch::names`]).
+    pub fn names(&self) -> &Names {
+        &self.names
+    }
+
+    /// The name of entity `index` of the numbering of reports (see
+    /// [`SpaceSketch::entity_slot`]): of the 3D sketch, or of a workplane.
+    pub fn reported_entity_name(&self, index: usize) -> Option<&str> {
+        match self.entity_slot(index)? {
+            Slot::Space(id) => self.names.entity(id),
+            Slot::Workplane { workplane, index } => self.workplane(workplane).names().entity(index),
+        }
+    }
+
+    /// The name of constraint `index` of the numbering of reports (see
+    /// [`SpaceSketch::constraint_slot`]): of the 3D sketch, or of a workplane.
+    pub fn reported_constraint_name(&self, index: usize) -> Option<&str> {
+        match self.constraint_slot(index)? {
+            Slot::Space(c) => self.names.constraint(c),
+            Slot::Workplane { workplane, index } => {
+                self.workplane(workplane).names().constraint(index)
+            }
+        }
     }
 
     /// A counter that changes whenever the structure of the system does:
@@ -674,6 +746,10 @@ impl SpaceSketch {
                 out.push(format!("a change to constraint {slot}, which is not there"));
             }
         }
+        out.extend(self.names.misfits(
+            |id| id < entities && !self.is_entity_removed(id),
+            |index| index < constraints && self.constraint_state(index) != ConstraintState::Removed,
+        ));
         for (k, plane) in self.workplanes.iter().enumerate() {
             let of_plane = plane
                 .malformed()

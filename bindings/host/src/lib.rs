@@ -210,6 +210,42 @@ impl Sketch {
         Ok(())
     }
 
+    /// Names entity `id` `name` (see [`gcs::names`]): no other entity's name,
+    /// kept through [`Sketch::compact`], gone with the entity.
+    pub fn set_entity_name(&mut self, id: EntityId, name: &str) -> Result<()> {
+        self.entity(id)?;
+        let named = self.sketch.set_entity_name(id, name);
+        named.map_err(|e| Error::new(format!("entity {id} cannot be named {name:?}: {e}")))
+    }
+
+    /// The name of entity `id`; none for one without a name.
+    pub fn entity_name(&self, id: EntityId) -> Option<String> {
+        self.sketch.names().entity(id).map(str::to_owned)
+    }
+
+    /// The entity named `name`; none if no entity is.
+    pub fn entity_named(&self, name: &str) -> Option<EntityId> {
+        self.sketch.names().entity_named(name)
+    }
+
+    /// Names constraint `index` `name`, as [`Sketch::set_entity_name`] an
+    /// entity.
+    pub fn set_constraint_name(&mut self, index: usize, name: &str) -> Result<()> {
+        self.constraint_slot(index)?;
+        let named = self.sketch.set_constraint_name(index, name);
+        named.map_err(|e| Error::new(format!("constraint {index} cannot be named {name:?}: {e}")))
+    }
+
+    /// The name of constraint `index`; none for one without a name.
+    pub fn constraint_name(&self, index: usize) -> Option<String> {
+        self.sketch.names().constraint(index).map(str::to_owned)
+    }
+
+    /// The constraint named `name`; none if no constraint is.
+    pub fn constraint_named(&self, name: &str) -> Option<usize> {
+        self.sketch.names().constraint_named(name)
+    }
+
     /// How many entity slots there are (the removed ones too: ids do not
     /// shift).
     pub fn entity_count(&self) -> usize {

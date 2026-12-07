@@ -10,6 +10,7 @@ use super::mirror::Mirrored;
 use super::Point3;
 use crate::edit::ConstraintState;
 use crate::limits::Range;
+use crate::names::{NameError, Names};
 
 /// Unique identifier for a component in the assembly.
 pub type ComponentId = usize;
@@ -1261,6 +1262,13 @@ pub struct ConstraintSystem {
     /// See [`ConstraintSystem::topology_revision`].
     #[cfg_attr(feature = "serde", serde(default))]
     revision: u64,
+    /// What the host calls its bodies and constraints (see
+    /// [`ConstraintSystem::set_component_name`]).
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Names::is_empty")
+    )]
+    names: Names,
 }
 
 impl ConstraintSystem {
@@ -1448,6 +1456,9 @@ impl ConstraintSystem {
             return false;
         }
         self.states[index] = state;
+        if state == ConstraintState::Removed {
+            self.names.forget_constraint(index);
+        }
         self.revision += 1;
         true
     }
@@ -1465,6 +1476,7 @@ impl ConstraintSystem {
             return Vec::new();
         }
         self.removed[id] = true;
+        self.names.forget_entity(id);
         self.revision += 1;
 
         let dependents: Vec<usize> = (0..self.constraints.len())
@@ -1494,12 +1506,49 @@ impl ConstraintSystem {
         ]
         .into_iter()
         .flatten()
+        .chain(self.names.misfits(
+            |body| body < components && !self.is_component_removed(body),
+            |index| index < constraints && self.constraint_state(index) != ConstraintState::Removed,
+        ))
         .collect()
     }
 
     /// Whether component `id` has been removed.
     pub fn is_component_removed(&self, id: ComponentId) -> bool {
         self.removed.get(id).copied().unwrap_or(false)
+    }
+
+    /// Names body `id` `name`, as [`crate::Sketch::set_entity_name`] names an
+    /// entity: the bodies are the entities of an assembly's names.
+    pub fn set_component_name(
+        &mut self,
+        id: ComponentId,
+        name: impl Into<String>,
+    ) -> Result<(), NameError> {
+        if id >= self.num_components || self.is_component_removed(id) {
+            return Err(NameError::NoSuch);
+        }
+        self.names.set_entity(id, name.into())
+    }
+
+    /// Names constraint `index` `name` (see
+    /// [`ConstraintSystem::set_component_name`]).
+    pub fn set_constraint_name(
+        &mut self,
+        index: usize,
+        name: impl Into<String>,
+    ) -> Result<(), NameError> {
+        if index >= self.constraints.len()
+            || self.constraint_state(index) == ConstraintState::Removed
+        {
+            return Err(NameError::NoSuch);
+        }
+        self.names.set_constraint(index, name.into())
+    }
+
+    /// The names of the bodies (as its entities) and the constraints.
+    pub fn names(&self) -> &Names {
+        &self.names
     }
 
     /// Takes out the slots of the components (bodies) and constraints that
@@ -1558,10 +1607,12 @@ impl ConstraintSystem {
         self.num_components = bodies;
         self.removed.clear();
         self.revision += 1;
-        crate::edit::Renumbering {
+        let renumbering = crate::edit::Renumbering {
             entities: body_of,
             constraints: constraint_of,
-        }
+        };
+        self.names.renumber(&renumbering);
+        renumbering
     }
 
     /// A counter that changes whenever the structure of the system does: a

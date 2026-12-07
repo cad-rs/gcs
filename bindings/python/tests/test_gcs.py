@@ -103,11 +103,20 @@ def test_what_was_removed_is_taken_out():
     sk = gcs.Sketch()
     gone = sk.add_point(5, 5)
     line = sk.add_line(0, 0, 1, 0)
-    sk.add_constraint({"Horizontal": line})
+    flat = sk.add_constraint({"Horizontal": line})
+    sk.set_entity_name(line, "base")
+    sk.set_constraint_name(flat, "flat")
+    with pytest.raises(ValueError, match="the name is taken"):
+        sk.set_entity_name(gone, "base")
     sk.remove_entity(gone)
     assert sk.compact() == {"entities": [None, 0], "constraints": [0]}
     assert sk.entity_count == 1
     assert sk.constraint(0) == {"Horizontal": 0}
+    # The names are kept, under the new numbers.
+    assert (sk.entity_named("base"), sk.entity_name(0)) == (0, "base")
+    assert (sk.constraint_named("flat"), sk.constraint_name(0)) == (0, "flat")
+    assert sk.entity_named("gone") is None
+    assert gcs.Sketch.from_json(sk.to_json()).entity_named("base") == 0
 
 
 def test_a_request_is_answered():
