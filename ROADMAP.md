@@ -411,15 +411,14 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
 
 ## 5. Performance
 
-- **A point on a spline in the Jacobian with its own control points only.**
-  The equations of a point on a spline list every control point of it, zeros
-  and all, so that the pattern laid out once per solve holds wherever along
-  the curve a contact slides. A spline through many fit points is then a
-  dense system: with every fit point held, a solve that takes no iteration
-  took 1.4 ms at 25 fit points, 21 ms at 50, 0.15 s at 100 and 1.2 s at 200
-  (release). A contact whose place is held (a fit point) touches only
-  `degree + 1` control points at any time; listing just those for it would
-  make the system a band.
+- **A sliding contact on a long spline in the Jacobian with fewer control
+  points.** A point at a place that stays where it is (a held fit point, an
+  end) lists only the control points that have a share there, and a spline
+  through many of those is a band. A contact that slides lists every control
+  point, zeros and all, so that the pattern laid out once per solve holds
+  wherever along the curve it goes: many sliding contacts on a spline of many
+  control points make a dense system. A layout made again when a place moves
+  into another piece would make that a band as well.
 - **A benchmark regression gate.** `cargo bench` runs a criterion harness
   (`benches/solve.rs`) and `benches/BASELINE.md` records the numbers, but
   nothing fails a change that makes them worse yet. Wall-clock gates on

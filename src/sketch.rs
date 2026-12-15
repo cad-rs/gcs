@@ -179,6 +179,7 @@ impl Sketch {
     /// The plans of the sketch as it stands, made afresh when the structure
     /// has changed.
     fn current_plans(&mut self) -> Arc<system::Plans> {
+        self.mark_held();
         let key = self.plan_key();
         let eqs = SketchEquations::with_states(
             &self.entities,
@@ -193,7 +194,8 @@ impl Sketch {
 
     /// The key of [`PlanCache`]: the topology revision, and a digest of
     /// what the structure is read from besides (the entity list, the sizes
-    /// of the parameter, constraint and state lists).
+    /// of the parameter, constraint and state lists, and where on a spline
+    /// each held place is: see [`curve::window`]).
     fn plan_key(&self) -> (u64, u64) {
         // FNV-1a over 64-bit words.
         let mut digest: u64 = 0xcbf2_9ce4_8422_2325;
@@ -208,6 +210,14 @@ impl Sketch {
             mix(e.kind as u64);
             mix(e.param_start as u64);
             mix(e.on.map_or(u64::MAX, |curve| curve as u64));
+        }
+        // Where each held place on a spline is: its equations list the
+        // control points that have a share there, which a change of the
+        // place by `set_params` can change.
+        for id in 0..self.entities.len() {
+            if let Some(first) = curve::window(id, &self.params, &self.entities) {
+                mix(first as u64);
+            }
         }
         (self.revision, digest)
     }
@@ -886,13 +896,26 @@ impl Sketch {
     /// Fix a single parameter (by absolute index) so the solver won't move it.
     pub fn fix_param(&mut self, param_idx: usize) {
         self.fixed[param_idx] = true;
+        self.mark_held();
         self.revision += 1;
     }
 
     /// Fix all parameters of an entity (equivalent to a rigid body constraint).
     pub fn fix_entity(&mut self, id: EntityId) {
         self.fixed[self.entities[id].params()].fill(true);
+        self.mark_held();
         self.revision += 1;
+    }
+
+    /// Marks each contact whose place is held as such ([`Entity::held`]),
+    /// as `fixed` says: after every change to what is held, and before a
+    /// solve lays out its plans, since a sketch read from a file has none
+    /// marked.
+    fn mark_held(&mut self) {
+        let fixed = &self.fixed;
+        for e in &mut self.entities {
+            e.held = e.kind == EntityKind::Contact && fixed[e.param_start];
+        }
     }
 
     /// Whether parameter `param_idx` is held (see [`Sketch::fix_param`]).
@@ -908,6 +931,7 @@ impl Sketch {
             return false;
         }
         self.fixed[param_idx] = false;
+        self.mark_held();
         self.revision += 1;
         true
     }
@@ -921,6 +945,7 @@ impl Sketch {
             return false;
         }
         self.fixed[params].fill(false);
+        self.mark_held();
         self.revision += 1;
         true
     }
@@ -1067,6 +1092,7 @@ impl Sketch {
             self.fixed[self.entities[e].params()].fill(true);
             self.names.forget_entity(e);
         }
+        self.mark_held();
         self.revision += 1;
         for c in &mut self.constraints {
             if let Constraint::Rigid { group, shape } = c {
@@ -2860,6 +2886,7 @@ impl Sketch {
         for c in weak {
             states[c] = ConstraintState::Suppressed;
         }
+        self.mark_held();
         let key = self.plan_key();
         let eqs = SketchEquations::with_states(
             &self.entities,
@@ -3906,5 +3933,87 @@ mod tests {
             y: 5.0,
         });
         assert!(sk.witness().is_none());
+    }
+
+    /// What the sketch marks as held places, as its parameters say:
+    /// [`Entity::held`] of each contact, in the order of `contacts`.
+    fn held(sk: &Sketch, contacts: &[EntityId]) -> Vec<bool> {
+        contacts.iter().map(|&c| sk.entities[c].held).collect()
+    }
+
+    #[test]
+    fn a_contact_is_marked_held_as_long_as_its_place_is() {
+        let mut sk = Sketch::new();
+        let (s, fits) =
+            sk.add_spline_through(3, &[(0.0, 0.0), (1.0, 1.0), (2.0, 0.0), (3.0, 1.0)], &[]);
+        assert_eq!(held(&sk, &fits), [true; 4]);
+        let free = sk.add_contact(s, (1.5, 0.5));
+        assert!(!sk.entities[free].held);
+        sk.fix_param(sk.entities[free].param(0));
+        assert!(sk.entities[free].held);
+        assert!(sk.unfix_entity(fits[1]));
+        assert_eq!(held(&sk, &fits), [true, false, true, true]);
+        assert!(sk.unfix_param(sk.entities[fits[2]].param(0)));
+        assert_eq!(held(&sk, &fits), [true, false, false, true]);
+        // Nothing else is marked, whatever is held of it.
+        sk.fix_entity(s);
+        assert!(!sk.entities[s].held);
+        // Read back, a sketch marks them again when it is next solved.
+        #[cfg(feature = "serde")]
+        {
+            let text = serde_json::to_string(&sk).unwrap();
+            let mut back: Sketch = serde_json::from_str(&text).unwrap();
+            assert_eq!(held(&back, &fits), [false; 4]);
+            back.solve();
+            assert_eq!(held(&back, &fits), [true, false, false, true]);
+        }
+    }
+
+    #[test]
+    fn the_plans_are_made_again_when_a_held_place_is_in_another_piece() {
+        // Six fit points of a cubic: pieces from 0 to about 0.37, 0.57 and
+        // 1. A held place moved within its piece keeps the layout; moved
+        // into another, its equations list other control points.
+        let fit = [
+            (0.0, 0.0),
+            (2.0, 1.5),
+            (4.0, 1.0),
+            (5.0, -1.0),
+            (8.0, 0.5),
+            (10.0, 2.0),
+        ];
+        let mut sk = Sketch::new();
+        let (_, fits) = sk.add_spline_through(3, &fit, &[]);
+        let key = sk.plan_key();
+        let place = sk.entities[fits[4]].param(0);
+        let mut params = sk.params_snapshot();
+        params[place] = 0.75;
+        sk.set_params(params.clone());
+        assert_eq!(sk.plan_key(), key, "the same piece");
+        params[place] = 0.5;
+        sk.set_params(params);
+        assert_ne!(sk.plan_key(), key, "another piece");
+    }
+
+    #[test]
+    fn a_held_place_on_a_spline_is_in_the_jacobian_with_what_has_a_share_there() {
+        // A cubic through forty points has forty control points; a point at
+        // a held place of it moves with four of them, and its equations list
+        // those (and the place), so that a spline through many held points
+        // is a band. Let go, the place can be anywhere along it.
+        let fit: Vec<(f64, f64)> = (0..40)
+            .map(|i| (i as f64, (0.7 * i as f64).sin()))
+            .collect();
+        let mut sk = Sketch::new();
+        let (_, fits) = sk.add_spline_through(3, &fit, &[]);
+        let rows = |sk: &Sketch| {
+            let c = Constraint::fix_point(PointRef::OnCurve(fits[20]), 0.0, 0.0);
+            let mut out = vec![Vec::new(); 2];
+            c.jacobian(&sk.params, &sk.entities, &mut out);
+            out.iter().map(Vec::len).collect::<Vec<_>>()
+        };
+        assert_eq!(rows(&sk), [9, 9]);
+        assert!(sk.unfix_entity(fits[20]));
+        assert_eq!(rows(&sk), [81, 81]);
     }
 }

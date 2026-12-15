@@ -5,6 +5,22 @@ All notable changes to `gcs` are recorded here. The format follows
 policy is [Semantic Versioning](https://semver.org/) (0.x: breaking changes
 are allowed with an entry here).
 
+## Unreleased
+
+### Changed
+
+- **A spline through many held fit points solves as a band.** A point at a
+  place of a spline that stays where it is through a solve (an end, or a
+  contact whose place is held, as every fit point of
+  `Sketch::add_spline_through` is) is in the Jacobian with the `degree + 1`
+  control points that have a share there rather than with all of them; the
+  sketch keys the plans it keeps by where on the spline each held place is, so
+  that one moved there by `set_params` is laid out again. Measured in release,
+  every fit point held, a solve that takes no iteration and one that moves a
+  fit point: 200 fit points 1.3 s and 1.4 s before, 1.7 ms and 2.1 ms now; 500
+  fit points 40 s and 33 s before, 4.6 ms and 5.5 ms now (the diagnosis
+  0.73 s, now 2.2 ms). A contact that slides still lists them all.
+
 ## 0.3.0 — 2026-12-15
 
 Phase P9 of [docs/CATCHUP_PLAN.md](docs/CATCHUP_PLAN.md), choosing between the

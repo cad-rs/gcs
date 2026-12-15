@@ -777,10 +777,9 @@ fn a_tangent_at_a_fit_point_takes_a_derivative_given_there() {
 #[test]
 fn a_traced_contour_of_five_hundred_points_is_passed_through() {
     // The most fit points a host is known to want, with a derivative at
-    // every tenth: worked out at once, the system solved as a band. (Not
-    // solved as a sketch here: a point on a spline is in the Jacobian with
-    // every control point, so that solve is as slow as a dense one; see the
-    // ROADMAP.)
+    // every tenth: worked out at once, the system solved as a band. (A
+    // sketch of it solves in milliseconds, a band too; not here, where a
+    // debug build checks every Jacobian against differences, densely.)
     let fit: Vec<DVec2> = (0..500)
         .map(|i| {
             let a = i as f64 * 0.05;
@@ -810,4 +809,98 @@ fn a_traced_contour_of_five_hundred_points_is_passed_through() {
         let d = (on(t + 1e-7) - on(t - 1e-7)) / 2e-7;
         near(d, DVec2::new(100.0, 0.0), 1e-4, &format!("derivative {k}"));
     }
+}
+
+#[test]
+fn a_fit_point_moved_along_the_curve_from_outside_is_solved_for_there() {
+    // A held place lists the control points that have a share there; one
+    // put elsewhere along the curve by `set_params`, without a change to
+    // what is held, has others, and the next solve lays them out.
+    let (mut sk, s, fits, held) = held_fit(&[]);
+    assert_eq!(sk.solve().status, SolveStatus::Converged);
+    let t = sk.entity_params(fits[4])[0];
+    let to = sk.entity_params(fits[1])[0] + 0.02;
+    assert!(to < t);
+    let mut params = sk.params_snapshot();
+    params[sk.entities[fits[4]].param(0)] = to;
+    sk.set_params(params);
+    // Held there, at a place to the side of where the curve is: the curve
+    // is bent through it.
+    let target = point_at(&sk, s, to) + DVec2::new(0.0, 0.5);
+    sk.replace_constraint(
+        held[4],
+        Constraint::fix_point(PointRef::OnCurve(fits[4]), target.x, target.y),
+    );
+    let r = sk.solve();
+    assert_eq!(r.status, SolveStatus::Converged);
+    assert!(r.iterations <= 2, "{} iterations", r.iterations);
+    near(
+        sk.point_coords(PointRef::OnCurve(fits[4])),
+        target,
+        1e-9,
+        "moved",
+    );
+    for k in [0, 1, 2, 3, 5] {
+        near(
+            sk.point_coords(PointRef::OnCurve(fits[k])),
+            FIT[k].into(),
+            1e-9,
+            &format!("fit point {k}"),
+        );
+    }
+}
+
+#[test]
+fn a_fit_point_let_go_slides_along_the_whole_curve() {
+    // Its place no longer held, a fit point is a contact like any other,
+    // whose equations list every control point: held at a place of the
+    // curve past the next knot, it slides there (a new fit point where it was
+    // keeps the curve as it is).
+    let (mut sk, s, fits, held) = held_fit(&[]);
+    assert_eq!(sk.solve().status, SolveStatus::Converged);
+    let instead = sk.add_contact(s, FIT[1]);
+    sk.fix_entity(instead);
+    sk.add_constraint(Constraint::fix_point(
+        PointRef::OnCurve(instead),
+        FIT[1].0,
+        FIT[1].1,
+    ));
+    assert!(sk.unfix_entity(fits[1]));
+    let far = point_at(&sk, s, 0.45);
+    sk.replace_constraint(
+        held[1],
+        Constraint::fix_point(PointRef::OnCurve(fits[1]), far.x, far.y),
+    );
+    let r = sk.solve();
+    assert_eq!(r.status, SolveStatus::Converged);
+    near(
+        sk.point_coords(PointRef::OnCurve(fits[1])),
+        far,
+        1e-9,
+        "slid",
+    );
+    assert_eq!(sk.diagnose().dof, 0);
+    assert!(
+        (sk.entity_params(fits[1])[0] - 0.45).abs() < 1e-9,
+        "{}",
+        sk.entity_params(fits[1])[0]
+    );
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn a_spline_through_fit_points_read_back_solves_as_it_did() {
+    let (sk, _, fits, held) = held_fit(&[]);
+    let mut back: Sketch = serde_json::from_str(&serde_json::to_string(&sk).unwrap()).unwrap();
+    let moved = PointRef::OnCurve(fits[3]);
+    back.replace_constraint(held[3], Constraint::fix_point(moved, 5.0, -3.0));
+    let r = back.solve();
+    assert_eq!(r.status, SolveStatus::Converged);
+    near(
+        back.point_coords(moved),
+        DVec2::new(5.0, -3.0),
+        1e-9,
+        "moved",
+    );
+    assert_eq!(back.diagnose().dof, 0);
 }

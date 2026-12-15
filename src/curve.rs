@@ -329,13 +329,22 @@ fn jet_of(e: &Entity, params: &[f64], t: f64) -> Jet {
 /// `C` depends on at fixed `t` (an arc's angles are not among them: they
 /// say where it ends, not where it runs). Which those are, and their order,
 /// is the same at every `t`: every control point of a spline is there,
-/// whether or not it has a share in the point.
-pub(crate) fn partials<'a>(c: impl Into<Curve<'a>>, params: &[f64], t: f64) -> Vec<Partial> {
+/// whether or not it has a share in the point. Unless `steady`, for a place
+/// that stays where it is through a solve (an end of a spline, a contact
+/// whose place is held): then of a spline only the control points that have
+/// a share at `t` are, and the system of a spline through many such points
+/// is a band where it would be dense (see [`window`]).
+pub(crate) fn partials<'a>(
+    c: impl Into<Curve<'a>>,
+    params: &[f64],
+    t: f64,
+    steady: bool,
+) -> Vec<Partial> {
     let Curve { e, of } = c.into();
     let Some(of) = of else {
-        return partials_of(e, params, t);
+        return partials_of(e, params, t, steady);
     };
-    let mut out = partials_of(of, params, t);
+    let mut out = partials_of(of, params, t, steady);
     let distance = e.param(0);
     match Along::new(&jet_of(of, params, t), params[distance]) {
         Some(along) => {
@@ -360,7 +369,7 @@ pub(crate) fn partials<'a>(c: impl Into<Curve<'a>>, params: &[f64], t: f64) -> V
 }
 
 /// [`partials`] of a curve that is no offset.
-fn partials_of(e: &Entity, params: &[f64], t: f64) -> Vec<Partial> {
+fn partials_of(e: &Entity, params: &[f64], t: f64, steady: bool) -> Vec<Partial> {
     let of = |k: usize, [point, d1, d2, d3]: [DVec2; 4]| Partial {
         param: e.param(k),
         point,
@@ -415,7 +424,12 @@ fn partials_of(e: &Entity, params: &[f64], t: f64) -> Vec<Partial> {
                 let k = i.checked_sub(first);
                 k.and_then(|k| shares.get(k)).copied().unwrap_or_default()
             };
-            (0..spline.count())
+            let listed = if steady {
+                first..first + shares.len()
+            } else {
+                0..spline.count()
+            };
+            listed
                 .flat_map(|i| {
                     let [point, d1, d2, d3, _] = share(i);
                     let along =
@@ -634,7 +648,7 @@ pub(crate) fn arc_middle(e: &Entity, params: &[f64]) -> Option<(DVec2, Vec<(usiz
     let (start, end) = (e.param(3), e.param(4));
     let t = 0.5 * (params[start] + turn_after(params[start], params[end]));
     let Jet { point, d1, .. } = jet(e, params, t);
-    let mut moves: Vec<(usize, DVec2)> = partials(e, params, t)
+    let mut moves: Vec<(usize, DVec2)> = partials(e, params, t, false)
         .into_iter()
         .map(|of| (of.param, of.point))
         .collect();
@@ -645,6 +659,21 @@ pub(crate) fn arc_middle(e: &Entity, params: &[f64]) -> Option<(DVec2, Vec<(usiz
 /// The curve `point` is a point of, if it is of one (see [`place`]).
 pub(crate) fn curve_of(point: PointRef, entities: &[Entity]) -> Option<EntityId> {
     place(point, entities).map(|(curve, _)| curve)
+}
+
+/// For a contact whose place is held on a spline (or on an offset of one),
+/// the first control point with a share at that place: where the window of
+/// control points its equations list (see [`partials`]) starts. A layout
+/// made for one window does not hold for another, so the sketch keys its
+/// plans by these. `None` for anything else.
+pub(crate) fn window(contact: EntityId, params: &[f64], entities: &[Entity]) -> Option<usize> {
+    let e = &entities[contact];
+    if !e.held {
+        return None;
+    }
+    let curve = Curve::new(e.on?, entities);
+    let spline = curve.basis().spline.as_deref()?;
+    Some(spline.shares(params[e.param(0)]).0)
 }
 
 /// The curve of `point` at that point. Its tangent `C'` is not a unit
@@ -663,7 +692,12 @@ pub(crate) fn partials_at(point: PointRef, params: &[f64], entities: &[Entity]) 
         return Vec::new();
     };
     let (curve, t) = (Curve::new(curve, entities), at.t(params));
-    let mut partials = partials(curve, params, t);
+    let steady = match (at, point) {
+        (Place::At(_), _) => true,
+        (Place::Stored(_), PointRef::OnCurve(contact)) => entities[contact].held,
+        (Place::Stored(_), _) => false,
+    };
+    let mut partials = partials(curve, params, t, steady);
     if let Place::Stored(param) = at {
         let Jet { d1, d2, d3, .. } = jet(curve, params, t);
         partials.push(Partial {
@@ -887,7 +921,7 @@ pub(crate) fn length_moves(
     let mut moves: Vec<(usize, f64)> = Vec::new();
     for (t, w) in nodes(e, params, start.1, end.1) {
         let along = jet(e, params, t).d1.normalize_or_zero();
-        for (k, of) in partials(e, params, t).into_iter().enumerate() {
+        for (k, of) in partials(e, params, t, false).into_iter().enumerate() {
             if moves.len() == k {
                 moves.push((of.param, 0.0));
             }
@@ -1038,7 +1072,30 @@ mod tests {
                 if e.kind != EntityKind::Offset {
                     assert!((d4 - at.d4).length() < 1e-7, "{:?} at {t}", e.kind);
                 }
-                let listed = partials(c, &params, t);
+                let listed = partials(c, &params, t, false);
+                // Steady, the same less what is nothing at this `t` and
+                // stays so while it does not move.
+                let steady = partials(c, &params, t, true);
+                let left_out = listed
+                    .iter()
+                    .filter(|d| !steady.iter().any(|s| s.param == d.param));
+                for d in left_out {
+                    // (An offset's third derivative is not worked out.)
+                    let all = match e.kind {
+                        EntityKind::Offset => &[d.point, d.d1, d.d2][..],
+                        _ => &[d.point, d.d1, d.d2, d.d3][..],
+                    };
+                    assert!(
+                        all.iter().all(|v| *v == DVec2::ZERO),
+                        "{:?} param {}",
+                        e.kind,
+                        d.param
+                    );
+                }
+                for s in &steady {
+                    let d = listed.iter().find(|d| d.param == s.param).expect("listed");
+                    assert_eq!([d.point, d.d1, d.d2], [s.point, s.d1, s.d2], "{:?}", e.kind);
+                }
                 for i in 0..params.len() {
                     let moved = |by: f64| {
                         let mut p = params.clone();
@@ -1124,7 +1181,7 @@ mod tests {
         let c = Curve::new(1, &entities);
         let at = jet(c, &params, 0.0);
         assert_eq!((at.point, at.d1), (DVec2::new(1.0, 2.0), DVec2::ZERO));
-        let moves = partials(c, &params, 0.0);
+        let moves = partials(c, &params, 0.0, false);
         assert_eq!(moves.len(), 7);
         assert!(moves
             .iter()

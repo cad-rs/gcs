@@ -139,6 +139,16 @@ pub struct Entity {
     /// every other kind.
     #[cfg_attr(feature = "serde", serde(default))]
     pub spline: Option<Box<Spline>>,
+    /// Of a contact, whether its place along its curve is held (its
+    /// parameter fixed), as the sketch keeps it: a point at a held place on a
+    /// spline moves with the control points that have a share there and no
+    /// others, so its equations list only those. False for every other
+    /// entity, and for a contact the sketch has not marked (as one read from
+    /// a file is until it is next solved): that lists them all, which is
+    /// never wrong, only slower.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    #[cfg_attr(feature = "schema", schemars(skip))]
+    pub(crate) held: bool,
 }
 
 impl Entity {
@@ -150,6 +160,7 @@ impl Entity {
             param_start,
             on: None,
             spline: None,
+            held: false,
         }
     }
 
