@@ -5,11 +5,16 @@ All notable changes to `gcs` are recorded here. The format follows
 policy is [Semantic Versioning](https://semver.org/) (0.x: breaking changes
 are allowed with an entry here).
 
-## Unreleased
+## 0.2.1 — 2026-12-15
 
-Phase P9 of [docs/CATCHUP_PLAN.md](docs/CATCHUP_PLAN.md): choosing between
-the solutions of a sketch; and from the gap analysis, drags that read
-priorities and keep to a budget.
+What main had at `773f291`, released for those on 0.2.0 who cannot yet take
+the two breaking assembly changes that came after it (they are in 0.3.0): above
+all the tangency fix of `6ebf91d` (an exactly drawn line–arc join stalled under
+0.2.0's signed tangency residual), and what was added with it: phase P9 of
+[docs/CATCHUP_PLAN.md](docs/CATCHUP_PLAN.md), choosing between the solutions
+of a sketch; and from the gap analysis, drags that read priorities and keep to
+a budget, and the assembly vocabulary up to the symmetric mate. Nothing in it
+breaks what builds on 0.2.0.
 
 ### Added
 
