@@ -557,6 +557,16 @@ breaking assembly changes.
   line's left, are redundant now and were conflicting. Every other solve, every
   corpus measure with them, is the same to the last bit.
 
+## 0.2.1 — 2026-12-15
+
+What main had at `773f291`, released on the branch `release/0.2` for those on
+0.2.0 who cannot yet take the two breaking assembly changes that came after it:
+above all the tangency fix of `6ebf91d` (an exactly drawn line–arc join stalled
+under 0.2.0's signed tangency residual), with phase P9 and the gap-analysis
+items up to the symmetric mate. Its entries are those of 0.3.0 above that came
+before `773f291`; the changelog at the tag `v0.2.1` lists them. Nothing in it
+breaks what builds on 0.2.0.
+
 ## 0.2.0 — 2026-12-05
 
 The work of phases P0 to P8 of [docs/CATCHUP_PLAN.md](docs/CATCHUP_PLAN.md):
