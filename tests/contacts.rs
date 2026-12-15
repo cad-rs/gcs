@@ -234,6 +234,92 @@ fn two_arcs_joined_end_to_end_are_exactly_tangent() {
     }
 }
 
+/// An exactly-drawn tangency join — the line's end put on a curve's
+/// boundary point by a bare coincidence (an arc endpoint, or a point
+/// entity on a circle), the tangency holding there — is already the
+/// solution: the solve converges without an iteration and nothing moves.
+///
+/// Found from a consumer (rcad) whose straight-slot family is four such
+/// joins at once, and where 0.2.0's signed tangency residual thrashed the
+/// drawn geometry into a stall; fixed on main in 6ebf91d. This pins the
+/// consumer pattern: the drawn pose solves in place.
+#[test]
+fn an_exactly_drawn_tangent_join_solves_in_place() {
+    // One join: the line's end at the arc's start endpoint.
+    let mut sk = Sketch::new();
+    let line = sk.add_line(0.0, -5.0, 20.0, -5.0);
+    let arc = sk.add_arc(
+        20.0,
+        0.0,
+        5.0,
+        -std::f64::consts::FRAC_PI_2,
+        std::f64::consts::FRAC_PI_2,
+    );
+    sk.add_constraint(Coincident(PointRef::LineEnd(line), PointRef::ArcStart(arc)));
+    sk.add_constraint(Tangent { circle: arc, line });
+    let r = sk.solve();
+    assert_eq!(r.status, SolveStatus::Converged);
+    assert_eq!(r.iterations, 0, "the drawn pose is the solution: residual {}", r.residual);
+    near(sk.point_coords(PointRef::LineEnd(line)), (20.0, -5.0), 1e-12, "line end");
+    near(sk.point_coords(PointRef::Center(arc)), (20.0, 0.0), 1e-12, "centre");
+
+    // The same through a point entity sitting on a circle.
+    let mut sk = Sketch::new();
+    let line = sk.add_line(0.0, -5.0, 20.0, -5.0);
+    let point = sk.add_point(20.0, -5.0);
+    let circle = sk.add_circle(20.0, 0.0, 5.0);
+    sk.add_constraint(Coincident(PointRef::LineEnd(line), PointRef::Point(point)));
+    sk.add_constraint(Tangent { circle, line });
+    let r = sk.solve();
+    assert_eq!(r.status, SolveStatus::Converged);
+    assert_eq!(r.iterations, 0, "the drawn pose is the solution: residual {}", r.residual);
+    near(sk.point_coords(PointRef::Point(point)), (20.0, -5.0), 1e-12, "point");
+
+    // The consumer family itself: a straight slot, four joins at once,
+    // plus the centre line and its midpoint.
+    let h = 5.0;
+    let mut sk = Sketch::new();
+    let l1 = sk.add_line(0.0, -h, 20.0, -h);
+    let l2 = sk.add_line(20.0, h, 0.0, h);
+    let a1 = sk.add_arc(
+        20.0,
+        0.0,
+        h,
+        -std::f64::consts::FRAC_PI_2,
+        std::f64::consts::FRAC_PI_2,
+    );
+    let a0 = sk.add_arc(
+        0.0,
+        0.0,
+        h,
+        std::f64::consts::FRAC_PI_2,
+        PI + std::f64::consts::FRAC_PI_2,
+    );
+    let axis = sk.add_line(0.0, 0.0, 20.0, 0.0);
+    let mid = sk.add_point(10.0, 0.0);
+    for (p1, p2) in [
+        (PointRef::LineEnd(l1), PointRef::ArcStart(a1)),
+        (PointRef::LineStart(l1), PointRef::ArcEnd(a0)),
+        (PointRef::LineStart(l2), PointRef::ArcEnd(a1)),
+        (PointRef::LineEnd(l2), PointRef::ArcStart(a0)),
+        (PointRef::LineStart(axis), PointRef::Center(a0)),
+        (PointRef::LineEnd(axis), PointRef::Center(a1)),
+    ] {
+        sk.add_constraint(Coincident(p1, p2));
+    }
+    for (line, circle) in [(l1, a1), (l2, a1), (l1, a0), (l2, a0)] {
+        sk.add_constraint(Tangent { circle, line });
+    }
+    sk.add_constraint(EqualRadius(a0, a1));
+    sk.add_constraint(Midpoint { point: PointRef::Point(mid), line: axis });
+    let r = sk.solve();
+    assert_eq!(r.status, SolveStatus::Converged);
+    assert_eq!(r.iterations, 0, "the drawn slot is the solution: residual {}", r.residual);
+    near(sk.point_coords(PointRef::Center(a0)), (0.0, 0.0), 1e-12, "cap centre");
+    near(sk.point_coords(PointRef::Center(a1)), (20.0, 0.0), 1e-12, "cap centre");
+    near(sk.point_coords(PointRef::Point(mid)), (10.0, 0.0), 1e-12, "midpoint");
+}
+
 #[test]
 fn a_line_tangent_at_a_contact_is_tangent_as_by_the_distance() {
     // From a held point outside, of given length; the contact is free to
