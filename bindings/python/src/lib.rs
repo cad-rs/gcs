@@ -358,6 +358,30 @@ impl Sketch {
         self.host.dof().map_err(raised)
     }
 
+    /// How every parameter follows the dimensions: per parameter, a list of
+    /// `(constraint, dp/dv)`, or `None` where it is not determined.
+    fn derivatives(&self) -> PyResult<gcs::Derivatives> {
+        self.host.derivatives().map_err(raised)
+    }
+
+    /// Each of `variants` (lists of `(constraint, value)`) solved on a copy:
+    /// a list of `(result, parameters)`. The sketch is not touched.
+    #[pyo3(signature = (variants, options=None))]
+    fn solve_variants(
+        &self,
+        py: Python<'_>,
+        variants: Vec<Vec<(usize, f64)>>,
+        options: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Vec<(Py<PyAny>, Vec<f64>)>> {
+        let options = match options {
+            Some(o) => Some(from_py("solve options", o)?),
+            None => None,
+        };
+        let solved = (self.host.solve_variants(&variants, options)).map_err(raised)?;
+        let each = solved.into_iter().map(|(r, p)| Ok((to_py(py, &r)?, p)));
+        each.collect()
+    }
+
     /// What adding `c` would do, without adding it.
     fn would_add(&self, py: Python<'_>, c: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let c = from_py("a constraint", c)?;

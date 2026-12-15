@@ -249,6 +249,11 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   entity sits together with a geometric relation is not told apart; the
   witness is one fixed pseudo-random configuration.
 
+- **Derivatives, beyond what there is.** `Sketch::derivatives` and
+  `solve_variants` are of the 2D sketch. Not yet: the 3D sketch and the
+  assemblies (they have `sensitivities`, of one driven dimension at a time);
+  second derivatives; derivatives of what a parameter is not (a derived point,
+  an arc's end: `sensitivities` of a dimension that measures it).
 - **Inference, beyond what there is.** `Sketch::infer` offers the relations a
   rough drawing nearly has, of the 2D sketch. Not yet: the 3D sketch and
   assemblies; splines (their control points), offsets, a point level with a

@@ -13,6 +13,21 @@ priorities and keep to a budget.
 
 ### Added
 
+- **Derivatives of the solution, and variants solved at once
+  (`Sketch::derivatives`, `Sketch::solve_variants`).** `derivatives()` gives,
+  for every parameter, how far it moves per unit change of each dimension it
+  depends on (the implicit function theorem, where the sketch stands), or
+  `None` where it is not determined; a dimension given by an expression drives
+  through its variables, as `sensitivities` has it. One elimination per
+  component (`sensitivity::parameter_derivatives`). On the 2D corpus: 17 225
+  derivatives of 335 cases are what central differences of solves give, worst
+  3.3e-8, and every case its dimensions define has every free parameter
+  determined. `solve_variants` solves each of a list of dimension values on a
+  copy of the sketch, side by side with the `rayon` feature, each as a copy
+  solved alone to the last bit. (A start predicted from the derivatives was
+  measured and left out: it takes the iterations down five to twenty times
+  and the time not at all.) The host's sketch and the Python binding have both,
+  and the agent requests the query `derivatives`, by name.
 - **A solve can be given a time, or called off (`SolveOptions::stop`,
   `PoseSolveOptions::stop`, `gcs::Stop`).** `Stop::after(limit)` stops a solve
   that is not done by then; `Stop::new()` one that another thread calls off

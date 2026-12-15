@@ -495,3 +495,22 @@ fn a_solve_is_given_a_time() {
         "{refused}"
     );
 }
+
+/// How each entity's parameters follow the dimensions, by name: the right
+/// side's end moves one for one with the width.
+#[test]
+fn derivatives_by_name() {
+    let built = ask(json!({ "request": "edit", "edits": rectangle() }));
+    let asked = ask(
+        json!({ "request": "query", "model": built["model"], "queries": [{ "query": "derivatives" }] }),
+    );
+    let entities = asked["results"][0].as_array().unwrap();
+    let right = entities.iter().find(|e| e["entity"] == "right").unwrap();
+    // Its end's x: the third parameter of a line.
+    let end_x = right["params"][2].as_array().unwrap();
+    let width = end_x.iter().find(|d| d["constraint"] == "width").unwrap();
+    assert!(
+        (width["slope"].as_f64().unwrap() - 1.0).abs() < 1e-9,
+        "{right}"
+    );
+}

@@ -166,3 +166,24 @@ def test_a_sketch_is_edited_and_asked_about_by_name():
     assert [f["entity"] for f in asked["results"][1]] == ["q"]
     wrong = ask({"request": "edit", "edits": [{"edit": "fix", "entity": "nowhere"}]})
     assert (wrong["answer"], wrong["at"]) == ("error", 0)
+
+
+def test_derivatives_and_variants():
+    sk = gcs.Sketch()
+    p = sk.add_point(0, 0)
+    q = sk.add_point(3, 4)
+    sk.fix_entity(p)
+    d = sk.add_constraint({"PointDistance": {"p1": {"Point": p}, "p2": {"Point": q}, "distance": 5}})
+    sk.add_constraint({"VerticalPoints": [{"Point": p}, {"Point": q}]})
+    assert sk.solve()["converged"]
+    by = sk.derivatives()
+    # q is straight above p, 5 away: its x is held by the vertical, its y
+    # moves one for one with the distance; p is held.
+    assert by[:3] == [[], [], []]
+    ((c, slope),) = by[3]
+    assert c == d and abs(slope - 1) < 1e-9
+    solved = sk.solve_variants([[(d, 6.0)], [(d, 7.5)]])
+    assert [r["converged"] for r, _ in solved] == [True, True]
+    assert abs(solved[1][1][3] - 7.5) < 1e-9
+    with pytest.raises(ValueError, match="no value to give"):
+        sk.solve_variants([[(1, 2.0)]])

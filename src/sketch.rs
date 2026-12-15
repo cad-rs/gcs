@@ -3418,7 +3418,7 @@ impl Sketch {
         SketchEquations::new(&self.entities, &one).jacobian(0, &self.params, &mut rows);
         let eqs = self.equations();
         let slope_of = |j: usize, row: usize| eqs.driven_slope(j, row, &self.params);
-        let mut by = crate::sensitivity::sensitivities(
+        let by = crate::sensitivity::sensitivities(
             &eqs,
             &self.params,
             &self.fixed,
@@ -3427,8 +3427,75 @@ impl Sketch {
             slope,
             &slope_of,
         )?;
-        // What has an expression for its value is driven by what gives that
-        // its variables.
+        Some(self.driving(&eqs, by))
+    }
+
+    /// How the solution follows its dimensions, where the sketch stands
+    /// (solved): for every parameter, its derivative with respect to every
+    /// active dimensional constraint it depends on, `(index, ∂p/∂v)`,
+    /// ascending — how far it moves per unit change of that dimension's value
+    /// with the others held, by the implicit function theorem. `None` for a
+    /// parameter that is not determined (it can move with no dimension
+    /// changing: of a part that is not fully defined, or that no constraint
+    /// touches), empty for one that is held. A dimension with an expression
+    /// for its value drives nothing; the variables in it do, by the
+    /// constraints that give them theirs (as [`Sketch::sensitivities`] has
+    /// it, of which this is every parameter at once). Each component is
+    /// factored once.
+    pub fn derivatives(&self) -> crate::Derivatives {
+        let eqs = self.equations();
+        let slope_of = |j: usize, row: usize| eqs.driven_slope(j, row, &self.params);
+        let all = crate::sensitivity::parameter_derivatives(
+            &eqs,
+            &self.params,
+            &self.fixed,
+            &NoGauge,
+            &slope_of,
+        );
+        let into = |d: Option<Vec<(usize, f64)>>| d.map(|by| self.driving(&eqs, by));
+        all.into_iter().map(into).collect()
+    }
+
+    /// Each of `variants` — dimensions and the values to give them — solved
+    /// on a copy of the sketch, from where it stands, with `options`: what each
+    /// came to, and its parameters. The sketch is not touched; a constraint
+    /// that has no value to give (no dimension, or one whose value is an
+    /// expression) is left as it is. With the `rayon` feature they are solved
+    /// side by side; each comes out the same either way, to the last bit.
+    ///
+    /// (Starting each from where the derivatives put it,
+    /// [`Sketch::derivatives`], was measured and left out: it takes the
+    /// iterations down five to twenty times, to none where the dimensions act
+    /// linearly, and the time not at all — an iteration costs little next to
+    /// the rest of a solve.)
+    pub fn solve_variants(
+        &self,
+        variants: &[Vec<(usize, f64)>],
+        options: &SolveOptions,
+    ) -> Vec<(SolveResult, Vec<f64>)> {
+        let one = |values: &Vec<(usize, f64)>| {
+            let mut copy = self.clone();
+            for &(c, v) in values {
+                copy.set_constraint_value(c, v);
+            }
+            let result = copy.solve_with(options);
+            (result, copy.params)
+        };
+        #[cfg(feature = "rayon")]
+        {
+            use rayon::prelude::*;
+            variants.par_iter().map(one).collect()
+        }
+        #[cfg(not(feature = "rayon"))]
+        {
+            variants.iter().map(one).collect()
+        }
+    }
+
+    /// The derivatives `by`, of the dimensions of `eqs`, as those of what
+    /// drives them: what has an expression for its value is driven by what
+    /// gives its variables theirs.
+    fn driving(&self, eqs: &SketchEquations, mut by: Vec<(usize, f64)>) -> Vec<(usize, f64)> {
         let mut driving: BTreeMap<usize, f64> = BTreeMap::new();
         while let Some((c, d)) = by.pop() {
             let Some(e) = self.constraint_expression(c) else {
@@ -3442,7 +3509,7 @@ impl Sketch {
                 by.extend(given(v).map(|(_, giver)| (giver, d)));
             });
         }
-        Some(driving.into_iter().collect())
+        driving.into_iter().collect()
     }
 
     /// Dimensions that would define the sketch fully, as it stands: a list

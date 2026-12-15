@@ -20,6 +20,11 @@ use std::collections::HashMap;
 use crate::numerics::norm;
 use crate::system::{self, Eliminated, Equations, Gauge, SparseRow};
 
+/// How every parameter follows the dimensions ([`crate::Sketch::derivatives`]):
+/// per parameter, `(constraint, ∂p/∂v)` for each dimension it depends on, or
+/// `None` where it is not determined.
+pub type Derivatives = Vec<Option<Vec<(usize, f64)>>>;
+
 /// `∇m` must be reproduced by the rows to this, relative to its size, to
 /// count as determined.
 const DETERMINED_TOL: f64 = 1.0e-6;
@@ -115,4 +120,71 @@ pub(crate) fn sensitivities<E: Equations + ?Sized, G: Gauge>(
 pub(crate) fn value_slope(value: f64, residual: &dyn Fn(f64) -> f64) -> f64 {
     let h = 1.0e-6 * value.abs().max(1.0);
     (residual(value + h) - residual(value - h)) / (2.0 * h)
+}
+
+/// How every free parameter of `eqs` follows the active driving dimensions at
+/// `params` (the solution's derivatives, by the implicit function theorem):
+/// per parameter, `None` where it is not determined — it can move with no
+/// dimension changing, a parameter of a part that is not fully defined, or of
+/// what no constraint touches — and `(constraint, ∂p/∂v)` for each dimension
+/// it depends on otherwise, ascending; nothing for a held one. A parameter is
+/// a driven dimension of its own (`∇m` the unit vector of its column), so this
+/// is [`sensitivities`] for all of them, with one elimination of each
+/// component rather than one for each parameter.
+pub(crate) fn parameter_derivatives<E: Equations + ?Sized, G: Gauge>(
+    eqs: &E,
+    params: &[f64],
+    fixed: &[bool],
+    gauge: &G,
+    slope_of: &dyn Fn(usize, usize) -> Option<f64>,
+) -> Derivatives {
+    let mut out: Derivatives = (0..params.len()).map(|p| fixed[p].then(Vec::new)).collect();
+    for group in system::components(eqs, params) {
+        let mut touched = system::touched_params(eqs, &group, params);
+        touched.retain(|&p| !fixed[p]);
+        if touched.is_empty() {
+            continue;
+        }
+        let eliminated = Eliminated::of(eqs, &group, params, fixed, gauge, touched.clone());
+        // Where each parameter is in the effective columns.
+        let columns = eliminated.columns();
+        let mut place: HashMap<usize, Vec<(usize, f64)>> = HashMap::new();
+        for (k, column) in columns.iter().enumerate() {
+            for &(p, w) in column {
+                place.entry(p).or_default().push((k, w));
+            }
+        }
+        let n = columns.len();
+        let scale = &eliminated.largest;
+        for &p in &touched {
+            let mut g = vec![0.0_f64; n];
+            for &(k, w) in place.get(&p).into_iter().flatten() {
+                g[k] += w;
+            }
+            let g_norm = norm(&g);
+            if g_norm == 0.0 {
+                continue;
+            }
+            let y = eliminated.by.coefficients(&mut g);
+            if norm(&g) > DETERMINED_TOL * g_norm {
+                continue;
+            }
+            let mut by = Vec::new();
+            let mut row = 0;
+            for &c in &group {
+                let count = eqs.equation_count(c);
+                let d: f64 = (0..count)
+                    .filter(|k| scale[row + k] > 0.0)
+                    .filter_map(|k| Some(-(y[row + k] / scale[row + k]) * slope_of(c, k)?))
+                    .sum();
+                if d.abs() > 1.0e-12 {
+                    by.push((c, d));
+                }
+                row += count;
+            }
+            by.sort_unstable_by_key(|&(c, _)| c);
+            out[p] = Some(by);
+        }
+    }
+    out
 }

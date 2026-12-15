@@ -508,6 +508,41 @@ impl Sketch {
         Ok(self.valid()?.what_if().would_add(c))
     }
 
+    /// How every parameter follows the dimensions where the sketch stands
+    /// (see [`gcs::Sketch::derivatives`]): per parameter, `(constraint,
+    /// ∂p/∂v)` for each dimension it depends on, or none where it is not
+    /// determined.
+    pub fn derivatives(&self) -> Result<gcs::Derivatives> {
+        Ok(self.valid()?.derivatives())
+    }
+
+    /// Each of `variants` (dimensions and the values to give them) solved on
+    /// a copy (see [`gcs::Sketch::solve_variants`]): what each came to, and
+    /// its parameters. Every constraint is to be a dimension of the sketch,
+    /// every value finite.
+    pub fn solve_variants(
+        &self,
+        variants: &[Vec<(usize, f64)>],
+        options: Option<SolveOptions>,
+    ) -> Result<Vec<(SolveResult, Vec<f64>)>> {
+        for values in variants {
+            for &(c, v) in values {
+                self.constraint_slot(c)?;
+                finite("a value", &[v])?;
+                if self.sketch.constraint_value(c).is_none()
+                    || self.sketch.constraint_expression(c).is_some()
+                {
+                    return Err(Error::new(format!(
+                        "constraint {c} has no value to give: no dimension, or one given by an expression"
+                    )));
+                }
+            }
+        }
+        let options = options.unwrap_or_default();
+        finite("a tolerance", &[options.tolerance])?;
+        Ok(self.valid()?.solve_variants(variants, &options))
+    }
+
     /// The relations the drawing nearly has, as constraints to add (see
     /// [`gcs::Sketch::infer`]); the default tolerances if none.
     pub fn infer(&self, tolerances: Option<gcs::Tolerances>) -> Result<Vec<gcs::Inference>> {

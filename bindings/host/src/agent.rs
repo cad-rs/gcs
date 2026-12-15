@@ -346,6 +346,11 @@ enum Query {
     Conflicts,
     /// How each entity that is not fully defined can still move.
     Freedoms,
+    /// How each entity's parameters follow the dimensions, where the sketch
+    /// stands: per parameter, how far it moves per unit change of each
+    /// dimension it depends on, or none where it is not determined (it can
+    /// move with no dimension changing).
+    Derivatives,
     /// The relations the drawing nearly has, as constraints that could be
     /// added all at once, the most confident first (see the edit `infer`).
     Infer {
@@ -708,6 +713,25 @@ impl Sketch {
                 Value::Array(free.collect())
             }
             Query::Advise => self.advice()?,
+            Query::Derivatives => {
+                let all = self.derivatives()?;
+                let sk = self.sketch();
+                let each = (0..sk.entities.len())
+                    .filter(|&id| !sk.is_entity_removed(id))
+                    .map(|id| {
+                        let e = &sk.entities[id];
+                        let params: Vec<Value> = (e.param_start..e.param_start + e.param_count())
+                            .map(|p| match &all[p] {
+                                None => Value::Null,
+                                Some(by) => (by.iter())
+                                    .map(|&(c, d)| json!({ "constraint": self.constraint_ref(c), "slope": d }))
+                                    .collect(),
+                            })
+                            .collect();
+                        json!({ "entity": self.entity_ref(id), "params": params })
+                    });
+                Value::Array(each.collect())
+            }
             Query::Infer { tolerances } => (self.infer(tolerances)?.iter())
                 .map(|i| json!({ "constraint": self.named(&i.constraint), "confidence": i.confidence }))
                 .collect(),

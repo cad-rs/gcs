@@ -4614,3 +4614,72 @@ fn report_inference() {
         eprintln!("REPORT   by kind (taken, given back): {:?}", m.by_kind);
     }
 }
+
+/// Every parameter's derivative with respect to every dimension
+/// (`Sketch::derivatives`, the AI road's item 7) is what central differences of
+/// solves give, where it is determined; a case its dimensions define has every
+/// free parameter determined. (The exact tangencies and the larger rectangle
+/// chains are left out, as for `sensitivities_match_finite_differences`.)
+#[test]
+fn derivatives_match_finite_differences() {
+    let (mut cases, mut checked, mut undetermined, mut skipped) = (0, 0, 0, 0);
+    let mut worst = 0.0_f64;
+    for case in generate_all() {
+        if let Some(k) = case.id.strip_prefix("rect-k") {
+            if k.split('-').next().unwrap().parse::<usize>().unwrap() > 2 {
+                continue;
+            }
+        }
+        if matches!(case.expect, Expect::Conflict) || case.id.starts_with("tangent-") {
+            continue;
+        }
+        let mut sk = (case.build)();
+        assert!(sk.solve().converged, "{}", case.id);
+        cases += 1;
+        let d = sk.derivatives();
+        let free: Vec<usize> = (0..d.len()).filter(|&p| !sk.is_param_fixed(p)).collect();
+        undetermined += free.iter().filter(|&&p| d[p].is_none()).count();
+        if matches!(case.expect, Expect::Solve) {
+            assert!(
+                free.iter().all(|&p| d[p].is_some()),
+                "{}: all determined",
+                case.id
+            );
+        }
+        for j in 0..sk.constraints_len() {
+            let Some(v) = sk.constraint_value(j) else {
+                continue;
+            };
+            if sk.constraint_state(j) != gcs::ConstraintState::Active {
+                continue;
+            }
+            let h = 1e-5 * v.abs().max(1.0);
+            let moved = |dv: f64| {
+                let mut t = sk.clone();
+                t.set_constraint_value(j, v + dv);
+                t.solve().converged.then(|| t.params_snapshot())
+            };
+            let (Some(up), Some(down)) = (moved(h), moved(-h)) else {
+                skipped += 1;
+                continue;
+            };
+            for &p in &free {
+                let Some(by) = &d[p] else { continue };
+                let fd = (up[p] - down[p]) / (2.0 * h);
+                let want = by.iter().find(|&&(c, _)| c == j).map_or(0.0, |&(_, x)| x);
+                let err = (fd - want).abs() / want.abs().max(1.0);
+                worst = worst.max(err);
+                checked += 1;
+                assert!(
+                    err < 1e-4,
+                    "{}: parameter {p} by {j}: {want} vs {fd}",
+                    case.id
+                );
+            }
+        }
+    }
+    println!(
+        "derivatives: {cases} cases, {checked} against finite differences (worst {worst:.1e}), \
+         {undetermined} parameters not determined, {skipped} dimensions that do not move alone"
+    );
+}

@@ -104,6 +104,7 @@ pub use freedom::{EntityFreedom, Measure, Motion2, Motion3};
 pub use infer::{Inference, Tolerances};
 pub use names::{NameError, Names};
 pub use numerics::{FailurePolicy, SolveOptions, SolveResult, SolveStatus, Stop};
+pub use sensitivity::Derivatives;
 pub use sketch::{DofReport, Sides, Sketch, WhatIf};
 pub use space3d::SpaceSketch;
 pub use spline::Spline;
