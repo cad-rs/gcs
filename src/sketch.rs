@@ -1612,6 +1612,16 @@ impl Sketch {
     /// ([`SolveStatus::BranchFlip`](crate::SolveStatus::BranchFlip)), nor a
     /// place a walk passes on its way (a width through zero).
     ///
+    /// A drawing moved by what holds it — its [`Constraint::Fixed`]s replaced
+    /// by ones that hold its points elsewhere, all by the same amount — is
+    /// moved with them first if it was solved: there it is a solution, in
+    /// the configuration it had, however far the move (from where it was, a
+    /// solve can stall, or arrive with a side no constraint holds mirrored).
+    /// One drawn roughly is solved from where it was drawn, and again from
+    /// where it is moved with them if that does not arrive. Not a drawing
+    /// that a hold that has not moved, or a held point, anchors as well. A
+    /// solve that fails puts the drawing back where the host had it.
+    ///
     /// One that does not converge is started again from elsewhere as many
     /// times as [`SolveOptions::restarts`] says: none by default.
     pub fn solve_with(&mut self, options: &SolveOptions) -> SolveResult {
@@ -1628,12 +1638,112 @@ impl Sketch {
             self.drawing_size(),
             self.pending.clone(),
         );
+        // A drawing that was solved, its holds since all moved alike, is a
+        // solution once moved with them, in the configuration it had: from
+        // where it was, a solve can stall, or come out mirrored where no
+        // side is held, once the move is larger than the drawing.
+        let moved = self.moved_with_holds(&before, Some(options.tolerance));
+        if let Some(moved) = &moved {
+            self.params.clone_from(moved);
+        }
         let mut result = crate::jump::solve(self, options);
+        if let Some(moved) = moved.filter(|_| !result.converged) {
+            // A failed solve puts the drawing back where the host had it.
+            for (p, (m, b)) in moved.iter().zip(&before).enumerate() {
+                if m != b {
+                    self.params[p] = *b;
+                }
+            }
+        }
+        if !crate::jump::arrived(&result)
+            && result.status != crate::numerics::SolveStatus::Interrupted
+        {
+            // A rough one: again from where it is moved with them.
+            if let Some(start) = self.moved_with_holds(&before, None) {
+                let mut t = self.clone();
+                t.params = start;
+                let again = crate::jump::solve(&mut t, options);
+                if crate::jump::arrived(&again) {
+                    (self.params, self.pending) = (t.params, t.pending);
+                    result = SolveResult {
+                        iterations: result.iterations + again.iterations,
+                        ..again
+                    };
+                }
+            }
+        }
         if self.reject_collapsed(&before, size, &mut result, options) {
             // What was asked for is still to be met.
             self.pending = pending;
         }
         result
+    }
+
+    /// The geometry `at`, each component of it whose held points have all
+    /// been moved by one and the same amount moved with them: every free
+    /// point of it by that much. With `solved`, only a component whose other
+    /// constraints are met at `at` to that tolerance. `None` when no
+    /// component is so.
+    ///
+    /// A host moves a drawing by moving what holds it, a [`Constraint::Fixed`]
+    /// replaced by one that holds the point elsewhere. A dimension changed by
+    /// much is walked there ([`crate::jump`]); a held point is not, and a
+    /// solve from the drawing where it was can stall, or come out on another
+    /// branch, once the move is larger than the drawing (a solve may even
+    /// arrive with an unheld side mirrored). Moved with what holds it, the
+    /// drawing is where it is to be, whatever the distance: a translation
+    /// keeps every relation of the drawing to itself, and its sides, and a
+    /// solved drawing is a solution there as it stands. A component held in
+    /// some other way as well (by a hold that has not moved, or by held
+    /// points) is left where it is.
+    fn moved_with_holds(&self, at: &[f64], solved: Option<f64>) -> Option<Vec<f64>> {
+        let eqs = self.equations();
+        let mut moved = at.to_vec();
+        let mut any = false;
+        for group in self.components() {
+            let mut offsets = group.iter().filter_map(|&c| match self.constraints[c] {
+                Constraint::Fixed { point, x, y } if eqs.equation_count(c) > 0 => {
+                    let here: DVec2 = point.point_coords(at, &self.entities).into();
+                    Some(DVec2::new(x, y) - here)
+                }
+                _ => None,
+            });
+            let Some(by) = offsets.next() else {
+                continue;
+            };
+            let near = |off: DVec2| (off - by).length() <= 1e-9 * (1.0 + by.length());
+            if by == DVec2::ZERO || !offsets.all(near) {
+                continue;
+            }
+            if let Some(tolerance) = solved {
+                let rest: Vec<usize> = (group.iter().copied())
+                    .filter(|&c| !matches!(self.constraints[c], Constraint::Fixed { .. }))
+                    .collect();
+                let residuals = system::eval_residuals(&eqs, &rest, at);
+                let unit = system::equation_unit(&eqs, &rest, at);
+                if crate::numerics::rms(&residuals) > tolerance * unit {
+                    continue;
+                }
+            }
+            // The coordinates of its points, those the component touches: one
+            // of them held anchors it.
+            let touched = system::touched_params(&eqs, &group, at);
+            let points: Vec<(usize, usize)> = (self.entities.iter().enumerate())
+                .filter(|&(id, _)| !self.is_entity_removed(id))
+                .flat_map(|(_, e)| {
+                    (0..2 * crate::copies::Layout::of(e).points()).map(|k| (e.param(k), k))
+                })
+                .filter(|&(p, _)| touched.binary_search(&p).is_ok())
+                .collect();
+            if points.iter().any(|&(p, _)| self.fixed[p]) {
+                continue;
+            }
+            for (p, k) in points {
+                moved[p] += if k % 2 == 0 { by.x } else { by.y };
+            }
+            any = true;
+        }
+        any.then_some(moved)
     }
 
     /// What a restart of a solve of the components `only` moves, and how far
@@ -4015,5 +4125,94 @@ mod tests {
         assert_eq!(rows(&sk), [9, 9]);
         assert!(sk.unfix_entity(fits[20]));
         assert_eq!(rows(&sk), [81, 81]);
+    }
+
+    /// A unit square, its first corner held at the origin by a `Fixed`, and
+    /// solved; with that hold.
+    fn held_square() -> (Sketch, usize, [EntityId; 4]) {
+        let mut sk = Sketch::new();
+        let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
+        let lines = [0, 1, 2, 3].map(|k| {
+            let (a, b) = (corners[k], corners[(k + 1) % 4]);
+            sk.add_line(a.0, a.1, b.0, b.1)
+        });
+        for k in 0..4 {
+            let (a, b) = (lines[k], lines[(k + 1) % 4]);
+            sk.add_constraint(Constraint::Coincident(
+                PointRef::LineEnd(a),
+                PointRef::LineStart(b),
+            ));
+        }
+        sk.add_constraint(Constraint::Horizontal(lines[0]));
+        sk.add_constraint(Constraint::Vertical(lines[1]));
+        sk.add_constraint(Constraint::Horizontal(lines[2]));
+        sk.add_constraint(Constraint::Vertical(lines[3]));
+        let hold = sk.add_constraint(Constraint::fix_point(
+            PointRef::LineStart(lines[0]),
+            0.0,
+            0.0,
+        ));
+        assert!(sk.solve().converged);
+        (sk, hold, lines)
+    }
+
+    #[test]
+    fn a_drawing_is_moved_with_its_holds_only_when_nothing_else_holds_it() {
+        let to = |sk: &mut Sketch, hold: usize, line: EntityId, x: f64, y: f64| {
+            sk.replace_constraint(hold, Constraint::fix_point(PointRef::LineStart(line), x, y));
+        };
+        // Its one hold moved: every point with it, by as much.
+        let (mut sk, hold, lines) = held_square();
+        to(&mut sk, hold, lines[0], 50.0, -20.0);
+        let moved = sk.moved_with_holds(&sk.params, Some(1e-10)).expect("moved");
+        for (k, (a, b)) in moved.iter().zip(&sk.params).enumerate() {
+            assert_eq!(a - b, if k % 2 == 0 { 50.0 } else { -20.0 });
+        }
+        // Not where a hold has not moved, or held geometry anchors it.
+        let (mut sk, hold, lines) = held_square();
+        sk.add_constraint(Constraint::fix_point(
+            PointRef::LineStart(lines[2]),
+            1.0,
+            1.0,
+        ));
+        to(&mut sk, hold, lines[0], 50.0, -20.0);
+        assert!(sk.moved_with_holds(&sk.params, None).is_none());
+        let (mut sk, hold, lines) = held_square();
+        let pin = sk.add_point(1.0, 1.0);
+        sk.fix_entity(pin);
+        sk.add_constraint(Constraint::Coincident(
+            PointRef::Point(pin),
+            PointRef::LineStart(lines[2]),
+        ));
+        to(&mut sk, hold, lines[0], 50.0, -20.0);
+        assert!(sk.moved_with_holds(&sk.params, None).is_none());
+        // A rough one only when asked for any.
+        let (mut sk, hold, lines) = held_square();
+        let mut rough = sk.params_snapshot();
+        rough[sk.entities[lines[1]].param(2)] += 0.3;
+        sk.set_params(rough);
+        to(&mut sk, hold, lines[0], 50.0, -20.0);
+        assert!(sk.moved_with_holds(&sk.params, Some(1e-10)).is_none());
+        assert!(sk.moved_with_holds(&sk.params, None).is_some());
+        // Where a place along a curve is held, the place is no anchor.
+        let mut sk = Sketch::new();
+        let fit = [(0.0, 0.0), (1.0, 1.0), (2.0, 0.0), (3.0, 1.0)];
+        let (_, fits) = sk.add_spline_through(3, &fit, &[]);
+        let holds: Vec<usize> = (fits.iter().zip(fit))
+            .map(|(&c, (x, y))| {
+                sk.add_constraint(Constraint::fix_point(PointRef::OnCurve(c), x, y))
+            })
+            .collect();
+        for ((&hold, &c), (x, y)) in holds.iter().zip(&fits).zip(fit) {
+            sk.replace_constraint(
+                hold,
+                Constraint::fix_point(PointRef::OnCurve(c), x + 9.0, y),
+            );
+        }
+        let moved = sk.moved_with_holds(&sk.params, Some(1e-10)).expect("moved");
+        for &c in &fits {
+            let t = sk.entities[c].param(0);
+            assert_eq!(moved[t], sk.params[t], "the place along the curve");
+        }
     }
 }

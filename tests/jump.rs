@@ -311,3 +311,222 @@ fn a_three_d_localized_solve_does_not_walk() {
     assert!(sk.set_constraint_value(big_radius, 1.0));
     assert_eq!(sk.solve_selected(None).status, SolveStatus::BranchFlip);
 }
+
+/// A 4 by 3 rectangle turned by 0.6 rad, its first corner held at the
+/// origin and solved; the sketch, the bottom line, the hold and the width.
+fn turned_rectangle() -> (Sketch, EntityId, usize, usize) {
+    let mut sk = Sketch::new();
+    let l0 = sk.add_line(0.0, 0.0, 4.0, 0.0);
+    let l1 = sk.add_line(4.0, 0.0, 4.0, 3.0);
+    let l2 = sk.add_line(4.0, 3.0, 0.0, 3.0);
+    let l3 = sk.add_line(0.0, 3.0, 0.0, 0.0);
+    for (a, b) in [(l0, l1), (l1, l2), (l2, l3), (l3, l0)] {
+        sk.add_constraint(Coincident(PointRef::LineEnd(a), PointRef::LineStart(b)));
+    }
+    sk.add_constraint(LineAngle {
+        line: l0,
+        angle_rad: 0.6,
+    });
+    for (a, b) in [(l0, l1), (l1, l2), (l2, l3)] {
+        sk.add_constraint(Perpendicular(a, b));
+    }
+    let width = sk.add_constraint(LineLength {
+        line: l0,
+        length: 4.0,
+    });
+    sk.add_constraint(LineLength {
+        line: l1,
+        length: 3.0,
+    });
+    let held = sk.add_constraint(Constraint::fix_point(PointRef::LineStart(l0), 0.0, 0.0));
+    assert!(sk.solve().converged);
+    (sk, l0, held, width)
+}
+
+/// Every point of `sk` against those of `was` moved by `by`.
+fn moved_by(sk: &Sketch, was: &Sketch, by: (f64, f64)) -> f64 {
+    let (a, b) = (sk.params_snapshot(), was.params_snapshot());
+    (a.iter().zip(&b).enumerate())
+        .map(|(i, (a, b))| (a - b - if i % 2 == 0 { by.0 } else { by.1 }).abs())
+        .fold(0.0, f64::max)
+}
+
+#[test]
+fn a_drawing_is_moved_with_what_holds_it() {
+    // A held point moved much further than the drawing is large: from where
+    // it was drawn, a solve stalls or comes out mirrored; the drawing moved
+    // with it is the solution, as it was, there.
+    for to in [(10.0, 5.0), (-100.0, 7.0), (1000.0, -500.0)] {
+        let (mut sk, bottom, held, _) = turned_rectangle();
+        let was = sk.clone();
+        let start = PointRef::LineStart(bottom);
+        sk.replace_constraint(held, Constraint::fix_point(start, to.0, to.1));
+        let r = sk.solve();
+        assert_eq!(r.status, SolveStatus::Converged, "{to:?}: {r:?}");
+        assert_eq!(r.iterations, 0, "a solution as it is moved");
+        assert!(moved_by(&sk, &was, to) < 1e-9, "{to:?}");
+    }
+}
+
+#[test]
+fn a_rough_drawing_moved_far_by_its_hold_is_solved_from_there() {
+    // Drawn square where it is to be turned, and held far from where it is
+    // drawn: from there a solve stalls, from the drawing moved with its hold
+    // it arrives.
+    for to in [(-100.0, 7.0), (1000.0, -500.0)] {
+        let (mut sk, bottom, held, _) = turned_rectangle();
+        let rough: Vec<f64> = (sk.params_snapshot().iter().enumerate())
+            .map(|(i, v)| v + 0.05 * ((i * 7 % 5) as f64 - 2.0))
+            .collect();
+        sk.set_params(rough);
+        let start = PointRef::LineStart(bottom);
+        sk.replace_constraint(held, Constraint::fix_point(start, to.0, to.1));
+        let r = sk.solve();
+        assert_eq!(r.status, SolveStatus::Converged, "{to:?}: {r:?}");
+        let (s, e) = (
+            sk.point_coords(start),
+            sk.point_coords(PointRef::LineEnd(bottom)),
+        );
+        assert!((s.x - to.0).abs() < 1e-9 && (s.y - to.1).abs() < 1e-9);
+        assert!(((e - s).to_angle() - 0.6).abs() < 1e-9);
+    }
+}
+
+#[test]
+fn a_drawing_held_twice_is_moved_when_both_holds_are() {
+    // A triangle held at two corners, its third where two lengths put it,
+    // above them: both holds moved by the same, so is the triangle; the third
+    // corner stays above.
+    let mut sk = Sketch::new();
+    let (a, b, c) = (
+        sk.add_point(0.0, 0.0),
+        sk.add_point(4.0, 0.0),
+        sk.add_point(1.0, 2.0),
+    );
+    let holds = [
+        sk.add_constraint(Constraint::fix_point(PointRef::Point(a), 0.0, 0.0)),
+        sk.add_constraint(Constraint::fix_point(PointRef::Point(b), 4.0, 0.0)),
+    ];
+    sk.add_constraint(Constraint::point_distance(
+        PointRef::Point(a),
+        PointRef::Point(c),
+        3.0,
+    ));
+    sk.add_constraint(Constraint::point_distance(
+        PointRef::Point(b),
+        PointRef::Point(c),
+        3.0,
+    ));
+    assert!(sk.solve().converged);
+    let was = sk.clone();
+    let by = (-700.0, 350.0);
+    for (&hold, (x, y)) in holds.iter().zip([(0.0, 0.0), (4.0, 0.0)]) {
+        let point = PointRef::Point([a, b][usize::from(x > 0.0)]);
+        sk.replace_constraint(hold, Constraint::fix_point(point, x + by.0, y + by.1));
+    }
+    let r = sk.solve();
+    assert_eq!(r.status, SolveStatus::Converged, "{r:?}");
+    assert!(moved_by(&sk, &was, by) < 1e-9);
+}
+
+#[test]
+fn a_drawing_moved_by_its_hold_walks_a_dimension_changed_with_it() {
+    // Moved far and made ten times as wide in one go: moved with its hold,
+    // the width is walked there.
+    let (mut sk, bottom, held, width) = turned_rectangle();
+    let start = PointRef::LineStart(bottom);
+    sk.replace_constraint(held, Constraint::fix_point(start, 1000.0, -500.0));
+    assert!(sk.set_constraint_value(width, 40.0));
+    let r = sk.solve();
+    assert_eq!(r.status, SolveStatus::Converged, "{r:?}");
+    let (s, e) = (
+        sk.point_coords(start),
+        sk.point_coords(PointRef::LineEnd(bottom)),
+    );
+    assert!((s.x - 1000.0).abs() < 1e-9 && (s.y + 500.0).abs() < 1e-9);
+    assert!(((e - s).length() - 40.0).abs() < 1e-9);
+    assert!(((e - s).to_angle() - 0.6).abs() < 1e-9);
+}
+
+#[test]
+fn a_space_drawing_is_moved_with_what_holds_it() {
+    // A point held, one 3 and 4 off it along x and y and 13 from it (12 up,
+    // or 12 down), a third 3 from the first and as far from the second as a
+    // turn about their line leaves it: moved far by its hold, a solve from
+    // where it was came out with the second point below, and the third
+    // turned; the drawing moved with it is the solution as it was.
+    for to in [
+        (10.0, 5.0, 0.0),
+        (-100.0, 7.0, 3.0),
+        (1000.0, -500.0, 300.0),
+    ] {
+        let mut sk = SpaceSketch::new();
+        let p1 = sk.add_point(0.0, 0.0, 0.0);
+        let p2 = sk.add_point(3.0, 4.0, 12.0);
+        let p3 = sk.add_point(3.0, 0.0, 0.0);
+        let held = sk.add_constraint(SpaceConstraint::fix_point(p1, 0.0, 0.0, 0.0));
+        sk.add_constraint(SpaceConstraint::point_distance(p1, p2, 13.0));
+        sk.add_constraint(SpaceConstraint::point_distance(p1, p3, 3.0));
+        sk.add_constraint(SpaceConstraint::point_distance(p2, p3, 160f64.sqrt()));
+        for (dx, dy, distance) in [(1.0, 0.0, 3.0), (0.0, 1.0, 4.0)] {
+            sk.add_constraint(SpaceConstraint::PointDistanceAlongDir {
+                p1: p2.into(),
+                p2: p1.into(),
+                dx,
+                dy,
+                dz: 0.0,
+                distance,
+            });
+        }
+        assert!(sk.solve().converged);
+        let was = sk.params.clone();
+        sk.replace_constraint(held, SpaceConstraint::fix_point(p1, to.0, to.1, to.2));
+        let r = sk.solve();
+        assert_eq!(
+            (r.status, r.iterations),
+            (SolveStatus::Converged, 0),
+            "{to:?}"
+        );
+        let by = [to.0, to.1, to.2];
+        for (k, (a, b)) in sk.params.iter().zip(&was).enumerate() {
+            assert!((a - b - by[k % 3]).abs() < 1e-9, "{to:?}: parameter {k}");
+        }
+    }
+}
+
+#[test]
+fn a_failed_solve_of_a_drawing_moved_by_its_holds_puts_it_back() {
+    // Moved by its hold beside a contradiction elsewhere: the solve fails,
+    // and the geometry is as the host had it, the drawing not moved.
+    let (mut sk, bottom, held, _) = turned_rectangle();
+    let (a, b) = (sk.add_point(20.0, 0.0), sk.add_point(25.0, 0.0));
+    sk.add_constraint(Constraint::fix_point(PointRef::Point(a), 20.0, 0.0));
+    sk.add_constraint(Constraint::point_distance(
+        PointRef::Point(a),
+        PointRef::Point(b),
+        5.0,
+    ));
+    sk.add_constraint(Constraint::point_distance(
+        PointRef::Point(a),
+        PointRef::Point(b),
+        6.0,
+    ));
+    let start = PointRef::LineStart(bottom);
+    sk.replace_constraint(held, Constraint::fix_point(start, 100.0, 50.0));
+    let was = sk.params_snapshot();
+    assert!(!sk.solve().converged);
+    assert_eq!(sk.params_snapshot(), was);
+
+    let mut sk = SpaceSketch::new();
+    let (p, q) = (sk.add_point(0.0, 0.0, 0.0), sk.add_point(2.0, 0.0, 0.0));
+    let held = sk.add_constraint(SpaceConstraint::fix_point(p, 0.0, 0.0, 0.0));
+    sk.add_constraint(SpaceConstraint::point_distance(p, q, 2.0));
+    let (a, b) = (sk.add_point(20.0, 0.0, 0.0), sk.add_point(25.0, 0.0, 0.0));
+    sk.add_constraint(SpaceConstraint::fix_point(a, 20.0, 0.0, 0.0));
+    sk.add_constraint(SpaceConstraint::point_distance(a, b, 5.0));
+    sk.add_constraint(SpaceConstraint::point_distance(a, b, 6.0));
+    sk.replace_constraint(held, SpaceConstraint::fix_point(p, 100.0, 50.0, 7.0));
+    let was = sk.params.clone();
+    assert!(!sk.solve().converged);
+    assert_eq!(sk.params, was);
+}

@@ -82,7 +82,7 @@ pub(crate) struct Layout {
 }
 
 impl Layout {
-    fn of(e: &Entity) -> Self {
+    pub(crate) fn of(e: &Entity) -> Self {
         let (points, radius) = match e.kind {
             EntityKind::Point => (1, false),
             EntityKind::Line => (2, false),
@@ -96,6 +96,11 @@ impl Layout {
             radius,
             ends: matches!(e.kind, EntityKind::Arc | EntityKind::EllipseArc),
         }
+    }
+
+    /// How many points its parameters start with, an `x` and a `y` each.
+    pub(crate) fn points(self) -> usize {
+        self.points
     }
 
     /// Where the radius is, if there is one.

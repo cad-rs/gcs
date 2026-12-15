@@ -9,6 +9,22 @@ are allowed with an entry here).
 
 ### Fixed
 
+- **A drawing moved far by what holds it is moved with it.** Replacing a
+  `Fixed` so that it holds its point much further away than the drawing is
+  large stalled the solve or brought it out on another branch, and could
+  arrive with a side no constraint holds mirrored (a triangle's third corner,
+  a 3D point placed by distances): a dimension changed by much is walked
+  there, the place of a `Fixed` was not. Now a component whose holds have all
+  moved by the same amount, and which was solved, is moved with them before
+  the solve (2D and 3D sketches): there it is a solution, in the configuration
+  it had, in no iterations. In 2D a roughly drawn one is solved from where it
+  was drawn, and again from where it is moved with its holds if that does not
+  arrive. A component that something else anchors too (a hold that has not
+  moved, a held point, in 3D a plane) is left where it is, and a solve that
+  fails puts the drawing back where the host had it. Measured on a 4 by
+  3 rectangle turned by 0.6 rad, its corner moved from the origin to as far as
+  (1000, −500): every move used to stall or flip, every one now arrives.
+
 - **A 3D sketch drawn with no slope reads as `conflicts()` has it.** Two points
   drawn in one place and given a distance twice, consistently, read
   conflicting in a 3D sketch (with workplanes or not, in space or on a plane),

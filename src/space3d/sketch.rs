@@ -1540,10 +1540,91 @@ impl SpaceSketch {
         if !self.workplanes.is_empty() {
             return self.solve_planes(options);
         }
+        // A solved drawing, its holds since moved alike, moved with them (as
+        // a 2D one is: see `Sketch::solve_with`).
+        let before = self.params.clone();
+        let moved = self.moved_with_holds(&before, options.tolerance);
+        if let Some(moved) = &moved {
+            self.params.clone_from(moved);
+        }
         let first = crate::jump::solve(self, options);
+        if let Some(moved) = moved.filter(|_| !first.converged) {
+            // A failed solve puts the drawing back where the host had it.
+            for (p, (m, b)) in moved.iter().zip(&before).enumerate() {
+                if m != b {
+                    self.params[p] = *b;
+                }
+            }
+        }
         let reach = |sk: &Self| sk.unmet_reach(None, options.tolerance);
         let again = |sk: &mut Self| crate::jump::solve(sk, options);
         crate::restart::restarted(self, first, options.restarts, reach, again)
+    }
+
+    /// The geometry `at`, each component of it whose held points have all
+    /// been moved by one and the same amount moved with them, as a 2D
+    /// sketch's is (see [`crate::Sketch::solve_with`]): every free point of
+    /// it by that much; only a component whose other constraints are met at
+    /// `at` to `tolerance` (it was solved). Not a component that a
+    /// hold that has not moved or a held point anchors, nor one with a plane
+    /// in it (whose distance from the origin a move changes by its normal).
+    /// `None` when no component is so. Of a sketch without workplanes.
+    fn moved_with_holds(&self, at: &[f64], tolerance: f64) -> Option<Vec<f64>> {
+        let eqs = self.equations();
+        use crate::system::Equations as _;
+        use glam::DVec3;
+        let mut moved = at.to_vec();
+        let mut any = false;
+        for group in system::components(&eqs, at) {
+            let mut offsets = group.iter().filter_map(|&c| match self.constraints[c] {
+                SpaceConstraint::Fixed { point, x, y, z } if eqs.equation_count(c) > 0 => {
+                    let (px, py, pz) = point.point_coords(at, &self.entities);
+                    Some(DVec3::new(x - px, y - py, z - pz))
+                }
+                _ => None,
+            });
+            let Some(by) = offsets.next() else {
+                continue;
+            };
+            let near = |off: DVec3| (off - by).length() <= 1e-9 * (1.0 + by.length());
+            if by == DVec3::ZERO || !offsets.all(near) {
+                continue;
+            }
+            let rest: Vec<usize> = (group.iter().copied())
+                .filter(|&c| !matches!(self.constraints[c], SpaceConstraint::Fixed { .. }))
+                .collect();
+            let residuals = system::eval_residuals(&eqs, &rest, at);
+            if crate::numerics::rms(&residuals) > tolerance * system::equation_unit(&eqs, &rest, at)
+            {
+                continue;
+            }
+            let touched = system::touched_params(&eqs, &group, at);
+            let touches = |e: &SpaceEntity| {
+                (0..e.param_count()).any(|k| touched.binary_search(&(e.param_start + k)).is_ok())
+            };
+            let present = (self.entities.iter().enumerate())
+                .filter(|&(id, _)| !self.is_entity_removed(id))
+                .map(|(_, e)| e);
+            if present
+                .clone()
+                .any(|e| e.kind == SpaceEntityKind::Plane && touches(e))
+            {
+                continue;
+            }
+            // The coordinates of its points, those the component touches.
+            let points: Vec<(usize, usize)> = present
+                .flat_map(|e| (0..3 * translated(e)).map(move |k| (e.param_start + k, k)))
+                .filter(|&(p, _)| touched.binary_search(&p).is_ok())
+                .collect();
+            if points.iter().any(|&(p, _)| self.fixed[p]) {
+                continue;
+            }
+            for (p, k) in points {
+                moved[p] += by[k % 3];
+            }
+            any = true;
+        }
+        any.then_some(moved)
     }
 
     /// What a restart of a solve of the components `only` moves, and how far
@@ -1785,4 +1866,85 @@ pub struct SpaceRenumbering {
     pub sketch: crate::edit::Renumbering,
     /// Of the sketch on each workplane.
     pub workplanes: Vec<crate::edit::Renumbering>,
+}
+
+/// How many points the parameters of `e` start with, an `x y z` each: what a
+/// move of it moves. (A plane's distance from the origin is no point: see
+/// `SpaceSketch::moved_with_holds`.)
+fn translated(e: &SpaceEntity) -> usize {
+    match e.kind {
+        SpaceEntityKind::SpacePoint
+        | SpaceEntityKind::Sphere
+        | SpaceEntityKind::Cylinder
+        | SpaceEntityKind::SpaceCircle
+        | SpaceEntityKind::SpaceArc
+        | SpaceEntityKind::Cone
+        | SpaceEntityKind::Torus => 1,
+        SpaceEntityKind::SpaceLine => 2,
+        SpaceEntityKind::SpaceSpline => e.control_point_count,
+        SpaceEntityKind::Plane => 0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A point held at the origin, one 2 from it and a line from that one 3
+    /// long, solved; the sketch, the two points and the hold.
+    fn held_pair() -> (SpaceSketch, SpaceEntityId, SpaceEntityId, usize) {
+        let mut sk = SpaceSketch::new();
+        let (a, b) = (sk.add_point(0.0, 0.0, 0.0), sk.add_point(2.0, 0.0, 0.0));
+        let line = sk.add_line(2.0, 0.0, 0.0, 2.0, 3.0, 0.0);
+        let hold = sk.add_constraint(SpaceConstraint::fix_point(a, 0.0, 0.0, 0.0));
+        sk.add_constraint(SpaceConstraint::point_distance(a, b, 2.0));
+        sk.add_constraint(SpaceConstraint::coincident(
+            b,
+            SpacePointRef::LineStart(line),
+        ));
+        sk.add_constraint(SpaceConstraint::point_distance(
+            SpacePointRef::LineStart(line),
+            SpacePointRef::LineEnd(line),
+            3.0,
+        ));
+        assert!(sk.solve().converged);
+        (sk, a, b, hold)
+    }
+
+    #[test]
+    fn a_space_drawing_is_moved_with_its_holds_only_when_nothing_else_holds_it() {
+        // Its one hold moved: both points with it.
+        let (mut sk, a, _, hold) = held_pair();
+        sk.replace_constraint(hold, SpaceConstraint::fix_point(a, 5.0, 6.0, 7.0));
+        let moved = sk.moved_with_holds(&sk.params, 1e-10).expect("moved");
+        for (k, (m, p)) in moved.iter().zip(&sk.params).enumerate() {
+            assert_eq!(m - p, [5.0, 6.0, 7.0][k % 3]);
+        }
+        // Not where a hold has not moved, a held point anchors it, or a plane
+        // is in it; and a rough one only when asked for any.
+        let (mut sk, a, b, hold) = held_pair();
+        sk.add_constraint(SpaceConstraint::fix_point(b, 2.0, 0.0, 0.0));
+        sk.replace_constraint(hold, SpaceConstraint::fix_point(a, 5.0, 6.0, 7.0));
+        assert!(sk.moved_with_holds(&sk.params, 1e10).is_none());
+        let (mut sk, a, b, hold) = held_pair();
+        let pin = sk.add_point(2.0, 0.0, 0.0);
+        sk.fix_entity(pin);
+        sk.add_constraint(SpaceConstraint::point_distance(b, pin, 0.0));
+        sk.replace_constraint(hold, SpaceConstraint::fix_point(a, 5.0, 6.0, 7.0));
+        assert!(sk.moved_with_holds(&sk.params, 1e10).is_none());
+        let (mut sk, a, b, hold) = held_pair();
+        let plane = sk.add_plane(0.0, 0.0, 1.0, 0.0);
+        sk.add_constraint(SpaceConstraint::PointOnPlane {
+            point: b.into(),
+            plane,
+        });
+        sk.replace_constraint(hold, SpaceConstraint::fix_point(a, 5.0, 6.0, 7.0));
+        assert!(sk.moved_with_holds(&sk.params, 1e10).is_none());
+        let (mut sk, a, b, hold) = held_pair();
+        let (x, _, _) = SpacePointRef::from(b).param_indices(&sk.entities);
+        sk.params[x] += 0.5;
+        sk.replace_constraint(hold, SpaceConstraint::fix_point(a, 5.0, 6.0, 7.0));
+        assert!(sk.moved_with_holds(&sk.params, 1e-10).is_none());
+        assert!(sk.moved_with_holds(&sk.params, 1e10).is_some());
+    }
 }
