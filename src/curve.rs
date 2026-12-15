@@ -93,7 +93,9 @@ impl<'a> Curve<'a> {
     pub(crate) fn range(self, params: &[f64]) -> [f64; 2] {
         let [start, end] = self.places().map(|end| end.t(params));
         match self.e.kind.ends() {
-            Some(_) if self.is_round() && (end - start).abs() < TAU => {
+            // (A whole turn, to rounding, is one: taken from the turn after
+            // its start, it would be none.)
+            Some(_) if self.is_round() && (end - start).abs() < TAU - ENDS => {
                 [start, turn_after(start, end)]
             }
             _ => [start, end],

@@ -7,7 +7,30 @@ are allowed with an entry here).
 
 ## Unreleased
 
+### Added
+
+- **Curves taken out of a sketch: `Sketch::curve` and `gcs::curves`.** A
+  `Curve` is a curve of the sketch (a line, a circle, an arc, an ellipse or
+  an arc of one, a spline, an offset with the curve it is of) owned, with its
+  parameters as they stood: `Clone`, `PartialEq`, `Debug`, and serde under the
+  `serde` feature, read back only if it is a curve. It is evaluated by the code
+  the solver evaluates it by: `at(t)` gives `C(t)`, `C'(t)` and `C''(t)`
+  (`Jet`); `range()` the parameters it runs over, `is_closed()` whether it
+  closes on itself (a whole circle or ellipse, a curve whose ends meet),
+  `breaks()` where a spline's pieces meet; `nearest(p)` the parameter of its
+  point nearest to `p` within its range (worked out for a line, a circle and an
+  arc; for the rest the nearest of every low of the distance found between 64
+  places a piece, and of the ends, each closed in on); `extremes(n)` where
+  `C'(t) · n` is nothing, closed in on from a change of sign; `kind()`,
+  `params()`, `spline()`, `offset()`. For a host that is no solver: a
+  multibody crate's cams, which take their profiles from a sketch.
+
 ### Fixed
+
+- **An arc of a whole turn, to rounding, runs over a whole turn.** An arc from
+  `a` to `a + 2π` whose span rounded to a hair under a turn (3 of 20 starts
+  tried) ran over nothing: its end was taken from the turn after its start. A
+  span within the tolerance of the ends of a turn is a whole turn now.
 
 - **A drawing moved far by what holds it is moved with it.** Replacing a
   `Fixed` so that it holds its point much further away than the drawing is

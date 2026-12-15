@@ -836,6 +836,17 @@ a name and calls it by that name; a list of edits that cannot be made whole
 makes nothing, and says which edit and why; `conflicts` names the constraint to
 take out when a solve does not converge.
 
+### Curves taken out of a sketch
+
+`Sketch::curve(id)` gives a curve of the sketch (a line, a circle, an arc, an
+ellipse or an arc of one, a spline, an offset) owned, to keep and evaluate
+without it (`gcs::curves::Curve`, serde with the `serde` feature): `at(t)` its
+point, `C'` and `C''`; `range()`, `is_closed()` and `breaks()`; `nearest(p)`
+the parameter of its point nearest to `p` within its range; `extremes(n)` where
+it runs across a direction, what a face across it rests on. It is evaluated by
+the code the solver evaluates it by. A cam in a dynamics code takes its profile
+so.
+
 ### Files and solve logs
 
 With the `serde` feature, `gcs::interchange` writes a system as a versioned JSON

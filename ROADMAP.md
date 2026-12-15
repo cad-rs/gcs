@@ -289,6 +289,11 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   raising the degree without changing the curve; equal third derivatives
   (G3). Of 4000 joints without a jump in curvature drawn at random, 18 came
   out with the spline leaving its joint the other way, as `BranchFlip`.
+- **Curves taken out of a sketch (`gcs::curves`):** `nearest` and `extremes`
+  on an ellipse, a spline or an offset look at 64 places a piece and close in
+  between them, so a low of the distance in a hollow narrower than that, or a
+  place where `C' · n` touches nothing without changing sign, can be missed;
+  a piece's polynomial could be solved instead. Not in the bindings yet.
 - **3D geometric (`space3d`):** torus and B-spline surface incidence, more
   plane/angle families, distance-to-surface.
 - **Workplanes, beyond what there is:** a plane that moves (with freedoms of its

@@ -60,6 +60,7 @@ pub mod conflict;
 pub mod constraint;
 pub mod copies;
 mod curve;
+pub mod curves;
 pub mod diagnosis;
 pub mod drag;
 pub mod edit;

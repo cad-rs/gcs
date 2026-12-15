@@ -457,6 +457,29 @@ impl Sketch {
         (spline, fits)
     }
 
+    /// Curve `id` taken out of the sketch as it stands, to keep and evaluate
+    /// without it (see [`crate::curves`]): a line, a circle, an arc, an
+    /// ellipse or an arc of one, a spline, or an offset (with the curve it is
+    /// of). `None` for what is no curve, and for a removed entity.
+    ///
+    /// ```
+    /// use gcs::Sketch;
+    ///
+    /// let mut sk = Sketch::new();
+    /// let edge = sk.add_line(0.0, 0.0, 4.0, 3.0);
+    /// let curve = sk.curve(edge).unwrap();
+    /// assert_eq!(curve.range(), (0.0, 1.0));
+    /// assert_eq!(curve.at(0.5).point, glam::DVec2::new(2.0, 1.5));
+    /// let point = sk.add_point(0.0, 0.0);
+    /// assert!(sk.curve(point).is_none());
+    /// ```
+    pub fn curve(&self, id: EntityId) -> Option<crate::curves::Curve> {
+        if self.is_entity_removed(id) {
+            return None;
+        }
+        crate::curves::Curve::of(id, &self.entities, &self.params)
+    }
+
     /// Add a contact: a point that lives on `curve` (a line, a circle, an
     /// ellipse, an arc or a spline), at the place nearest to `near`. Returns
     /// its [`EntityId`]; constraints refer to it as [`PointRef::OnCurve`].

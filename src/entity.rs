@@ -125,7 +125,7 @@ impl EntityKind {
 /// Metadata for a single entity stored in a [`crate::Sketch`].
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Entity {
     /// What it is.
     pub kind: EntityKind,
