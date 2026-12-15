@@ -5,11 +5,32 @@ All notable changes to `gcs` are recorded here. The format follows
 policy is [Semantic Versioning](https://semver.org/) (0.x: breaking changes
 are allowed with an entry here).
 
-## Unreleased
+## 0.3.0 — 2026-12-15
 
-Phase P9 of [docs/CATCHUP_PLAN.md](docs/CATCHUP_PLAN.md): choosing between
-the solutions of a sketch; and from the gap analysis, drags that read
-priorities and keep to a budget.
+Phase P9 of [docs/CATCHUP_PLAN.md](docs/CATCHUP_PLAN.md), choosing between the
+solutions of a sketch; the items of the gap analysis (drags that read
+priorities and keep to a budget, the assembly vocabulary, a model checked when
+read, typed WebAssembly and Python bindings, restarts, scale, compaction); and
+the three steps of [docs/AI_NATIVE_ROADMAP_20261207.md](docs/AI_NATIVE_ROADMAP_20261207.md):
+names, a JSON Schema, requests by name and an MCP server, advice, inference,
+stops, derivatives, alternatives, a benchmark and a judge; and a spline
+through fit points. 0.2.1 is what of it main had at `773f291`, before its two
+breaking assembly changes.
+
+### Upgrading from 0.2
+
+- An assembly constraint has no mate id: every `rigid3d::Constraint`
+  constructor has lost its first argument, and `diagnose_assembly` returns the
+  sketches' `Diagnosis`, constraints by slot (`AssemblyDiagnosis` is gone).
+  Name a constraint (`ConstraintSystem::set_constraint_name`) to know it by a
+  word of your own.
+- An assembly's solve says what a sketch's does, under the same names:
+  `PoseSolveResult::success` is `converged`, `error` the residual's RMS, and
+  `PoseSolveOptions::tolerance` an RMS (see below).
+- `interchange::Model::Assembly` holds its system boxed.
+- `SolveStatus` has a variant more, `Interrupted`: a match on it needs an arm.
+- `SolveOptions` and `PoseSolveOptions` have a field more, `stop`: a literal
+  of them without `..Default::default()` needs it.
 
 ### Added
 
