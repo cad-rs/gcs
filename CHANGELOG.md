@@ -13,6 +13,24 @@ priorities and keep to a budget.
 
 ### Added
 
+- **A spline through fit points: `Sketch::add_spline_through` and
+  `Spline::through`.** `Spline::through(degree, points, derivatives)` works
+  out the spline of a degree that passes through points in order (global
+  interpolation as in *The NURBS Book* §9.2: parameters as far apart as the
+  chords, knots averaged from them, a control point for each point and one
+  more for each derivative given) and returns it with its control points and
+  the parameter it passes each point at, or says what is wrong (two points in
+  a row at the same place, a degree too high for the points, …). The system
+  is solved band by band: 500 points with 50 derivatives at once.
+  `Sketch::add_spline_through` adds that spline and on it a contact at each
+  point with its place along the curve held, a fit point. Held where they
+  are, the fit points define the spline; one moved, dimensioned or dragged
+  takes the curve with it. A derivative given is a control point more, whose
+  direction a `TangentAt` with a line holds. Not yet: a periodic one, and a
+  fit to many samples within a tolerance (ROADMAP). Measured: a sketch solve
+  of one costs as a dense one (100 fit points held, 0.15 s; 200, 1.2 s in
+  release), as a point on a spline is in the Jacobian with every control
+  point (ROADMAP, Performance).
 - **A benchmark and a judge: `interchange::evaluate` and `gcs-eval`, and the
   corpora written out.** `evaluate(model, reference, options)` solves a copy of a
   model where it stands and says what it comes to (`Evaluation`: converged, its

@@ -693,7 +693,9 @@ tells which of each body's six coordinates can still move.
   points, CurveLength. The points of those are ends of lines, arcs and
   splines or *contacts* (`Sketch::add_contact`): points that live on a line,
   a circle, an ellipse, an arc or a B-spline and slide along it, or between
-  its ends with BetweenEnds. Any dimension can be a range instead of a value
+  its ends with BetweenEnds; `Sketch::add_spline_through` puts a spline
+  through fit points, contacts with their places on it held, and the curve
+  goes where they are put. Any dimension can be a range instead of a value
   (`Sketch::set_constraint_limits`), or have an expression of variables for it
   (`Sketch::set_constraint_expression`); VariableValue is the dimension of a
   variable. Copy keeps an entity the mirrored, moved or turned image of

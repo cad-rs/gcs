@@ -201,6 +201,200 @@ fn make_rational(shares: &mut [Share], weights: &[f64]) {
     }
 }
 
+/// A spline through points, as [`Spline::through`] works it out.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SplineThrough {
+    /// Its degree and knots; no weights.
+    pub spline: Spline,
+    /// Its control points: one for each point, and one more for each
+    /// derivative given.
+    pub control_points: Vec<DVec2>,
+    /// The parameter it passes each point at, in their order: 0 at the
+    /// first, 1 at the last, and in between as far along as the chords from
+    /// point to point so far are of all of them.
+    pub parameters: Vec<f64>,
+}
+
+impl Spline {
+    /// The spline of `degree` that passes through `points` in order: global
+    /// interpolation, as in Piegl and Tiller's *The NURBS Book* (§9.2.1,
+    /// and §9.2.2 for derivatives), with one control point for each point
+    /// and one more for each derivative given.
+    ///
+    /// It passes the points at parameters as far apart as the chords between
+    /// them ([`SplineThrough::parameters`]), and its knots are averages of
+    /// those (one where a derivative is given counting twice), which makes
+    /// the system one there is an answer to. `derivatives` is empty, or has
+    /// for each point the derivative the curve is to have there, with
+    /// respect to its parameter, or `None`: a derivative as long as all the
+    /// chords together is as fast as the curve goes on average.
+    ///
+    /// ```
+    /// use gcs::Spline;
+    /// use glam::DVec2;
+    ///
+    /// // A cubic through two points, leaving each as it is told: a Bézier
+    /// // curve whose inner control points are a third of the way along those.
+    /// let ends = [DVec2::new(0.0, 0.0), DVec2::new(4.0, 0.0)];
+    /// let leave = [Some(DVec2::new(0.0, 6.0)), Some(DVec2::new(0.0, -6.0))];
+    /// let s = Spline::through(3, &ends, &leave).unwrap();
+    /// assert_eq!(s.spline.knots, [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]);
+    /// assert!((s.control_points[1] - DVec2::new(0.0, 2.0)).length() < 1e-12);
+    /// assert!((s.control_points[2] - DVec2::new(4.0, 2.0)).length() < 1e-12);
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// What is wrong, to follow "the spline …": fewer than two points, a
+    /// list of derivatives not one for each point, a degree of zero or not
+    /// below the points and derivatives together, derivatives at degree
+    /// one, a point or a derivative that is not finite, two points in a row
+    /// at the same place, or points so nearly so that the answer is not to
+    /// be trusted.
+    pub fn through(
+        degree: usize,
+        points: &[DVec2],
+        derivatives: &[Option<DVec2>],
+    ) -> Result<SplineThrough, &'static str> {
+        let n = points.len();
+        if n < 2 {
+            return Err("needs two points or more");
+        }
+        if !(derivatives.is_empty() || derivatives.len() == n) {
+            return Err("needs a derivative or none for each point, or no list of them");
+        }
+        let given = derivatives.iter().flatten().count();
+        if degree == 0 || n + given <= degree {
+            return Err("needs a degree of one or more, below its points and derivatives together");
+        }
+        if given > 0 && degree < 2 {
+            return Err("takes derivatives at degree two or more");
+        }
+        if !points
+            .iter()
+            .chain(derivatives.iter().flatten())
+            .all(|p| p.is_finite())
+        {
+            return Err("needs its points and derivatives finite");
+        }
+        let chords: Vec<f64> = points.windows(2).map(|w| w[0].distance(w[1])).collect();
+        if chords.contains(&0.0) {
+            return Err("has two points in a row at the same place");
+        }
+        let all: f64 = chords.iter().sum();
+        let mut parameters = vec![0.0];
+        let mut along = 0.0;
+        for chord in &chords[..n - 2] {
+            along += chord;
+            parameters.push(along / all);
+        }
+        parameters.push(1.0);
+        // What the curve is to be at each parameter, in order: its point
+        // (the derivative of order 0) or its derivative.
+        let mut sites = Vec::with_capacity(n + given);
+        for (k, (&t, &point)) in parameters.iter().zip(points).enumerate() {
+            sites.push((t, 0, point));
+            if let Some(&Some(d)) = derivatives.get(k) {
+                sites.push((t, 1, d));
+            }
+        }
+        let count = sites.len();
+        let mut knots = vec![0.0; degree + 1];
+        for j in 1..count - degree {
+            let sum: f64 = sites[j..j + degree].iter().map(|site| site.0).sum();
+            knots.push(sum / degree as f64);
+        }
+        knots.extend(std::iter::repeat_n(1.0, degree + 1));
+        let spline = Spline {
+            degree,
+            knots,
+            weights: Vec::new(),
+        };
+        if let Some(defect) = spline.defect(count) {
+            return Err(defect);
+        }
+        let control_points = spline
+            .collocate(&sites)
+            .ok_or("has points too nearly in the same place to pass through them")?;
+        Ok(SplineThrough {
+            spline,
+            control_points,
+            parameters,
+        })
+    }
+
+    /// The control points over which it is what `sites` say, each a
+    /// parameter, the order of a derivative (0 for the point) and what that
+    /// is to be there; `None` when they are too nearly not one answer.
+    ///
+    /// Gaussian elimination with partial pivoting, row by row of the
+    /// collocation matrix, the sites in ascending order. A row has the
+    /// shares of `degree + 1` control points next to one another; when the
+    /// one with the largest share of control point `c` takes it out of
+    /// those below it, each of them has its shares in the `degree + 1`
+    /// from `c + 1` on, so that the rows never grow and the work is
+    /// proportional to the sites.
+    fn collocate(&self, sites: &[(f64, usize, DVec2)]) -> Option<Vec<DVec2>> {
+        let width = self.degree + 1;
+        // Each row: the control point of its first share, its shares, and
+        // what it is to come to.
+        let mut rows: Vec<(usize, Vec<f64>, DVec2)> = sites
+            .iter()
+            .map(|&(t, order, value)| {
+                let (first, shares) = self.shares(t);
+                (first, shares.iter().map(|s| s[order]).collect(), value)
+            })
+            .collect();
+        let largest = rows
+            .iter()
+            .flat_map(|row| &row.1)
+            .fold(0.0_f64, |m, v| m.max(v.abs()));
+        let count = rows.len();
+        // The rows from `c` to `reached` are those whose first share is of
+        // control point `c`: those that came in with it, and those left
+        // when the one before was taken out. (As the sites ascend, so do the
+        // first shares of the rows not reached.)
+        let mut reached = 0;
+        for c in 0..count {
+            while reached < count && rows[reached].0 <= c {
+                reached += 1;
+            }
+            let pivot =
+                (c..reached).max_by(|&a, &b| rows[a].1[0].abs().total_cmp(&rows[b].1[0].abs()))?;
+            rows.swap(c, pivot);
+            let by = rows[c].1[0];
+            // (Every share is finite, the points having been checked.)
+            if by.abs() <= 1e-12 * largest {
+                return None;
+            }
+            let (above, below) = rows.split_at_mut(c + 1);
+            let top = &above[c];
+            for row in &mut below[..reached - c - 1] {
+                debug_assert_eq!(row.0, c);
+                let factor = row.1[0] / by;
+                let mut rest = vec![0.0; width];
+                for j in 1..width {
+                    rest[j - 1] = row.1[j] - factor * top.1[j];
+                }
+                *row = (c + 1, rest, row.2 - top.2 * factor);
+            }
+        }
+        let mut control_points = vec![DVec2::ZERO; count];
+        for c in (0..count).rev() {
+            let (_, shares, value) = &rows[c];
+            let mut rest = *value;
+            for j in (1..width).filter(|j| c + j < count) {
+                rest -= control_points[c + j] * shares[j];
+            }
+            control_points[c] = rest / shares[0];
+        }
+        control_points
+            .iter()
+            .all(|p| p.is_finite())
+            .then_some(control_points)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -337,5 +531,90 @@ mod tests {
         assert!(with(&|s| s.knots = vec![0.0; 10]).contains("too often"));
         assert!(with(&|s| s.weights = vec![1.0; 5]).contains("weight"));
         assert!(with(&|s| s.weights = vec![0.0; 6]).contains("weight"));
+    }
+
+    /// Points along a wavy path, none two in a row at the same place.
+    fn wave(n: usize) -> Vec<DVec2> {
+        (0..n)
+            .map(|i| {
+                let a = i as f64;
+                DVec2::new(
+                    a + 0.4 * (1.7 * a).sin(),
+                    2.0 * (0.9 * a).cos() + 0.1 * a * a,
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn through_passes_its_points_with_its_derivatives() {
+        let points = wave(9);
+        let some: Vec<Option<DVec2>> = (0..9)
+            .map(|k| (k % 3 == 1).then(|| DVec2::new(5.0, -3.0 + k as f64)))
+            .collect();
+        let every: Vec<Option<DVec2>> = (0..9)
+            .map(|k| Some(DVec2::new(4.0 + k as f64, 2.0)))
+            .collect();
+        let ends: Vec<Option<DVec2>> = (0..9)
+            .map(|k| [0, 8].contains(&k).then(|| DVec2::new(1.0, 7.0)))
+            .collect();
+        for degree in 1..=5 {
+            for derivatives in [&[][..], &some, &every, &ends] {
+                if degree < 2 && !derivatives.is_empty() {
+                    continue;
+                }
+                let s = Spline::through(degree, &points, derivatives).unwrap();
+                let given = derivatives.iter().flatten().count();
+                assert_eq!(s.control_points.len(), 9 + given);
+                assert_eq!(s.spline.defect(9 + given), None);
+                for (k, &t) in s.parameters.iter().enumerate() {
+                    let [p, d, ..] = at(&s.spline, &s.control_points, t);
+                    let what = format!("degree {degree}, {given} derivatives, point {k}");
+                    assert!((p - points[k]).length() < 1e-9, "{what}: {p}");
+                    if let Some(Some(want)) = derivatives.get(k) {
+                        assert!((d - *want).length() < 1e-8, "{what}: {d} not {want}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn through_puts_the_points_as_far_apart_as_their_chords() {
+        let points = [
+            DVec2::new(0.0, 0.0),
+            DVec2::new(3.0, 4.0),
+            DVec2::new(3.0, 5.0),
+            DVec2::new(3.0, 9.0),
+        ];
+        let s = Spline::through(2, &points, &[]).unwrap();
+        assert_eq!(s.parameters, [0.0, 0.5, 0.6, 1.0]);
+        // At degree one it is the line through them.
+        let s = Spline::through(1, &points, &[]).unwrap();
+        assert_eq!(s.spline.knots, [0.0, 0.0, 0.5, 0.6, 1.0, 1.0]);
+        for (c, p) in s.control_points.iter().zip(points) {
+            assert!((*c - p).length() < 1e-12, "{c} not {p}");
+        }
+    }
+
+    #[test]
+    fn through_says_why_there_is_none() {
+        let points = wave(4);
+        let why = |degree, points: &[DVec2], derivatives: &[Option<DVec2>]| {
+            Spline::through(degree, points, derivatives).unwrap_err()
+        };
+        assert!(why(3, &points[..1], &[]).contains("two points"));
+        assert!(why(3, &points, &[None; 3]).contains("each point"));
+        assert!(why(0, &points, &[]).contains("degree"));
+        assert!(why(4, &points, &[]).contains("degree"));
+        assert!(Spline::through(4, &points, &[Some(DVec2::X), None, None, None]).is_ok());
+        assert!(why(1, &points, &[Some(DVec2::X), None, None, None]).contains("degree two"));
+        let mut twice = points.clone();
+        twice[2] = twice[1];
+        assert!(why(3, &twice, &[]).contains("same place"));
+        twice[2] = DVec2::new(f64::NAN, 0.0);
+        assert!(why(3, &twice, &[]).contains("finite"));
+        twice[2] = twice[1] + DVec2::new(1e-15, 0.0);
+        assert!(why(3, &twice, &[]).contains("too nearly"));
     }
 }

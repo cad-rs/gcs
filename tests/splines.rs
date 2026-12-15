@@ -650,3 +650,164 @@ fn a_spline_is_stored_and_read_back() {
     assert!(old.len() < text.len());
     assert!(serde_json::from_str::<Sketch>(&old).is_ok());
 }
+
+const FIT: [(f64, f64); 6] = [
+    (0.0, 0.0),
+    (2.0, 1.5),
+    (4.0, 1.0),
+    (5.0, -1.0),
+    (8.0, 0.5),
+    (10.0, 2.0),
+];
+
+/// A sketch with a cubic through [`FIT`], its fit points held where they
+/// are; the spline, the fit points and the constraints holding them.
+fn held_fit(derivatives: &[Option<DVec2>]) -> (Sketch, EntityId, Vec<EntityId>, Vec<usize>) {
+    let mut sk = Sketch::new();
+    let (s, fits) = sk.add_spline_through(3, &FIT, derivatives);
+    let held = fits
+        .iter()
+        .zip(FIT)
+        .map(|(&c, (x, y))| sk.add_constraint(Constraint::fix_point(PointRef::OnCurve(c), x, y)))
+        .collect();
+    (sk, s, fits, held)
+}
+
+#[test]
+fn a_spline_through_fit_points_is_defined_by_them() {
+    let (mut sk, s, fits, held) = held_fit(&[]);
+    assert_eq!(
+        sk.entity_params(s).len(),
+        2 * FIT.len(),
+        "a control point a fit point"
+    );
+    for (&c, at) in fits.iter().zip(FIT) {
+        near(
+            sk.point_coords(PointRef::OnCurve(c)),
+            at.into(),
+            1e-12,
+            "drawn through",
+        );
+        assert!(sk.is_contact_between_ends(c));
+    }
+    // The fit points are as far apart along the curve as the chords between
+    // them are.
+    let chords: Vec<f64> = FIT
+        .windows(2)
+        .map(|w| DVec2::from(w[0]).distance(w[1].into()))
+        .collect();
+    let all: f64 = chords.iter().sum();
+    let mut along = 0.0;
+    for (k, &c) in fits.iter().enumerate() {
+        assert!(
+            (sk.entity_params(c)[0] - along / all).abs() < 1e-12,
+            "fit point {k}"
+        );
+        along += chords.get(k).copied().unwrap_or(0.0);
+    }
+    let r = sk.solve();
+    assert_eq!(r.status, SolveStatus::Converged);
+    assert_eq!(r.iterations, 0, "drawn as it is to be");
+    let d = sk.diagnose();
+    assert_eq!((d.dof, d.redundant.len(), d.conflicting.len()), (0, 0, 0));
+    assert_eq!(sk.status().entities[s], Some(EntityStatus::WellDefined));
+
+    // One moved: the curve goes through it there and through the others
+    // where they were.
+    let moved = PointRef::OnCurve(fits[3]);
+    sk.replace_constraint(held[3], Constraint::fix_point(moved, 5.0, -3.0));
+    let r = sk.solve();
+    assert_eq!(r.status, SolveStatus::Converged);
+    near(sk.point_coords(moved), DVec2::new(5.0, -3.0), 1e-9, "moved");
+    for (k, (&c, at)) in fits.iter().zip(FIT).enumerate().filter(|(k, _)| *k != 3) {
+        near(
+            sk.point_coords(PointRef::OnCurve(c)),
+            at.into(),
+            1e-9,
+            &format!("fit point {k}"),
+        );
+    }
+}
+
+#[test]
+fn a_tangent_at_a_fit_point_takes_a_derivative_given_there() {
+    // A derivative at the third fit point: a control point more, and a
+    // handle that holds the direction of the curve there leaves one
+    // freedom, how fast it goes there.
+    let mut derivatives = vec![None; FIT.len()];
+    derivatives[2] = Some(DVec2::new(12.0, 0.0));
+    let (mut sk, s, fits, _) = held_fit(&derivatives);
+    assert_eq!(sk.entity_params(s).len(), 2 * (FIT.len() + 1));
+    // As fast there as it was told to be.
+    let t = sk.entity_params(fits[2])[0];
+    let on = curve(&sk, s);
+    near(
+        (on(t + 1e-6) - on(t - 1e-6)) / 2e-6,
+        DVec2::new(12.0, 0.0),
+        1e-5,
+        "derivative",
+    );
+    assert_eq!(sk.solve().status, SolveStatus::Converged);
+    assert_eq!(sk.diagnose().dof, 2);
+    let handle = sk.add_line(4.0, 1.0, 5.0, 2.0);
+    sk.fix_entity(handle);
+    sk.add_constraint(TangentAt {
+        a: PointRef::OnCurve(fits[2]),
+        b: PointRef::LineStart(handle),
+    });
+    let r = sk.solve();
+    assert_eq!(r.status, SolveStatus::Converged);
+    assert_eq!(sk.diagnose().dof, 1);
+    let on = curve(&sk, s);
+    let along = (on(t + 1e-6) - on(t - 1e-6)).normalize();
+    assert!(
+        along.perp_dot(DVec2::new(1.0, 1.0).normalize()).abs() < 1e-6,
+        "{along}"
+    );
+    for (k, (&c, at)) in fits.iter().zip(FIT).enumerate() {
+        near(
+            sk.point_coords(PointRef::OnCurve(c)),
+            at.into(),
+            1e-9,
+            &format!("fit point {k}"),
+        );
+    }
+}
+
+#[test]
+fn a_traced_contour_of_five_hundred_points_is_passed_through() {
+    // The most fit points a host is known to want, with a derivative at
+    // every tenth: worked out at once, the system solved as a band. (Not
+    // solved as a sketch here: a point on a spline is in the Jacobian with
+    // every control point, so that solve is as slow as a dense one; see the
+    // ROADMAP.)
+    let fit: Vec<DVec2> = (0..500)
+        .map(|i| {
+            let a = i as f64 * 0.05;
+            DVec2::new(
+                a * 4.0 + a.sin(),
+                3.0 * (0.7 * a).cos() + 0.2 * (3.1 * a).sin(),
+            )
+        })
+        .collect();
+    let derivatives: Vec<Option<DVec2>> = (0..500)
+        .map(|i| (i % 10 == 5).then(|| DVec2::new(100.0, 0.0)))
+        .collect();
+    let mut sk = Sketch::new();
+    let (s, fits) = sk.add_spline_through(3, &fit, &derivatives);
+    assert_eq!(sk.entity_params(s).len(), 2 * 550);
+    for (k, (&c, at)) in fits.iter().zip(&fit).enumerate() {
+        near(
+            sk.point_coords(PointRef::OnCurve(c)),
+            *at,
+            1e-9,
+            &format!("fit point {k}"),
+        );
+    }
+    let on = curve(&sk, s);
+    for k in (5..500).step_by(10) {
+        let t = sk.entity_params(fits[k])[0];
+        let d = (on(t + 1e-7) - on(t - 1e-7)) / 2e-7;
+        near(d, DVec2::new(100.0, 0.0), 1e-4, &format!("derivative {k}"));
+    }
+}

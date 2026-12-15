@@ -109,7 +109,7 @@ pub use numerics::{FailurePolicy, SolveOptions, SolveResult, SolveStatus, Stop};
 pub use sensitivity::Derivatives;
 pub use sketch::{DofReport, Sides, Sketch, WhatIf};
 pub use space3d::SpaceSketch;
-pub use spline::Spline;
+pub use spline::{Spline, SplineThrough};
 pub use status::{ConstraintStatus, EntityStatus, Status};
 pub use whatif::{Addition, Verdict};
 

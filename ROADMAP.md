@@ -283,7 +283,10 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   solve from where the geometry stands can end between two limits that pull
   against each other.
 - **Splines (2D), beyond what there is:** a closed one that a contact can go
-  round (now an open one with its ends held together); inserting a knot or
+  round (now an open one with its ends held together), and with it a
+  periodic spline through fit points (`Sketch::add_spline_through` makes an
+  open one); a spline fitted to many samples within a tolerance, with as few
+  control points as keep to it (*The NURBS Book* §9.4); inserting a knot or
   raising the degree without changing the curve; equal third derivatives
   (G3). Of 4000 joints without a jump in curvature drawn at random, 18 came
   out with the spline leaving its joint the other way, as `BranchFlip`.
@@ -408,6 +411,15 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
 
 ## 5. Performance
 
+- **A point on a spline in the Jacobian with its own control points only.**
+  The equations of a point on a spline list every control point of it, zeros
+  and all, so that the pattern laid out once per solve holds wherever along
+  the curve a contact slides. A spline through many fit points is then a
+  dense system: with every fit point held, a solve that takes no iteration
+  took 1.4 ms at 25 fit points, 21 ms at 50, 0.15 s at 100 and 1.2 s at 200
+  (release). A contact whose place is held (a fit point) touches only
+  `degree + 1` control points at any time; listing just those for it would
+  make the system a band.
 - **A benchmark regression gate.** `cargo bench` runs a criterion harness
   (`benches/solve.rs`) and `benches/BASELINE.md` records the numbers, but
   nothing fails a change that makes them worse yet. Wall-clock gates on

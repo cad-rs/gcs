@@ -385,6 +385,68 @@ impl Sketch {
         id
     }
 
+    /// Add a spline of `degree` through `points` in order, and on it a
+    /// contact at each of them: its fit points. Returns the spline and the
+    /// contacts, in the order of the points. [`Spline::through`] works the
+    /// spline out (and says what `derivatives` are).
+    ///
+    /// Each contact has its place along the curve held (its one parameter),
+    /// so that where it is, the curve goes: held where they are (`Fixed`)
+    /// the fit points define the spline, and one moved, or dimensioned, or
+    /// put on something else, takes the curve with it. A derivative given at
+    /// a point is a control point more, two degrees of freedom: a
+    /// [`Constraint::TangentAt`] with a line holds the direction of the curve
+    /// there, and a tangent at a point with no derivative given is one
+    /// equation too many. Drag a fit point ([`Sketch::drag_to`] its
+    /// [`PointRef::OnCurve`]) to bend the curve through where it is dragged.
+    ///
+    /// ```
+    /// use gcs::constraint::Constraint::*;
+    /// use gcs::{PointRef, Sketch};
+    ///
+    /// let mut sk = Sketch::new();
+    /// let fit = [(0.0, 0.0), (2.0, 1.5), (4.0, 1.0), (5.0, -1.0), (8.0, 0.5)];
+    /// let (_, fits) = sk.add_spline_through(3, &fit, &[]);
+    /// let held: Vec<usize> = fits
+    ///     .iter()
+    ///     .zip(fit)
+    ///     .map(|(&c, (x, y))| sk.add_constraint(Fixed { point: PointRef::OnCurve(c), x, y }))
+    ///     .collect();
+    /// assert!(sk.solve().converged);
+    /// assert_eq!(sk.dof(), 0);
+    /// // The fourth fit point lower: the curve goes through it there.
+    /// let point = PointRef::OnCurve(fits[3]);
+    /// sk.replace_constraint(held[3], Fixed { point, x: 5.0, y: -3.0 });
+    /// assert!(sk.solve().converged);
+    /// assert!((sk.point_coords(point).y + 3.0).abs() < 1e-9);
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// If there is no such spline: what [`Spline::through`] would say.
+    pub fn add_spline_through<P: Copy + Into<DVec2>>(
+        &mut self,
+        degree: usize,
+        points: &[P],
+        derivatives: &[Option<DVec2>],
+    ) -> (EntityId, Vec<EntityId>) {
+        let points: Vec<DVec2> = points.iter().map(|&p| p.into()).collect();
+        let through = Spline::through(degree, &points, derivatives)
+            .unwrap_or_else(|why| panic!("the spline of degree {degree} {why}"));
+        let spline = self.add_nurbs(through.spline, &through.control_points);
+        let fits = through
+            .parameters
+            .iter()
+            .map(|&t| {
+                let id = self.push_entity(EntityKind::Contact, &[t]);
+                self.entities[id].on = Some(spline);
+                self.fix_entity(id);
+                id
+            })
+            .collect();
+        (spline, fits)
+    }
+
     /// Add a contact: a point that lives on `curve` (a line, a circle, an
     /// ellipse, an arc or a spline), at the place nearest to `near`. Returns
     /// its [`EntityId`]; constraints refer to it as [`PointRef::OnCurve`].
