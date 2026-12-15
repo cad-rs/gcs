@@ -1764,3 +1764,33 @@ fn every_case_replays_from_its_log() {
         assert!(differences.is_empty(), "{}: {differences:?}", case.id);
     }
 }
+
+/// The corpus as a benchmark: with `GCS_BENCHMARK` set to a directory, every
+/// case to `<dir>/assembly/<id>.json`, its bodies where the solver would seed
+/// them (`ConstraintSolver::seed_fixed`), and the labels to
+/// `<dir>/assembly/manifest.json` (see the 2D corpus's `export_benchmark`).
+#[cfg(feature = "serde")]
+#[test]
+#[ignore]
+fn export_benchmark() {
+    let Some(dir) = std::env::var_os("GCS_BENCHMARK") else {
+        return;
+    };
+    let dir = std::path::Path::new(&dir).join("assembly");
+    std::fs::create_dir_all(&dir).expect("a directory");
+    let cases = generate_all();
+    for case in &cases {
+        let system = (case.build)();
+        let (positions, rotations) = ConstraintSolver::seed_fixed(&system);
+        let model = gcs::interchange::Model::Assembly {
+            system: Box::new(system),
+            positions,
+            rotations,
+        };
+        let text = model.to_json().expect("written");
+        std::fs::write(dir.join(format!("{}.json", case.id)), text).expect("written");
+    }
+    let manifest = serde_json::to_string_pretty(&manifest_json(&cases)).expect("written");
+    std::fs::write(dir.join("manifest.json"), manifest + "\n").expect("written");
+    println!("benchmark: {} cases to {dir:?}", cases.len());
+}

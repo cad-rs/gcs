@@ -74,6 +74,11 @@ name = "gcs-replay"
 path = "src/bin/gcs-replay.rs"
 required-features = ["serde"]
 
+[[bin]]
+name = "gcs-eval"
+path = "src/bin/gcs-eval.rs"
+required-features = ["serde"]
+
 [lints.clippy]
 # The dense kernels index several matrices with the same loop variable
 # (`a[i][k] -= a[col][k] * factor`); iterator rewrites of those loops are

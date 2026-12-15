@@ -322,6 +322,11 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   assemblies (an `Expr` knows nothing of dimensions; the angles of the 3D
   sketch compare cosines, so what a value changes is another slope there). The
   target of a `Fixed` cannot be an expression; two axis distances can.
+- **A held point moved far in one go.** Changing where a `Fixed` holds a point
+  by more than the size of what hangs on it (the corner of a 4 by 3 rectangle
+  from the origin to (10, 0)) can stall the solve or bring it out on another
+  branch: a dimension changed by much is walked there, the place of a `Fixed`
+  is not (it is no single value). A host moves the drawing with it, or in steps.
 
 ## 4. API and engineering
 

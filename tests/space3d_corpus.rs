@@ -1695,3 +1695,28 @@ fn every_case_meets_the_schema_of_a_document() {
         schema::assert_meets(Schema::Document, &text, &case.id);
     }
 }
+
+/// The corpus as a benchmark: with `GCS_BENCHMARK` set to a directory, every
+/// case as drawn to `<dir>/space/<id>.json` and the labels to
+/// `<dir>/space/manifest.json` (see the 2D corpus's `export_benchmark`).
+#[cfg(feature = "serde")]
+#[test]
+#[ignore]
+fn export_benchmark() {
+    let Some(dir) = std::env::var_os("GCS_BENCHMARK") else {
+        return;
+    };
+    let dir = std::path::Path::new(&dir).join("space");
+    std::fs::create_dir_all(&dir).expect("a directory");
+    let cases = generate();
+    for case in &cases {
+        let model = gcs::interchange::Model::Space {
+            sketch: Box::new((case.build)()),
+        };
+        let text = model.to_json().expect("written");
+        std::fs::write(dir.join(format!("{}.json", case.id)), text).expect("written");
+    }
+    let manifest = serde_json::to_string_pretty(&manifest()).expect("written");
+    std::fs::write(dir.join("manifest.json"), manifest + "\n").expect("written");
+    println!("benchmark: {} cases to {dir:?}", cases.len());
+}

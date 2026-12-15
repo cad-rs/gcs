@@ -13,6 +13,19 @@ priorities and keep to a budget.
 
 ### Added
 
+- **A benchmark and a judge: `interchange::evaluate` and `gcs-eval`, and the
+  corpora written out.** `evaluate(model, reference, options)` solves a copy of a
+  model where it stands and says what it comes to (`Evaluation`: converged, its
+  status, the freedoms left, how many constraints are redundant and how many
+  conflict, whether it is fully defined) and, for a 2D sketch against a
+  reference, how like it it is by the names they share (`Likeness`: matched,
+  missing, the worst and mean distance of their points and radii after the
+  rigid motion that fits them best). `gcs-eval [--reference ref.json] files…`
+  prints it, a line of JSON a file. Each corpus has an ignored test
+  `export_benchmark` that, with `GCS_BENCHMARK=<dir>`, writes its cases as
+  documents with their labels (959 in all, about 16 MB). Judged by `gcs-eval`,
+  every 2D and 3D case comes out as labelled (the ten singular 2D cases as
+  redundant, as they are where drawn).
 - **Other solutions of a sketch, the nearest first (`Sketch::alternatives`,
   `gcs::Alternative`).** Of a sketch its dimensions define: the other ways a
   mechanism goes together, a figure turned over, an arc on the other side.

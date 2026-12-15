@@ -4724,3 +4724,30 @@ fn alternatives_are_other_solutions() {
         "{offered} of {with_some}"
     );
 }
+
+/// The corpus as a benchmark (the AI road's item 9): with `GCS_BENCHMARK` set to
+/// a directory, every case as drawn (not solved) is written to
+/// `<dir>/sketch/<id>.json`, a document of `gcs::interchange`, and the labels
+/// to `<dir>/sketch/manifest.json`:
+/// `GCS_BENCHMARK=out cargo test --release --all-features --test corpus export_benchmark -- --ignored`.
+#[cfg(feature = "serde")]
+#[test]
+#[ignore]
+fn export_benchmark() {
+    let Some(dir) = std::env::var_os("GCS_BENCHMARK") else {
+        return;
+    };
+    let dir = std::path::Path::new(&dir).join("sketch");
+    std::fs::create_dir_all(&dir).expect("a directory");
+    let cases = generate_all();
+    for case in &cases {
+        let model = gcs::interchange::Model::Sketch {
+            sketch: Box::new((case.build)()),
+        };
+        let text = model.to_json().expect("written");
+        std::fs::write(dir.join(format!("{}.json", case.id)), text).expect("written");
+    }
+    let manifest = serde_json::to_string_pretty(&manifest_json(&cases)).expect("written");
+    std::fs::write(dir.join("manifest.json"), manifest + "\n").expect("written");
+    println!("benchmark: {} cases to {dir:?}", cases.len());
+}

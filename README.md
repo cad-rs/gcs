@@ -858,6 +858,25 @@ words. A host in another language, or a model that writes sketches, checks what
 it writes against it; what a schema cannot say (that a constraint's entity is
 there and of its kind) reading the document checks.
 
+### A benchmark, and a judge for it
+
+The three corpora are a benchmark: 514 2D sketches, 72 3D sketches and 373
+assemblies, each drawn off its solution and labelled (solves, can still move,
+conflicts, repeats itself), written out as documents with
+
+```sh
+GCS_BENCHMARK=out cargo test --release --all-features \n    --test corpus --test space3d_corpus --test assembly_corpus export_benchmark -- --ignored
+```
+
+(about 16 MB; `out/<family>/<id>.json` and `out/<family>/manifest.json`).
+`gcs-eval [--reference ref.json] <model.json>…` judges a model, whatever wrote
+it: it solves a copy where it stands and says whether it converged, the
+freedoms left, how many constraints repeat and how many conflict, whether it is
+fully defined; and, against a reference, how like it a 2D sketch is by the names
+they share, after the rigid motion that fits them best
+(`interchange::evaluate`). For a model that writes sketches from words, that is
+what its sketches are to be judged by.
+
 ## Development
 
 ```sh

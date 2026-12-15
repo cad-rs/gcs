@@ -712,6 +712,186 @@ pub fn request(text: &str) -> String {
     })
 }
 
+/// What a model comes to, solved where it stands: for a benchmark of what is
+/// written by something else (a model writing sketches), against a reference
+/// if there is one ([`evaluate`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Evaluation {
+    /// Its family: `sketch`, `space` or `assembly`.
+    pub family: String,
+    /// Whether it solves from where it stands.
+    pub converged: bool,
+    /// How the solve ended.
+    pub status: SolveStatus,
+    /// The freedoms left, solved.
+    pub dof: i64,
+    /// How many constraints are redundant, solved.
+    pub redundant: usize,
+    /// How many conflict, solved.
+    pub conflicting: usize,
+    /// Solved, with no freedom left, nothing redundant and nothing
+    /// conflicting: what a drawing that says what it means is.
+    pub fully_defined: bool,
+    /// Against the reference, of a 2D sketch: what its named entities come to.
+    pub reference: Option<Likeness>,
+}
+
+/// How like a reference a 2D sketch is, by the names they share: their
+/// entities matched by name, each of the same kind, their points laid on the
+/// reference's by the rigid motion that fits them best (without changing
+/// their size), and how far apart they are then, with how far apart their
+/// radii are.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Likeness {
+    /// The reference's named entities that the sketch has, of the same kind.
+    pub matched: usize,
+    /// The reference's named entities it has not, or not of that kind.
+    pub missing: Vec<String>,
+    /// The largest distance between matched points (and radii), fitted.
+    pub worst: f64,
+    /// The mean of them.
+    pub mean: f64,
+}
+
+/// What `model` comes to, solved on a copy from where it stands (with
+/// `options`) and diagnosed there; and, for a 2D sketch and a 2D `reference`
+/// (solved the same way), how like it it is by the names they share (see
+/// [`Likeness`]).
+pub fn evaluate(model: &Model, reference: Option<&Model>, options: &SolveOptions) -> Evaluation {
+    let solved = solved(model, options);
+    let (converged, status) = solved.1;
+    let (d, _) = solved.0.diagnose();
+    let likeness = match (&solved.0, reference) {
+        (Model::Sketch { sketch }, Some(reference)) => match solved_model(reference, options) {
+            Model::Sketch { sketch: reference } => Some(likeness(sketch, &reference)),
+            _ => None,
+        },
+        _ => None,
+    };
+    Evaluation {
+        family: model.family().into(),
+        converged,
+        status,
+        dof: d.dof,
+        redundant: d.redundant.len(),
+        conflicting: d.conflicting.len(),
+        fully_defined: converged
+            && d.dof == 0
+            && d.redundant.is_empty()
+            && d.conflicting.is_empty(),
+        reference: likeness,
+    }
+}
+
+fn solved_model(model: &Model, options: &SolveOptions) -> Model {
+    solved(model, options).0
+}
+
+/// `model` solved on a copy: the copy, whether it converged, and how it ended.
+fn solved(model: &Model, options: &SolveOptions) -> (Model, (bool, SolveStatus)) {
+    let mut copy = model.clone();
+    let ended = match &mut copy {
+        Model::Sketch { sketch } => {
+            let r = sketch.solve_with(options);
+            (r.converged, r.status)
+        }
+        Model::Space { sketch } => {
+            let r = sketch.solve_with(options);
+            (r.converged, r.status)
+        }
+        Model::Assembly {
+            system,
+            positions,
+            rotations,
+        } => {
+            let solver = ConstraintSolver::with_options(PoseSolveOptions::from(options));
+            let r = solver.solve_from(system, positions.clone(), rotations.clone());
+            *positions = r.positions.clone();
+            *rotations = r.rotations.clone();
+            (r.converged, r.status)
+        }
+    };
+    (copy, ended)
+}
+
+/// How like `reference` `sketch` is (see [`Likeness`]).
+fn likeness(sketch: &Sketch, reference: &Sketch) -> Likeness {
+    use crate::entity::{EntityKind, PointRef};
+    let points = |kind: EntityKind, id: usize| -> Vec<PointRef> {
+        match kind {
+            EntityKind::Point => vec![PointRef::Point(id)],
+            EntityKind::Line => vec![PointRef::LineStart(id), PointRef::LineEnd(id)],
+            EntityKind::Circle => vec![PointRef::Center(id)],
+            EntityKind::Arc => vec![
+                PointRef::Center(id),
+                PointRef::ArcStart(id),
+                PointRef::ArcEnd(id),
+            ],
+            EntityKind::Ellipse | EntityKind::EllipseArc => {
+                vec![PointRef::Center(id), PointRef::MajorEnd(id)]
+            }
+            _ => Vec::new(),
+        }
+    };
+    let radius = |sk: &Sketch, kind: EntityKind, id: usize| {
+        matches!(kind, EntityKind::Circle | EntityKind::Arc).then(|| sk.entity_params(id)[2].abs())
+    };
+    let (mut ours, mut theirs, mut radii) = (Vec::new(), Vec::new(), Vec::new());
+    let mut missing = Vec::new();
+    let mut matched = 0;
+    for (id, name) in reference.names().entities() {
+        if reference.is_entity_removed(id) {
+            continue;
+        }
+        let kind = reference.entities[id].kind;
+        let mine = sketch.names().entity_named(name);
+        let Some(mine) =
+            mine.filter(|&m| !sketch.is_entity_removed(m) && sketch.entities[m].kind == kind)
+        else {
+            missing.push(name.to_owned());
+            continue;
+        };
+        matched += 1;
+        for (p, q) in points(kind, mine).into_iter().zip(points(kind, id)) {
+            ours.push(sketch.point_coords(p));
+            theirs.push(reference.point_coords(q));
+        }
+        if let (Some(a), Some(b)) = (radius(sketch, kind, mine), radius(reference, kind, id)) {
+            radii.push((a - b).abs());
+        }
+    }
+    // The rigid motion that lays ours on theirs best (Kabsch, in the plane).
+    let centre = |ps: &[glam::DVec2]| {
+        ps.iter().fold(glam::DVec2::ZERO, |s, p| s + *p) / (ps.len().max(1) as f64)
+    };
+    let (co, ct) = (centre(&ours), centre(&theirs));
+    let (mut cos, mut sin) = (0.0, 0.0);
+    for (a, b) in ours.iter().zip(&theirs) {
+        let (a, b) = (*a - co, *b - ct);
+        cos += a.dot(b);
+        sin += a.perp_dot(b);
+    }
+    let turn = glam::DVec2::from_angle(sin.atan2(cos));
+    let apart: Vec<f64> = (ours.iter().zip(&theirs))
+        .map(|(a, b)| (turn.rotate(*a - co) + ct).distance(*b))
+        .chain(radii)
+        .collect();
+    let worst = apart.iter().fold(0.0_f64, |m, d| m.max(*d));
+    let mean = if apart.is_empty() {
+        0.0
+    } else {
+        apart.iter().sum::<f64>() / apart.len() as f64
+    };
+    Likeness {
+        matched,
+        missing,
+        worst,
+        mean,
+    }
+}
+
 /// Which of the files of this format [`schema`] describes.
 #[cfg(feature = "schema")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
