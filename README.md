@@ -594,6 +594,11 @@ A driven (reference) dimension is measured, not enforced:
 ∂m/∂v)` for each it depends on — or `None` when the constraints leave it
 free.
 
+`sk.alternatives(8, 32)` gives other solutions of a sketch its dimensions
+define, the nearest first: the other way a four-bar goes together, a triangle
+turned over. (All of them are not offered: they combine, every line of a
+rectangle able to point the other way, and are many.)
+
 `sk.derivatives()` is the same for every parameter at once: how far each moves
 per unit change of each dimension, by the implicit function theorem, or `None`
 for one that is not determined; each component is factored once. On the 2D

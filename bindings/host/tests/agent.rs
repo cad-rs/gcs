@@ -514,3 +514,47 @@ fn derivatives_by_name() {
         "{right}"
     );
 }
+
+/// The other way a four-bar goes together, by name: asked for, then taken.
+#[test]
+fn the_other_solution_is_taken() {
+    let built = ask(json!({ "request": "edit", "edits": [
+        { "edit": "add_point", "name": "a", "x": 0, "y": 0 },
+        { "edit": "add_point", "name": "d", "x": 4, "y": 0 },
+        { "edit": "add_point", "name": "b", "x": 0.6, "y": 0.8 },
+        { "edit": "add_point", "name": "c", "x": 3, "y": 2 },
+        { "edit": "fix", "entity": "a" }, { "edit": "fix", "entity": "b" }, { "edit": "fix", "entity": "d" },
+        { "edit": "constrain", "constraint": { "PointDistance": { "p1": { "Point": "b" }, "p2": { "Point": "c" }, "distance": 3.5 } } },
+        { "edit": "constrain", "constraint": { "PointDistance": { "p1": { "Point": "c" }, "p2": { "Point": "d" }, "distance": 2.5 } } },
+        { "edit": "solve" },
+    ] }));
+    let model = built["model"].clone();
+    let asked = ask(
+        json!({ "request": "query", "model": model, "queries": [{ "query": "alternatives" }] }),
+    );
+    let found = asked["results"][0].as_array().unwrap();
+    assert_eq!(found.len(), 1, "{found:?}");
+    let c = found[0]["entities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["entity"] == "c")
+        .unwrap();
+    assert!(c["params"][1].as_f64().unwrap() < 0.0, "below: {c}");
+    let taken = ask(
+        json!({ "request": "edit", "model": model, "edits": [{ "edit": "take_alternative", "index": 0 }] }),
+    );
+    assert_eq!(taken["answer"], "edited", "{taken}");
+    let y = taken["model"]["sketch"]["params"][7].as_f64().unwrap();
+    assert!(y < 0.0);
+    let none = ask(
+        json!({ "request": "edit", "model": model, "edits": [{ "edit": "take_alternative", "index": 3 }] }),
+    );
+    assert!(
+        none["message"]
+            .as_str()
+            .unwrap()
+            .contains("no alternative 3"),
+        "{none}"
+    );
+}

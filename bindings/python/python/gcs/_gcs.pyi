@@ -1,7 +1,7 @@
 """The native part of `gcs` (see `src/lib.rs` of the binding); the types it
 takes and gives are in `gcs`."""
 
-from typing import List, Optional, Sequence, Tuple, final
+from typing import Any, Dict, List, Optional, Sequence, Tuple, final
 
 from gcs import (
     Addition,
@@ -94,6 +94,7 @@ class Sketch:
     def status(self) -> Status: ...
     def conflicts(self) -> List[Conflict]: ...
     def dof(self) -> int: ...
+    def alternatives(self, count: int = 8, tries: int = 32) -> List[Dict[str, Any]]: ...
     def derivatives(self) -> List[Optional[List[Tuple[int, float]]]]: ...
     def solve_variants(
         self,

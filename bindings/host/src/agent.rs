@@ -312,6 +312,14 @@ enum Edit {
     },
     /// Take out what was removed and number the rest anew (names stay).
     Compact,
+    /// Move the sketch to another of its solutions: the one numbered `index`
+    /// (from 0) of those the query `alternatives` gives with the same `count`
+    /// and `tries` (the same every time).
+    TakeAlternative {
+        index: usize,
+        count: Option<usize>,
+        tries: Option<usize>,
+    },
     /// Add the relations the drawing nearly has (points nearly in one place,
     /// lines nearly level, upright, parallel or square, a circle nearly
     /// touching a line, ...): those as confident as `min_confidence` or more
@@ -346,6 +354,16 @@ enum Query {
     Conflicts,
     /// How each entity that is not fully defined can still move.
     Freedoms,
+    /// Other solutions of a sketch its dimensions define (no freedom left),
+    /// the nearest first: the other ways it goes together, a figure turned
+    /// over. Each with how far it is, and its entities' parameters. None for a
+    /// sketch that can still move.
+    Alternatives {
+        /// How many at most: 8 if none.
+        count: Option<usize>,
+        /// How many starts to look from: 32 if none (at most 1000).
+        tries: Option<usize>,
+    },
     /// How each entity's parameters follow the dimensions, where the sketch
     /// stands: per parameter, how far it moves per unit change of each
     /// dimension it depends on, or none where it is not determined (it can
@@ -639,6 +657,18 @@ impl Sketch {
                 json!({ "outcome": self.solve_near(point, x, y)? })
             }
             Edit::Compact => json!({ "renumbering": self.compact() }),
+            Edit::TakeAlternative {
+                index,
+                count,
+                tries,
+            } => {
+                let found = self.alternatives(count.unwrap_or(8), tries.unwrap_or(32))?;
+                let Some(taken) = found.into_iter().nth(index) else {
+                    return Err(Error::new(format!("there is no alternative {index}")));
+                };
+                self.set_params(taken.params)?;
+                json!({ "distance": taken.distance })
+            }
             Edit::Infer {
                 tolerances,
                 min_confidence,
@@ -713,6 +743,20 @@ impl Sketch {
                 Value::Array(free.collect())
             }
             Query::Advise => self.advice()?,
+            Query::Alternatives { count, tries } => {
+                let found = self.alternatives(count.unwrap_or(8), tries.unwrap_or(32))?;
+                let each = found.iter().map(|a| {
+                    let mut at = self.clone();
+                    at.sketch.set_params(a.params.clone());
+                    let sk = at.sketch();
+                    let entities: Vec<Value> = (0..sk.entities.len())
+                        .filter(|&id| !sk.is_entity_removed(id))
+                        .map(|id| json!({ "entity": self.entity_ref(id), "params": sk.entity_params(id) }))
+                        .collect();
+                    json!({ "distance": a.distance, "entities": entities })
+                });
+                Value::Array(each.collect())
+            }
             Query::Derivatives => {
                 let all = self.derivatives()?;
                 let sk = self.sketch();

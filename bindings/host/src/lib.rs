@@ -508,6 +508,30 @@ impl Sketch {
         Ok(self.valid()?.what_if().would_add(c))
     }
 
+    /// Up to `count` other solutions of a sketch its dimensions define, the
+    /// nearest first, from `tries` starts (see [`gcs::Sketch::alternatives`]).
+    /// At most a thousand tries.
+    pub fn alternatives(&self, count: usize, tries: usize) -> Result<Vec<gcs::Alternative>> {
+        if tries > 1000 {
+            return Err(Error::new(format!("{tries} tries: at most 1000")));
+        }
+        Ok(self.valid()?.alternatives(count, tries))
+    }
+
+    /// The sketch moved to `params` (an alternative's), as many as it has.
+    pub fn set_params(&mut self, params: Vec<f64>) -> Result<()> {
+        let count = self.sketch.params_snapshot().len();
+        if params.len() != count {
+            return Err(Error::new(format!(
+                "{} parameters for {count}",
+                params.len()
+            )));
+        }
+        finite("parameters", &params)?;
+        self.sketch.set_params(params);
+        Ok(())
+    }
+
     /// How every parameter follows the dimensions where the sketch stands
     /// (see [`gcs::Sketch::derivatives`]): per parameter, `(constraint,
     /// ∂p/∂v)` for each dimension it depends on, or none where it is not

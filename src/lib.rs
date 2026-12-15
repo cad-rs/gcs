@@ -52,6 +52,7 @@
 
 pub mod advice;
 mod alias;
+pub mod alternatives;
 mod autodim;
 mod branch;
 mod cholesky;
@@ -92,6 +93,7 @@ mod variables;
 pub mod whatif;
 
 pub use advice::{Advice, Fix, Problem};
+pub use alternatives::Alternative;
 pub use conflict::Conflict;
 pub use constraint::Constraint;
 pub use copies::By;

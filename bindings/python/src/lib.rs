@@ -358,6 +358,13 @@ impl Sketch {
         self.host.dof().map_err(raised)
     }
 
+    /// Up to `count` other solutions of a sketch its dimensions define, the
+    /// nearest first, from `tries` starts: a list of `{params, distance}`.
+    #[pyo3(signature = (count=8, tries=32))]
+    fn alternatives(&self, py: Python<'_>, count: usize, tries: usize) -> PyResult<Py<PyAny>> {
+        to_py(py, &self.host.alternatives(count, tries).map_err(raised)?)
+    }
+
     /// How every parameter follows the dimensions: per parameter, a list of
     /// `(constraint, dp/dv)`, or `None` where it is not determined.
     fn derivatives(&self) -> PyResult<gcs::Derivatives> {

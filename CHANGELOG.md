@@ -13,6 +13,17 @@ priorities and keep to a budget.
 
 ### Added
 
+- **Other solutions of a sketch, the nearest first (`Sketch::alternatives`,
+  `gcs::Alternative`).** Of a sketch its dimensions define: the other ways a
+  mechanism goes together, a figure turned over, an arc on the other side.
+  Looked for from each constraint with a side flipped and from starts around
+  the sketch at a tenth of its size up to three times it, the same each time;
+  what converges and was not found already, nearest first. All of them are
+  not offered: in the 2D corpus they are many (64 tries found up to 43 for a
+  case, more tries more), and the near ones are what is worth having. On the
+  corpus's 283 defined cases, 694 are offered (16 tries), every one a solution
+  apart from the rest. The host, the Python binding and the agent requests
+  have it (the query `alternatives`, by name, and the edit `take_alternative`).
 - **Derivatives of the solution, and variants solved at once
   (`Sketch::derivatives`, `Sketch::solve_variants`).** `derivatives()` gives,
   for every parameter, how far it moves per unit change of each dimension it

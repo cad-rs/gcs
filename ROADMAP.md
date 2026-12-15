@@ -249,6 +249,12 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   entity sits together with a geometric relation is not told apart; the
   witness is one fixed pseudo-random configuration.
 
+- **Alternatives, beyond what there is.** `Sketch::alternatives` offers the
+  nearest other solutions of a 2D sketch with no freedom left, from flips and
+  starts around it. Not yet: the 3D sketch and the assemblies; a sketch that
+  can still move (its solutions are a continuum: alternatives up to its free
+  motions); telling the turned-over and the self-crossing from the rest; a
+  search that is sure to find a given one (a homotopy).
 - **Derivatives, beyond what there is.** `Sketch::derivatives` and
   `solve_variants` are of the 2D sketch. Not yet: the 3D sketch and the
   assemblies (they have `sensitivities`, of one driven dimension at a time);

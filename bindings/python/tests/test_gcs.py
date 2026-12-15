@@ -187,3 +187,17 @@ def test_derivatives_and_variants():
     assert abs(solved[1][1][3] - 7.5) < 1e-9
     with pytest.raises(ValueError, match="no value to give"):
         sk.solve_variants([[(1, 2.0)]])
+
+
+def test_the_other_solution():
+    sk = gcs.Sketch()
+    a, d = sk.add_point(0, 0), sk.add_point(4, 0)
+    b, c = sk.add_point(0.6, 0.8), sk.add_point(3, 2)
+    for held in (a, b, d):
+        sk.fix_entity(held)
+    sk.add_constraint({"PointDistance": {"p1": {"Point": b}, "p2": {"Point": c}, "distance": 3.5}})
+    sk.add_constraint({"PointDistance": {"p1": {"Point": c}, "p2": {"Point": d}, "distance": 2.5}})
+    assert sk.solve()["converged"]
+    (other,) = sk.alternatives()
+    assert other["params"][7] < 0 < sk.params()[7]
+    assert other["distance"] > 0

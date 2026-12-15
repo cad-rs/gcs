@@ -4683,3 +4683,44 @@ fn derivatives_match_finite_differences() {
          {undetermined} parameters not determined, {skipped} dimensions that do not move alone"
     );
 }
+
+/// Every alternative `Sketch::alternatives` offers for a case its dimensions
+/// define (the AI road's item 8) is a solution of it, apart from it and from
+/// the others, the nearest first, and the same when asked again.
+#[test]
+fn alternatives_are_other_solutions() {
+    let (mut cases, mut offered, mut with_some) = (0, 0, 0);
+    for case in generate_all() {
+        if !matches!(case.expect, Expect::Solve) || case.id.starts_with("rect-k") {
+            continue;
+        }
+        let mut sk = (case.build)();
+        if !sk.solve().converged || sk.dof() != 0 {
+            continue;
+        }
+        cases += 1;
+        let found = sk.alternatives(8, 16);
+        offered += found.len();
+        with_some += usize::from(!found.is_empty());
+        let here = sk.params_snapshot();
+        for (k, a) in found.iter().enumerate() {
+            let mut at = sk.clone();
+            at.set_params(a.params.clone());
+            let r = at.solve();
+            assert!(
+                r.converged && r.iterations == 0,
+                "{}: alternative {k}: {r:?}",
+                case.id
+            );
+            assert!(a.params != here);
+            assert!(k == 0 || found[k - 1].distance <= a.distance, "{}", case.id);
+        }
+        assert_eq!(found, sk.alternatives(8, 16), "{}: the same again", case.id);
+    }
+    println!("alternatives: {cases} defined cases, {with_some} with some, {offered} in all");
+    // As many as measured (without the flips: 683, of 163 cases).
+    assert!(
+        offered >= 694 && with_some >= 164,
+        "{offered} of {with_some}"
+    );
+}
