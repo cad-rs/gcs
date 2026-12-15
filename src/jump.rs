@@ -88,7 +88,8 @@ pub(crate) fn solve<T: Jumping + ?Sized>(sketch: &mut T, options: &SolveOptions)
     let before = sketch.jump_params().clone();
     let met = sketch.jump_pending().clone();
     let mut result = sketch.jump_solve(options, &met);
-    if !arrived(&result) {
+    // A solve that was told to stop is not walked on.
+    if !arrived(&result) && result.status != SolveStatus::Interrupted {
         // A slot put back where it was is no jump at all.
         let jump: Vec<(usize, f64, f64)> = met
             .iter()
@@ -145,6 +146,8 @@ fn walk<T: Jumping + ?Sized>(
     let mut reached = 0.0_f64;
     let mut step = 0.5_f64;
     let mut last: Option<SolveResult> = None;
+    // Whether a step was told to stop: so is the walk.
+    let mut stopped = false;
 
     while reached < 1.0 {
         let stop = (reached + step).min(1.0);
@@ -158,6 +161,11 @@ fn walk<T: Jumping + ?Sized>(
         }
         let result = sketch.jump_solve(options, &met);
         iterations += result.iterations;
+        if result.status == SolveStatus::Interrupted {
+            stopped = true;
+            sketch.jump_params().copy_from_slice(&best);
+            break;
+        }
         if arrived(&result) {
             reached = stop;
             best.copy_from_slice(sketch.jump_params());
@@ -182,7 +190,7 @@ fn walk<T: Jumping + ?Sized>(
             result.iterations = iterations;
             result
         }
-        None if direct.converged => {
+        None if direct.converged && !stopped => {
             // A branch flip is still a solution: back to the one the
             // direct solve found, said of in the same words as before.
             sketch.jump_params().copy_from_slice(&found);
@@ -197,7 +205,11 @@ fn walk<T: Jumping + ?Sized>(
                 converged: false,
                 residual: sketch.jump_residual(),
                 iterations,
-                status: direct.status,
+                status: if stopped {
+                    SolveStatus::Interrupted
+                } else {
+                    direct.status
+                },
                 satisfied_level: 0,
             }
         }

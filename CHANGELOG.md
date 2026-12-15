@@ -13,6 +13,17 @@ priorities and keep to a budget.
 
 ### Added
 
+- **A solve can be given a time, or called off (`SolveOptions::stop`,
+  `PoseSolveOptions::stop`, `gcs::Stop`).** `Stop::after(limit)` stops a solve
+  that is not done by then; `Stop::new()` one that another thread calls off
+  (`stop()`, on any clone). The Newton loop and the small blocks look at it
+  every iteration; a solve told to stop ends with the new
+  `SolveStatus::Interrupted` (between `MaxIterations` and `Stalled`), what it
+  had not solved put back as `on_failure` says, and is not restarted nor walked
+  on to a changed dimension. Not given one, a solve is as it was, to the last
+  bit; a solve stopped by the clock is not one to make again to the last bit.
+  Not written out with the options. The agent's `solve` edit takes `seconds`,
+  and the MCP server gives a solve that has none 30.
 - **Inference: the relations a rough drawing nearly has, as constraints
   (`Sketch::infer`, `gcs::infer`).** Points nearly in one place, lines nearly
   level, upright, parallel or square, lines that meet nearly of one length,

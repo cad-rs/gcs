@@ -98,6 +98,10 @@ pub struct PoseSolveOptions {
     /// come out as another of its solutions than the nearest. One that has no
     /// solution takes that many times as long to say so.
     pub restarts: usize,
+    /// What tells the solve to stop before it is done, as
+    /// [`crate::SolveOptions::stop`]. Not written out with the options.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    pub stop: crate::Stop,
 }
 
 impl Default for PoseSolveOptions {
@@ -109,19 +113,21 @@ impl Default for PoseSolveOptions {
             lm_lambda: 1e-10,
             on_failure: FailurePolicy::default(),
             restarts: 0,
+            stop: crate::Stop::default(),
         }
     }
 }
 
 impl From<&crate::SolveOptions> for PoseSolveOptions {
-    /// The tolerance, the iterations, the failure policy and the restarts of a
-    /// sketch's options, the rest as by default.
+    /// The tolerance, the iterations, the failure policy, the restarts and the
+    /// stop of a sketch's options, the rest as by default.
     fn from(options: &crate::SolveOptions) -> Self {
         Self {
             tolerance: options.tolerance,
             max_iterations: options.max_iterations,
             on_failure: options.on_failure,
             restarts: options.restarts,
+            stop: options.stop.clone(),
             ..Self::default()
         }
     }
@@ -135,6 +141,7 @@ impl PoseSolveOptions {
             small_blocks: false,
             max_iterations: self.max_iterations,
             on_failure: self.on_failure,
+            stop: self.stop.clone(),
             lambda: self.lm_lambda.max(1e-16),
             initial_step: self.damping,
             // One polish step, as this family has always done.

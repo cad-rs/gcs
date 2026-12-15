@@ -44,7 +44,7 @@ pub(crate) fn restarted<S: Restartable>(
     reach: impl FnOnce(&S) -> Vec<(usize, f64)>,
     mut again: impl FnMut(&mut S) -> SolveResult,
 ) -> SolveResult {
-    if result.converged || restarts == 0 {
+    if result.converged || restarts == 0 || result.status == numerics::SolveStatus::Interrupted {
         return result;
     }
     let reach = reach(sketch);

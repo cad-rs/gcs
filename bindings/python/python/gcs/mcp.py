@@ -29,6 +29,9 @@ from typing import Any, Callable, Dict, List, Optional, TextIO
 
 from ._gcs import agent_schema, request, schema
 
+#: How long a solve that is given no time takes at most, in seconds.
+SOLVE_SECONDS = 30.0
+
 #: The versions of the protocol this speaks, the newest first.
 PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"]
 
@@ -125,7 +128,15 @@ class Server:
 
     def edit_sketch(self, args: Dict[str, Any]) -> Any:
         name = args["sketch"]
-        asked: Dict[str, Any] = {"request": "edit", "edits": args["edits"]}
+        # A solve that is given no time takes at most SOLVE_SECONDS: an agent
+        # waits for this server, and a sketch that does not solve is to say so.
+        edits = [
+            dict(e, seconds=SOLVE_SECONDS)
+            if isinstance(e, dict) and e.get("edit") == "solve" and "seconds" not in e
+            else e
+            for e in args["edits"]
+        ]
+        asked: Dict[str, Any] = {"request": "edit", "edits": edits}
         model = self._model(name)
         if model is not None:
             asked["model"] = model

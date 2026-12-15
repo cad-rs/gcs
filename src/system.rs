@@ -1294,7 +1294,7 @@ fn solve_small_block<E: Equations + ?Sized>(
         if converged && (residual == 0.0 || polish >= options.polish_steps) {
             break;
         }
-        if !converged && iterations >= options.max_iterations {
+        if !converged && (iterations >= options.max_iterations || options.stop.is_stopped()) {
             return give_up(params);
         }
         // The dense Jacobian of the block.

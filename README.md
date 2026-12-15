@@ -77,6 +77,13 @@ handed back where they started, and `PoseSolveOptions::on_failure` chooses
 otherwise. Joints that form no loop come together from any pose; for loops that
 are far from closed `PoseSolveOptions::restarts` tries other starts.
 
+A solve can be given a time, or called off from another thread: `stop:
+Stop::after(Duration::from_secs(2))` (or `Stop::new()`, and `stop.stop()` on a
+clone of it elsewhere) in its options, made for the call. Told to stop, it ends
+`SolveStatus::Interrupted` and puts back what it had not solved, and is neither
+restarted nor walked on; never told, it goes as it always did, to the last bit.
+The 3D sketch and the assemblies (`PoseSolveOptions::stop`) stop the same way.
+
 How it scales: the steps and the diagnosis of a large component are sparse, so
 they cost about as much per constraint as those of a small one. On the reference
 machine a chain of 500 bodies solves in about 20 ms and is diagnosed in 10 to 30,

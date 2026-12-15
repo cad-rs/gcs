@@ -49,7 +49,7 @@ EntityKind = Literal[
     "Contact", "Variable",
 ]
 SolveStatus = Literal[
-    "Converged", "ConvergedToPrecision", "BranchFlip", "MaxIterations", "Stalled",
+    "Converged", "ConvergedToPrecision", "BranchFlip", "MaxIterations", "Interrupted", "Stalled",
     "Singular", "Diverged",
 ]
 ConstraintStatus = Literal[

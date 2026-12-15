@@ -206,3 +206,15 @@ def test_a_rough_drawing_is_made_what_it_nearly_is(client):
     assert not error, done
     assert len(done["results"][4]["added"]) == 8
     assert done["answers"] == [4]
+
+
+def test_a_solve_takes_the_time_it_is_given(client):
+    client.call("new_sketch", sketch="timed")
+    error, done = client.call("edit_sketch", sketch="timed", edits=RECTANGLE[:-1] + [
+        {"edit": "solve", "seconds": 0},
+    ])
+    assert not error, done
+    assert done["results"][-1]["outcome"]["status"] == "Interrupted"
+    # Not given one, it has the server's, and solves.
+    error, done = client.call("edit_sketch", sketch="timed", edits=[{"edit": "solve"}])
+    assert done["results"][0]["outcome"]["converged"]

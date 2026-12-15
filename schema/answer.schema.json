@@ -3792,6 +3792,11 @@
           "type": "string"
         },
         {
+          "const": "Interrupted",
+          "description": "The solve was told to stop ([`SolveOptions::stop`]): its time was up,\nor it was called off. What it says of the constraints is nothing.",
+          "type": "string"
+        },
+        {
           "const": "Stalled",
           "description": "The iteration cannot move from here: no step, however short, lowers\nthe residual (a stationary point of the residual norm that is not a\nsolution), or the unsatisfied equations have no free parameter at\nall. This is how a conflicting system ends: at its least-squares\ncompromise.",
           "type": "string"

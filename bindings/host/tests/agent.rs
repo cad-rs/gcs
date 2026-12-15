@@ -462,3 +462,36 @@ fn a_rough_drawing_is_made_what_it_nearly_is() {
     );
     assert_eq!(asked["results"][0], 5);
 }
+
+/// A solve given no time stops at once, interrupted, the drawing as it was;
+/// a time that is no time is refused.
+#[test]
+fn a_solve_is_given_a_time() {
+    let edits = rectangle().as_array().unwrap()[..15].to_vec();
+    let drawn = ask(json!({ "request": "edit", "edits": edits }));
+    let model = drawn["model"].clone();
+    let stopped = ask(json!({ "request": "edit", "model": model, "edits": [
+        { "edit": "solve", "seconds": 0 },
+    ] }));
+    assert_eq!(stopped["answer"], "edited", "{stopped}");
+    let outcome = &stopped["results"][0]["outcome"];
+    assert_eq!(
+        (&outcome["converged"], &outcome["status"]),
+        (&json!(false), &json!("Interrupted"))
+    );
+    assert_eq!(
+        stopped["model"]["sketch"]["params"],
+        model["sketch"]["params"]
+    );
+    let solved = ask(json!({ "request": "edit", "model": model, "edits": [
+        { "edit": "solve", "seconds": 60 },
+    ] }));
+    assert_eq!(solved["results"][0]["outcome"]["converged"], true);
+    let refused = ask(json!({ "request": "edit", "model": model, "edits": [
+        { "edit": "solve", "seconds": -1 },
+    ] }));
+    assert!(
+        refused["message"].as_str().unwrap().contains("not below 0"),
+        "{refused}"
+    );
+}

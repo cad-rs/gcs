@@ -119,6 +119,9 @@ pub enum SolveStatus {
     /// The iteration limit was reached while the residual was still above
     /// the tolerance and still falling.
     MaxIterations,
+    /// The solve was told to stop ([`SolveOptions::stop`]): its time was up,
+    /// or it was called off. What it says of the constraints is nothing.
+    Interrupted,
     /// The iteration cannot move from here: no step, however short, lowers
     /// the residual (a stationary point of the residual norm that is not a
     /// solution), or the unsatisfied equations have no free parameter at
@@ -188,6 +191,74 @@ pub struct SolveOptions {
     /// is the same for its clusters (and taken over by
     /// `PoseSolveOptions::from` these).
     pub restarts: usize,
+    /// What tells the solve to stop before it is done: a time it is to be
+    /// done by, or another thread calling it off (see [`Stop`]). It never
+    /// stops one by default. A solve that is stopped ends
+    /// [`SolveStatus::Interrupted`], what it had not solved put back as
+    /// [`SolveOptions::on_failure`] says. A solve stopped by the clock is not
+    /// one to make again to the last bit: where it stopped is up to how fast
+    /// the machine was. Not written out with the options.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    pub stop: Stop,
+}
+
+/// What tells a solve to stop before it is done ([`SolveOptions::stop`]):
+/// a time it is to be done by ([`Stop::after`]), or a call from another
+/// thread ([`Stop::stop`]). Make one for each call: the time starts when it
+/// is made. Clones share the call: stopping one stops them all.
+///
+/// (On `wasm32-unknown-unknown` the standard library has no clock, and
+/// [`Stop::after`] panics there as `std::time::Instant::now` does; a stop
+/// called from elsewhere still works.)
+#[derive(Debug, Clone, Default)]
+pub struct Stop {
+    called: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    by: Option<std::time::Instant>,
+}
+
+impl Stop {
+    /// One that stops when [`Stop::stop`] is called (of it or of a clone).
+    pub fn new() -> Self {
+        Self {
+            called: Some(Default::default()),
+            by: None,
+        }
+    }
+
+    /// One that stops `limit` from now, or when it is called off before.
+    pub fn after(limit: std::time::Duration) -> Self {
+        Self {
+            by: Some(std::time::Instant::now() + limit),
+            ..Self::new()
+        }
+    }
+
+    /// Calls the solve off, from any thread; nothing, for one made by
+    /// `Stop::default()`, which never stops.
+    pub fn stop(&self) {
+        if let Some(called) = &self.called {
+            called.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    /// Whether the solve is to stop: called off, or its time up.
+    pub fn is_stopped(&self) -> bool {
+        let called =
+            (self.called.as_ref()).is_some_and(|c| c.load(std::sync::atomic::Ordering::Relaxed));
+        called || self.by.is_some_and(|by| std::time::Instant::now() >= by)
+    }
+}
+
+impl PartialEq for Stop {
+    /// The same call, and the same time.
+    fn eq(&self, other: &Self) -> bool {
+        let same = match (&self.called, &other.called) {
+            (None, None) => true,
+            (Some(a), Some(b)) => std::sync::Arc::ptr_eq(a, b),
+            _ => false,
+        };
+        same && self.by == other.by
+    }
 }
 
 impl Default for SolveOptions {
@@ -197,6 +268,7 @@ impl Default for SolveOptions {
             max_iterations: MAX_ITER,
             on_failure: FailurePolicy::default(),
             restarts: 0,
+            stop: Stop::default(),
         }
     }
 }
@@ -219,6 +291,8 @@ pub(crate) struct CoreOptions {
     pub(crate) max_iterations: usize,
     /// What a failed solve leaves in the parameters.
     pub(crate) on_failure: FailurePolicy,
+    /// What tells it to stop before it is done.
+    pub(crate) stop: Stop,
     /// Base Tikhonov regularisation of the normal equations.
     pub(crate) lambda: f64,
     /// The factor the Gauss–Newton step is scaled by (1 is the full step).
@@ -239,6 +313,7 @@ impl From<&SolveOptions> for CoreOptions {
             small_blocks: true,
             max_iterations: options.max_iterations,
             on_failure: options.on_failure,
+            stop: options.stop.clone(),
             lambda: STEP_LAMBDA,
             initial_step: 1.0,
             polish_steps: POLISH_STEPS,
@@ -1030,6 +1105,10 @@ where
         while iters < options.max_iterations {
             residual = rms(&f);
             if residual < tolerance {
+                break;
+            }
+            if options.stop.is_stopped() {
+                failure = SolveStatus::Interrupted;
                 break;
             }
             if !residual.is_finite() {

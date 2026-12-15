@@ -296,6 +296,9 @@ enum Edit {
     Solve {
         /// The options of the solve; the defaults if none.
         options: Option<SolveOptions>,
+        /// How long it may take, in seconds: past that it stops, `Interrupted`,
+        /// what it had not solved put back. No limit if none.
+        seconds: Option<f64>,
     },
     /// Put a constraint on its other side (a tangency, an angle, a side of a
     /// line) and solve.
@@ -611,7 +614,17 @@ impl Sketch {
                 self.set_constraint_name(self.constraint_of(&constraint)?, &name)?;
                 done
             }
-            Edit::Solve { options } => json!({ "outcome": self.solve(options)? }),
+            Edit::Solve { options, seconds } => {
+                let mut options = options.unwrap_or_default();
+                if let Some(seconds) = seconds {
+                    if !(seconds.is_finite() && seconds >= 0.0) {
+                        let said = format!("{seconds} seconds: a time is a number, not below 0");
+                        return Err(Error::new(said));
+                    }
+                    options.stop = gcs::Stop::after(std::time::Duration::from_secs_f64(seconds));
+                }
+                json!({ "outcome": self.solve(Some(options))? })
+            }
             Edit::Flip { constraint } => {
                 let index = self.constraint_of(&constraint)?;
                 json!({ "outcome": self.flip(index)? })
