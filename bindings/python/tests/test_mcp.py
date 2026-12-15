@@ -191,3 +191,18 @@ def test_add_solve_and_diagnose_in_one_call(client):
     diagnosis, advice = done["answers"]
     assert diagnosis["dof"] == 0 and diagnosis["conflicting"] == []
     assert advice == []
+
+
+def test_a_rough_drawing_is_made_what_it_nearly_is(client):
+    client.call("new_sketch", sketch="rough")
+    error, done = client.call("edit_sketch", sketch="rough", edits=[
+        {"edit": "add_line", "name": "bottom", "x1": 0, "y1": 0, "x2": 40, "y2": 0.1},
+        {"edit": "add_line", "name": "right", "x1": 40.05, "y1": 0.1, "x2": 40.1, "y2": 30},
+        {"edit": "add_line", "name": "top", "x1": 40.1, "y1": 30, "x2": 0.05, "y2": 29.9},
+        {"edit": "add_line", "name": "left", "x1": 0.05, "y1": 29.92, "x2": 0, "y2": 0},
+        {"edit": "infer"},
+        {"edit": "solve"},
+    ], queries=[{"query": "dof"}])
+    assert not error, done
+    assert len(done["results"][4]["added"]) == 8
+    assert done["answers"] == [4]

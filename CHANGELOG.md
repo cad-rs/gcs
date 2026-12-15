@@ -13,6 +13,21 @@ priorities and keep to a budget.
 
 ### Added
 
+- **Inference: the relations a rough drawing nearly has, as constraints
+  (`Sketch::infer`, `gcs::infer`).** Points nearly in one place, lines nearly
+  level, upright, parallel or square, lines that meet nearly of one length,
+  circles nearly of one radius or about one centre, a line or a circle nearly
+  touching a circle, a point nearly on a line or a circle or at the middle of a
+  line, centres and points nearly level or upright: each with a confidence, one
+  where the drawing has it exactly down to nothing at the tolerance
+  (`Tolerances`: one degree, and one hundredth of the size of what is related).
+  What is offered can be added all at once: the sketch then solves from where
+  the drawing stands, and none of it repeats or contradicts the rest there.
+  Measured on the 2D corpus with its 22 741 relations taken out: drawn exactly,
+  22 707 come back; roughened by a thousandth of each entity's size, 22 134;
+  999 in 1000 of what is offered holds in the design; every case solves with
+  it. The agent requests have the query `infer` (to look first) and the edit
+  `infer` (each relation a constraint of its own, to take out by itself).
 - **Advice: what is wrong with a sketch, and what would mend it
   (`Sketch::advise`, `gcs::advice`).** Each conflict, with taking out each of
   its members and, for a dimension of it, the value the rest make it (the sketch

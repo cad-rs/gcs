@@ -68,6 +68,7 @@ pub mod expression;
 mod follow;
 pub mod freedom;
 pub mod graph;
+pub mod infer;
 #[cfg(feature = "serde")]
 pub mod interchange;
 mod jump;
@@ -100,6 +101,7 @@ pub use edit::{ConstraintState, Renumbering, SketchError};
 pub use entity::{Entity, EntityId, EntityKind, PointRef};
 pub use expression::Expr;
 pub use freedom::{EntityFreedom, Measure, Motion2, Motion3};
+pub use infer::{Inference, Tolerances};
 pub use names::{NameError, Names};
 pub use numerics::{FailurePolicy, SolveOptions, SolveResult, SolveStatus};
 pub use sketch::{DofReport, Sides, Sketch, WhatIf};

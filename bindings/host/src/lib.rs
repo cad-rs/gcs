@@ -508,6 +508,17 @@ impl Sketch {
         Ok(self.valid()?.what_if().would_add(c))
     }
 
+    /// The relations the drawing nearly has, as constraints to add (see
+    /// [`gcs::Sketch::infer`]); the default tolerances if none.
+    pub fn infer(&self, tolerances: Option<gcs::Tolerances>) -> Result<Vec<gcs::Inference>> {
+        let tolerances = tolerances.unwrap_or_default();
+        finite("tolerances", &[tolerances.angle_rad, tolerances.length])?;
+        if tolerances.angle_rad < 0.0 || tolerances.length < 0.0 {
+            return Err(Error::new("tolerances are not negative"));
+        }
+        Ok(self.valid()?.infer(tolerances))
+    }
+
     /// What is wrong with the sketch, and what would mend it (see
     /// [`gcs::Sketch::advise`]).
     pub fn advise(&self) -> Result<Vec<gcs::Advice>> {

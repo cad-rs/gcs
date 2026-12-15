@@ -4416,3 +4416,201 @@ fn advice_mends_every_case() {
     );
     assert!(free > 0);
 }
+
+/// Whether `c` is a relation (what `Sketch::infer` offers), not a dimension.
+fn is_relation(c: &Constraint) -> bool {
+    matches!(
+        c,
+        Coincident(..)
+            | Horizontal(_)
+            | Vertical(_)
+            | HorizontalPoints(..)
+            | VerticalPoints(..)
+            | Parallel(..)
+            | Perpendicular(..)
+            | EqualLength(..)
+            | EqualRadius(..)
+            | Concentric(..)
+            | Tangent { .. }
+            | CircleCircleTangent { .. }
+            | ArcArcTangent { .. }
+            | PointOnLine { .. }
+            | PointOnCircle { .. }
+            | Midpoint { .. }
+    )
+}
+
+/// What `Sketch::infer` makes of the corpus with its relations taken out and
+/// its drawing roughened by `noise`: of the whole drawing (its largest
+/// coordinate), or, with `own`, of each line's length and each circle's
+/// diameter.
+struct Inferred {
+    cases: usize,
+    /// The relations taken out, and how many of them what is inferred
+    /// implies once solved; by kind.
+    taken: usize,
+    given_back: usize,
+    by_kind: std::collections::BTreeMap<String, [usize; 2]>,
+    /// The relations inferred, and how many of them hold in the design.
+    offered: usize,
+    holding: usize,
+    /// The cases that solve with what is inferred, from the rough drawing.
+    solved: usize,
+    /// Of what is inferred, how much the diagnosis names redundant or
+    /// conflicting once solved.
+    repeating: usize,
+}
+
+fn inferred_on_the_corpus(own: bool, noise: f64) -> Inferred {
+    let mut seed = 0x9e3779b97f4a7c15u64;
+    let mut next = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed >> 11) as f64 / (1u64 << 53) as f64 * 2.0 - 1.0
+    };
+    let mut out = Inferred {
+        cases: 0,
+        taken: 0,
+        given_back: 0,
+        by_kind: Default::default(),
+        offered: 0,
+        holding: 0,
+        solved: 0,
+        repeating: 0,
+    };
+    for case in generate_all() {
+        if !matches!(case.expect, Expect::Solve | Expect::Under) {
+            continue;
+        }
+        let mut design = (case.build)();
+        if !design.solve().converged {
+            continue;
+        }
+        let relations: Vec<usize> = (0..design.constraints_len())
+            .filter(|&c| is_relation(&design.constraints()[c]))
+            .collect();
+        if relations.is_empty() {
+            continue;
+        }
+        out.cases += 1;
+        let mut rough = design.clone();
+        for &c in &relations {
+            rough.remove_constraint(c);
+        }
+        let size = (design.params_snapshot().iter())
+            .fold(0f64, |m, v| m.max(v.abs()))
+            .max(1.0);
+        let mut params = rough.params_snapshot();
+        for (id, e) in rough.entities.iter().enumerate() {
+            let p = rough.entity_params(id);
+            let scale = match (own, e.kind) {
+                (false, _) => size,
+                (true, EntityKind::Line) => ((p[2] - p[0]).powi(2) + (p[3] - p[1]).powi(2)).sqrt(),
+                (true, EntityKind::Circle | EntityKind::Arc) => 2.0 * p[2].abs(),
+                (true, _) => size,
+            };
+            for i in e.param_start..e.param_start + e.param_count() {
+                if !rough.is_param_fixed(i) {
+                    params[i] += noise * scale * next();
+                }
+            }
+        }
+        rough.set_params(params);
+        let inferred = rough.infer(gcs::Tolerances::default());
+        let mut with = rough.clone();
+        for i in &inferred {
+            with.add_constraint(i.constraint.clone());
+        }
+        out.solved += usize::from(with.solve().converged);
+        let d = with.diagnose();
+        let own = rough.constraints_len();
+        out.repeating += (d.redundant.iter().chain(&d.conflicting))
+            .filter(|&&c| c >= own)
+            .count();
+        for &c in &relations {
+            let r = &design.constraints()[c];
+            let kind = format!("{r:?}")
+                .split(['(', ' ', '{'])
+                .next()
+                .unwrap()
+                .to_owned();
+            let back = with.what_if().would_add(r).verdict == gcs::Verdict::Redundant;
+            out.taken += 1;
+            out.given_back += usize::from(back);
+            let e = out.by_kind.entry(kind).or_default();
+            e[0] += 1;
+            e[1] += usize::from(back);
+        }
+        let at = design.params_snapshot();
+        for i in &inferred {
+            let mut residual = vec![0.0; i.constraint.equation_count(&design.entities)];
+            i.constraint.residuals(&at, &design.entities, &mut residual);
+            out.offered += 1;
+            out.holding += usize::from(residual.iter().all(|v| v.abs() <= 1e-6 * size));
+        }
+    }
+    out
+}
+
+/// Inference on the corpus with its relations taken out (the AI road, step
+/// two, item 5): drawn exactly, nearly every relation comes back; roughened
+/// by a thousandth of each entity's size, 97 in 100 do; what is offered holds in
+/// the design 999 times in 1000; and every case solves with it, from the rough
+/// drawing. (Optimised builds only: a run takes about 15 s there.)
+#[test]
+fn inference_gives_back_what_was_taken() {
+    if cfg!(debug_assertions) {
+        return;
+    }
+    for (own, noise, back) in [(false, 0.0, 0.998), (true, 0.001, 0.97)] {
+        let m = inferred_on_the_corpus(own, noise);
+        eprintln!(
+            "inference at {noise} ({}): {}/{} given back, {}/{} offered hold, {}/{} solve",
+            if own { "each entity" } else { "the drawing" },
+            m.given_back,
+            m.taken,
+            m.holding,
+            m.offered,
+            m.solved,
+            m.cases
+        );
+        assert_eq!(m.cases, 359);
+        assert!(m.given_back as f64 >= back * m.taken as f64, "{noise}");
+        assert!(m.holding as f64 >= 0.999 * m.offered as f64, "{noise}");
+        assert_eq!(m.solved, m.cases, "{noise}");
+        assert_eq!(m.repeating, 0, "{noise}");
+    }
+}
+
+/// The same, at more levels of noise, by kind (`--ignored --nocapture`).
+#[test]
+#[ignore]
+fn report_inference() {
+    let runs = [
+        (false, 0.0),
+        (false, 0.0005),
+        (false, 0.001),
+        (true, 0.001),
+        (true, 0.003),
+        (true, 0.005),
+    ];
+    for (own, noise) in runs {
+        let clock = std::time::Instant::now();
+        let m = inferred_on_the_corpus(own, noise);
+        eprintln!(
+            "REPORT noise {noise} of {}: {} cases, {}/{} given back, {}/{} offered hold, \
+             {} solve, {} repeating, {:?}",
+            if own { "each entity" } else { "the drawing" },
+            m.cases,
+            m.given_back,
+            m.taken,
+            m.holding,
+            m.offered,
+            m.solved,
+            m.repeating,
+            clock.elapsed()
+        );
+        eprintln!("REPORT   by kind (taken, given back): {:?}", m.by_kind);
+    }
+}

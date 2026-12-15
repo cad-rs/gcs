@@ -309,6 +309,17 @@ enum Edit {
     },
     /// Take out what was removed and number the rest anew (names stay).
     Compact,
+    /// Add the relations the drawing nearly has (points nearly in one place,
+    /// lines nearly level, upright, parallel or square, a circle nearly
+    /// touching a line, ...): those as confident as `min_confidence` or more
+    /// (0 to 1; all, if none). Each is a constraint of its own, to take out by
+    /// itself if it is not meant; the query `infer` shows them first.
+    Infer {
+        /// How near the drawing has to come; the defaults (one degree, and one
+        /// hundredth of the size of what is related) if none.
+        tolerances: Option<gcs::Tolerances>,
+        min_confidence: Option<f64>,
+    },
 }
 
 /// A question about a 2D sketch.
@@ -332,6 +343,12 @@ enum Query {
     Conflicts,
     /// How each entity that is not fully defined can still move.
     Freedoms,
+    /// The relations the drawing nearly has, as constraints that could be
+    /// added all at once, the most confident first (see the edit `infer`).
+    Infer {
+        /// How near the drawing has to come; the defaults if none.
+        tolerances: Option<gcs::Tolerances>,
+    },
     /// What is wrong with the sketch, and what would mend it: each conflict,
     /// with the value each of its dimensions would mend it at and the
     /// constraints that could go; each redundant constraint; the dimensions
@@ -604,6 +621,24 @@ impl Sketch {
                 json!({ "outcome": self.solve_near(point, x, y)? })
             }
             Edit::Compact => json!({ "renumbering": self.compact() }),
+            Edit::Infer {
+                tolerances,
+                min_confidence,
+            } => {
+                let least = min_confidence.unwrap_or(0.0);
+                let mut added = Vec::new();
+                for i in self.infer(tolerances)? {
+                    if i.confidence >= least {
+                        let index = self.add_constraint(i.constraint)?;
+                        added.push(json!({
+                            "constraint": self.constraint_ref(index),
+                            "is": self.named(&self.sketch().constraints()[index]),
+                            "confidence": i.confidence,
+                        }));
+                    }
+                }
+                json!({ "added": added })
+            }
         })
     }
 
@@ -660,6 +695,9 @@ impl Sketch {
                 Value::Array(free.collect())
             }
             Query::Advise => self.advice()?,
+            Query::Infer { tolerances } => (self.infer(tolerances)?.iter())
+                .map(|i| json!({ "constraint": self.named(&i.constraint), "confidence": i.confidence }))
+                .collect(),
             Query::WouldAdd { constraint } => {
                 let c = self.constraint_from(constraint)?;
                 serde_json::to_value(self.would_add(&c)?).expect("JSON")

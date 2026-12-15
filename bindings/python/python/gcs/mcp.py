@@ -41,6 +41,9 @@ diagnose, conflicts, freedoms, advise). A sketch is fully defined when "dof" is
 0. When something is wrong (a solve does not converge, a constraint is
 redundant, the sketch can still move), ask "advise": each problem with its
 cause and its fixes, each fix an edit to pass to edit_sketch as it is.
+Geometry drawn roughly (corners nearly joined, lines nearly level) is made
+what it nearly is by the edit "infer"; the query "infer" shows first what it
+would add, and each relation it adds can be taken out by itself.
 constraint_kinds lists every constraint there is."""
 
 

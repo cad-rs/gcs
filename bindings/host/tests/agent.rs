@@ -417,3 +417,48 @@ fn advice_is_edits_that_mend() {
     );
     assert_eq!(dof["results"][0], 0, "{defined}");
 }
+
+/// A rectangle drawn roughly, by name: `infer` shows what it nearly is, the
+/// edit `infer` makes it so (each relation a constraint of its own, which
+/// can be taken out by itself), and solved it is a rectangle.
+#[test]
+fn a_rough_drawing_is_made_what_it_nearly_is() {
+    let drawn = ask(json!({ "request": "edit", "edits": [
+        { "edit": "add_line", "name": "bottom", "x1": 0, "y1": 0, "x2": 40, "y2": 0.1 },
+        { "edit": "add_line", "name": "right", "x1": 40.05, "y1": 0.1, "x2": 40.1, "y2": 30 },
+        { "edit": "add_line", "name": "top", "x1": 40.1, "y1": 30, "x2": 0.05, "y2": 29.9 },
+        { "edit": "add_line", "name": "left", "x1": 0.05, "y1": 29.92, "x2": 0, "y2": 0 },
+    ] }));
+    let model = drawn["model"].clone();
+    let shown =
+        ask(json!({ "request": "query", "model": model, "queries": [{ "query": "infer" }] }));
+    let shown = shown["results"][0].as_array().unwrap().clone();
+    assert_eq!(shown.len(), 8, "{shown:?}");
+    assert!(shown
+        .iter()
+        .any(|i| i["constraint"] == json!({ "Horizontal": "bottom" })));
+    let made = ask(json!({ "request": "edit", "model": model, "edits": [
+        { "edit": "infer" }, { "edit": "solve" },
+    ] }));
+    assert_eq!(made["answer"], "edited", "{made}");
+    let added = made["results"][0]["added"].as_array().unwrap();
+    assert_eq!(added.len(), 8);
+    assert_eq!(made["results"][1]["outcome"]["converged"], true);
+    let asked =
+        ask(json!({ "request": "query", "model": made["model"], "queries": [{ "query": "dof" }] }));
+    assert_eq!(asked["results"][0], 4, "placed, and its width and height");
+    // One of them, taken out by itself.
+    let level = added
+        .iter()
+        .find(|a| a["is"] == json!({ "Horizontal": "bottom" }))
+        .unwrap();
+    let freed = ask(
+        json!({ "request": "edit", "model": made["model"], "edits": [
+        { "edit": "remove_constraint", "constraint": level["constraint"] },
+    ] }),
+    );
+    let asked = ask(
+        json!({ "request": "query", "model": freed["model"], "queries": [{ "query": "dof" }] }),
+    );
+    assert_eq!(asked["results"][0], 5);
+}

@@ -249,6 +249,16 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   entity sits together with a geometric relation is not told apart; the
   witness is one fixed pseudo-random configuration.
 
+- **Inference, beyond what there is.** `Sketch::infer` offers the relations a
+  rough drawing nearly has, of the 2D sketch. Not yet: the 3D sketch and
+  assemblies; splines (their control points), offsets, a point level with a
+  line's end (only centres and points alone are aligned), a tangency on the
+  extension of a line; symmetry; a tolerance set on screen rather than as a
+  share of what is related. Roughened by a share of the whole drawing rather
+  than of each entity, coincidences between small features of a large drawing
+  are missed (0.1% of the drawing: 68 in 100 relations come back), since the
+  tolerance goes with the size of what is related.
+
 ## 3. Constraint vocabulary
 
 - **2D:** hyperbolas and parabolas (a new kind is an arm in
