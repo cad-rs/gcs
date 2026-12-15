@@ -7,6 +7,18 @@ are allowed with an entry here).
 
 ## Unreleased
 
+### Fixed
+
+- **A 3D sketch drawn with no slope reads as `conflicts()` has it.** Two points
+  drawn in one place and given a distance twice, consistently, read
+  conflicting in a 3D sketch (with workplanes or not, in space or on a plane),
+  where `conflicts()` found no conflict: the diagnosis solves a component
+  that reads conflicting before it reads it, and from a start with no slope
+  that solve does not move. As a 2D sketch has since 0.3.0, a solve that
+  stalls is started again from a nudge of those components alone; the
+  consistent copy now reads redundant (and, where it stands, unmet), a real
+  contradiction still conflicting.
+
 ### Changed
 
 - **A spline through many held fit points solves as a band.** A point at a

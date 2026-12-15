@@ -1016,14 +1016,34 @@ impl SpaceSketch {
     /// A copy of the sketch whose components that hold a constraint
     /// `diagnosis` (numbered as reports are) names conflicting have been
     /// solved ([`SpaceSketch::solve_selected`]; see [`crate::diagnosis`]);
-    /// `None` when there are none, or the solve moved nothing.
+    /// `None` when there are none, or the solve moved nothing. A solve that
+    /// stalls is tried again from a nudge of the parameters of those
+    /// components alone, as a test of [`SpaceSketch::conflicts`] is (and as a
+    /// 2D sketch does): from a start with no slope (two points in one place
+    /// given a distance twice) a solve does not move.
     pub(crate) fn settled(&self, diagnosis: &crate::Diagnosis) -> Option<SpaceSketch> {
         if diagnosis.conflicting.is_empty() {
             return None;
         }
         let only = crate::conflict::in_conflict(&self.components(), diagnosis);
         let mut t = self.clone();
-        t.solve_selected(Some(&only));
+        let r = t.solve_selected(Some(&only));
+        if !r.converged && crate::conflict::worth_retrying(r.status) {
+            let tolerance = crate::numerics::RESIDUAL_TOL;
+            let mut plain = self.plain_params();
+            let reach = if self.workplanes.is_empty() {
+                self.unmet_reach(Some(&only), tolerance)
+            } else {
+                self.plain_reach(&plain, Some(&only), tolerance, |_| true)
+            };
+            let mut next = crate::numerics::uniform(crate::conflict::NUDGE_SEED);
+            crate::restart::nudge(&mut plain, &reach, crate::conflict::NUDGE, &mut next);
+            let mut u = self.clone();
+            u.set_plain_params(&plain);
+            if u.solve_selected(Some(&only)).converged {
+                t = u;
+            }
+        }
         (t.plain_params() != self.plain_params()).then_some(t)
     }
 

@@ -951,7 +951,7 @@ impl SpaceSketch {
     /// if none) moves from `plain` (see [`crate::restart::unmet_reach`]): of
     /// the parameters of the 3D sketch and its workplanes, those `may` lets
     /// move. (The points that stand for points of workplanes follow those.)
-    fn plain_reach(
+    pub(crate) fn plain_reach(
         &self,
         plain: &[f64],
         only: Option<&[usize]>,

@@ -260,3 +260,55 @@ fn an_assembly_drawn_with_no_slope_reads_as_conflicts_has_it() {
         assert_eq!(rigid3d::assembly_conflicts(&s, &p, &q).is_empty(), !real);
     }
 }
+
+/// The same in a 3D sketch, and with workplanes: two points drawn in one
+/// place, given a distance twice, in space or on a plane. The diagnosis's
+/// solve of a component that stalls is started again from a nudge, as in 2D:
+/// the consistent copy reads redundant, the contradiction conflicting, as
+/// `conflicts()` has them; a component beside it is read as it stands.
+#[test]
+fn a_space_redundancy_drawn_with_no_slope_reads_as_conflicts_has_it() {
+    for (on_plane, second) in [(false, 5.0), (false, 6.0), (true, 5.0), (true, 6.0)] {
+        let real = second != 5.0;
+        let mut sk = SpaceSketch::new();
+        let mut flat = Sketch::new();
+        let (copy, held) = if on_plane {
+            let (a, b) = (flat.add_point(0.0, 0.0), flat.add_point(0.0, 0.0));
+            flat.add_constraint(Constraint::fix_point(a, 0.0, 0.0));
+            flat.add_constraint(Constraint::point_distance(a, b, 5.0));
+            flat.add_constraint(Constraint::point_distance(a, b, second));
+            let other = sk.add_point(10.0, 0.0, 0.0);
+            let held = sk.add_constraint(SpaceConstraint::fix_point(other, 10.0, 0.0, 0.0));
+            // Reported after the one constraint of the 3D sketch.
+            (3, held)
+        } else {
+            let (a, b) = (sk.add_point(0.0, 0.0, 0.0), sk.add_point(0.0, 0.0, 0.0));
+            sk.add_constraint(SpaceConstraint::fix_point(a, 0.0, 0.0, 0.0));
+            sk.add_constraint(SpaceConstraint::point_distance(a, b, 5.0));
+            let copy = sk.add_constraint(SpaceConstraint::point_distance(a, b, second));
+            let other = sk.add_point(10.0, 0.0, 0.0);
+            (
+                copy,
+                sk.add_constraint(SpaceConstraint::fix_point(other, 10.0, 0.0, 0.0)),
+            )
+        };
+        let line = flat.add_line(20.0, 0.0, 22.0, 0.0);
+        flat.add_constraint(Constraint::Horizontal(line));
+        let plane = sk.add_workplane([0.0, 0.0, 1.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+        *sk.workplane_mut(plane) = flat;
+        let what = format!("on a plane {on_plane}, {second}");
+        let d = sk.diagnose();
+        assert_eq!(d.conflicting.contains(&copy), real, "{what}: {d:?}");
+        assert_eq!(d.redundant.contains(&copy), !real, "{what}: {d:?}");
+        assert!(!d.conflicting.contains(&held) && !d.redundant.contains(&held));
+        // Where it stands the copy is not met, consistent or not: a status
+        // reads it unmet, and conflicting only if it is.
+        let read = if real {
+            ConstraintStatus::Conflicting
+        } else {
+            ConstraintStatus::Unmet
+        };
+        assert!(sk.status().constraints_in(read).contains(&copy), "{what}");
+        assert_eq!(sk.conflicts().is_empty(), !real, "{what}");
+    }
+}
