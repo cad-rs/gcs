@@ -5,7 +5,14 @@ All notable changes to `gcs` are recorded here. The format follows
 policy is [Semantic Versioning](https://semver.org/) (0.x: breaking changes
 are allowed with an entry here).
 
-## Unreleased
+## 0.3.1 — 2026-12-15
+
+What came after 0.3.0 the same day, all of it additive: curves taken out of
+a sketch to evaluate by themselves (for cams in a multibody crate), a spline
+through many held fit points solved as a band, a drawing moved far by what holds
+it moved with it, a 3D sketch drawn with no slope read as `conflicts()` has it,
+and an arc of a whole turn, to rounding, running over one. Nothing in it breaks
+what builds on 0.3.0.
 
 ### Added
 

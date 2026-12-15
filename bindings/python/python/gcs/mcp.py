@@ -217,7 +217,7 @@ class Server:
             return {
                 "protocolVersion": version,
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "gcs", "version": "0.3.0"},
+                "serverInfo": {"name": "gcs", "version": "0.3.1"},
                 "instructions": INSTRUCTIONS,
             }
         if method == "ping":
