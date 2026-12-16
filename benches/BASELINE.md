@@ -914,6 +914,46 @@ parallelograms driven by its first arm.
 | chain, drive | 0.11 | 0.68 | 2.7 | 4.9 | 15 |
 | tower, drive | 0.08 | 0.78 | 2.6 | 7.2 | 48 |
 
+## A tightly coupled grid and a long chain, by hand (2026-12-16)
+
+The probes of `docs/COMMERCIAL_GAP_ANALYSIS_20261205.md` (appendix A.2 and
+A.3, a crate of their own outside the repository, its own release profile)
+run on this machine (Intel i7-13700, Windows 11 Pro, `rustc 1.99.1`) against
+`d68973b` and against `b12a530`, where they were first measured on another
+machine. Five alternating rounds, median, in ms.
+
+A grid of n × n points, a distance of 1 along every edge, a corner and its
+two neighbours held: one component that nothing eliminates, the full Newton
+path (27–28 iterations from the same start on both).
+
+| Parameters | Equations | Cold solve | (`b12a530`) | Solved again | `diagnose()` | `status()` | (`b12a530`) |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 200 | 183 | 1.33 | 1.33 | 0.68 | 0.53 | 1.13 | 1.08 |
+| 800 | 763 | 6.09 | 6.23 | 4.09 | 3.08 | 6.88 | 6.32 |
+| 1800 | 1743 | 16.3 | 17.8 | 11.9 | 8.25 | 20.2 | 20.1 |
+| 3200 | 3123 | 40.1 | 39.8 | 25.5 | 21.2 | 51.8 | 48.6 |
+| 5000 | 4903 | 82.1 | 78.6 | 51.0 | 40.7 | 97.2 | 94.3 |
+
+Dragging the middle point of the 800-parameter grid, 20 frames: mean 18.4,
+largest 20.9 (19.7 and 23.8 on `b12a530`).
+
+A chain of n points, each 1 from the last, the first held (n − 1 freedoms):
+
+| Points | Parameters | `diagnose()` | `status()` | `freedoms()` | `mobility()` |
+|---:|---:|---:|---:|---:|---:|
+| 100 | 200 | 0.20 | 0.28 | 0.81 | 0.10 |
+| 200 | 400 | 0.21 | 0.55 | 1.48 | 0.28 |
+| 400 | 800 | 0.47 | 1.22 | 3.12 | 0.57 |
+| 1000 | 2000 | 1.04 | 3.22 | 8.42 | 1.90 |
+| 2000 | 4000 | 1.99 | 8.65 | 17.3 | 5.27 |
+
+The two commits are level: the cold solve moves either way by up to a tenth,
+the chain's figures by up to a sixth (a quarter on the smallest), with no
+direction kept across the sizes, but for the grid's `status()`, 1–9% slower
+at every size on `d68973b` (not looked into). The cold solve of 5000
+parameters is 1.6 times the 50 ms the plan set for it (P2), as it was on the
+other machine (82.8 ms).
+
 ## Not covered yet
 
 - No gate on time: nothing fails when these numbers get worse. The work the

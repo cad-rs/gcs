@@ -18,14 +18,14 @@
 **最大的不足**
 1. **未发布**到 crates.io、PyPI、npm，CI 只出 Linux 轮子（`ROADMAP.md:499-500`、`ROADMAP.md:509-522`）。
 2. **没有任何外部对照。** 真实草图语料和与 planegcs / OndselSolver 的对拍都由用户暂缓（`docs/CATCHUP_PLAN.md:2533`）；推断质量没在公开基准上测过。
-3. **数值内核单一。** 只有 dogleg；20 体、六个球副闭环的随机连杆，1/8 五次重启后仍解不出（`ROADMAP.md:144-148`）。5000 参数的紧耦合网格冷解 82.8 ms，是自定目标的 1.7 倍（`docs/COMMERCIAL_GAP_ANALYSIS_20261205.md:84-121`，在 `b12a530` 上测的，之后没重测）。
+3. **数值内核单一。** 只有 dogleg；20 体、六个球副闭环的随机连杆，1/8 五次重启后仍解不出（`ROADMAP.md:144-148`）。5000 参数的紧耦合网格冷解 82 ms，是自定目标的 1.6 倍（2026-12-16 在 `d68973b` 上同机重测，与 `b12a530` 持平，`benches/BASELINE.md`）。
 4. **3D 草图和装配的编辑能力落后于 2D。** 3D 草图没有拖拽，3D 层没有优先级、范围、表达式和奇异见证，工作面固定；装配没有推断，修法不给尺寸（`ROADMAP.md:242-255`、`ROADMAP.md:309-313`、`ROADMAP.md:389-395`）。
 5. **词汇边缘。** 缺双曲线、抛物线、椭圆焦点、宿主曲线回调、凸轮、子装配、干涉检查（`ROADMAP.md:284-288`、`ROADMAP.md:317-330`）。
 
 **最值得做的几件事**（编号见 §5）
 1. **先清掉一天内能做完的小项**（C-54～C-59）。其中 C-58 最要紧：`Stop::after` 在 wasm32 上会 panic，而 WASM 里带 `seconds` 的求解请求正好会走到它。
 2. **请用户定发布。** crates.io 和 PyPI 上的 `gcs` 今天都还空着，npm 的 `gcs` 已被占（C-36～C-38，需用户决定）。
-3. **拿到第一份跨求解器数据。** 和 ezpz 在同一台机器上对拍、计时：它是 MIT 许可的纯 Rust crate，不受 2026-11-13 暂缓理由的限制（C-44）。同时在当前 `main` 上重测紧耦合探针（C-45）。
+3. **拿到第一份跨求解器数据。** 和 ezpz 在同一台机器上对拍、计时：它是 MIT 许可的纯 Rust crate，不受 2026-11-13 暂缓理由的限制（C-44）。紧耦合探针已在当前 `main` 上重测（C-45，完成）。
 4. **补齐智能体协议。** 把 2D 词汇（样条、偏置、阵列、刚性组、表达式）放进协议，并给查询加时限（C-28、C-29）。
 5. **让 3D 草图向 2D 看齐。** 修远移后被镜像的错支（C-03），补 3D 拖拽（C-07）、3D 层的优先级和范围（C-14）、奇异见证（C-24）。
 
@@ -48,7 +48,7 @@
 
 ### 1.2 证据口径
 
-- **gcs**：以 `d38987e` 的仓库文件为准。数字取自仓库记录，本文没有重跑。`benches/BASELINE.md` 是一台 Windows x86-64 机器上的数据；紧耦合网格的探针是 2026-12-05 在另一台机器（Apple Silicon）、旧提交 `b12a530` 上测的。gcs 和任何对手之间，都没有同机对比。
+- **gcs**：以 `d38987e` 的仓库文件为准。数字取自仓库记录，本文没有重跑。`benches/BASELINE.md` 是一台 Windows x86-64 机器上的数据；紧耦合网格的探针 2026-12-05 先在另一台机器（Apple Silicon）、`b12a530` 上测过，2026-12-16 在 BASELINE 那台机器上对 `d68973b` 和 `b12a530` 交替重测（C-45）。gcs 和任何对手之间，都没有同机对比。
 - **其他产品**：附录的「性质」一栏标明每个来源属于哪类：代码（读过 2026-12 默认分支的源码）、发布说明、注册表（crates.io / PyPI / npm / GitHub API 的元数据）、官方文档、声称（厂商或项目的自述）、轶事（issue 或论坛里的用户报告）、未核实（只见于搜索摘要）。
 - **缺口照实写**：planegcs、SolveSpace、OndselSolver 都没有受控基准，只有 issue 里的轶事；ezpz 只有 README 里的一次示例运行。商业组件不公布性能数字，API 手册只给被许可方。本文对商业组件的判断只基于公开的营销材料和博客，「没有公开的等价物」不等于「没有」。
 - **时间**：外部来源都在 2026-12 读取，2026-12-16 汇总。FreeCAD 的 wiki 拦截自动抓取，改读 GitHub 上的文档镜像。
@@ -68,7 +68,7 @@
 | 绑定与发布 | Rust；C（一对函数）；WASM 和 Python（类型化的 2D `Sketch` 加 `request`）。只有 git 标签，没上 crates.io / PyPI / npm；CI 只出 Linux 轮子（`bindings/`、`CHANGELOG.md:784-785`） | C++，嵌在 FreeCAD；第三方 npm `@salusoft89/planegcs` 1.3.0（2026-10-05）、PyPI `planegcs` 0.9.6（2026-10-10，只有 Windows / Linux x86-64 轮子） [FC-NPM][FC-PYPI] | C 库；官方 PyPI 包 `slvs` 3.3 有全平台轮子；Rust 包 `slvs` 停在 2023-06 [SS-PYPI][SS-RUST] | crates.io；没有独立的 npm / WASM、C、Python 包（`ezpz-wasm` 只供维护者自测）[EZ-CRATE][EZ-README] | C++，FreeCAD 的子模块；ASMT 文本导出只用于调试 [OS-WB] | acs-solver：WASM JSON 接口、C ABI、iOS / macOS / Linux 静态库；laman：PyPI [RC-ACS][RC-LAMAN] |
 | 许可 | MIT OR Apache-2.0（`Cargo.toml`、`LICENSE`） | LGPL-2.1-or-later | GPL-3.0-or-later（PyPI 元数据写 MIT，与项目矛盾）[SS-PYPI] | MIT | LGPL-2.1（有贡献者认为是「only」，未核实 [OS-LIC]） | 宽松：acs-solver、sketch-solver、laman、assur、cadr-constraints；AGPL：brepkit-sketch；非标准：BREP_solvers、runmat-constraint [RC-BREPKIT] |
 | 维护活跃度 | 0.1.0（2026-11-13）到 0.4.0（2026-12-16）共六个标签，单一维护方；下游宿主按标签使用（`docs/CATCHUP_PLAN.md:2901-2960`） | FreeCAD 1.1（2026-03-25）、26.3（2026-12-03），此后每年三版；planegcs 目录从 2025-01 起约 38 次提交 [FC-REL][FC-LOG] | 3.2（2026-03-27）、3.3（2026-10-21）[SS-REL] | 2026-05-28 公布；0.2.29（2026-08-05），累计 30.3 万次下载、近 90 天 11 万次，唯一的反向依赖是 Zoo 的 `kcl-lib`；仓库最后推送 2026-11-20 [EZ-BLOG][EZ-CRATE][EZ-GH] | 原仓库 2025-03-01 归档；FreeCAD fork 2025 年 9 次、2026 年 11 次提交；Chrono 替代后端（PR #28156）仍是草稿，推到 27.1 [OS-ORIG][OS-FORK][OS-28156] | 多数是 2026 下半年新建，版本换得极快（brepkit-sketch 四个月 348 版）；这一列提到的 crate 里，除 brepkit-sketch（1.65 万次）外，下载都不到 5 千 [RC-BREPKIT] |
-| 公开性能证据 | 单机记录：500 个实体改一个尺寸后重解 p50 170 µs；500 体装配链 19 ms；780 参数的 3D 桁架求解 7.9 ms、诊断 58 ms；5000 参数紧耦合网格冷解 82.8 ms（另一台机器、旧提交）（`benches/BASELINE.md`、`docs/COMMERCIAL_GAP_ANALYSIS_20261205.md:84-121`） | 没有受控基准；issue #11498：2023 年 1–2 千条约束时每次求解 100–200 ms，拖拽卡顿主要在界面（求解约占 3%）[FC-11498] | 3.1（2022）声称「约快 8 倍」、未知数上限 2048；没有受控基准 [SS-CL] | README 示例：2000×2000 约 2.9 ms（一次示例运行，不是基准套件）；有 CodSpeed 回归跟踪 [EZ-README][EZ-CODSPEED] | 没有数字；资助提案（2025-05-31）称大装配「相当慢」，每次求解都重建模型、没有热启动 [OS-FPA] | 只有自述（acs-solver），没有跨求解器的对比 [RC-ACS] |
+| 公开性能证据 | 单机记录：500 个实体改一个尺寸后重解 p50 170 µs；500 体装配链 19 ms；780 参数的 3D 桁架求解 7.9 ms、诊断 58 ms；5000 参数紧耦合网格冷解 82 ms（`d68973b`，`benches/BASELINE.md`） | 没有受控基准；issue #11498：2023 年 1–2 千条约束时每次求解 100–200 ms，拖拽卡顿主要在界面（求解约占 3%）[FC-11498] | 3.1（2022）声称「约快 8 倍」、未知数上限 2048；没有受控基准 [SS-CL] | README 示例：2000×2000 约 2.9 ms（一次示例运行，不是基准套件）；有 CodSpeed 回归跟踪 [EZ-README][EZ-CODSPEED] | 没有数字；资助提案（2025-05-31）称大装配「相当慢」，每次求解都重建模型、没有热启动 [OS-FPA] | 只有自述（acs-solver），没有跨求解器的对比 [RC-ACS] |
 
 ### 2.2 商业组件（gcs 一列见表 2.1）
 
@@ -141,7 +141,7 @@
 | 编号 | 方向 | 依据（来源 / 对手） | 优先级 | 可测的验收标准 | 状态 | 备注 |
 |---|---|---|---|---|---|---|
 | C-01 | dogleg 失败或停滞时的回退链（先 LM，必要时 BFGS） | 只有 dogleg，P2.3 的回退链没做（`docs/CATCHUP_PLAN.md:718`）；20 体、六个球副闭环的随机连杆 1/8 五次重启仍解不出（`ROADMAP.md:144-148`）。planegcs 可选 DogLeg / LM / BFGS [FC-GCSC] | 中：只影响难起点，重启已救回大部分（2D 远起点 27 例救回 25，`CHANGELOG.md:417-431`） | 上述连杆组的未解比例从 1/8 降到 ≤1/16（重启数不变）；现在能收敛的语料用例结果逐位不变（回退只在失败时启用）；`tests/work.rs` 的迭代次数门不变 | 未开始 | 可以先只做 LM，看数据再决定要不要 BFGS |
-| C-02 | 紧耦合大分量的性能 | 5000 参数 N×N 距离网格冷解 82.8 ms，是 P2 目标（5k < 50 ms，`docs/CATCHUP_PLAN.md:383`）的 1.7 倍，每次迭代的代价约随参数数的 1.5 次方增长（`docs/COMMERCIAL_GAP_ANALYSIS_20261205.md:84-121`）。D1 定过引入 `faer`（放在 `sparse` 特性后面），一直没做（`docs/CATCHUP_PLAN.md:501`）。ezpz 用 `faer` 0.24 的稀疏部分 [EZ-CARGO]，README 示例 2000×2000 约 2.9 ms（一次示例，问题不同）[EZ-README] | 中：链状、松耦合的模型已在毫秒级；真实草图里紧耦合大分量有多常见，没有数据（见 C-47） | 先做 C-45。之后：5000 参数网格冷解 ≤ 50 ms（BASELINE 那台机器，记入 `benches/BASELINE.md`）；用测得的数字给 D1 下结论（引入或不引入 `faer`，写明理由） | 未开始 | 依赖 C-45 |
+| C-02 | 紧耦合大分量的性能 | 5000 参数 N×N 距离网格冷解 82 ms（2026-12-16，`d68973b`，与 `b12a530` 同机持平；`benches/BASELINE.md`），是 P2 目标（5k < 50 ms，`docs/CATCHUP_PLAN.md:383`）的 1.6 倍，每次迭代的代价约随参数数的 1.5 次方增长（`docs/COMMERCIAL_GAP_ANALYSIS_20261205.md:84-121`）。D1 定过引入 `faer`（放在 `sparse` 特性后面），一直没做（`docs/CATCHUP_PLAN.md:501`）。ezpz 用 `faer` 0.24 的稀疏部分 [EZ-CARGO]，README 示例 2000×2000 约 2.9 ms（一次示例，问题不同）[EZ-README] | 中：链状、松耦合的模型已在毫秒级；真实草图里紧耦合大分量有多常见，没有数据（见 C-47） | 先做 C-45。之后：5000 参数网格冷解 ≤ 50 ms（BASELINE 那台机器，记入 `benches/BASELINE.md`）；用测得的数字给 D1 下结论（引入或不引入 `faer`，写明理由） | 未开始 | 依赖 C-45 |
 | C-03 | 3D 草图远移后，没固定的一侧被镜像 | 粗画的 3D 图形被挪动 1000 后，一个点从另一点上方 12 处变到下方 12 处（`ROADMAP.md:342-353`）。各家用户最常抱怨的就是这种翻转 [UX-FUSFLIP][UX-ONFLIP] | 高：静默换支 | `ROADMAP.md` 的这个例子落在原来那一侧，或报 `BranchFlip`；3D 语料每个用例加一组「远移」变体，全部同侧或有报告；回归测试入库 | 未开始 | 粗画图形没有先前的解可比，判据应取粗画时的符号；2D 的同类情形已处理（`CHANGELOG.md:168-182`） |
 | C-04 | 两个已知的错误结果 | 外切的同心圆以负半径「收敛」；零半径的弧在起点被诊断为冲突（`ROADMAP.md:95-107`） | 中：结果错，但少见 | 两个用例都入测试：前者不再报 `Converged`（报冲突或停滞），后者按真实状态诊断；`ROADMAP.md` 删掉这两条 | 未开始 | |
 | C-05 | 3D 草图和装配的结构缓存与别名消元 | P3.4 结构缓存和 P3.1 别名消元只在 2D 有（`ROADMAP.md:40-54`、`ROADMAP.md:448-456`）。OndselSolver 正因为每次重建模型、没有热启动被批评慢 [OS-FPA]；FreeCAD 隐藏一个零件也会重解（#34523）[OS-ISSUES] | 中：交互式 3D / 装配编辑每次重解都要付这笔 | 缓存命中与不命中的结果逐位相等（照 `tests/plan_cache.rs` 的写法，覆盖 3D 和装配）；780 参数桁架和 500 体链改一个值后的重解时间，前后对比记入 `benches/BASELINE.md` | 未开始 | |
@@ -195,9 +195,9 @@
 
 | 编号 | 方向 | 依据（来源 / 对手） | 优先级 | 可测的验收标准 | 状态 | 备注 |
 |---|---|---|---|---|---|---|
-| C-36 | 发布到 crates.io（`gcs`）和 docs.rs | 2026-12-16 crates.io 上 `gcs` 还空着 [REG-CRATES]；Zoo 从 `kcl-ezpz` 改回短名 `ezpz`，说明短名会被抢 [EZ-OLD][EZ-CRATE]。到目前为止用户每次都定「只打标签」（`docs/CATCHUP_PLAN.md:2277`、`docs/CATCHUP_PLAN.md:2389`、`docs/CATCHUP_PLAN.md:3028`） | 高：名字可能被占；别人能 `cargo add` 才谈得上采用 | 0.4.x 能 `cargo publish`；docs.rs 构建成功；README 和 description 写明与 FreeCAD 的 planegcs、Google Cloud Storage 的 crate 无关；定下智能体协议所在的 `gcs-host`（现为 `publish = false`，`bindings/host/Cargo.toml`）是否一起发 | 需用户决定 | 在 crates.io 搜「gcs」，结果全是 Google Cloud Storage 的 crate，关键词要调 |
-| C-37 | 发布到 PyPI（`gcs`），全平台轮子 | PyPI 上 `gcs` 还空着 [REG-PYPI]；`bindings/python/pyproject.toml` 的包名已是 `gcs`；CI 只出 Linux 轮子（`ROADMAP.md:509-522`）。SolveSpace 的 `slvs` 有全平台轮子 [SS-PYPI]；PyPI 的 `planegcs` 只有 Windows / Linux x86-64、Python ≥ 3.12 [FC-PYPI]；laman 已上 PyPI [RC-LAMAN] | 高：Python 上成熟的选项都是 GPL 或 LGPL，宽松许可的只有刚出的 laman | Windows / macOS / Linux × x86_64 / arm64 的 abi3 轮子由 CI 构建；每个平台 `pip install gcs` 后 pytest 通过；`gcs-mcp` 入口可用 | 需用户决定 | |
-| C-38 | 发布 npm 包（`gcs` 已被占） | npm 的 `gcs` 是 Groonga CloudSearch（2022）[REG-NPM]；`gcs-wasm`、`gcs-solver`、`@gcs/wasm` 在 2026-12-16 都是空的（`@gcs` 这个 scope 本身没查）。planegcs 的 npm 包每月 115,692 次下载 [FC-NPM]。0.2.0 时用户定先不发 npm（`docs/CATCHUP_PLAN.md:2355`） | 高：web 是 2D 求解器需求最明确的地方 | 定下包名；包里带 `.d.ts`；Node 和浏览器各有冒烟测试；体积记录（C-39） | 需用户决定 | |
+| C-36 | 发布到 crates.io（`gcs`）和 docs.rs | 2026-12-16 crates.io 上 `gcs` 还空着 [REG-CRATES]；Zoo 从 `kcl-ezpz` 改回短名 `ezpz`，说明短名会被抢 [EZ-OLD][EZ-CRATE]。到目前为止用户每次都定「只打标签」（`docs/CATCHUP_PLAN.md:2277`、`docs/CATCHUP_PLAN.md:2389`、`docs/CATCHUP_PLAN.md:3028`） | 高：名字可能被占；别人能 `cargo add` 才谈得上采用 | 0.4.x 能 `cargo publish`；docs.rs 构建成功；README 和 description 写明与 FreeCAD 的 planegcs、Google Cloud Storage 的 crate 无关；定下智能体协议所在的 `gcs-host`（现为 `publish = false`，`bindings/host/Cargo.toml`）是否一起发 | 暂缓（用户定） | 2026-12-16 用户：“先不发布，先推进”；在 crates.io 搜「gcs」，结果全是 Google Cloud Storage 的 crate，关键词要调 |
+| C-37 | 发布到 PyPI（`gcs`），全平台轮子 | PyPI 上 `gcs` 还空着 [REG-PYPI]；`bindings/python/pyproject.toml` 的包名已是 `gcs`；CI 只出 Linux 轮子（`ROADMAP.md:509-522`）。SolveSpace 的 `slvs` 有全平台轮子 [SS-PYPI]；PyPI 的 `planegcs` 只有 Windows / Linux x86-64、Python ≥ 3.12 [FC-PYPI]；laman 已上 PyPI [RC-LAMAN] | 高：Python 上成熟的选项都是 GPL 或 LGPL，宽松许可的只有刚出的 laman | Windows / macOS / Linux × x86_64 / arm64 的 abi3 轮子由 CI 构建；每个平台 `pip install gcs` 后 pytest 通过；`gcs-mcp` 入口可用 | 暂缓（用户定） | 2026-12-16 用户：“先不发布，先推进” |
+| C-38 | 发布 npm 包（`gcs` 已被占） | npm 的 `gcs` 是 Groonga CloudSearch（2022）[REG-NPM]；`gcs-wasm`、`gcs-solver`、`@gcs/wasm` 在 2026-12-16 都是空的（`@gcs` 这个 scope 本身没查）。planegcs 的 npm 包每月 115,692 次下载 [FC-NPM]。0.2.0 时用户定先不发 npm（`docs/CATCHUP_PLAN.md:2355`） | 高：web 是 2D 求解器需求最明确的地方 | 定下包名；包里带 `.d.ts`；Node 和浏览器各有冒烟测试；体积记录（C-39） | 暂缓（用户定） | 2026-12-16 用户：“先不发布，先推进” |
 | C-39 | 记录 WASM 体积；原生与 wasm32 的逐位一致性测试 | 0.2.0 时 release 产物 2.3 MB，之后没再记（`docs/CATCHUP_PLAN.md:2354`）。Chili3D 引入外部的 Rust→WASM 求解器时会检查产物漂移 [WB-CHILI]；sketch-solver 声称各平台逐位一致 [RC-SKS] | 中 | CI 记录 release 的 `.wasm` 体积；Node 测试在 2D 语料的一个子集上求解，与存档的原生结果逐位比较；有差异就写明原因 | 未开始 | 超越函数的末位在不同平台可能不同（`docs/CATCHUP_PLAN.md:2535`）；要逐位一致可能得换用 `libm` |
 | C-40 | 类型化的 3D / 装配绑定；C ABI 加版本函数 | Python 和 WASM 只有类型化的 2D 类，C ABI 没有类型（`ROADMAP.md:509-522`）。acs-solver 提供各平台的静态库，还提醒过一次 C ABI 签名改动静默地坏了调用方 [RC-ACS] | 中 | Python 和 WASM 有类型化的 `SpaceSketch` 和装配类（或者记下「只走 `request`」的决定）；`bindings/c/gcs.h` 加 `gcs_version()` | 未开始 | |
 | C-41 | 宿主嵌入指南；planegcs 迁移对照 | 嵌入指南是遗留项（`ROADMAP.md:492-496`）；planegcs 的 npm 包用 JSON 原语互相按 id 引用 [FC-NPMREADME] | 中：降低采用成本 | 一份指南加一个最小的编辑器循环示例（建模、拖拽、诊断、名字、压缩）；一张 planegcs 原语和约束到 gcs 请求的对照表，覆盖已对应的 30 种 | 未开始 | |
@@ -209,7 +209,7 @@
 | 编号 | 方向 | 依据（来源 / 对手） | 优先级 | 可测的验收标准 | 状态 | 备注 |
 |---|---|---|---|---|---|---|
 | C-44 | 与 ezpz 同机对拍和计时 | ezpz 是 MIT 许可的 Rust crate，有文本问题格式和测试用例 [EZ-DOCS][EZ-GH]；目前公开资料里没有任何跨求解器的同机数字（§1.2） | 高：唯一不需要 Python 或 FreeCAD 的对拍，能给出第一份跨求解器的数字 | 对拍程序放在发布包之外（不进 `Cargo.toml` 的 `include`）；把 2D 语料里 ezpz 词汇能表达的子集转成 ezpz 问题；逐例报告结论是否一致（是否收敛、DOF），以及两边的中位耗时；连同版本、提交、机器记入 `benches/BASELINE.md` | 未开始 | 不在 2026-11-13 的暂缓范围内（那次的理由是本机没有 Python / FreeCAD）；用户若认为同属暂缓，改为「暂缓（用户定）」。ezpz 只有点、线、圆、弧，可比的子集有限 |
-| C-45 | 在当前 `main` 上重测外部探针（紧耦合网格、拖拽） | 那组数字是 2026-12-05 在 `b12a530` 上测的，之后没重测（`docs/COMMERCIAL_GAP_ANALYSIS_20261205.md:84-121`） | 高：成本低，本文 §0 的数字因此过时 | 按差距分析附录 A、B 的探针在当前提交上重跑；记机器和提交，写入 `benches/BASELINE.md`；更新本文 §0 | 未开始 | |
+| C-45 | 在当前 `main` 上重测外部探针（紧耦合网格、拖拽） | 那组数字是 2026-12-05 在 `b12a530` 上测的，之后没重测（`docs/COMMERCIAL_GAP_ANALYSIS_20261205.md:84-121`） | 高：成本低，本文 §0 的数字因此过时 | 按差距分析附录 A、B 的探针在当前提交上重跑；记机器和提交，写入 `benches/BASELINE.md`；更新本文 §0 | 完成 | 2026-12-16（计划 §18.30）：本机（i7-13700）对 `d68973b` 和 `b12a530` 各跑五轮交替取中位数，两者持平（只有网格的 `status()` 各规模都慢 1–9%，没查）；5000 参数冷解 82 ms、拖拽均值 18 ms，记入 `benches/BASELINE.md`；本文 §0、§1.2、§2.1、C-02 已更新 |
 | C-46 | 与 planegcs / OndselSolver 的差分对拍 | P0.5 被环境挡住：本机没有 Python 和 FreeCAD（`docs/CATCHUP_PLAN.md:610`、`docs/CATCHUP_PLAN.md:2533`）；`tests/corpus/planegcs_export.json` 写出了，从来没人读（`ROADMAP.md:484-486`）。P2 的验收本来就要求「与 planegcs 对拍，同语料收敛率不低于对方」（`docs/CATCHUP_PLAN.md:383`） | 高（若恢复） | 驱动读取 `planegcs_export.json`；逐例报告是否收敛、DOF、冲突集是否一致 | 暂缓（用户定） | 2026-11-13，理由：本机没有 Python / FreeCAD，等另一台机器。阻塞条件可能已变：之后用户让装了 uv 和 CPython 3.13（`docs/CATCHUP_PLAN.md:2637`），PyPI 的 `planegcs` 0.9.6 有 Windows x86-64 轮子 [FC-PYPI]，npm 版能在 Node 里跑 [FC-NPM]；OndselSolver 仍要 C++ 构建。是否恢复由用户定 |
 | C-47 | 真实草图语料（P8.3） | 所有语料都是参数化生成的；P6 的「真实草图约束实例覆盖率 ≥ 99%」从没量过（`docs/CATCHUP_PLAN.md:1675-1677`、`docs/CATCHUP_PLAN.md:2533`） | 高（若恢复） | 恢复后：量出 P6 的覆盖率；真实草图进语料并有门控 | 暂缓（用户定） | 等数据（2026-12-07 的记录：P8.3 一直在等数据）。候选来源：SketchGraphs（许可待核实，V-09）[AI-SG]；ezpz 的测试用例（MIT）[EZ-GH]；FreeCAD / SolveSpace 的测试文件（GPL / LGPL，要像 sketch-solver 那样留在包外 [RC-SKS]） |
 | C-48 | 模糊测试 | cargo-fuzz 要 nightly，一直没做（`ROADMAP.md:487-488`）；ezpz 的工作区有 fuzz 成员 [EZ-GH] | 中 | `gcs_host::request`（三族）和 `interchange` 读入各有 fuzz 目标；有一次记录在案的运行（每个目标 1 CPU 小时）0 崩溃；种子语料入库 | 未开始 | |
