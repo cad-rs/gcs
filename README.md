@@ -658,6 +658,8 @@ relations it nearly has (corners nearly joined, sides nearly level, a circle
 nearly touching a line, ...), each with a confidence, as constraints that can be
 added all at once and then solve, repeating and contradicting nothing; for a
 sketch a model wrote with coordinates a little off, or one read from a scan.
+`SpaceSketch::infer` does the same in 3D (points together, lines along the
+axes, parallel or square, points on planes, lines and spheres, ...).
 
 `sk.advise()` says what is wrong and what would mend it, for a host that is to
 act on it: each conflict with the value each of its dimensions would mend it at

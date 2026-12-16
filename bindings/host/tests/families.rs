@@ -529,6 +529,7 @@ fn no_request_of_space_or_assembly_panics() {
                     json!({ "edit": "name_entity", "entity": r, "name": name }),
                     json!({ "edit": "solve" }),
                     json!({ "edit": "take_alternative", "index": 0, "tries": 4 }),
+                    json!({ "edit": "infer" }),
                     json!({ "edit": "flip", "constraint": r }),
                     json!({ "edit": "compact" }),
                 ];
@@ -541,6 +542,7 @@ fn no_request_of_space_or_assembly_panics() {
                     json!({ "query": "freedoms" }),
                     json!({ "query": "derivatives" }),
                     json!({ "query": "alternatives", "count": 2, "tries": 4 }),
+                    json!({ "query": "infer" }),
                     json!({ "query": "measure", "constraint": r }),
                     json!({ "query": "measure", "constraint": { "workplane": pick(2), "constraint": r } }),
                     json!({ "query": "would_add", "constraint": { "LineLength": { "line": r, "length": 1 } } }),
@@ -874,5 +876,57 @@ fn alternatives_of_space_and_assembly_are_taken_by_name() {
             .unwrap()
             .contains("no alternative 3"),
         "{none}"
+    );
+}
+
+/// A corner of three edges drawn roughly in space: the query `infer` names
+/// what it nearly is (the edges' starts in one place, each edge along its
+/// axis), the edit `infer` adds it, and it solves so.
+#[test]
+fn a_rough_corner_in_space_is_made_what_it_nearly_is() {
+    let rough = edit(
+        "space",
+        None,
+        json!([
+            { "edit": "add_line", "name": "x", "from": [0, 0, 0], "to": [3, 0.02, -0.01] },
+            { "edit": "add_line", "name": "y", "from": [0.01, -0.01, 0], "to": [0.02, 2, 0.01] },
+            { "edit": "add_line", "name": "z", "from": [-0.01, 0, 0.01], "to": [0, -0.02, 4] }
+        ]),
+    );
+    let model = &rough["model"];
+    let offered = &query(model, json!([{ "query": "infer" }]))[0];
+    let is: Vec<&Value> = (offered.as_array().unwrap().iter())
+        .map(|i| &i["constraint"])
+        .collect();
+    assert!(
+        is.iter()
+            .any(|c| c["Coincident"].as_array().is_some_and(|p| {
+                p.contains(&json!({ "LineStart": "x" })) && p.contains(&json!({ "LineStart": "y" }))
+            })),
+        "{offered}"
+    );
+    assert!(
+        is.contains(
+            &&json!({ "LineParallelToDir": { "line": "z", "dx": 0.0, "dy": 0.0, "dz": 1.0 } })
+        ),
+        "{offered}"
+    );
+    let made = edit(
+        "space",
+        Some(model),
+        json!([{ "edit": "infer" }, { "edit": "solve" }]),
+    );
+    assert_eq!(made["answer"], "edited", "{made}");
+    let added = made["results"][0]["added"].as_array().unwrap();
+    assert_eq!(added.len(), offered.as_array().unwrap().len());
+    assert_eq!(made["results"][1]["outcome"]["converged"], true, "{made}");
+    let bad = edit(
+        "space",
+        Some(model),
+        json!([{ "edit": "infer", "tolerances": { "angle_rad": -1, "length": 0.01 } }]),
+    );
+    assert!(
+        bad["message"].as_str().unwrap().contains("not negative"),
+        "{bad}"
     );
 }

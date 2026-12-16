@@ -184,6 +184,18 @@ pub(super) enum SpaceEdit {
         count: Option<usize>,
         tries: Option<usize>,
     },
+    /// Add the relations the 3D drawing nearly has (points nearly in one
+    /// place, lines nearly along an axis, parallel or square, points nearly on
+    /// a plane, a line or a sphere, ...): those as confident as
+    /// `min_confidence` or more (0 to 1; all, if none). Each is a constraint of
+    /// its own, to take out by itself if it is not meant; the query `infer`
+    /// shows them first.
+    Infer {
+        /// How near the drawing has to come; the defaults (one degree, and one
+        /// hundredth of the size of what is related) if none.
+        tolerances: Option<gcs::Tolerances>,
+        min_confidence: Option<f64>,
+    },
     /// Take out what was removed, of the 3D sketch and of each workplane's,
     /// and number the rest anew (names stay).
     Compact,
@@ -220,6 +232,12 @@ pub(super) enum SpaceQuery {
     /// an edit as `edit_space` takes it (one of a workplane's sketch, inside a
     /// `workplane` edit).
     Advise,
+    /// The relations the 3D drawing nearly has, as constraints that could be
+    /// added all at once, the most confident first (see the edit `infer`).
+    Infer {
+        /// How near the drawing has to come; the defaults if none.
+        tolerances: Option<gcs::Tolerances>,
+    },
     /// Other solutions of a sketch its dimensions define (no freedom left),
     /// the nearest first: a point mirrored, a line the other way. Each with how
     /// far it is, and its entities' parameters (those of the workplanes'
@@ -739,6 +757,25 @@ impl Space {
                 self.set_plain(&taken.params);
                 json!({ "distance": taken.distance })
             }
+            SpaceEdit::Infer {
+                tolerances,
+                min_confidence,
+            } => {
+                let least = min_confidence.unwrap_or(0.0);
+                let mut added = Vec::new();
+                for i in self.sketch.infer(super::tolerances(tolerances)?) {
+                    if i.confidence >= least {
+                        let is = self.named(&i.constraint);
+                        let index = self.sketch.add_constraint(i.constraint);
+                        added.push(json!({
+                            "constraint": self.constraint_ref(index),
+                            "is": is,
+                            "confidence": i.confidence,
+                        }));
+                    }
+                }
+                json!({ "added": added })
+            }
             SpaceEdit::Compact => {
                 let r = self.sketch.compact();
                 json!({ "renumbering": { "sketch": r.sketch, "workplanes": r.workplanes } })
@@ -928,6 +965,9 @@ impl Agent for Space {
             SpaceQuery::Status => super::status(&sk.status(), self),
             SpaceQuery::Conflicts => super::conflicts(&sk.conflicts(), self),
             SpaceQuery::Freedoms => super::freedoms(sk.freedoms(), self),
+            SpaceQuery::Infer { tolerances } => (sk.infer(super::tolerances(tolerances)?).iter())
+                .map(|i| json!({ "constraint": self.named(&i.constraint), "confidence": i.confidence }))
+                .collect(),
             SpaceQuery::Alternatives { count, tries } => {
                 let (count, tries) = super::asked_alternatives(count, tries)?;
                 let each = sk.alternatives(count, tries).into_iter().map(|a| {

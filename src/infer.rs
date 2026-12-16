@@ -1,6 +1,7 @@
 //! Relations a rough drawing nearly has, offered as constraints: what a host
 //! that draws without snapping (a model writing a sketch, a scan read into
-//! one) means and did not say ([`crate::Sketch::infer`]).
+//! one) means and did not say ([`crate::Sketch::infer`];
+//! [`crate::space3d::SpaceSketch::infer`] has the same of a 3D sketch).
 //!
 //! Every relation that the geometry has to within a tolerance is a candidate:
 //! points in one place, a line level or upright, two lines parallel or square
@@ -55,13 +56,15 @@ impl Default for Tolerances {
     }
 }
 
-/// A constraint a drawing nearly has, and how nearly.
+/// A constraint a drawing nearly has, and how nearly: of a 2D sketch
+/// ([`Constraint`]) unless said, of a 3D one
+/// ([`crate::space3d::SpaceConstraint`]).
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct Inference {
+pub struct Inference<C = Constraint> {
     /// The constraint.
-    pub constraint: Constraint,
+    pub constraint: C,
     /// One where the drawing has it exactly, down to nothing at the tolerance.
     pub confidence: f64,
 }
@@ -184,7 +187,7 @@ impl Joined {
 }
 
 /// Classes of things joined two at a time (a union–find).
-struct Classes<T> {
+pub(crate) struct Classes<T> {
     parent: std::collections::HashMap<T, T>,
 }
 
@@ -197,7 +200,7 @@ impl<T> Default for Classes<T> {
 }
 
 impl<T: Copy + Eq + std::hash::Hash> Classes<T> {
-    fn find(&mut self, x: T) -> T {
+    pub(crate) fn find(&mut self, x: T) -> T {
         let mut root = x;
         while let Some(&up) = self.parent.get(&root) {
             if up == root {
@@ -215,11 +218,11 @@ impl<T: Copy + Eq + std::hash::Hash> Classes<T> {
         root
     }
 
-    fn same(&mut self, a: T, b: T) -> bool {
+    pub(crate) fn same(&mut self, a: T, b: T) -> bool {
         self.find(a) == self.find(b)
     }
 
-    fn join(&mut self, a: T, b: T) {
+    pub(crate) fn join(&mut self, a: T, b: T) {
         let (a, b) = (self.find(a), self.find(b));
         if a != b {
             self.parent.insert(a, b);

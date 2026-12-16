@@ -65,10 +65,10 @@ name and call it by its name), solve it (the edit "solve"), and ask about it
 freedoms). A model is fully defined when "dof" is 0. When something is wrong
 (a solve does not converge, a constraint is redundant, the model can still
 move), ask "advise": each problem with its cause and its fixes, each fix an
-edit to pass to the edit tool of the model's family as it is. Geometry of a 2D
-sketch drawn roughly (corners nearly joined, lines nearly level) is made what
-it nearly is by the edit "infer"; the query "infer" shows first what it would
-add. A 3D sketch
+edit to pass to the edit tool of the model's family as it is. Geometry of a
+sketch, 2D or 3D, drawn roughly (corners nearly joined, lines nearly level or
+along an axis) is made what it nearly is by the edit "infer"; the query
+"infer" shows first what it would add. A 3D sketch
 holds 2D sketches on its workplanes (the edit "add_workplane", then the edit
 "workplane" with 2D edits); a 3D constraint takes a point of one as
 {"OnWorkplane": {"workplane": 0, "point": {"LineEnd": "name"}}}. An assembly's

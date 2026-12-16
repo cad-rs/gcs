@@ -324,7 +324,7 @@ pub(crate) fn has_collapsed(kind: SpaceEntityKind, p: &[f64], tiny: f64) -> bool
 /// Used by constraints that operate on points.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SpacePointRef {
     /// A `SpacePoint` entity — the entity itself is the point.
     Point(SpaceEntityId),

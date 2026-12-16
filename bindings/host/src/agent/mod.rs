@@ -552,6 +552,16 @@ fn asked_alternatives(count: Option<usize>, tries: Option<usize>) -> Result<(usi
     Ok((count.unwrap_or(8), tries))
 }
 
+/// `tolerances` (the defaults if none): finite, not below 0.
+fn tolerances(tolerances: Option<gcs::Tolerances>) -> Result<gcs::Tolerances> {
+    let t = tolerances.unwrap_or_default();
+    crate::finite("tolerances", &[t.angle_rad, t.length])?;
+    if t.angle_rad < 0.0 || t.length < 0.0 {
+        return Err(Error::new("tolerances are not negative"));
+    }
+    Ok(t)
+}
+
 /// A stop after `seconds`, if given: a number, not below 0.
 fn stop_after(seconds: Option<f64>) -> Result<Option<gcs::Stop>> {
     let Some(seconds) = seconds else {

@@ -73,6 +73,19 @@ are allowed with an entry here).
   parameters and then each workplane's sketch's, of an assembly the pose
   numbers of each body. The agent's query `alternatives` and edit
   `take_alternative` are there for every family.
+- **Inference in 3D: `SpaceSketch::infer`**, as `Sketch::infer` reads a rough
+  2D drawing: points in one place, a line along an axis or a plane across one,
+  lines or planes parallel or square, two lines that meet of one length,
+  spheres or circles of one radius, a line in, square to or along a plane, a
+  point on a plane, a line (at its middle), a sphere or a cylinder; settled so
+  that, added all at once, it solves and repeats and contradicts nothing. It
+  settles one relation at a time, the newest of those that could go alone
+  (of a relation of two equations one row may be implied and not the other,
+  as of a box's last edges), keeping one where the sketch would not solve
+  from the drawing without it. On boxes of twelve edges, upright or turned,
+  their corners and directions taken out, every relation comes back drawn
+  exactly and a thousandth off. The agent's query and edit `infer` are there
+  for a 3D sketch.
 - **The MCP server for every family.** `gcs.mcp` holds models of the three
   families by name: `new_model` makes one of a family, `edit_sketch`,
   `edit_space` and `edit_assembly` edit one (with `queries` after, as before),
@@ -91,8 +104,9 @@ are allowed with an entry here).
   `new_sketch` is `new_model` (with a `family`), `list_sketches` is
   `list_models` (each name with its family), and `constraint_kinds` takes a
   `family`. A model is edited and asked about by the tools of its family only.
-- `Advice` and `Fix` are of the constraints of a family: `Advice<C>`, `Fix<C>`,
-  `C` the 2D `Constraint` unless said.
+- `Advice`, `Fix` and `Inference` are of the constraints of a family:
+  `Advice<C>`, `Fix<C>`, `Inference<C>`, `C` the 2D `Constraint` unless said.
+- `SpacePointRef` is `Hash`.
 - `PoseSolveOptions` reads with any field left out at its default, as
   `SolveOptions` does (`{"tolerance": 1e-9}` is options).
 

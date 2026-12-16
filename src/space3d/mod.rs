@@ -33,6 +33,7 @@ pub mod constraint;
 pub mod diagnosis;
 pub mod entity;
 pub mod graph;
+pub mod infer;
 pub mod sketch;
 pub mod solver;
 pub mod workplane;

@@ -267,9 +267,11 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   sketch and of assemblies; a 3D dimension of more than one equation as a
   driver (none has a value now); second derivatives; derivatives of what a parameter is not (a derived point,
   an arc's end: `sensitivities` of a dimension that measures it).
-- **Inference, beyond what there is.** `Sketch::infer` offers the relations a
-  rough drawing nearly has, of the 2D sketch. Not yet: the 3D sketch and
-  assemblies; splines (their control points), offsets, a point level with a
+- **Inference, beyond what there is.** `Sketch::infer` and
+  `SpaceSketch::infer` offer the relations a rough 2D or 3D drawing nearly
+  has. Not yet: assemblies (a mate is between faces a body does not have, so
+  there is nothing to read one from); in 3D tangencies, cones, tori and
+  circles' planes; a 2D sketch's splines (their control points), offsets, a point level with a
   line's end (only centres and points alone are aligned), a tangency on the
   extension of a line; symmetry; a tolerance set on screen rather than as a
   share of what is related. Roughened by a share of the whole drawing rather
