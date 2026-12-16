@@ -42,6 +42,7 @@ pub use constraint::SpaceConstraint;
 pub use diagnosis::{diagnose as diagnose_space, SpaceDiagnosis};
 pub use entity::{SpaceEntity, SpaceEntityId, SpaceEntityKind, SpaceFrame3, SpacePointRef};
 pub use graph::constraint_components;
+pub use sketch::SpaceDrag;
 pub use sketch::{SpaceDofReport, SpaceRenumbering, SpaceSketch, SpaceSketchError, SpaceWhatIf};
 pub use solver::{solve_components, solve_space};
 pub use workplane::{Slot, Workplane, WorkplaneId};

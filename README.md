@@ -427,6 +427,12 @@ budget, 8 ms with that one, the point at most 0.003 behind the cursor).
 The budget is in iterations, not time, so that a drag is the same on every
 machine and in WebAssembly.
 
+A 3D sketch is dragged the same way: `space.begin_drag(&[point])`, then
+`space.drag_to(&drag, &[Cursor::At(p)])` frame by frame, or with
+`Cursor::On { origin, direction }`, the line under a pixel, how far along it
+being up to the sketch; `end_drag` solves once more (not yet with
+workplanes).
+
 How much each entity would rather not move is `set_entity_weight(id, w)`
 (one by default): a frame minimises `Σ (weight · distance)²` over the
 entities, so one of twice the weight moves a quarter as far for the same

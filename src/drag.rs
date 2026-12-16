@@ -338,6 +338,25 @@ impl Pulled for [usize] {
     }
 }
 
+/// Points of a 3D sketch whose coordinates are parameters, three each.
+pub(crate) struct Spatial<'a>(pub(crate) &'a [usize]);
+
+impl Pulled for Spatial<'_> {
+    const EACH: usize = 3;
+
+    fn values(&self, params: &[f64]) -> Vec<f64> {
+        self.0.iter().map(|&p| params[p]).collect()
+    }
+
+    fn rows(&self, _params: &[f64]) -> Vec<SparseRow> {
+        self.0.iter().map(|&p| vec![(p, 1.0)]).collect()
+    }
+
+    fn parameter(&self, coordinate: usize) -> Option<usize> {
+        Some(self.0[coordinate])
+    }
+}
+
 /// Where the handles are to go.
 pub(crate) struct Aim<'a> {
     /// Each coordinate of each handle.

@@ -396,10 +396,12 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   (a weak dimension), but a soft relation is kept while a drag runs, so a
   wish that cannot be met still fails every frame; a constraint added while
   a drag runs makes the next frame work the structure out again (2.0 ms
-  against 0.65 on forty rectangles), which is what a new constraint needs; and the
-  3D-geometric and rigid-pose families have no entry points (the handle
-  map is family-generic, `system::handle_map`, but takes no gauge, so 3D
-  needs its effective columns before it can use it). Assemblies are dragged by
+  against 0.65 on forty rectangles), which is what a new constraint needs. A
+  3D sketch is dragged by `SpaceSketch::begin_drag` (a cursor a point or the
+  line under a pixel): not yet with workplanes, nor with weights, and its
+  handle map takes no gauge (a way a plane is stored moves no handle, so the
+  shortest motion leaves it alone, and the planes are put back to unit
+  normals after each frame). Assemblies are dragged by
   `rigid3d::Motion`, which follows the constraints over each substep as well
   (`crate::follow`) and goes straight over a place where two branches cross; the
   2D drag does not, and keeps off the places where its handles lose a direction by

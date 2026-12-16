@@ -46,6 +46,12 @@ are allowed with an entry here).
 
 ### Added
 
+- Dragging a 3D sketch: `SpaceSketch::begin_drag`, `drag_to` and `end_drag`,
+  as a 2D sketch's (the constraints kept, the handles as near their cursors as
+  they go, no frame turning it over onto another branch, `SpaceDrag::within`
+  for a budget of iterations). A cursor is a point or the line under a pixel
+  (`rigid3d::Cursor`, as an assembly's drag takes). Not yet on a sketch with
+  workplanes.
 - `SpaceSketch::status` and `assembly_status` tell a constraint dependent
   only where the geometry stands (`Singular`) from a redundant one, at a
   witness configuration, as the 2D status does: the same relations away from

@@ -1956,3 +1956,85 @@ fn moved_far_by_their_holds_every_case_keeps_its_sides() {
     assert!(compared > 20, "{compared}");
     assert!(astray.is_empty(), "{} astray: {astray:#?}", astray.len());
 }
+
+/// Every case that solves, a point of it that can still move dragged round a
+/// small circle and back: every frame converges and none turns the case over
+/// onto another branch, and the drag ends solved. A case with nothing left to
+/// move has its last dimension set aside first, so that something can; one
+/// with still nothing is counted, not dragged.
+#[test]
+fn a_scripted_drag_keeps_every_case_on_its_branch() {
+    use gcs::rigid3d::Cursor;
+    use gcs::space3d::entity::SpaceEntityKind;
+    use glam::DVec3;
+
+    let (mut dragged, mut still, mut frames) = (0, 0, 0);
+    let mut astray = Vec::new();
+    for case in generate() {
+        if case.expect == Expect::Conflict {
+            continue;
+        }
+        let mut sk = (case.build)();
+        if !sk.solve().converged {
+            continue;
+        }
+        let handle_of = |sk: &SpaceSketch| {
+            let movable = sk.mobility();
+            (0..sk.entities.len()).find_map(|id| {
+                let points: &[SpacePointRef] = match sk.entities[id].kind {
+                    SpaceEntityKind::SpacePoint => &[SpacePointRef::Point(id)],
+                    SpaceEntityKind::SpaceLine => {
+                        &[SpacePointRef::LineStart(id), SpacePointRef::LineEnd(id)]
+                    }
+                    SpaceEntityKind::Sphere => &[SpacePointRef::SphereCenter(id)],
+                    SpaceEntityKind::SpaceCircle => &[SpacePointRef::CircleCenter(id)],
+                    SpaceEntityKind::SpaceArc => &[SpacePointRef::ArcCenter(id)],
+                    SpaceEntityKind::Cone => &[SpacePointRef::ConeApex(id)],
+                    SpaceEntityKind::Torus => &[SpacePointRef::TorusCenter(id)],
+                    _ => &[],
+                };
+                points.iter().copied().find(|point| {
+                    let (x, y, z) = point.param_indices(&sk.entities);
+                    movable[x] || movable[y] || movable[z]
+                })
+            })
+        };
+        // What can move, or, setting dimensions aside from the last, what then can.
+        let mut handle = handle_of(&sk);
+        let aside: Vec<usize> = (0..sk.constraints.len())
+            .rev()
+            .filter(|&c| sk.constraints[c].value().is_some())
+            .collect();
+        let mut aside = aside.into_iter();
+        while handle.is_none() {
+            let Some(c) = aside.next() else { break };
+            sk.set_constraint_enabled(c, false);
+            handle = handle_of(&sk);
+        }
+        let Some(handle) = handle else {
+            still += 1;
+            continue;
+        };
+        dragged += 1;
+        let (x, y, z) = handle.point_coords(&sk.params, &sk.entities);
+        let centre = DVec3::new(x, y, z);
+        let size = sk.params.iter().fold(1.0_f64, |m, v| m.max(v.abs()));
+        let drag = sk.begin_drag(&[handle]);
+        for k in 0..=16 {
+            let angle = std::f64::consts::TAU * k as f64 / 16.0;
+            let to = centre + 0.05 * size * DVec3::new(angle.cos() - 1.0, angle.sin(), 0.0);
+            let frame = sk.drag_to(&drag, &[Cursor::At(to)]);
+            frames += 1;
+            if frame.status != SolveStatus::Converged {
+                astray.push(format!("{} frame {k}: {frame:?}", case.id));
+            }
+        }
+        let end = sk.end_drag(drag);
+        if !end.converged || end.status == SolveStatus::BranchFlip {
+            astray.push(format!("{} end: {end:?}", case.id));
+        }
+    }
+    println!("scripted drags: {dragged} cases, {frames} frames, {still} with nothing to move");
+    assert!(dragged > 30, "{dragged}");
+    assert!(astray.is_empty(), "{} astray: {astray:#?}", astray.len());
+}

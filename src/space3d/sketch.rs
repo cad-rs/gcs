@@ -14,7 +14,7 @@ use crate::space3d::entity::{
 use crate::space3d::solver::SpaceEquations;
 use crate::space3d::workplane::{Slot, Workplane, WorkplaneId};
 use crate::system;
-use crate::{EntityId, PointRef, Sketch};
+use crate::{DragFrame, EntityId, PointRef, Sketch};
 
 /// A defect found by [`SpaceSketch::validate`].
 pub type SpaceSketchError = SketchError<SpaceEntityKind>;
@@ -98,6 +98,38 @@ pub struct SpaceSketch {
         serde(default, skip_serializing_if = "Names::is_empty")
     )]
     names: Names,
+    /// The drag running on this sketch, if one is (see
+    /// [`SpaceSketch::begin_drag`]): over by the time a sketch is written out.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    drag: Option<crate::drag::Session>,
+    /// How many drags have been begun: the session a [`SpaceDrag`] names.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    drags: u64,
+}
+
+/// A drag of a 3D sketch that is running ([`SpaceSketch::begin_drag`]): what
+/// [`SpaceSketch::drag_to`] and [`SpaceSketch::end_drag`] take, as a
+/// [`crate::Drag`] is of a 2D sketch. It borrows nothing; beginning another
+/// drag makes it stale, and a frame asked for with it moves nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpaceDrag {
+    id: u64,
+    handles: Vec<SpacePointRef>,
+    budget: Option<usize>,
+}
+
+impl SpaceDrag {
+    /// The points it moves, in the order their cursors are given.
+    pub fn handles(&self) -> &[SpacePointRef] {
+        &self.handles
+    }
+
+    /// The same drag, each frame given a budget of `iterations` Newton
+    /// iterations, as [`crate::Drag::within`] has it.
+    pub fn within(mut self, iterations: usize) -> SpaceDrag {
+        self.budget = Some(iterations);
+        self
+    }
 }
 
 impl Default for SpaceSketch {
@@ -148,6 +180,8 @@ impl SpaceSketch {
             pending: Vec::new(),
             workplanes: Vec::new(),
             names: Names::default(),
+            drag: None,
+            drags: 0,
         }
     }
 
@@ -1888,6 +1922,175 @@ impl SpaceSketch {
         // (unit normal, offset) representation.
         self.normalize_planes();
         self.solve_selected_inner(None, options)
+    }
+
+    /// Begin dragging `handles`, points of this sketch the cursors are to
+    /// carry, as [`crate::Sketch::begin_drag`] does a 2D sketch's: the
+    /// constraints are kept, each handle taken as near its cursor as they
+    /// let it, the rest moved as little as that takes, and no frame turns the
+    /// sketch over onto another branch (see [`crate::drag`]). Nothing moves
+    /// here. Beginning a drag ends any drag already running.
+    ///
+    /// A point of a workplane is not a handle, and a sketch with workplanes is
+    /// not dragged yet: its frames move nothing.
+    ///
+    /// ```
+    /// use gcs::rigid3d::Cursor;
+    /// use gcs::space3d::{SpaceConstraint, SpacePointRef, SpaceSketch};
+    /// use glam::DVec3;
+    ///
+    /// // A point 5 from a held one, dragged towards (0, 0, 9): it stays 5
+    /// // away, as near the cursor as that lets it, and held at the end a few
+    /// // frames more comes up to the top, (0, 0, 5).
+    /// let mut sk = SpaceSketch::new();
+    /// let held = sk.add_point(0.0, 0.0, 0.0);
+    /// sk.fix_entity(held);
+    /// let p = sk.add_point(3.0, 4.0, 0.0);
+    /// sk.add_constraint(SpaceConstraint::point_distance(held, p, 5.0));
+    /// let drag = sk.begin_drag(&[SpacePointRef::Point(p)]);
+    /// let (from, to) = (DVec3::new(3.0, 4.0, 0.0), DVec3::new(0.0, 0.0, 9.0));
+    /// for k in 1..=20 {
+    ///     sk.drag_to(&drag, &[Cursor::At(from.lerp(to, k as f64 / 20.0))]);
+    /// }
+    /// for _ in 0..6 {
+    ///     sk.drag_to(&drag, &[Cursor::At(to)]);
+    /// }
+    /// assert!(sk.end_drag(drag).converged);
+    /// let (x, y, z) = SpacePointRef::Point(p).point_coords(&sk.params, &sk.entities);
+    /// assert!((z - 5.0).abs() < 1e-6 && x.hypot(y) < 1e-3);
+    /// ```
+    pub fn begin_drag(&mut self, handles: &[SpacePointRef]) -> SpaceDrag {
+        let id = self.drags + 1;
+        self.drags = id;
+        self.drag = None;
+        let movable = |h: &SpacePointRef| {
+            h.workplane().is_none()
+                && (self.entities.get(h.entity()))
+                    .is_some_and(|e| h.expected_kinds().contains(&e.kind))
+                && !self.is_entity_removed(h.entity())
+        };
+        if self.workplanes.is_empty() && handles.iter().all(movable) {
+            let pulled = self.pulled(handles);
+            let eqs = SpaceEquations::with_states(&self.entities, &self.constraints, &self.states);
+            let plans = system::Plans::new(&eqs, &self.params);
+            self.drag = Some(crate::drag::Session::new(
+                id,
+                &crate::drag::Spatial(&pulled),
+                self.revision,
+                &eqs,
+                &self.params,
+                &self.fixed,
+                &plans,
+                &|_| 1.0,
+            ));
+        }
+        SpaceDrag {
+            id,
+            handles: handles.to_vec(),
+            budget: None,
+        }
+    }
+
+    /// The parameters that `handles` are, x, y and z of each in turn.
+    fn pulled(&self, handles: &[SpacePointRef]) -> Vec<usize> {
+        let each = handles.iter().map(|h| h.param_indices(&self.entities));
+        each.flat_map(|(x, y, z)| [x, y, z]).collect()
+    }
+
+    /// One frame of a drag: `cursors[i]` is where `drag.handles()[i]` is to
+    /// go, a point or, for a cursor that is a pixel of a view, the line under
+    /// it ([`crate::rigid3d::Cursor::On`]: how far along it the handle goes is
+    /// then up to the sketch). Only the components the handles are in are
+    /// solved. A stale token, a cursor for each handle missing or a number
+    /// that is not finite moves nothing, and says
+    /// [`crate::SolveStatus::Stalled`].
+    pub fn drag_to(&mut self, drag: &SpaceDrag, cursors: &[crate::rigid3d::Cursor]) -> DragFrame {
+        self.drag_to_with(drag, cursors, &SolveOptions::default())
+    }
+
+    /// [`SpaceSketch::drag_to`] with explicit [`SolveOptions`] for the
+    /// frame's solves.
+    pub fn drag_to_with(
+        &mut self,
+        drag: &SpaceDrag,
+        cursors: &[crate::rigid3d::Cursor],
+        options: &SolveOptions,
+    ) -> DragFrame {
+        use crate::rigid3d::Cursor;
+        use glam::DVec3;
+        let finite = |c: &Cursor| match *c {
+            Cursor::At(at) => at.is_finite(),
+            Cursor::On { origin, direction } => {
+                origin.is_finite() && direction.is_finite() && direction != DVec3::ZERO
+            }
+        };
+        let live = self.drag.as_ref().is_some_and(|s| s.id == drag.id)
+            && cursors.len() == drag.handles.len()
+            && cursors.iter().all(finite);
+        if !live {
+            let eqs = SpaceEquations::with_states(&self.entities, &self.constraints, &self.states);
+            return DragFrame {
+                status: crate::numerics::SolveStatus::Stalled,
+                residual: system::residual_rms(&eqs, &self.params),
+                iterations: 0,
+                tracking_error: f64::INFINITY,
+                reached: false,
+            };
+        }
+        let at: Vec<f64> = (cursors.iter())
+            .flat_map(|c| match *c {
+                Cursor::At(at) => at.to_array(),
+                Cursor::On { origin, .. } => origin.to_array(),
+            })
+            .collect();
+        // What is looked at of each handle: all of it, or across the line.
+        let seen: Vec<Vec<crate::system::SparseRow>> = (cursors.iter().enumerate())
+            .map(|(n, c)| {
+                let along = match *c {
+                    Cursor::At(_) => DVec3::AXES.to_vec(),
+                    Cursor::On { direction, .. } => {
+                        let (x, y) = direction.normalize().any_orthonormal_pair();
+                        vec![x, y]
+                    }
+                };
+                let row = |axis: DVec3| (0..3).map(|k| (3 * n + k, axis[k])).collect();
+                along.into_iter().map(row).collect()
+            })
+            .collect();
+        let aim = crate::drag::Aim {
+            at: &at,
+            seen: Some(&seen),
+        };
+        let pulled = self.pulled(&drag.handles);
+        let eqs = SpaceEquations::with_states(&self.entities, &self.constraints, &self.states);
+        let plans = system::Plans::new(&eqs, &self.params);
+        let session = self.drag.as_mut().expect("the session was just checked");
+        let frame = crate::drag::frame(
+            &eqs,
+            &mut self.params,
+            &self.fixed,
+            &plans,
+            session,
+            self.revision,
+            &crate::drag::Spatial(&pulled),
+            &aim,
+            &|_| 1.0,
+            &crate::numerics::CoreOptions::from(options),
+            drag.budget,
+        );
+        // (The planes as they are stored: the same planes.)
+        crate::space3d::solver::normalize_planes(&mut self.params, &self.entities, &self.fixed);
+        frame
+    }
+
+    /// End the drag and solve the whole sketch once more, from where the
+    /// drag left it. A stale token ends nothing; the solve happens either
+    /// way.
+    pub fn end_drag(&mut self, drag: SpaceDrag) -> SolveResult {
+        if self.drag.as_ref().is_some_and(|s| s.id == drag.id) {
+            self.drag = None;
+        }
+        self.solve()
     }
 
     /// Localized solve: run Newton only on the selected components
