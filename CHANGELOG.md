@@ -5,7 +5,28 @@ All notable changes to `gcs` are recorded here. The format follows
 policy is [Semantic Versioning](https://semver.org/) (0.x: breaking changes
 are allowed with an entry here).
 
-## Unreleased
+## 0.4.0 — 2026-12-16
+
+What an agent could do with a 2D sketch it can do with a 3D sketch and an
+assembly: edit and ask about one by name in one request (and through the MCP
+server), be told what is wrong with it and what would mend it, read how it
+follows its dimensions, find its other solutions, and, of a 3D sketch, have
+what a rough drawing nearly is read from it. The MCP server's tools are of
+the three families now, under new names.
+
+### Upgrading from 0.3
+
+- The MCP server holds models of a family by the name `model`: `new_sketch` is
+  `new_model` (with `family`, `"sketch"` by default), the 2D tools
+  `edit_sketch` and `query_sketch` take `model` where they took `sketch`,
+  `list_sketches` is `list_models`, and `constraint_kinds` lists a family's
+  (`family`, `"sketch"` by default) with its kinds of point as `{"kind": …}`.
+  A client that calls the tools by name calls these.
+- `gcs_host::agent::schema()` and Python's `gcs.agent_schema()` give the
+  schemas family by family: what was `["edit"]` is `["sketch"]["edit"]`.
+- `Advice`, `Fix` and `Inference` take the constraint type of their family,
+  the 2D `Constraint` unless said: code that names them as before compiles
+  as before.
 
 ### Added
 

@@ -1,6 +1,6 @@
 [package]
 name = "gcs"
-version = "0.3.1"
+version = "0.4.0"
 edition = "2021"
 # The oldest Rust this builds on (checked in CI, and by clippy against what of
 # the standard library is used).
