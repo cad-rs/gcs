@@ -6,6 +6,10 @@ today, so the gap is explicit.
 
 The survey of other solvers behind this list, the gap analysis and the phased
 plan (P0–P8) are in [docs/CATCHUP_PLAN.md](docs/CATCHUP_PLAN.md) (in Chinese).
+Where gcs stands against other open-source and commercial solvers today, and
+the improvement items that follow, each with a measurable acceptance test and a
+status, are tracked in [docs/COMPETITIVE_TRACKING.md](docs/COMPETITIVE_TRACKING.md)
+(in Chinese, surveyed 2026-12-16).
 Phases P0 (baseline fixes), P1 (one pipeline for the three families, an
 editable model), P4 (diagnosis), P5 (dragging and staying on a branch), P6
 (the 2D vocabulary) and P7.2 to P7.6 (joints, mates, large assemblies, motion,
