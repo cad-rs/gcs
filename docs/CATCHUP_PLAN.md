@@ -2973,7 +2973,7 @@ AI 路线第一步只做了 2D：`gcs_host::request` 的 `edit` / `query` 只认
 
 测：`bindings/host/tests/families.rs` 6 个：3D 柱子按名字建、解、描述、诊断（冗余、冲突按名字，冲突集新的在前）、量值 / what-if / 灵敏度；工作平面（嵌套编辑、按名字连到 3D、回答里的 `{"workplane": 0, …}`、删工作平面实体带走 3D 约束、压缩后名字不变）；3D 和装配的“做不成就都不做”（错误带 `at`）；装配铰链按名字建、驱动、改值后跟着走、两个驱动冲突（冲突集里还有铰链本身）、删体带走铰链和驱动；随机请求（3D 做成 355 次编辑、答了 479 次询问，装配 334、598 次），不 panic。Python 的 MCP 测试改名后加 3 个（3D 带工作平面、装配驱动、各族约束种类）。变异：工作平面点按 3D 名字解析、装配不认 joint 字段——都抓；“每次编辑后整体再查”是多余的（见上），删了。
 
-剩下（ROADMAP）：3D 草图和装配的 infer、derivatives、alternatives（核心里只有 2D 的；advise 见 §18.20）；3D 拖拽和装配 `Motion` 作为请求；工作平面的名字；MCP 走 HTTP。
+剩下（ROADMAP）：3D 草图和装配的 infer、alternatives（核心里只有 2D 的；advise 见 §18.20，derivatives 见 §18.21）；3D 拖拽和装配 `Motion` 作为请求；工作平面的名字；MCP 走 HTTP。
 
 ### 18.20 3D 草图和装配的修法建议（advise，2026-12-16）
 
@@ -2985,3 +2985,14 @@ AI 路线第一步只做了 2D：`gcs_host::request` 的 `edit` / `query` 只认
 - 宿主：2D 的建议渲染挪到 `agent/mod.rs` 三族共用（`advice(…, edit, added)`），修法写成可原样执行的编辑；3D 工作平面上的约束的修法包在 `{"edit": "workplane", "workplane": 0, "edits": [...]}` 里；欠约束里装配写 `"bodies"`、草图写 `"entities"`。3D 和装配多了询问 `advise`；MCP 的说明改成每族都可问 `advise`。
 
 测：`tests/advice.rs` 加 3 个（3D 距离和工作平面自己的长度冲突，两边各给对方的值、各自可删，每个修法做了都不再冲突且能解；3D 定了一端的线：建议的尺寸逐条独立、加完自由度 0、再说一遍长度报冗余；装配铰链两个驱动冲突 [后, 先, 铰链]，两个驱动各给对方的角度、铰链没有值，每个修法都修好；没驱动时报能动的是 arm、没有尺寸）。语料门：3D 生成语料 18 个冲突例每个修法都修好、21 条尺寸全有取值、18 个欠约束例加完建议尺寸全部定义；装配语料 26 个冲突例每个修法都修好、27 条尺寸和驱动全有取值、15 个欠约束例都点出能动的体（都写成精确门）。宿主 `families.rs` 加 1 个（按名字的建议、嵌套修法原样执行后不再冲突；装配欠约束和冲突的修法执行后能解），随机请求里加了 `advise`。变异：工作平面尺寸量不出、宿主修法不包进 workplane、装配在原位姿上量——都抓；“给了这个值是否还在冲突里”的复查去掉，三族（包括原来的 2D）都没有测试失败——语料里不带它解得出，带上这个值从原起点也解得出。留着：建议承诺“给的值是看过能修好的”，智能体照做不看图；记在这里，它没有测试覆盖。
+
+### 18.21 3D 草图和装配的导数（derivatives，2026-12-16）
+
+2D 的 `Sketch::derivatives` 是 `sensitivity::parameter_derivatives`（每个分量消元一次，参数当作自己的被驱动尺寸）加上每条尺寸的值斜率。3D 的 `sensitivities` 和装配的 `assembly_sensitivities` 已经有各自的值斜率写法，所以照搬到全部参数。
+
+- `parameter_derivatives` 的结果按 `fixed` 的长度开（草图里就是参数个数，不变）：装配的未知量是每个体 6 列（沿世界 X/Y/Z 的移动、绕自身 x/y/z 的转动，和 `mobility` 一样），不是存的 7 个位姿数。
+- `SpaceSketch::derivatives`：无工作平面时 `equations()` + `gauge()`（平面法向长度、圆柱轴点沿轴滑动这类表示自由度算“不确定”）；有工作平面时在 `Whole` 上算，取前面 `plain_params` 那么多（后面是替身点），约束经 `whole.report` 换成报告编号（`Whole` 的约束顺序是绑定、3D、各平面，和报告编号同序，所以不用再排）。
+- `gcs::rigid3d::assembly_derivatives(system, positions, rotations)`：每体 6 个，配合的值在第一行（和 `assembly_sensitivities` 一样）。
+- 宿主：`derivatives` 询问 3D（每个实体，工作平面上的实体也在内，参数位置按 3D 参数后接各工作平面）和装配（每个体 `move` 三个、`turn` 三个）；三族共用 `rates`。
+
+测：语料对差分——3D 生成语料能解的例 441 对、最差 1.2e-10；装配语料 19 194 对（release），最差 8.1e-8（转动按自身轴：`(q₋⁻¹ q₊).to_scaled_axis()/2h`），debug 下每 4 个例取 1 个（全量 debug 要 30 s）。`tests/derivatives.rs` 加 2 个（工作平面上的梁跨度 + 3D 柱高，所有参数对差分；铰链驱动：绕自身 z 一比一，其余为 0，没驱动时 arm 不确定、base 全是“定住”）。宿主 `families.rs` 加 1 个，随机请求里加了 `derivatives`。变异：工作平面不换报告编号、宿主工作平面参数偏移、装配每行都算值——都抓。

@@ -1859,3 +1859,59 @@ fn advice_mends_every_conflict() {
         "every dimension and drive of a conflict has a value that mends it"
     );
 }
+
+/// How each body's pose follows each dimension and drive
+/// (`assembly_derivatives`), against central differences of solves, over
+/// every case that solves: its move, and its turn about its own axes.
+#[test]
+fn derivatives_match_differences_of_solves() {
+    let solver = tight_solver();
+    let (mut pairs, mut worst, mut undetermined) = (0usize, 0.0f64, 0usize);
+    // (In a debug build, every fourth: two solves for each dimension of each
+    // case take half a minute there.)
+    let every = if cfg!(debug_assertions) { 4 } else { 1 };
+    let solving = generate_all().into_iter();
+    let solving = solving.filter(|case| matches!(case.expect, Expect::Solve | Expect::Under));
+    for case in solving.step_by(every) {
+        let system = (case.build)();
+        let r = solver.solve(&system);
+        assert!(r.converged, "{}", case.id);
+        let (pos, rot) = (r.positions, r.rotations);
+        let d = gcs::rigid3d::assembly_derivatives(&system, &pos, &rot);
+        assert_eq!(d.len(), 6 * system.num_components, "{}", case.id);
+        undetermined += d.iter().filter(|p| p.is_none()).count();
+        for c in 0..system.constraints.len() {
+            let Some(value) = system.constraint_value(c) else {
+                continue;
+            };
+            let h = 1e-6 * value.abs().max(1.0);
+            let at = |v: f64| {
+                let mut moved = system.clone();
+                assert!(moved.set_constraint_value(c, v));
+                let r = solver.solve_from(&moved, pos.clone(), rot.clone());
+                assert!(r.converged, "{} {c}", case.id);
+                (r.positions, r.rotations)
+            };
+            let ((p_up, q_up), (p_down, q_down)) = (at(value + h), at(value - h));
+            for b in 0..system.num_components {
+                let moved = (p_up[b] - p_down[b]) / (2.0 * h);
+                let turned = (q_down[b].inverse() * q_up[b]).to_scaled_axis() / (2.0 * h);
+                let differed = [moved.x, moved.y, moved.z, turned.x, turned.y, turned.z];
+                for (k, differed) in differed.into_iter().enumerate() {
+                    let Some(by) = &d[6 * b + k] else { continue };
+                    let analytic = by.iter().find(|&&(j, _)| j == c).map_or(0.0, |&(_, s)| s);
+                    let off = (analytic - differed).abs() / (1.0 + differed.abs());
+                    assert!(
+                        off < 1e-5,
+                        "{} body {b} [{k}] by {c}: {analytic} vs {differed}",
+                        case.id
+                    );
+                    worst = worst.max(off);
+                    pairs += 1;
+                }
+            }
+        }
+    }
+    eprintln!("assembly derivatives: {pairs} pairs against differences, worst {worst:.1e}; {undetermined} coordinates undetermined");
+    assert!(pairs > 0);
+}

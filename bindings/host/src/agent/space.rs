@@ -212,6 +212,12 @@ pub(super) enum SpaceQuery {
     /// an edit as `edit_space` takes it (one of a workplane's sketch, inside a
     /// `workplane` edit).
     Advise,
+    /// How each entity's parameters follow the dimensions, where the sketch
+    /// stands (those of the workplanes' entities among them): per parameter,
+    /// how far it moves per unit change of each dimension it depends on, or
+    /// none where it is not determined (it can move with no dimension
+    /// changing).
+    Derivatives,
     /// What adding a 3D constraint would do (independent, redundant,
     /// conflicting), without adding it.
     WouldAdd {
@@ -759,6 +765,43 @@ impl Space {
         }))
     }
 
+    /// The derivatives of every entity's parameters, by name: of the 3D
+    /// sketch's entities, then of each workplane's, whose parameters come
+    /// after the 3D sketch's in [`SpaceSketch::derivatives`].
+    fn derivatives(&self) -> Value {
+        let sk = &self.sketch;
+        let all = sk.derivatives();
+        let of = |id: Value, range: std::ops::Range<usize>| {
+            let params: Vec<Value> = range.map(|p| super::rates(&all[p], self)).collect();
+            json!({ "entity": id, "params": params })
+        };
+        let mut each: Vec<Value> = (0..sk.entities.len())
+            .filter(|&id| !sk.is_entity_removed(id))
+            .map(|id| {
+                let e = &sk.entities[id];
+                of(
+                    self.space_entity_ref(id),
+                    e.param_start..e.param_start + e.param_count(),
+                )
+            })
+            .collect();
+        let (mut offset, mut index) = (sk.params.len(), sk.entities.len());
+        for w in 0..sk.workplanes().len() {
+            let on = sk.workplane(w);
+            for id in (0..on.entities.len()).filter(|&id| !on.is_entity_removed(id)) {
+                let e = &on.entities[id];
+                let start = offset + e.param_start;
+                each.push(of(
+                    self.entity_ref(index + id),
+                    start..start + e.param_count(),
+                ));
+            }
+            offset += on.params_snapshot().len();
+            index += on.entities.len();
+        }
+        Value::Array(each)
+    }
+
     /// Point `value`, of an entity of the 3D sketch that is there.
     fn datum(&self, value: Value) -> Result<SpacePointRef> {
         let p: SpacePointRef = serde_json::from_value(self.resolved(value)?).map_err(read_error)?;
@@ -818,6 +861,7 @@ impl Agent for Space {
             SpaceQuery::Status => super::status(&sk.status(), self),
             SpaceQuery::Conflicts => super::conflicts(&sk.conflicts(), self),
             SpaceQuery::Freedoms => super::freedoms(sk.freedoms(), self),
+            SpaceQuery::Derivatives => self.derivatives(),
             SpaceQuery::Advise => super::advice(
                 &sk.advise(),
                 &sk.diagnose().dependency_groups,

@@ -20,9 +20,11 @@ use std::collections::HashMap;
 use crate::numerics::norm;
 use crate::system::{self, Eliminated, Equations, Gauge, SparseRow};
 
-/// How every parameter follows the dimensions ([`crate::Sketch::derivatives`]):
-/// per parameter, `(constraint, ∂p/∂v)` for each dimension it depends on, or
-/// `None` where it is not determined.
+/// How every parameter follows the dimensions ([`crate::Sketch::derivatives`],
+/// [`crate::space3d::SpaceSketch::derivatives`]): per parameter, `(constraint,
+/// ∂p/∂v)` for each dimension it depends on, or `None` where it is not
+/// determined. Of an assembly ([`crate::rigid3d::assembly_derivatives`]) the
+/// same per coordinate of each body's move and turn.
 pub type Derivatives = Vec<Option<Vec<(usize, f64)>>>;
 
 /// `∇m` must be reproduced by the rows to this, relative to its size, to
@@ -130,7 +132,9 @@ pub(crate) fn value_slope(value: f64, residual: &dyn Fn(f64) -> f64) -> f64 {
 /// it depends on otherwise, ascending; nothing for a held one. A parameter is
 /// a driven dimension of its own (`∇m` the unit vector of its column), so this
 /// is [`sensitivities`] for all of them, with one elimination of each
-/// component rather than one for each parameter.
+/// component rather than one for each parameter. The parameters are the
+/// columns `fixed` has one for: those of `params` for a sketch, the six of
+/// each body's step for an assembly.
 pub(crate) fn parameter_derivatives<E: Equations + ?Sized, G: Gauge>(
     eqs: &E,
     params: &[f64],
@@ -138,7 +142,7 @@ pub(crate) fn parameter_derivatives<E: Equations + ?Sized, G: Gauge>(
     gauge: &G,
     slope_of: &dyn Fn(usize, usize) -> Option<f64>,
 ) -> Derivatives {
-    let mut out: Derivatives = (0..params.len()).map(|p| fixed[p].then(Vec::new)).collect();
+    let mut out: Derivatives = fixed.iter().map(|&held| held.then(Vec::new)).collect();
     for group in system::components(eqs, params) {
         let mut touched = system::touched_params(eqs, &group, params);
         touched.retain(|&p| !fixed[p]);

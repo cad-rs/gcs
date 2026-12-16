@@ -347,6 +347,29 @@ pub fn sensitivities(
     crate::sensitivity::sensitivities(&eqs, &params, &fixed, &NoGauge, &rows[0], slope, &slope_of)
 }
 
+/// How each body's pose follows the dimensions and drives at the given pose
+/// (see [`crate::Sketch::derivatives`]), six numbers a body: per body, the
+/// rates of its move along world X, Y and Z and of its turn about its own x,
+/// y and z axes (as [`mobility`] numbers its coordinates), each `(constraint,
+/// rate)` for every active dimension and drive it depends on, or `None` where
+/// it is not determined (the body can move so with nothing changing); nothing
+/// for a body that is held. Read it at a solved pose.
+pub fn derivatives(
+    system: &ConstraintSystem,
+    positions: &[Point3],
+    rots: &[DQuat],
+) -> crate::Derivatives {
+    let params = pack(positions, rots);
+    let fixed = system.held_columns();
+    let eqs = RigidEquations::new(system);
+    // (The first equation of a mate has its value.)
+    let slope_of = |j: usize, row: usize| {
+        let slope = system.constraints[j].kind.value_slope();
+        slope.filter(|_| row == 0)
+    };
+    crate::sensitivity::parameter_derivatives(&eqs, &params, &fixed, &NoGauge, &slope_of)
+}
+
 /// A what-if probe of an assembly at the given pose (see
 /// [`crate::whatif`]): [`AssemblyWhatIf::would_add`] tells what one more
 /// mate would do without diagnosing the assembly again.

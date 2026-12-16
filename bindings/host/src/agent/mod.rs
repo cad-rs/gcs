@@ -530,6 +530,18 @@ fn of_constraint(calls: &impl Calls, c: usize, mut e: Value) -> Value {
     e
 }
 
+/// The derivative `d` of one parameter, by name: none where it is not
+/// determined, else how far it moves per unit change of each dimension it
+/// depends on.
+fn rates(d: &Option<Vec<(usize, f64)>>, calls: &impl Calls) -> Value {
+    match d {
+        None => Value::Null,
+        Some(by) => (by.iter())
+            .map(|&(c, slope)| json!({ "constraint": calls.constraint_ref(c), "slope": slope }))
+            .collect(),
+    }
+}
+
 /// A stop after `seconds`, if given: a number, not below 0.
 fn stop_after(seconds: Option<f64>) -> Result<Option<gcs::Stop>> {
     let Some(seconds) = seconds else {

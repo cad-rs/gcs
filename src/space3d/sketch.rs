@@ -1104,6 +1104,44 @@ impl SpaceSketch {
         )
     }
 
+    /// How every parameter follows the dimensions where the sketch stands,
+    /// as [`crate::Sketch::derivatives`] has it of a 2D sketch: per parameter,
+    /// `(constraint, ∂p/∂v)` for each active dimension it depends on, or
+    /// `None` where it is not determined (it can move with no dimension
+    /// changing, a representation freedom among those: a plane's normal
+    /// length, a cylinder's axis point along its axis); nothing for a held one.
+    ///
+    /// With workplanes, the parameters are those of the 3D sketch and then of
+    /// each workplane's sketch in turn (as
+    /// [`crate::interchange::Model::numbers`] has them), and the dimensions
+    /// those of the numbering of reports (see [`crate::space3d::workplane`]).
+    pub fn derivatives(&self) -> crate::Derivatives {
+        if !self.workplanes.is_empty() {
+            return self.derivatives_with_planes();
+        }
+        let residual = |c: &SpaceConstraint, value: f64| {
+            crate::space3d::solver::residual_with(&self.entities, &self.params, c, value)
+        };
+        let slope_of = |j: usize, _: usize| {
+            if self.constraint_state(j) != ConstraintState::Active
+                || self.constraints[j].equation_count() != 1
+            {
+                return None;
+            }
+            let c = &self.constraints[j];
+            let v = c.value()?;
+            Some(crate::sensitivity::value_slope(v, &|x| residual(c, x)))
+        };
+        let eqs = self.equations();
+        crate::sensitivity::parameter_derivatives(
+            &eqs,
+            &self.params,
+            &self.fixed,
+            &eqs.gauge(),
+            &slope_of,
+        )
+    }
+
     /// Dimensions that would define the sketch fully, as it stands (see
     /// [`crate::Sketch::auto_dimensions`]): a datum (the first point that
     /// cannot move, else the first point, `Fixed` first if it can move);

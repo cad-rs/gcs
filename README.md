@@ -603,6 +603,10 @@ rectangle able to point the other way, and are many.)
 per unit change of each dimension, by the implicit function theorem, or `None`
 for one that is not determined; each component is factored once. On the 2D
 corpus 17 225 of them are what central differences of solves give, to 3e-8.
+`SpaceSketch::derivatives` is the same of a 3D sketch (the parameters of its
+workplanes' sketches after its own), `rigid3d::assembly_derivatives` of an
+assembly at a pose: per body, how fast it moves along X, Y and Z and turns
+about its own axes per unit change of each dimension and drive.
 `sk.solve_variants(&variants, &options)` solves a batch of dimension values,
 each on a copy (side by side with the `rayon` feature, the same to the last
 bit): for optimising a design, or sampling one for training.

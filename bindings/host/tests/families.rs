@@ -538,6 +538,7 @@ fn no_request_of_space_or_assembly_panics() {
                     json!({ "query": "conflicts" }),
                     json!({ "query": "advise" }),
                     json!({ "query": "freedoms" }),
+                    json!({ "query": "derivatives" }),
                     json!({ "query": "measure", "constraint": r }),
                     json!({ "query": "measure", "constraint": { "workplane": pick(2), "constraint": r } }),
                     json!({ "query": "would_add", "constraint": { "LineLength": { "line": r, "length": 1 } } }),
@@ -571,6 +572,7 @@ fn no_request_of_space_or_assembly_panics() {
                     json!({ "query": "conflicts" }),
                     json!({ "query": "advise" }),
                     json!({ "query": "freedoms" }),
+                    json!({ "query": "derivatives" }),
                     json!({ "query": "measure", "constraint": r }),
                     json!({ "query": "would_add", "constraint": { "Drive": { "joint": r, "coordinate": "Angle", "value": 1 } } }),
                     json!({ "query": "sensitivities", "of": { "Distance": {
@@ -703,4 +705,73 @@ fn advice_of_space_and_assembly_is_edits_that_mend() {
             "{fix}: {mended}"
         );
     }
+}
+
+/// The derivatives, by name: the post's top goes up with its height, the
+/// beam's end on the workplane along with its span (a dimension of the
+/// workplane's, called as one); the driven arm turns about its own z with its
+/// drive, one for one.
+#[test]
+fn derivatives_of_space_and_assembly_by_name() {
+    // One rate per dimension, as (name, slope).
+    let rates = |v: &Value| -> Vec<(Value, f64)> {
+        (v.as_array().expect("determined").iter())
+            .map(|r| (r["constraint"].clone(), r["slope"].as_f64().unwrap()))
+            .filter(|(_, s)| s.abs() > 1e-9)
+            .collect()
+    };
+    let one = |v: &Value, name: Value| {
+        let r = rates(v);
+        assert_eq!(r.len(), 1, "{v}");
+        assert_eq!(r[0].0, name, "{v}");
+        assert!((r[0].1 - 1.0).abs() < 1e-9, "{v}");
+    };
+    let built = edit("space", None, post());
+    let d = &query(&built["model"], json!([{ "query": "derivatives" }]))[0];
+    let of = |d: &Value, name: &Value| {
+        (d.as_array().unwrap().iter())
+            .find(|e| &e["entity"] == name)
+            .unwrap_or_else(|| panic!("{name}: {d}"))["params"]
+            .clone()
+    };
+    let post_params = of(d, &json!("post"));
+    one(&post_params[5], json!("height"));
+    assert_eq!(of(d, &json!("floor")), json!([[], [], [], []]), "held");
+
+    let mut edits = post().as_array().unwrap().clone();
+    edits.truncate(7);
+    edits.extend(
+        json!([
+            { "edit": "add_workplane", "origin": [0, 0, 5], "normal": [0, 0, 1], "x_axis": [1, 0, 0] },
+            { "edit": "workplane", "workplane": 0, "edits": [
+                { "edit": "add_line", "name": "beam", "x1": 1.2, "y1": 1.9, "x2": 4, "y2": 2.3 },
+                { "edit": "constrain", "constraint": { "Horizontal": "beam" } },
+                { "edit": "constrain", "name": "span", "constraint": { "LineLength": { "line": "beam", "length": 3 } } }
+            ] },
+            { "edit": "constrain", "constraint": { "Coincident": [
+                { "LineEnd": "post" },
+                { "OnWorkplane": { "workplane": 0, "point": { "LineStart": "beam" } } }
+            ] } },
+            { "edit": "solve" }
+        ])
+        .as_array()
+        .unwrap()
+        .iter()
+        .cloned(),
+    );
+    let planed = edit("space", None, Value::Array(edits));
+    let d = &query(&planed["model"], json!([{ "query": "derivatives" }]))[0];
+    let beam = of(d, &json!({ "workplane": 0, "entity": "beam" }));
+    one(&beam[2], json!({ "workplane": 0, "constraint": "span" }));
+
+    let hinged = edit("assembly", None, hinge());
+    let d = &query(&hinged["model"], json!([{ "query": "derivatives" }]))[0];
+    let arm = (d.as_array().unwrap().iter())
+        .find(|b| b["body"] == "arm")
+        .unwrap();
+    one(&arm["turn"][2], json!("turn"));
+    let base = (d.as_array().unwrap().iter())
+        .find(|b| b["body"] == "base")
+        .unwrap();
+    assert_eq!(base["move"], json!([[], [], []]), "held");
 }

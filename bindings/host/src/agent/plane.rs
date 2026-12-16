@@ -526,12 +526,7 @@ impl Agent for Sketch {
                     .map(|id| {
                         let e = &sk.entities[id];
                         let params: Vec<Value> = (e.param_start..e.param_start + e.param_count())
-                            .map(|p| match &all[p] {
-                                None => Value::Null,
-                                Some(by) => (by.iter())
-                                    .map(|&(c, d)| json!({ "constraint": self.constraint_ref(c), "slope": d }))
-                                    .collect(),
-                            })
+                            .map(|p| super::rates(&all[p], self))
                             .collect();
                         json!({ "entity": self.entity_ref(id), "params": params })
                     });

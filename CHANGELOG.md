@@ -49,6 +49,18 @@ are allowed with an entry here).
   the 3D one, 26 of the assembly one), every dimension and drive in a
   conflict has a value that does, and the dimensions offered define every
   free 3D case.
+- **Derivatives of a 3D sketch and of an assembly:
+  `SpaceSketch::derivatives` and `gcs::rigid3d::assembly_derivatives`**, as
+  `Sketch::derivatives` gives them of a 2D sketch: how every parameter follows
+  every active dimension (by the implicit function theorem, a component
+  factored once), or none where it is not determined. A 3D sketch's
+  parameters are its own and then each workplane's sketch's, its dimensions
+  those of the numbering of reports; an assembly's are six a body, its move
+  along X, Y and Z and its turn about its own x, y and z axes, by its
+  dimensions and drives. Against central differences of solves: 441 pairs of
+  the generated 3D corpus to 1.2e-10, 19 194 of the assembly corpus to
+  8.1e-8. The agent's query `derivatives` gives them by name for every
+  family (an assembly's as `move` and `turn` of each body).
 - **The MCP server for every family.** `gcs.mcp` holds models of the three
   families by name: `new_model` makes one of a family, `edit_sketch`,
   `edit_space` and `edit_assembly` edit one (with `queries` after, as before),

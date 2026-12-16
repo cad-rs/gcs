@@ -1796,3 +1796,49 @@ fn advice_mends_every_case() {
         "the dimensions offered define every free case"
     );
 }
+
+/// How each parameter follows each dimension (`SpaceSketch::derivatives`),
+/// against central differences of solves, over every case that solves: each
+/// determined parameter's derivative with respect to each active dimension.
+#[test]
+fn derivatives_match_differences_of_solves() {
+    let (mut pairs, mut worst, mut undetermined) = (0usize, 0.0f64, 0usize);
+    for case in generate() {
+        if !matches!(case.expect, Expect::Solve | Expect::Under) {
+            continue;
+        }
+        let mut sk = (case.build)();
+        assert!(sk.solve().converged, "{}", case.id);
+        let d = sk.derivatives();
+        assert_eq!(d.len(), sk.params.len(), "{}", case.id);
+        undetermined += d.iter().filter(|p| p.is_none()).count();
+        for c in 0..sk.constraints.len() {
+            let Some(value) = sk.constraint_value(c) else {
+                continue;
+            };
+            let h = 1e-6 * value.abs().max(1.0);
+            let at = |v: f64| {
+                let mut moved = sk.clone();
+                assert!(moved.set_constraint_value(c, v));
+                assert!(moved.solve().converged, "{} {c}", case.id);
+                moved.params.clone()
+            };
+            let (up, down) = (at(value + h), at(value - h));
+            for (p, by) in d.iter().enumerate() {
+                let Some(by) = by else { continue };
+                let analytic = by.iter().find(|&&(k, _)| k == c).map_or(0.0, |&(_, s)| s);
+                let differed = (up[p] - down[p]) / (2.0 * h);
+                let off = (analytic - differed).abs() / (1.0 + differed.abs());
+                assert!(
+                    off < 1e-5,
+                    "{} p{p} by {c}: {analytic} vs {differed}",
+                    case.id
+                );
+                worst = worst.max(off);
+                pairs += 1;
+            }
+        }
+    }
+    eprintln!("space derivatives: {pairs} pairs against differences, worst {worst:.1e}; {undetermined} parameters undetermined");
+    assert!(pairs > 0);
+}

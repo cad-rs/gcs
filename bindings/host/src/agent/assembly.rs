@@ -125,6 +125,12 @@ pub(super) enum AssemblyQuery {
     /// the bodies that can still move. Each fix is an edit as
     /// `edit_assembly` takes it.
     Advise,
+    /// How each body's pose follows the dimensions and drives where the
+    /// bodies are: per body, the rates of its move along X, Y and Z and of
+    /// its turn about its own x, y and z axes, each how far it goes per unit
+    /// change of each dimension or drive it depends on, or none where it is
+    /// not determined.
+    Derivatives,
     /// What adding a constraint would do (independent, redundant,
     /// conflicting), without adding it.
     WouldAdd {
@@ -527,6 +533,18 @@ impl Agent for Assembly {
             }
             AssemblyQuery::Freedoms => {
                 super::freedoms(gcs::rigid3d::assembly_freedoms(sys, at, turned), self)
+            }
+            AssemblyQuery::Derivatives => {
+                let all = gcs::rigid3d::assembly_derivatives(sys, at, turned);
+                let each = (0..sys.num_components)
+                    .filter(|&b| !sys.is_component_removed(b))
+                    .map(|b| {
+                        let rates = |k: std::ops::Range<usize>| -> Vec<Value> {
+                            k.map(|k| super::rates(&all[6 * b + k], self)).collect()
+                        };
+                        json!({ "body": self.entity_ref(b), "move": rates(0..3), "turn": rates(3..6) })
+                    });
+                Value::Array(each.collect())
             }
             AssemblyQuery::Advise => super::advice(
                 &gcs::rigid3d::advise_assembly(sys, at, turned),

@@ -1400,6 +1400,50 @@ impl SpaceSketch {
         Some(reported.collect())
     }
 
+    /// [`SpaceSketch::derivatives`] of a sketch with workplanes: of the
+    /// parameters of the 3D sketch and of each workplane's in turn, by the
+    /// dimensions of the numbering of reports.
+    pub(crate) fn derivatives_with_planes(&self) -> crate::Derivatives {
+        let whole = Whole::of(self, &[], true);
+        let (params, fixed) = (whole.params(), whole.fixed());
+        let residual = |c: &SpaceConstraint, value: f64| {
+            crate::space3d::solver::residual_with(&whole.entities, &params, c, value)
+        };
+        let slope_of = |j: usize, row: usize| match whole.part(j) {
+            Part::Space(c) => {
+                let active = whole.states[c] == ConstraintState::Active;
+                let c = &whole.constraints[c];
+                let v = c.value().filter(|_| active && c.equation_count() == 1)?;
+                Some(crate::sensitivity::value_slope(v, &|x| residual(c, x)))
+            }
+            Part::Plane(k, i) => {
+                let at = whole.of_plane(k, &params);
+                whole.planes[k].eqs.driven_slope(i, row, at)
+            }
+            Part::Binding(_) => None,
+        };
+        let all = crate::sensitivity::parameter_derivatives(
+            &whole,
+            &params,
+            &fixed,
+            &whole.gauge(),
+            &slope_of,
+        );
+        // The standing points' parameters come after the sketches'.
+        let plain = self.plain_params().len();
+        // (The whole orders its constraints as the reports do, after its
+        // bindings, which are no dimension.)
+        let reported = |by: Vec<(usize, f64)>| {
+            let by = by.into_iter();
+            by.filter_map(|(c, d)| Some((whole.report(c)?, d)))
+                .collect()
+        };
+        all.into_iter()
+            .take(plain)
+            .map(|d| d.map(reported))
+            .collect()
+    }
+
     /// [`SpaceSketch::would_add`] of a sketch with workplanes.
     pub(crate) fn would_add_with_planes(
         &self,
