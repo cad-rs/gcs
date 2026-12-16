@@ -9,6 +9,12 @@ are allowed with an entry here).
 
 ### Fixed
 
+- Advice took out a constraint that is dependent only where the geometry
+  stands: a point on a circle at the one place where a dimension across from
+  the centre meets it, a point on a floor and on a ball that touches it.
+  Taken out, the geometry anywhere else lacks it. A constraint `status()`
+  calls `Singular` is not advised out now, in 2D, in 3D and in assemblies;
+  what repeats another still is.
 - A drawing drawn roughly and then moved far by its holds came out with sides
   no constraint holds mirrored (a triangle's apex below its base rather than
   above, a 3D point 12 below another rather than above): it was solved from
@@ -40,6 +46,13 @@ are allowed with an entry here).
 
 ### Added
 
+- `SpaceSketch::status` and `assembly_status` tell a constraint dependent
+  only where the geometry stands (`Singular`) from a redundant one, at a
+  witness configuration, as the 2D status does: the same relations away from
+  where it stands, every dimension at what it measures there (a 3D sketch
+  with workplanes does not yet). And `SpaceSketch::mobility`, which of its
+  parameters can still move, a way a parameter is stored (a plane's normal
+  along itself) counting as none.
 - Handles of a curve (issue #5). `Constraint::DerivativeAt { at, from, to,
   times }` holds the derivative of a curve at a point of it to `times` the
   way from one point to another: a handle that the curve's direction and

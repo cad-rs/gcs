@@ -1496,7 +1496,18 @@ impl SpaceSketch {
         }
         let in_conflict = |c: &usize| conflicts.iter().any(|k| k.constraints.contains(c));
         let d = self.diagnose();
-        for &c in d.redundant.iter().filter(|c| !in_conflict(c)) {
+        // Not one that is dependent only where the geometry stands
+        // (`Singular`): taken out, the geometry off that place lacks it.
+        let status = (!d.redundant.is_empty()).then(|| self.status());
+        let singular = |c: &usize| {
+            (status.as_ref())
+                .is_some_and(|s| s.constraints[*c] == crate::ConstraintStatus::Singular)
+        };
+        for &c in d
+            .redundant
+            .iter()
+            .filter(|c| !in_conflict(c) && !singular(c))
+        {
             out.push(Advice {
                 problem: Problem::Redundant { constraint: c },
                 fixes: vec![Fix::Remove { constraint: c }],
@@ -1575,11 +1586,32 @@ impl SpaceSketch {
         crate::freedom::freedoms_of(&spaces, &frame, crate::freedom::to_3d)
     }
 
+    /// Per-parameter mobility at the current configuration, as
+    /// [`crate::Sketch::mobility`] has it: whether a parameter can still move
+    /// with every constraint kept, to first order. Of the parameters of this
+    /// sketch, then those of each workplane's sketch in turn. A way a
+    /// parameter is stored (a plane's normal along itself, the point of a
+    /// cylinder's axis along the axis) moves none.
+    pub fn mobility(&self) -> Vec<bool> {
+        if !self.workplanes.is_empty() {
+            return self.mobility_with_planes();
+        }
+        let eqs = self.equations();
+        crate::mobility::mobility_with(&eqs, &self.params, &self.fixed, &eqs.gauge())
+    }
+
     /// The state of every entity and constraint at the current parameters
     /// (see [`crate::status`] and [`crate::Sketch::status`]). An entity is
     /// under-defined only by a physical motion: a plane's normal length
     /// and a cylinder's axis point sliding along its axis are the way they
     /// are stored, not freedoms.
+    ///
+    /// A constraint that could go where the geometry stands, but not at a
+    /// configuration of the same relations away from it (every dimension set
+    /// to what it measures there), is
+    /// [`Singular`](crate::ConstraintStatus::Singular), dependent only where
+    /// the geometry stands: a point on a plane and on a sphere where the
+    /// sphere touches the plane, say, as [`crate::Sketch::status`] has it.
     ///
     /// With workplanes, the entities and the constraints are those of the
     /// numbering of reports (see [`crate::space3d::workplane`]). A constraint of
@@ -1590,6 +1622,21 @@ impl SpaceSketch {
             return self.status_with_planes();
         }
         let eqs = self.equations();
+        let witness = |candidates: &[usize], rank: usize| {
+            let w = self.witness()?;
+            // At a generic configuration no set of constraints has a lower
+            // rank than here: with the same rank overall, every constraint
+            // that could go here can go there too.
+            let eqs = w.equations();
+            let gauge = eqs.gauge();
+            let (there, spares) = crate::status::diagnose(&eqs, &w.params, &w.fixed, &gauge);
+            if there.rank == rank {
+                return Some(candidates.to_vec());
+            }
+            Some(crate::status::removable(
+                &eqs, &w.params, &w.fixed, &gauge, &spares, candidates,
+            ))
+        };
         let removed = |e: usize| self.is_entity_removed(e);
         let of_constraint = |c: usize| {
             self.constraints[c]
@@ -1604,7 +1651,7 @@ impl SpaceSketch {
             &self.fixed,
             &eqs.gauge(),
             crate::status::Entities {
-                witness: None,
+                witness: Some(&witness),
                 removed: &removed,
                 count: self.entities.len(),
                 params_of: &|e| self.entities[e].params(),
@@ -1612,6 +1659,65 @@ impl SpaceSketch {
                 settle: &|d| self.settled(d).map(|t| t.params),
             },
         )
+    }
+
+    /// The sketch at a configuration of the same relations away from where it
+    /// stands, as [`crate::Sketch`]'s witness is: every dimension and hold
+    /// set aside, the free geometry moved off by a tenth of its size and
+    /// solved, then each given back with what it measures there. `None` when
+    /// that solve does not converge, or comes out with a line of no length
+    /// or a round entity of no radius (where the rank drops for no relation's
+    /// sake). Of a sketch without workplanes.
+    fn witness(&self) -> Option<SpaceSketch> {
+        let mut w = self.clone();
+        let dimensions: Vec<usize> = (0..w.constraints.len())
+            .filter(|&c| w.constraint_state(c) == ConstraintState::Active)
+            .filter(|&c| {
+                w.constraints[c].value().is_some()
+                    || matches!(w.constraints[c], SpaceConstraint::Fixed { .. })
+            })
+            .collect();
+        let scale = crate::numerics::extent(&self.params).max(f64::MIN_POSITIVE);
+        for &c in &dimensions {
+            w.set_constraint_enabled(c, false);
+        }
+        w.drift_free_params(0.1 * scale, 0x5717_E55E);
+        if !w.solve().converged || w.has_collapsed(1e-6 * scale) {
+            return None;
+        }
+        for &c in &dimensions {
+            w.set_constraint_enabled(c, true);
+            if let SpaceConstraint::Fixed { point, .. } = w.constraints[c] {
+                let (x, y, z) = point.point_coords(&w.params, &w.entities);
+                w.constraints[c] = SpaceConstraint::Fixed { point, x, y, z };
+            } else {
+                let measured = w.measure(c)?;
+                w.constraints[c].set_value(measured);
+            }
+        }
+        Some(w)
+    }
+
+    /// Whether a line is shorter than `tiny`, or a sphere, a cylinder, a
+    /// circle or an arc of a smaller radius.
+    fn has_collapsed(&self, tiny: f64) -> bool {
+        (self.entities.iter().enumerate())
+            .filter(|&(id, _)| !self.is_entity_removed(id))
+            .any(|(_, e)| {
+                let p = &self.params[e.params()];
+                match e.kind {
+                    SpaceEntityKind::SpaceLine => {
+                        let d = [p[3] - p[0], p[4] - p[1], p[5] - p[2]];
+                        d.iter().map(|v| v * v).sum::<f64>().sqrt() < tiny
+                    }
+                    SpaceEntityKind::Sphere => p[3].abs() < tiny,
+                    SpaceEntityKind::Cylinder => p[6].abs() < tiny,
+                    SpaceEntityKind::SpaceCircle | SpaceEntityKind::SpaceArc => {
+                        p.get(3).is_some_and(|r| r.abs() < tiny)
+                    }
+                    _ => false,
+                }
+            })
     }
 
     // ── Solver ────────────────────────────────────────────────────────────────

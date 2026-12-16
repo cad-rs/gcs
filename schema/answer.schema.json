@@ -2380,7 +2380,7 @@
         },
         {
           "const": "Singular",
-          "description": "Met, and dependent on others only where the geometry stands: it\ncould go without changing the rank here, but at a witness\nconfiguration — the geometry moved off, with the same geometric\nrelations holding and every dimension at what it measures there —\nit is independent. The configuration is singular (an exact\ntangency, a dimension at a special value), not the constraint\nredundant. Only the 2D sketch looks for a witness; elsewhere such a\nconstraint is [`ConstraintStatus::Redundant`].",
+          "description": "Met, and dependent on others only where the geometry stands: it\ncould go without changing the rank here, but at a witness\nconfiguration — the geometry moved off, with the same geometric\nrelations holding and every dimension at what it measures there —\nit is independent. The configuration is singular (an exact\ntangency, a dimension at a special value), not the constraint\nredundant. The 2D sketch, the 3D sketch and the assemblies look for\na witness; a 3D sketch with workplanes does not, and there such a\nconstraint is [`ConstraintStatus::Redundant`].",
           "type": "string"
         },
         {

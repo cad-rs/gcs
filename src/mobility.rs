@@ -45,6 +45,18 @@ pub(crate) fn mobility_of<E: Equations + ?Sized>(
     params: &[f64],
     fixed: &[bool],
 ) -> Vec<bool> {
+    mobility_with(eqs, params, fixed, &NoGauge)
+}
+
+/// [`mobility_of`] with a gauge: the directions of `gauge` are ways the
+/// parameters are stored, not motions (a 3D plane's normal along itself), and
+/// move none of them.
+pub(crate) fn mobility_with<E: Equations + ?Sized, G: crate::system::Gauge>(
+    eqs: &E,
+    params: &[f64],
+    fixed: &[bool],
+    gauge: &G,
+) -> Vec<bool> {
     let mut movable: Vec<bool> = fixed.iter().map(|fixed| !fixed).collect();
     if params.is_empty() {
         return movable;
@@ -57,7 +69,7 @@ pub(crate) fn mobility_of<E: Equations + ?Sized>(
         touched.retain(|&param| !fixed[param]);
         touched.iter().for_each(|&param| movable[param] = false);
 
-        let eliminated = Eliminated::of(eqs, &group, params, fixed, &NoGauge, touched.clone());
+        let eliminated = Eliminated::of(eqs, &group, params, fixed, gauge, touched.clone());
         // What a motion moves by more than rounding, next to what it moves most.
         for motion in eliminated.by.motions() {
             let most = crate::elimination::largest(&motion);

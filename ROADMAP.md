@@ -170,9 +170,9 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
 
 - **Diagnosis per entity.** `diagnose()` is public and reports
   redundant / conflicting / partially-redundant constraints,
-  `dependency_groups` and per-parameter mobility (2D: `Sketch::mobility`;
-  assemblies: `assembly_mobility`, per body coordinate; not yet for
-  `SpaceSketch`). A status per entity (`status()`) and a geometric
+  `dependency_groups` and per-parameter mobility (`Sketch::mobility`,
+  `SpaceSketch::mobility`, which counts no way a parameter is stored as a
+  motion; assemblies: `assembly_mobility`, per body coordinate). A status per entity (`status()`) and a geometric
   description of the remaining freedom (`freedoms()`: translate along,
   rotate about, resize, with and without the rest held) are there. Left:
   the 3D sketch has no labelled corpus of freedoms beyond `tests/freedom.rs`;
@@ -193,7 +193,7 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
 - **What-if.** `what_if().would_add()` agrees with the diagnosis on every
   candidate tried (2D corpus, an assembly sample, 3D fixtures). Left: it
   does not apply the witness of `status()` (a redundant answer may be
-  singular there) nor the removability test; a candidate on a large component
+  singular there, as `advise` now tells) nor the removability test; a candidate on a large component
   pays for a diagnosis of it (8 to 30 ms of 500 bodies), where its rows could be
   put through the elimination that is there already.
 - **Conflict localization.** `conflicts()` (all three families) gives
@@ -244,14 +244,16 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   in one place given a distance twice, read conflicting; assemblies read it
   right as they were). Left: a real conflict costs a failed solve (two, where
   the first stalls) on every `diagnose` and every conflicting what-if answer.
-  The 2D `status()` tells the
-  first apart at a witness configuration (`ConstraintStatus::Singular`).
-  Left: the 3D sketch and assemblies (neither corpus has a singular case
-  to accept it on yet; assemblies have dependent rows in almost every
-  component, so the witness would run on each); held geometry is not
+  `status()` tells the
+  first apart at a witness configuration (`ConstraintStatus::Singular`), in
+  2D, in 3D and in assemblies (where it costs a solve of the witness when
+  something is dependent: a 3D truss of 780 parameters 94 → 103 ms, an
+  assembly chain of 100 bodies 2.2 → 2.5 ms), and advice does not take such a
+  constraint out. Left: a 3D sketch with workplanes; held geometry is not
   moved for the witness, so a singularity that comes from where a held
   entity sits together with a geometric relation is not told apart; the
-  witness is one fixed pseudo-random configuration.
+  witness is one fixed pseudo-random configuration; neither the 3D nor the
+  assembly corpus has a singular case.
 
 - **Advice, beyond what there is.** `Sketch::advise`, `SpaceSketch::advise`
   and `advise_assembly` say what is wrong and give the edits that mend it. Not

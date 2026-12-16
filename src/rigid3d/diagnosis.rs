@@ -81,13 +81,31 @@ pub fn status(
     let eqs = RigidEquations::new(system);
     let removed = |b: usize| system.is_component_removed(b);
     let of_constraint = |c: usize| system.bodies_of(c).collect();
+    let witness = |candidates: &[usize], rank: usize| {
+        let (w, at, turned) = witness(system, positions, rots)?;
+        // At a generic pose no set of constraints has a lower rank than
+        // here: with the same rank overall, every constraint that could go
+        // here can go there too.
+        let (eqs, params, fixed) = (
+            RigidEquations::new(&w),
+            pack(&at, &turned),
+            w.held_columns(),
+        );
+        let (there, spares) = crate::status::diagnose(&eqs, &params, &fixed, &NoGauge);
+        if there.rank == rank {
+            return Some(candidates.to_vec());
+        }
+        Some(crate::status::removable(
+            &eqs, &params, &fixed, &NoGauge, &spares, candidates,
+        ))
+    };
     let mut status = crate::status::status_of(
         &eqs,
         &params,
         &fixed,
         &NoGauge,
         crate::status::Entities {
-            witness: None,
+            witness: Some(&witness),
             removed: &removed,
             count: system.num_components,
             params_of: &|b| b * COLUMNS_PER_BODY..(b + 1) * COLUMNS_PER_BODY,
@@ -208,7 +226,17 @@ pub fn advise(
     }
     let in_conflict = |c: &usize| found.iter().any(|k| k.constraints.contains(c));
     let d = diagnose(system, positions, rots);
-    for &c in d.redundant.iter().filter(|c| !in_conflict(c)) {
+    // Not one that is dependent only at this pose (`Singular`): taken out,
+    // a pose off it lacks it.
+    let status = (!d.redundant.is_empty()).then(|| status(system, positions, rots));
+    let singular = |c: &usize| {
+        (status.as_ref()).is_some_and(|s| s.constraints[*c] == crate::ConstraintStatus::Singular)
+    };
+    for &c in d
+        .redundant
+        .iter()
+        .filter(|c| !in_conflict(c) && !singular(c))
+    {
         out.push(Advice {
             problem: Problem::Redundant { constraint: c },
             fixes: vec![Fix::Remove { constraint: c }],
@@ -286,6 +314,67 @@ fn settled(
     );
     let at = pack(&r.positions, &r.rotations);
     (at != pack(positions, rots)).then_some(at)
+}
+
+/// The assembly at a pose of the same relations away from the given one, as
+/// a 2D sketch's witness is (see [`crate::Sketch::status`]): every dimension,
+/// hold and limit set aside, every body moved off by up to a tenth of the span
+/// of the positions and turned by up to a tenth of a radian about each axis,
+/// solved, then each dimension and hold given back with what it measures
+/// there (a limit stays aside). `None` when that solve does not converge.
+fn witness(
+    system: &ConstraintSystem,
+    positions: &[Point3],
+    rots: &[DQuat],
+) -> Option<(ConstraintSystem, Vec<Point3>, Vec<DQuat>)> {
+    use crate::edit::ConstraintState;
+    use crate::rigid3d::ConstraintKind;
+    let mut w = system.clone();
+    let limits: Vec<usize> = (RigidEquations::new(system).limits(&pack(positions, rots)))
+        .into_iter()
+        .map(|(c, _)| c)
+        .collect();
+    let dimensions: Vec<usize> = (0..w.constraints.len())
+        .filter(|&c| w.constraint_state(c) == ConstraintState::Active && !limits.contains(&c))
+        .filter(|&c| {
+            let kind = &w.constraints[c].kind;
+            kind.value().is_some() || matches!(kind, ConstraintKind::Fixed { .. })
+        })
+        .collect();
+    for &c in dimensions.iter().chain(&limits) {
+        w.set_constraint_enabled(c, false);
+    }
+    let coordinates: Vec<f64> = positions.iter().flat_map(|p| p.to_array()).collect();
+    let size = crate::numerics::extent(&coordinates);
+    let mut next = crate::numerics::uniform(0x5717_E55E);
+    let mut offset = || DVec3::new(next() * 2.0 - 1.0, next() * 2.0 - 1.0, next() * 2.0 - 1.0);
+    let (mut at, mut turned) = (positions.to_vec(), rots.to_vec());
+    for b in (0..at.len()).filter(|&b| !w.is_component_removed(b)) {
+        at[b] += offset() * (0.1 * size);
+        turned[b] = (DQuat::from_scaled_axis(offset() * 0.1) * turned[b]).normalize();
+    }
+    let solved = ConstraintSolver::default().solve_from(&w, at, turned);
+    if !solved.converged {
+        return None;
+    }
+    let (at, turned) = (solved.positions, solved.rotations);
+    for &c in &dimensions {
+        w.set_constraint_enabled(c, true);
+        if let ConstraintKind::Fixed {
+            body, orientation, ..
+        } = w.constraints[c].kind
+        {
+            w.constraints[c].kind = ConstraintKind::Fixed {
+                body,
+                position: at[body],
+                orientation: orientation.map(|_| turned[body]),
+            };
+        } else {
+            let measured = w.measure(c, &at, &turned)?;
+            w.constraints[c].kind.set_value(measured);
+        }
+    }
+    Some((w, at, turned))
 }
 
 /// The poses a conflict test that stalled starts again from (see

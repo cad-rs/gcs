@@ -347,3 +347,123 @@ fn an_assembly_conflict_is_mended_and_a_free_body_named() {
         assert!(solved.converged, "{fix:?}");
     }
 }
+
+/// What is dependent only where the geometry stands (`Singular`) is not
+/// advised out: a point on a circle at the one distance across from its centre
+/// where the circle runs upright, a point on a floor and on a ball that
+/// touches it, a body on a floor and 1 from the point above the ground's
+/// origin. Taken out, the geometry anywhere else would lack it. What repeats
+/// another still is advised out.
+#[test]
+fn what_is_dependent_only_where_it_stands_is_not_taken_out() {
+    use gcs::rigid3d::{advise_assembly, Constraint as Mate, ConstraintSolver, ConstraintSystem};
+    use gcs::space3d::{SpaceConstraint, SpacePointRef, SpaceSketch};
+    use glam::{DQuat, DVec3};
+
+    fn redundant<C>(advice: &[Advice<C>]) -> Vec<usize> {
+        (advice.iter())
+            .filter_map(|a| match a.problem {
+                Problem::Redundant { constraint } => Some(constraint),
+                _ => None,
+            })
+            .collect()
+    }
+
+    // 2D: a circle of 2 about a held centre, a point on it and 2 across.
+    let plane = |across: &dyn Fn(usize, usize) -> Constraint| {
+        let mut sk = Sketch::new();
+        let circle = sk.add_circle(0.0, 0.0, 2.0);
+        sk.add_constraint(Constraint::fix_point(PointRef::Center(circle), 0.0, 0.0));
+        sk.add_constraint(Constraint::Radius {
+            circle,
+            radius: 2.0,
+        });
+        let p = sk.add_point(2.0, 0.0);
+        sk.add_constraint(Constraint::PointOnCircle {
+            point: PointRef::Point(p),
+            circle,
+        });
+        let again = sk.add_constraint(across(p, circle));
+        assert!(sk.solve().converged);
+        (redundant(&sk.advise()), again)
+    };
+    let across = |p, circle| Constraint::DistanceX {
+        p1: PointRef::Point(p),
+        p2: PointRef::Center(circle),
+        distance: 2.0,
+    };
+    assert_eq!(plane(&across).0, Vec::<usize>::new());
+    let (advised, again) = plane(&|p, circle| {
+        Constraint::point_distance(PointRef::Point(p), PointRef::Center(circle), 2.0)
+    });
+    assert!(advised.contains(&again), "{advised:?}");
+
+    // 3D: a point on a floor and on a ball touching it there.
+    let space = |twice: bool| {
+        let mut sk = SpaceSketch::new();
+        let floor = sk.add_plane(0.0, 0.0, 1.0, 0.0);
+        sk.fix_entity(floor);
+        let ball = sk.add_sphere(0.0, 0.0, 1.0, 1.0);
+        sk.add_constraint(SpaceConstraint::Fixed {
+            point: SpacePointRef::SphereCenter(ball),
+            x: 0.0,
+            y: 0.0,
+            z: 1.0,
+        });
+        sk.add_constraint(SpaceConstraint::SphereRadius {
+            sphere: ball,
+            radius: 1.0,
+        });
+        let point = SpacePointRef::Point(sk.add_point(0.0, 0.0, 0.0));
+        sk.add_constraint(SpaceConstraint::PointOnPlane {
+            point,
+            plane: floor,
+        });
+        let again = sk.add_constraint(if twice {
+            SpaceConstraint::PointOnPlane {
+                point,
+                plane: floor,
+            }
+        } else {
+            SpaceConstraint::PointOnSphere {
+                point,
+                sphere: ball,
+            }
+        });
+        assert!(sk.solve().converged);
+        (redundant(&sk.advise()), again)
+    };
+    assert_eq!(space(false).0, Vec::<usize>::new());
+    let (advised, again) = space(true);
+    assert!(advised.contains(&again), "{advised:?}");
+
+    // An assembly: a body on the ground's floor, 1 from the point above.
+    let assembly = |twice: bool| {
+        let mut system = ConstraintSystem::with_components(2);
+        system.add_constraint(Mate::fixed_with_orientation(
+            0,
+            DVec3::ZERO,
+            DQuat::IDENTITY,
+        ));
+        let floor = || Mate::point_on_plane(0, DVec3::ZERO, DVec3::Z, 1, DVec3::ZERO);
+        system.add_constraint(floor());
+        let again = system.add_constraint(if twice {
+            floor()
+        } else {
+            Mate::distance(0, DVec3::Z, 1, DVec3::ZERO, 1.0)
+        });
+        let r = ConstraintSolver::new().solve_from(
+            &system,
+            vec![DVec3::ZERO; 2],
+            vec![DQuat::IDENTITY; 2],
+        );
+        assert!(r.converged);
+        (
+            redundant(&advise_assembly(&system, &r.positions, &r.rotations)),
+            again,
+        )
+    };
+    assert_eq!(assembly(false).0, Vec::<usize>::new());
+    let (advised, again) = assembly(true);
+    assert!(advised.contains(&again), "{advised:?}");
+}

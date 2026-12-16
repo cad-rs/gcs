@@ -2638,7 +2638,18 @@ impl Sketch {
         }
         let in_conflict = |c: &usize| conflicts.iter().any(|k| k.constraints.contains(c));
         let d = self.diagnose();
-        for &c in d.redundant.iter().filter(|c| !in_conflict(c)) {
+        // Not one that is dependent only where the geometry stands
+        // (`Singular`): taken out, the geometry off that place lacks it.
+        let status = (!d.redundant.is_empty()).then(|| self.status());
+        let singular = |c: &usize| {
+            (status.as_ref())
+                .is_some_and(|s| s.constraints[*c] == crate::ConstraintStatus::Singular)
+        };
+        for &c in d
+            .redundant
+            .iter()
+            .filter(|c| !in_conflict(c) && !singular(c))
+        {
             out.push(Advice {
                 problem: Problem::Redundant { constraint: c },
                 fixes: vec![Fix::Remove { constraint: c }],

@@ -1309,6 +1309,16 @@ impl SpaceSketch {
 
     /// [`SpaceSketch::freedoms`] of a sketch with workplanes: the motions of an
     /// entity of a workplane are in space, its turns about the plane's normal.
+    /// [`SpaceSketch::mobility`] of a sketch with workplanes: that of the
+    /// whole, its standing points left out.
+    pub(crate) fn mobility_with_planes(&self) -> Vec<bool> {
+        let whole = Whole::of(self, &[], true);
+        let (params, fixed) = (whole.params(), whole.fixed());
+        let mut movable = crate::mobility::mobility_with(&whole, &params, &fixed, &whole.gauge());
+        movable.truncate(whole.standing);
+        movable
+    }
+
     pub(crate) fn freedoms_with_planes(&self) -> Vec<Option<EntityFreedom<Motion3>>> {
         let whole = Whole::of(self, &[], true);
         let (params, fixed) = (whole.params(), whole.fixed());

@@ -52,7 +52,8 @@ pub enum ConstraintStatus {
     /// relations holding and every dimension at what it measures there —
     /// it is independent. The configuration is singular (an exact
     /// tangency, a dimension at a special value), not the constraint
-    /// redundant. Only the 2D sketch looks for a witness; elsewhere such a
+    /// redundant. The 2D sketch, the 3D sketch and the assemblies look for
+    /// a witness; a 3D sketch with workplanes does not, and there such a
     /// constraint is [`ConstraintStatus::Redundant`].
     Singular,
     /// Dependent on others and consistent with them: removable without

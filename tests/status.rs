@@ -406,3 +406,175 @@ fn a_constraint_that_hardly_takes_part_in_a_redundancy_is_still_found() {
         "{status:?}"
     );
 }
+
+/// A point on a plane and on a sphere that touches the plane there: both rows
+/// are along the plane's normal, but with the sphere any other size they are
+/// independent (the point is on the circle they meet in). Singular, not
+/// redundant, in 3D as in 2D; the same plane twice is redundant wherever the
+/// point is.
+#[test]
+fn a_space_sketch_at_a_special_value_is_singular_and_a_repeated_one_redundant() {
+    use gcs::space3d::{SpaceConstraint, SpacePointRef, SpaceSketch};
+
+    let touching = |again: bool| {
+        let mut sk = SpaceSketch::new();
+        let floor = sk.add_plane(0.0, 0.0, 1.0, 0.0);
+        sk.fix_entity(floor);
+        let ball = sk.add_sphere(0.0, 0.0, 1.0, 1.0);
+        sk.add_constraint(SpaceConstraint::Fixed {
+            point: SpacePointRef::SphereCenter(ball),
+            x: 0.0,
+            y: 0.0,
+            z: 1.0,
+        });
+        sk.add_constraint(SpaceConstraint::SphereRadius {
+            sphere: ball,
+            radius: 1.0,
+        });
+        let p = sk.add_point(0.0, 0.0, 0.0);
+        let point = SpacePointRef::Point(p);
+        let on_floor = sk.add_constraint(SpaceConstraint::PointOnPlane {
+            point,
+            plane: floor,
+        });
+        let other = sk.add_constraint(if again {
+            SpaceConstraint::PointOnPlane {
+                point,
+                plane: floor,
+            }
+        } else {
+            SpaceConstraint::PointOnSphere {
+                point,
+                sphere: ball,
+            }
+        });
+        assert!(sk.solve().converged);
+        (sk, on_floor, other)
+    };
+    let (sk, on_floor, on_ball) = touching(false);
+    let status = sk.status();
+    assert_eq!(
+        status.constraints[on_floor],
+        ConstraintStatus::Singular,
+        "{status:?}"
+    );
+    assert_eq!(
+        status.constraints[on_ball],
+        ConstraintStatus::Singular,
+        "{status:?}"
+    );
+    let (sk, on_floor, again) = touching(true);
+    let status = sk.status();
+    assert_eq!(
+        status.constraints[on_floor],
+        ConstraintStatus::Redundant,
+        "{status:?}"
+    );
+    assert_eq!(
+        status.constraints[again],
+        ConstraintStatus::Redundant,
+        "{status:?}"
+    );
+}
+
+/// An assembly at a special pose: a body's origin on the ground's floor and 1
+/// from the point 1 above the ground's origin, where that sphere touches the
+/// floor. Singular there, as in a sketch; a second copy of the floor is
+/// redundant at any pose.
+#[test]
+fn an_assembly_at_a_special_pose_is_singular_and_a_repeated_mate_redundant() {
+    use gcs::rigid3d::{assembly_status, Constraint as Mate, ConstraintSolver, ConstraintSystem};
+    use glam::{DQuat, DVec3};
+
+    let touching = |again: bool| {
+        let mut system = ConstraintSystem::with_components(2);
+        system.add_constraint(Mate::fixed_with_orientation(
+            0,
+            DVec3::ZERO,
+            DQuat::IDENTITY,
+        ));
+        let floor = || Mate::point_on_plane(0, DVec3::ZERO, DVec3::Z, 1, DVec3::ZERO);
+        let on_floor = system.add_constraint(floor());
+        let other = system.add_constraint(if again {
+            floor()
+        } else {
+            Mate::distance(0, DVec3::Z, 1, DVec3::ZERO, 1.0)
+        });
+        let r = ConstraintSolver::new().solve_from(
+            &system,
+            vec![DVec3::ZERO, DVec3::new(0.0, 0.0, 0.0)],
+            vec![DQuat::IDENTITY; 2],
+        );
+        assert!(r.converged, "{r:?}");
+        let status = assembly_status(&system, &r.positions, &r.rotations);
+        (status, on_floor, other)
+    };
+    let (status, on_floor, away) = touching(false);
+    assert_eq!(
+        status.constraints[on_floor],
+        ConstraintStatus::Singular,
+        "{status:?}"
+    );
+    assert_eq!(
+        status.constraints[away],
+        ConstraintStatus::Singular,
+        "{status:?}"
+    );
+    let (status, on_floor, again) = touching(true);
+    assert_eq!(
+        status.constraints[on_floor],
+        ConstraintStatus::Redundant,
+        "{status:?}"
+    );
+    assert_eq!(
+        status.constraints[again],
+        ConstraintStatus::Redundant,
+        "{status:?}"
+    );
+}
+
+/// Which parameters of a 3D sketch can still move (`SpaceSketch::mobility`):
+/// a point a distance from a held one can, a held one cannot, and a plane
+/// through three held points cannot, though its normal and its distance
+/// together scaled leave it where it is (the way it is stored, no motion).
+/// Those of a workplane's sketch follow those of the 3D sketch.
+#[test]
+fn a_space_sketch_says_which_parameters_can_move() {
+    use gcs::space3d::{SpaceConstraint, SpacePointRef, SpaceSketch};
+
+    let mut sk = SpaceSketch::new();
+    let held = sk.add_point(0.0, 0.0, 0.0);
+    sk.fix_entity(held);
+    let swinging = sk.add_point(3.0, 4.0, 0.0);
+    sk.add_constraint(SpaceConstraint::point_distance(held, swinging, 5.0));
+    let corners =
+        [(1.0, 0.0, 2.0), (0.0, 1.0, 2.0), (1.0, 1.0, 2.0)].map(|(x, y, z)| sk.add_point(x, y, z));
+    let plane = sk.add_plane(0.0, 0.0, 1.0, 2.0);
+    for corner in corners {
+        sk.fix_entity(corner);
+        sk.add_constraint(SpaceConstraint::PointOnPlane {
+            point: SpacePointRef::Point(corner),
+            plane,
+        });
+    }
+    assert!(sk.solve().converged);
+    let movable = sk.mobility();
+    assert_eq!(movable.len(), 3 * 5 + 4);
+    assert_eq!(&movable[0..3], &[false; 3], "held");
+    assert_eq!(
+        &movable[3..6],
+        &[true; 3],
+        "on a sphere about the held point"
+    );
+    assert_eq!(&movable[15..19], &[false; 4], "the plane: {movable:?}");
+
+    // A workplane's point, free in it: its two parameters, after the rest.
+    let w = sk.add_workplane([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let plane_sketch = sk.workplane_mut(w);
+    let free = plane_sketch.add_point(1.0, 1.0);
+    let fixed = plane_sketch.add_point(2.0, 2.0);
+    plane_sketch.fix_entity(fixed);
+    let movable = sk.mobility();
+    assert_eq!(movable.len(), 3 * 5 + 4 + 4, "{free} {fixed}");
+    assert_eq!(&movable[19..], &[true, true, false, false]);
+}
