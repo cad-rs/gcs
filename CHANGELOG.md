@@ -5,6 +5,58 @@ All notable changes to `gcs` are recorded here. The format follows
 policy is [Semantic Versioning](https://semver.org/) (0.x: breaking changes
 are allowed with an entry here).
 
+## Unreleased
+
+### Added
+
+- **Requests by name of a 3D sketch and of an assembly
+  (`gcs_host::request`).** What a 2D sketch had, the other two families have
+  now: an `edit` request makes a list of edits whole or not at all, a `query`
+  request answers a list of questions, and everything is called by the name it
+  is given. The model's `family` says which edits and queries there are; an
+  edit without a model starts from an empty one of the request's `family`
+  (`"sketch"` if none).
+  - A 3D sketch adds points, lines, planes, spheres, cylinders, cones, tori,
+    circles, arcs, splines and workplanes (a point and a direction are
+    `[x, y, z]`), constrains, removes, sets values, enables, fixes, names,
+    solves, flips and compacts; it is asked to describe itself, its freedoms,
+    diagnosis, status, conflicts, what a constraint would add, what one
+    measures, sensitivities and the dimensions that would define it. The 2D
+    sketch on a workplane is edited by the 2D edits, inside the edit
+    `{"edit": "workplane", "workplane": 0, "edits": […]}`, its names its own;
+    a 3D constraint takes a point of it as `{"OnWorkplane": {"workplane": 0,
+    "point": {"LineEnd": "beam"}}}`, the name in that sketch; an answer calls
+    what is of it `{"workplane": 0, "constraint": "level"}`. An entity of it
+    removed takes the 3D constraints on its points with it.
+  - An assembly adds bodies (a position, and a rotation as the quaternion
+    `[x, y, z, w]`), places them, grounds one where it is, constrains (in a
+    constraint, a body and the joint a drive, a limit, a gear or a rack works
+    on are called by name), removes, sets values, enables, names, solves and
+    compacts; it is asked to describe itself (each body's pose, each
+    constraint and what it measures), its freedoms, diagnosis, status,
+    conflicts, what a constraint would add, what one measures and
+    sensitivities.
+- **The MCP server for every family.** `gcs.mcp` holds models of the three
+  families by name: `new_model` makes one of a family, `edit_sketch`,
+  `edit_space` and `edit_assembly` edit one (with `queries` after, as before),
+  `query_sketch`, `query_space` and `query_assembly` ask about one, each with
+  the schema of its family's edits and queries; `constraint_kinds` lists a
+  family's constraints (and its points, or its faces and relations).
+- `SpaceConstraint::renumber`, public as `Constraint::renumber` is: what a host
+  keeps of a 3D sketch it compacts, it renumbers with it.
+
+### Changed
+
+- `gcs_host::agent::schema()` (and Python's `gcs.agent_schema()`) gives the
+  schemas family by family: `{"sketch": {"edit": …, "query": …}, "space": {…},
+  "assembly": {…}}`.
+- The MCP tools take the name of a model as `model` (it was `sketch`);
+  `new_sketch` is `new_model` (with a `family`), `list_sketches` is
+  `list_models` (each name with its family), and `constraint_kinds` takes a
+  `family`. A model is edited and asked about by the tools of its family only.
+- `PoseSolveOptions` reads with any field left out at its default, as
+  `SolveOptions` does (`{"tolerance": 1e-9}` is options).
+
 ## 0.3.1 — 2026-12-15
 
 What came after 0.3.0 the same day, all of it additive: curves taken out of

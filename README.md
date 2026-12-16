@@ -735,11 +735,12 @@ assembly equivalents), solves, and reads the geometry and the reports back.
 
 `gcs::interchange::request` answers a request with JSON in and JSON out (a
 solve, a diagnosis), for every family. The bindings in `bindings/` answer it
-through `gcs_host::request`, which also edits a 2D sketch and asks about it, by
-name, in one call: what a program that writes sketches (an agent, a model)
-needs. Every entity and constraint can be called by the name it is given, a
-text in a constraint is the entity of that name, the answers call everything
-that has a name by it, and a list of edits is made whole or not at all:
+through `gcs_host::request`, which also edits a model of any family and asks
+about it, by name, in one call: what a program that writes models (an agent, a
+model) needs. Every entity, body and constraint can be called by the name it
+is given, a text in a constraint is what has that name, the answers call
+everything that has a name by it, and a list of edits is made whole or not at
+all:
 
 ```json
 { "format": "gcs", "version": 1, "request": "edit", "edits": [
@@ -756,12 +757,32 @@ that has a name by it, and a list of edits is made whole or not at all:
   "queries": [ { "query": "conflicts" }, { "query": "freedoms" }, { "query": "describe" } ] }
 ```
 
-The edits add points, lines, circles, arcs, ellipses, contacts and variables,
-constrain, remove, set values, limits, priorities, weights and names, fix and
-unfix, solve, flip, solve near a point and compact; the queries describe the
-sketch and ask its freedoms, diagnosis, status, conflicts, what a constraint
-would add, what one measures, sensitivities and dimensions that would define it
-(`gcs_host::agent`). The bindings:
+The edits of a 2D sketch add points, lines, circles, arcs, ellipses, contacts
+and variables, constrain, remove, set values, limits, priorities, weights and
+names, fix and unfix, solve, flip, solve near a point and compact; the queries
+describe the sketch and ask its freedoms, diagnosis, status, conflicts, what a
+constraint would add, what one measures, sensitivities and dimensions that
+would define it, and advice: each problem with its fixes, as edits
+(`gcs_host::agent`). A model's `family` says which edits there are; an edit
+request with `"family": "space"` and no model starts a 3D sketch, whose 2D
+sketches on workplanes are edited inside it:
+
+```json
+{ "format": "gcs", "version": 1, "request": "edit", "family": "space", "edits": [
+    { "edit": "add_line", "name": "post", "from": [0, 0, 0], "to": [0.2, 0.1, 4] },
+    { "edit": "add_workplane", "origin": [0, 0, 5], "normal": [0, 0, 1], "x_axis": [1, 0, 0] },
+    { "edit": "workplane", "workplane": 0, "edits": [
+        { "edit": "add_line", "name": "beam", "x1": 0, "y1": 0, "x2": 3, "y2": 0.2 },
+        { "edit": "constrain", "constraint": { "Horizontal": "beam" } } ] },
+    { "edit": "constrain", "name": "joint", "constraint": { "Coincident": [
+        { "LineEnd": "post" },
+        { "OnWorkplane": { "workplane": 0, "point": { "LineStart": "beam" } } } ] } },
+    { "edit": "solve" } ] }
+```
+
+and `"family": "assembly"` an assembly: bodies added with a position and a
+rotation, grounded, related by joints and mates whose bodies (and the joint a
+drive works on) are called by name, driven and solved. The bindings:
 
 - **C** (`bindings/c`, `gcs.h`): `char *gcs_request(const char *)` and
   `void gcs_free(char *)`; `cargo build -p gcs-c --release` makes a shared and a
@@ -818,14 +839,16 @@ would add, what one measures, sensitivities and dimensions that would define it
 ### For agents: an MCP server
 
 The Python package has a server of the Model Context Protocol, so that an
-agent (Claude, or any MCP client) builds, solves and asks about 2D sketches as
-tools: `python -m gcs.mcp`, or `gcs-mcp` where the package is installed. It
-needs nothing but the package, speaks over standard input and output, and holds
-sketches by name while it runs. Its tools are `new_sketch`, `edit_sketch` and
-`query_sketch` (the edits and queries above, with their JSON Schema made from
-the solver's own types), `constraint_kinds` (every constraint and point there
-is, with its fields and what it asks for), `get_document` / `load_document` and
-`list_sketches`. A client is told where it is, for instance:
+agent (Claude, or any MCP client) builds, solves and asks about 2D sketches, 3D
+sketches and assemblies as tools: `python -m gcs.mcp`, or `gcs-mcp` where the
+package is installed. It needs nothing but the package, speaks over standard
+input and output, and holds models by name while it runs. Its tools are
+`new_model` (of a family: `sketch`, `space` or `assembly`), `edit_sketch`,
+`edit_space` and `edit_assembly`, `query_sketch`, `query_space` and
+`query_assembly` (the edits and queries above, each with the JSON Schema of its
+family's, made from the solver's own types), `constraint_kinds` (every
+constraint of a family, with its fields and what it asks for), `get_document` /
+`load_document` and `list_models`. A client is told where it is, for instance:
 
 ```json
 { "mcpServers": { "gcs": { "command": "gcs-mcp" } } }

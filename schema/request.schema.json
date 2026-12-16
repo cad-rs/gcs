@@ -3435,16 +3435,19 @@
       "description": "Options of the rigid-pose solve.",
       "properties": {
         "damping": {
+          "default": 1.0,
           "description": "Scale factor applied to each Gauss–Newton step.",
           "format": "double",
           "type": "number"
         },
         "lm_lambda": {
+          "default": 1e-10,
           "description": "Ridge added to the diagonal of `JᵀJ` for Levenberg–Marquardt-style\nstability. Where the normal equations are ill-conditioned or\nrank-deficient (smallest pivot below `1e-8` of the largest) the step\ncomes from a rank-truncated QR of the Jacobian instead, without the\nridge: in a direction the ridge would dominate, it set the step\nrather than the geometry.",
           "format": "double",
           "type": "number"
         },
         "max_iterations": {
+          "default": 100,
           "description": "Maximum Newton iterations per cluster, as\n[`crate::SolveOptions::max_iterations`] ([`MAX_ITER`] by default).",
           "format": "uint",
           "minimum": 0,
@@ -3452,28 +3455,23 @@
         },
         "on_failure": {
           "$ref": "#/$defs/FailurePolicy",
+          "default": "Restore",
           "description": "What a cluster that does not converge leaves behind: the poses it\nstarted from (the default, as in the other families) or the last\niterate."
         },
         "restarts": {
+          "default": 0,
           "description": "How many times a cluster that does not converge is started again from\nelsewhere: none, unless asked for.\n\nJoints that form no loop come together from any pose. A loop that is far\nfrom closed can stall on the way, in a place where every small step opens\nit further, and then it takes another start: first the mates that form no\nloop are met where the cluster started, and the rest from there; then from\nplaces further and further away, the same on every run. So an assembly\nwhose parts lie anywhere is put together for the first time, and it can\ncome out as another of its solutions than the nearest. One that has no\nsolution takes that many times as long to say so.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "tolerance": {
+          "default": 1e-10,
           "description": "Convergence tolerance on the RMS residual, as\n[`crate::SolveOptions::tolerance`] ([`RESIDUAL_TOL`] by default).",
           "format": "double",
           "type": "number"
         }
       },
-      "required": [
-        "max_iterations",
-        "tolerance",
-        "damping",
-        "lm_lambda",
-        "on_failure",
-        "restarts"
-      ],
       "type": "object"
     },
     "Range": {

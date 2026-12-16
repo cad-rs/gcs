@@ -377,10 +377,11 @@ pub enum SpaceConstraint {
 }
 
 impl SpaceConstraint {
-    /// The points it names, to be changed.
     /// It with every 3D entity it refers to `f` of that, and every point of a
-    /// workplane `on` of that (see [`crate::space3d::SpaceSketch::compact`]).
-    pub(crate) fn renumber(
+    /// workplane `on` of that. What a host keeps of a sketch that it compacts
+    /// ([`crate::space3d::SpaceSketch::compact`]) it renumbers with this and
+    /// the [`crate::space3d::SpaceRenumbering`].
+    pub fn renumber(
         &mut self,
         f: &mut dyn FnMut(SpaceEntityId) -> SpaceEntityId,
         on: &mut dyn FnMut(

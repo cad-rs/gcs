@@ -1,7 +1,8 @@
 //! What the bindings of `gcs` for other languages share (`bindings/wasm`,
 //! `bindings/python`): a 2D sketch held between calls, built, solved,
 //! diagnosed and dragged a call at a time, with every call checked first so
-//! that none panics on what a host gives it.
+//! that none panics on what a host gives it; and requests by name that edit
+//! and ask about a model of any family in one call ([`agent`]).
 //!
 //! `gcs` itself trusts its caller: an entity id past the end, a point of the
 //! wrong kind of entity, a constraint on what is not there is a panic, or a

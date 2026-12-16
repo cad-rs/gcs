@@ -1,0 +1,549 @@
+//! The edits and the queries of an assembly (`"family": "assembly"`): rigid
+//! bodies, where each is and how it is turned, and the constraints between
+//! them.
+
+use glam::{DQuat, DVec3};
+use serde::Deserialize;
+use serde_json::{json, Map, Value};
+
+use gcs::interchange::Model;
+use gcs::rigid3d::{
+    Constraint, ConstraintKind, ConstraintSolver, ConstraintSystem, PoseSolveOptions,
+};
+use gcs::ConstraintState;
+
+use super::{other_family, read_error, Agent, Calls, Ref};
+use crate::{finite, Error, Result};
+
+/// An assembly, edited and asked about by name.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Assembly {
+    system: ConstraintSystem,
+    /// Where each body is, by its id.
+    positions: Vec<DVec3>,
+    /// How each body is turned.
+    rotations: Vec<DQuat>,
+}
+
+/// An edit of an assembly. Where it takes a body or a constraint, its number
+/// or its name will do. In a constraint, a body (`body`, `body1`, `body2`,
+/// `mirror_body`) and the joint a drive, a limit, a gear or a rack works on
+/// (`joint`, `joint1`, `joint2`, `pinion`, `slide`: a `Joint` constraint) is
+/// its name or its number. A point, and a direction, is `[x, y, z]`, in the
+/// body's own frame where it is of a body; a rotation is the quaternion
+/// `[x, y, z, w]`.
+#[derive(Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(tag = "edit", rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum AssemblyEdit {
+    /// Add a body, at `position` (the origin if none), turned by `rotation`
+    /// (not at all if none).
+    AddBody {
+        position: Option<[f64; 3]>,
+        rotation: Option<[f64; 4]>,
+        /// A name for it, its own in the assembly.
+        name: Option<String>,
+    },
+    /// Put a body at `position`, turned by `rotation` (what is not given
+    /// stays as it is): where the next solve starts from.
+    Place {
+        body: Ref,
+        position: Option<[f64; 3]>,
+        rotation: Option<[f64; 4]>,
+    },
+    /// Hold a body where it is, turned as it is: a `Fixed` constraint with
+    /// its pose.
+    Ground {
+        body: Ref,
+        /// A name for the constraint.
+        name: Option<String>,
+    },
+    /// Add a constraint: `{"Joint": {"body1": "base", "frame1": {"origin":
+    /// [0, 0, 0], "rotation": [0, 0, 0, 1]}, "body2": "arm", "frame2": {…},
+    /// "joint": "Revolute"}}`, `{"Drive": {"joint": "hinge", "coordinate":
+    /// "Angle", "value": 0.5}}`, `{"Mate": {"body1": "a", "face1": {"Plane":
+    /// {"origin": [0, 0, 0], "normal": [0, 0, 1]}}, "body2": "b", "face2": {…},
+    /// "relation": {"Touch": {"gap": 0}}, "flipped": false}}`, `{"Distance": {"body1": "a",
+    /// "point1": [0, 0, 0], "body2": "b", "point2": [0, 0, 0], "distance":
+    /// 5}}`; every kind there is is in the schema of a document
+    /// (`ConstraintKind`).
+    Constrain {
+        /// The constraint, its bodies and joints by name or number.
+        constraint: Value,
+        /// A name for it, its own among the constraints of the assembly.
+        name: Option<String>,
+    },
+    /// Remove a body and every constraint on it.
+    RemoveBody { body: Ref },
+    /// Remove a constraint.
+    RemoveConstraint { constraint: Ref },
+    /// Set the value a dimension or a drive asks for (a distance, an angle in
+    /// radians, a joint's coordinate); the bodies follow at the next solve.
+    SetValue { constraint: Ref, value: f64 },
+    /// Enforce a constraint (true), or keep it only to measure (false).
+    Enable { constraint: Ref, enabled: bool },
+    /// Name a body (or give it another name).
+    NameBody { body: Ref, name: String },
+    /// Name a constraint (or give it another name).
+    NameConstraint { constraint: Ref, name: String },
+    /// Solve the assembly, from where its bodies are.
+    Solve {
+        /// The options of the solve; the defaults where none.
+        options: Option<PoseSolveOptions>,
+        /// How long it may take, in seconds: past that it stops, `Interrupted`,
+        /// what it had not solved put back. No limit if none.
+        seconds: Option<f64>,
+    },
+    /// Take out what was removed and number the rest anew (names stay).
+    Compact,
+}
+
+/// A question about an assembly.
+#[derive(Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(tag = "query", rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum AssemblyQuery {
+    /// Every body (where it is, how it is turned) and every constraint (what
+    /// it is, its state, its value).
+    Describe,
+    /// The degrees of freedom left.
+    Dof,
+    /// Degrees of freedom, and the constraints that are redundant, that
+    /// conflict, and that depend on each other.
+    Diagnose,
+    /// How each body (well-, under-, over-defined) and each constraint (met,
+    /// redundant, conflicting, …) stands.
+    Status,
+    /// The sets of constraints that cannot all hold, each with the one to take
+    /// out.
+    Conflicts,
+    /// How each body that is not fully defined can still move.
+    Freedoms,
+    /// What adding a constraint would do (independent, redundant,
+    /// conflicting), without adding it.
+    WouldAdd {
+        /// The constraint, as `constrain` takes it.
+        constraint: Value,
+    },
+    /// What a constraint of the assembly (its name or number) or one not
+    /// added (a constraint, with any value) measures where the bodies are.
+    Measure {
+        /// A name, a number, or a constraint.
+        constraint: Value,
+    },
+    /// How fast what `of` measures changes with each dimension and drive of
+    /// the assembly; none where that is not determined.
+    Sensitivities {
+        /// A dimension not added (a `Distance`, an `Angle`, a `Drive`, a
+        /// `Mate`'s gap or angle, with any value).
+        of: Value,
+    },
+}
+
+/// The fields of constraint kind `kind` that are a body.
+const BODIES: [&str; 4] = ["body", "body1", "body2", "mirror_body"];
+
+/// The fields of constraint kind `kind` that are a joint (a constraint).
+fn joints(kind: &str) -> &'static [&'static str] {
+    match kind {
+        "Drive" | "Limit" => &["joint"],
+        "Gear" => &["joint1", "joint2"],
+        "Rack" => &["pinion", "slide"],
+        _ => &[],
+    }
+}
+
+impl Calls for Assembly {
+    const ENTITY: &'static str = "body";
+
+    fn entity_ref(&self, id: usize) -> Value {
+        (self.system.names().entity(id)).map_or_else(|| id.into(), Value::from)
+    }
+
+    fn constraint_ref(&self, index: usize) -> Value {
+        (self.system.names().constraint(index)).map_or_else(|| index.into(), Value::from)
+    }
+
+    fn is_constraint_removed(&self, index: usize) -> bool {
+        self.system.constraint_state(index) == ConstraintState::Removed
+    }
+}
+
+impl Assembly {
+    fn body_of(&self, r: &Ref) -> Result<usize> {
+        let id = r.number("body", |name| self.system.names().entity_named(name))?;
+        let count = self.system.num_components;
+        if id >= count {
+            return Err(Error::new(format!(
+                "there is no body {id}: there are {count}"
+            )));
+        }
+        if self.system.is_component_removed(id) {
+            return Err(Error::new(format!("body {id} has been removed")));
+        }
+        Ok(id)
+    }
+
+    fn constraint_of(&self, r: &Ref) -> Result<usize> {
+        let c = r.number("constraint", |name| {
+            self.system.names().constraint_named(name)
+        })?;
+        let count = self.system.constraints.len();
+        if c >= count {
+            return Err(Error::new(format!(
+                "there is no constraint {c}: there are {count}"
+            )));
+        }
+        if self.system.constraint_state(c) == ConstraintState::Removed {
+            return Err(Error::new(format!("constraint {c} has been removed")));
+        }
+        Ok(c)
+    }
+
+    /// The constraint `value` stands for, its bodies and joints by number or
+    /// by name.
+    fn constraint_from(&self, value: Value) -> Result<Constraint> {
+        let Value::Object(map) = value else {
+            return Err(Error::new(
+                "a constraint is an object of one kind: {\"Distance\": {…}}",
+            ));
+        };
+        let mut resolved = Map::new();
+        for (kind, mut fields) in map {
+            if let Some(fields) = fields.as_object_mut() {
+                for field in BODIES {
+                    if let Some(Value::String(name)) = fields.get(field) {
+                        let body = self.body_of(&Ref::Name(name.clone()))?;
+                        fields.insert(field.into(), body.into());
+                    }
+                }
+                for &field in joints(&kind) {
+                    if let Some(Value::String(name)) = fields.get(field) {
+                        let joint = self.constraint_of(&Ref::Name(name.clone()))?;
+                        fields.insert(field.into(), joint.into());
+                    }
+                }
+            }
+            resolved.insert(kind, fields);
+        }
+        let kind: ConstraintKind =
+            serde_json::from_value(Value::Object(resolved)).map_err(read_error)?;
+        Ok(Constraint::new(kind))
+    }
+
+    /// Constraint `c` written out, its bodies and joints called as an answer
+    /// calls them.
+    fn named(&self, c: &Constraint) -> Value {
+        let mut written = serde_json::to_value(c.kind).expect("a constraint is JSON");
+        if let Some(map) = written.as_object_mut() {
+            for (kind, fields) in map.iter_mut() {
+                let Some(fields) = fields.as_object_mut() else {
+                    continue;
+                };
+                for field in BODIES {
+                    if let Some(id) = fields.get(field).and_then(Value::as_u64) {
+                        fields.insert(field.into(), self.entity_ref(id as usize));
+                    }
+                }
+                for &field in joints(kind) {
+                    if let Some(index) = fields.get(field).and_then(Value::as_u64) {
+                        fields.insert(field.into(), self.constraint_ref(index as usize));
+                    }
+                }
+            }
+        }
+        written
+    }
+
+    /// The assembly as a model.
+    fn model(&self) -> Model {
+        Model::Assembly {
+            system: Box::new(self.system.clone()),
+            positions: self.positions.clone(),
+            rotations: self.rotations.clone(),
+        }
+    }
+
+    /// That `c` fits the assembly: added, the model would pass its check.
+    fn fits(&self, c: &Constraint) -> Result<()> {
+        let mut probe = self.clone();
+        probe.system.add_constraint(*c);
+        checked(&probe.model())
+    }
+
+    /// Adds `c`, named `name` if given; what it is called.
+    fn added_constraint(&mut self, c: Constraint, name: Option<String>) -> Result<Value> {
+        self.fits(&c)?;
+        let index = self.system.add_constraint(c);
+        if let Some(name) = name {
+            let named = self.system.set_constraint_name(index, name.clone());
+            named.map_err(|e| {
+                Error::new(format!("constraint {index} cannot be named {name:?}: {e}"))
+            })?;
+        }
+        Ok(json!({ "constraint": self.constraint_ref(index) }))
+    }
+
+    /// What `c` measures where the bodies are: added to a copy, if it is not
+    /// of the assembly.
+    fn measured(&self, c: &Constraint) -> Result<Option<f64>> {
+        self.fits(c)?;
+        let mut probe = self.system.clone();
+        let index = probe.add_constraint(*c);
+        Ok(probe.measure(index, &self.positions, &self.rotations))
+    }
+
+    fn made(&mut self, edit: AssemblyEdit) -> Result<Value> {
+        let done = json!({});
+        Ok(match edit {
+            AssemblyEdit::AddBody {
+                position,
+                rotation,
+                name,
+            } => {
+                let position = position.unwrap_or([0.0; 3]);
+                finite("a position", &position)?;
+                let rotation = turn(rotation.unwrap_or([0.0, 0.0, 0.0, 1.0]))?;
+                let id = self.system.add_component();
+                self.positions.push(position.into());
+                self.rotations.push(rotation);
+                if let Some(name) = name {
+                    let named = self.system.set_component_name(id, name.clone());
+                    named.map_err(|e| {
+                        Error::new(format!("body {id} cannot be named {name:?}: {e}"))
+                    })?;
+                }
+                json!({ "body": self.entity_ref(id) })
+            }
+            AssemblyEdit::Place {
+                body,
+                position,
+                rotation,
+            } => {
+                let id = self.body_of(&body)?;
+                if let Some(position) = position {
+                    finite("a position", &position)?;
+                    self.positions[id] = position.into();
+                }
+                if let Some(rotation) = rotation {
+                    self.rotations[id] = turn(rotation)?;
+                }
+                done
+            }
+            AssemblyEdit::Ground { body, name } => {
+                let id = self.body_of(&body)?;
+                let c = Constraint::new(ConstraintKind::Fixed {
+                    body: id,
+                    position: self.positions[id],
+                    orientation: Some(self.rotations[id]),
+                });
+                self.added_constraint(c, name)?
+            }
+            AssemblyEdit::Constrain { constraint, name } => {
+                let c = self.constraint_from(constraint)?;
+                self.added_constraint(c, name)?
+            }
+            AssemblyEdit::RemoveBody { body } => {
+                let id = self.body_of(&body)?;
+                // What goes is called as it was before it went.
+                let before = self.clone();
+                let removed = self.system.remove_component(id);
+                json!({ "removed": before.constraint_refs(&removed) })
+            }
+            AssemblyEdit::RemoveConstraint { constraint } => {
+                let c = self.constraint_of(&constraint)?;
+                self.system.remove_constraint(c);
+                done
+            }
+            AssemblyEdit::SetValue { constraint, value } => {
+                let c = self.constraint_of(&constraint)?;
+                finite("a value", &[value])?;
+                if !self.system.set_constraint_value(c, value) {
+                    return Err(Error::new(format!("constraint {c} has no value to set")));
+                }
+                done
+            }
+            AssemblyEdit::Enable {
+                constraint,
+                enabled,
+            } => {
+                let c = self.constraint_of(&constraint)?;
+                self.system.set_constraint_enabled(c, enabled);
+                done
+            }
+            AssemblyEdit::NameBody { body, name } => {
+                let id = self.body_of(&body)?;
+                let named = self.system.set_component_name(id, name.clone());
+                named
+                    .map_err(|e| Error::new(format!("body {id} cannot be named {name:?}: {e}")))?;
+                done
+            }
+            AssemblyEdit::NameConstraint { constraint, name } => {
+                let c = self.constraint_of(&constraint)?;
+                let named = self.system.set_constraint_name(c, name.clone());
+                named.map_err(|e| {
+                    Error::new(format!("constraint {c} cannot be named {name:?}: {e}"))
+                })?;
+                done
+            }
+            AssemblyEdit::Solve { options, seconds } => {
+                let mut options = options.unwrap_or_default();
+                finite("a tolerance", &[options.tolerance])?;
+                if let Some(stop) = super::stop_after(seconds)? {
+                    options.stop = stop;
+                }
+                let solver = ConstraintSolver::with_options(options);
+                let components = ConstraintSolver::components(&self.system);
+                let (positions, rotations) = (self.positions.clone(), self.rotations.clone());
+                let r = solver.solve_components_from(
+                    &self.system,
+                    &components,
+                    None,
+                    positions,
+                    rotations,
+                );
+                (self.positions, self.rotations) = (r.positions, r.rotations);
+                json!({ "outcome": {
+                    "converged": r.converged,
+                    "status": r.status,
+                    "iterations": r.iterations,
+                    "residual": r.residual,
+                } })
+            }
+            AssemblyEdit::Compact => {
+                let r = self.system.compact();
+                let kept = |b: &usize| r.entity(*b).is_some();
+                let bodies: Vec<usize> = (0..r.entities.len()).filter(kept).collect();
+                self.positions = bodies.iter().map(|&b| self.positions[b]).collect();
+                self.rotations = bodies.iter().map(|&b| self.rotations[b]).collect();
+                json!({ "renumbering": { "bodies": r.entities, "constraints": r.constraints } })
+            }
+        })
+    }
+
+    /// Every body, with its pose, and every constraint, with what it is, its
+    /// state and its value.
+    fn describe(&self) -> Value {
+        let sys = &self.system;
+        let bodies = (0..sys.num_components)
+            .filter(|&b| !sys.is_component_removed(b))
+            .map(|b| {
+                json!({
+                    "body": self.entity_ref(b),
+                    "position": self.positions[b].to_array(),
+                    "rotation": self.rotations[b].to_array(),
+                })
+            });
+        let constraints = (0..sys.constraints.len())
+            .filter(|&c| !self.is_constraint_removed(c))
+            .map(|c| {
+                let mut d = json!({
+                    "constraint": self.constraint_ref(c),
+                    "is": self.named(&sys.constraints[c]),
+                    "state": sys.constraint_state(c),
+                });
+                if let Some(value) = sys.constraint_value(c) {
+                    d["value"] = value.into();
+                }
+                if let Some(now) = sys.measure(c, &self.positions, &self.rotations) {
+                    d["measured"] = now.into();
+                }
+                d
+            });
+        json!({
+            "bodies": bodies.collect::<Vec<_>>(),
+            "constraints": constraints.collect::<Vec<_>>(),
+        })
+    }
+}
+
+/// The rotation the quaternion `[x, y, z, w]` is: finite and of some length,
+/// made of length 1.
+fn turn(q: [f64; 4]) -> Result<DQuat> {
+    finite("a rotation", &q)?;
+    let q = DQuat::from_array(q);
+    if q.length() <= 1.0e-12 {
+        return Err(Error::new("a rotation of no length"));
+    }
+    Ok(q.normalize())
+}
+
+/// That `model` is one to solve.
+fn checked(model: &Model) -> Result<()> {
+    model.check().map_err(|e| Error::new(e.to_string()))
+}
+
+impl Agent for Assembly {
+    type Edit = AssemblyEdit;
+    type Query = AssemblyQuery;
+
+    fn empty() -> Self {
+        Assembly::default()
+    }
+
+    fn read(model: Model) -> Result<Self> {
+        match model {
+            Model::Assembly {
+                system,
+                positions,
+                rotations,
+            } => Ok(Assembly {
+                system: *system,
+                positions,
+                rotations,
+            }),
+            other => Err(other_family(&other, "assembly")),
+        }
+    }
+
+    fn write(&self) -> Model {
+        self.model()
+    }
+
+    fn make(&mut self, edit: AssemblyEdit) -> Result<Value> {
+        self.made(edit)
+    }
+
+    fn ask(&self, query: AssemblyQuery) -> Result<Value> {
+        let (sys, at, turned) = (&self.system, &self.positions, &self.rotations);
+        Ok(match query {
+            AssemblyQuery::Describe => self.describe(),
+            AssemblyQuery::Dof => gcs::rigid3d::diagnose_assembly(sys, at, turned).dof.into(),
+            AssemblyQuery::Diagnose => {
+                super::diagnosis(&gcs::rigid3d::diagnose_assembly(sys, at, turned), self)
+            }
+            AssemblyQuery::Status => {
+                super::status(&gcs::rigid3d::assembly_status(sys, at, turned), self)
+            }
+            AssemblyQuery::Conflicts => {
+                super::conflicts(&gcs::rigid3d::assembly_conflicts(sys, at, turned), self)
+            }
+            AssemblyQuery::Freedoms => {
+                super::freedoms(gcs::rigid3d::assembly_freedoms(sys, at, turned), self)
+            }
+            AssemblyQuery::WouldAdd { constraint } => {
+                let c = self.constraint_from(constraint)?;
+                self.fits(&c)?;
+                let probe = gcs::rigid3d::assembly_what_if(sys, at, turned);
+                serde_json::to_value(probe.would_add(&c)).expect("JSON")
+            }
+            AssemblyQuery::Measure { constraint } => match constraint {
+                Value::Object(_) => self.measured(&self.constraint_from(constraint)?)?.into(),
+                other => {
+                    let r: Ref = serde_json::from_value(other).map_err(read_error)?;
+                    sys.measure(self.constraint_of(&r)?, at, turned).into()
+                }
+            },
+            AssemblyQuery::Sensitivities { of } => {
+                let driven = self.constraint_from(of)?;
+                self.fits(&driven)?;
+                match gcs::rigid3d::assembly_sensitivities(sys, at, turned, &driven) {
+                    None => Value::Null,
+                    Some(slopes) => (slopes.into_iter())
+                        .map(|(c, slope)| json!({ "constraint": self.constraint_ref(c), "slope": slope }))
+                        .collect(),
+                }
+            }
+        })
+    }
+}

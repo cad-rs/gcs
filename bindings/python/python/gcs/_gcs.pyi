@@ -28,8 +28,9 @@ def schema(kind: str) -> str:
     `"document"`, `"log"`, `"request"` or `"answer"`."""
 
 def agent_schema() -> str:
-    """The JSON Schema of the edits and the queries of `request`, as a JSON
-    text `{"edit": ..., "query": ...}`."""
+    """The JSON Schema of the edits and the queries of `request`, family by
+    family, as a JSON text `{"sketch": {"edit": ..., "query": ...}, "space":
+    {...}, "assembly": {...}}`."""
 
 @final
 class Drag:

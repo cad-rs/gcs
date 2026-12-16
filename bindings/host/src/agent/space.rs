@@ -1,0 +1,842 @@
+//! The edits and the queries of a 3D sketch (`"family": "space"`), and of
+//! the 2D sketches on its workplanes.
+
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use gcs::interchange::Model;
+use gcs::space3d::{Slot, SpaceConstraint, SpaceEntityKind, SpacePointRef, SpaceSketch};
+use gcs::{ConstraintState, SolveOptions};
+
+use super::plane::Edit as PlaneEdit;
+use super::{other_family, read_error, standing, unstanding, Agent, Calls, Ref};
+use crate::{finite, Error, Result, Sketch};
+
+/// A 3D sketch, edited and asked about by name.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Space {
+    sketch: SpaceSketch,
+}
+
+/// An edit of a 3D sketch. Where it takes an entity or a constraint, its
+/// number or its name will do. In a constraint or a point every text is the
+/// name of an entity: of the 3D sketch, or in a point of the sketch on a
+/// workplane, `{"OnWorkplane": {"workplane": 0, "point": {"LineEnd":
+/// "rim"}}}`, of that sketch. A point in space, and a direction, is
+/// `[x, y, z]`.
+#[derive(Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(tag = "edit", rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum SpaceEdit {
+    /// Add a point at `at`.
+    AddPoint {
+        at: [f64; 3],
+        /// A name for it, its own in the sketch.
+        name: Option<String>,
+    },
+    /// Add a line from `from` to `to`.
+    AddLine {
+        from: [f64; 3],
+        to: [f64; 3],
+        /// A name for it, its own in the sketch.
+        name: Option<String>,
+    },
+    /// Add a plane through the point `through`, across `normal`. Its
+    /// parameters are its normal, made of length 1, and its distance from
+    /// the origin along it.
+    AddPlane {
+        through: [f64; 3],
+        normal: [f64; 3],
+        /// A name for it, its own in the sketch.
+        name: Option<String>,
+    },
+    /// Add a sphere about `center` of radius `r`.
+    AddSphere {
+        center: [f64; 3],
+        r: f64,
+        /// A name for it, its own in the sketch.
+        name: Option<String>,
+    },
+    /// Add a cylinder of radius `r` about the axis through `through` along
+    /// `axis`.
+    AddCylinder {
+        through: [f64; 3],
+        axis: [f64; 3],
+        r: f64,
+        /// A name for it, its own in the sketch.
+        name: Option<String>,
+    },
+    /// Add a cone: its apex, the direction of its axis into it, and the
+    /// angle between the axis and its side, in radians.
+    AddCone {
+        apex: [f64; 3],
+        axis: [f64; 3],
+        angle: f64,
+        /// A name for it, its own in the sketch.
+        name: Option<String>,
+    },
+    /// Add a torus about `center` and the direction `axis`: `major` the
+    /// radius of the circle the middle of its tube goes round, `minor` that
+    /// of the tube.
+    AddTorus {
+        center: [f64; 3],
+        axis: [f64; 3],
+        major: f64,
+        minor: f64,
+        /// A name for it, its own in the sketch.
+        name: Option<String>,
+    },
+    /// Add a circle about `center` of radius `r`, in the plane across
+    /// `normal`.
+    AddCircle {
+        center: [f64; 3],
+        r: f64,
+        normal: [f64; 3],
+        /// A name for it, its own in the sketch.
+        name: Option<String>,
+    },
+    /// Add an arc about `center` of radius `r`, in the plane across `normal`:
+    /// counter-clockwise about the normal from the angle `start` to `end`, in
+    /// radians, measured from `x_axis` (as near to it as is in the plane).
+    AddArc {
+        center: [f64; 3],
+        r: f64,
+        normal: [f64; 3],
+        x_axis: [f64; 3],
+        start: f64,
+        end: f64,
+        /// A name for it, its own in the sketch.
+        name: Option<String>,
+    },
+    /// Add a Bézier spline of `control_points`, four or more.
+    AddSpline {
+        control_points: Vec<[f64; 3]>,
+        /// A name for it, its own in the sketch.
+        name: Option<String>,
+    },
+    /// Add a workplane: the plane through `origin` across `normal`, held
+    /// where it is, with an empty 2D sketch on it. The x of that sketch is
+    /// along `x_axis` (as near to it as is across the normal; any, if none),
+    /// its y the normal turned a quarter turn about the x. Its number, from
+    /// 0 in the order they are added, is what it is called by: workplanes are
+    /// not removed, and keep their numbers.
+    AddWorkplane {
+        origin: [f64; 3],
+        normal: [f64; 3],
+        x_axis: Option<[f64; 3]>,
+    },
+    /// Make `edits` to the 2D sketch on workplane `workplane`: the edits of a
+    /// 2D sketch that add, constrain, remove, set a value, fix or name (a
+    /// solve, a flip and a compact are of the whole 3D sketch, made by its
+    /// own edits). Its entities and constraints are named apart from those
+    /// of the 3D sketch and of other workplanes; a 3D constraint takes a
+    /// point of it as `{"OnWorkplane": {"workplane": 0, "point": …}}`.
+    Workplane {
+        workplane: usize,
+        #[cfg_attr(feature = "schema", schemars(with = "Vec<PlaneEdit>"))]
+        edits: Vec<Value>,
+    },
+    /// Add a constraint: `{"LineLength": {"line": "edge", "length": 5}}`,
+    /// `{"Coincident": [{"LineEnd": "a"}, {"LineStart": "b"}]}`,
+    /// `{"PointOnPlane": {"point": {"Point": "p"}, "plane": "floor"}}`,
+    /// `{"Fixed": {"point": {"Point": "p"}, "x": 0, "y": 0, "z": 0}}`; every
+    /// kind there is is in the schema of a document (`SpaceConstraint`).
+    Constrain {
+        /// The constraint, its entities by name or number.
+        constraint: Value,
+        /// A name for it, its own among the constraints of the sketch.
+        name: Option<String>,
+    },
+    /// Remove an entity and every constraint on it.
+    RemoveEntity { entity: Ref },
+    /// Remove a constraint.
+    RemoveConstraint { constraint: Ref },
+    /// Set the value a dimension drives (a length, a distance, an angle in
+    /// radians); the geometry follows at the next solve.
+    SetValue { constraint: Ref, value: f64 },
+    /// Enforce a constraint (true), or keep it only to measure (false).
+    Enable { constraint: Ref, enabled: bool },
+    /// Hold every parameter of an entity where it is.
+    Fix { entity: Ref },
+    /// Let every parameter of an entity move again.
+    Unfix { entity: Ref },
+    /// Name an entity (or give it another name).
+    NameEntity { entity: Ref, name: String },
+    /// Name a constraint (or give it another name).
+    NameConstraint { constraint: Ref, name: String },
+    /// Solve the sketch, with the sketches on its workplanes, from where it
+    /// stands.
+    Solve {
+        /// The options of the solve; the defaults if none.
+        options: Option<SolveOptions>,
+        /// How long it may take, in seconds: past that it stops, `Interrupted`,
+        /// what it had not solved put back. No limit if none.
+        seconds: Option<f64>,
+    },
+    /// Make a line that is parallel to another, to a direction or along a
+    /// plane's normal run the other way, and solve.
+    Flip { constraint: Ref },
+    /// Take out what was removed, of the 3D sketch and of each workplane's,
+    /// and number the rest anew (names stay).
+    Compact,
+}
+
+/// A question about a 3D sketch. The constraints and the entities of the
+/// answers are those of the 3D sketch and of the sketches on its workplanes:
+/// one of a workplane is `{"workplane": 0, "constraint": …}`.
+#[derive(Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(tag = "query", rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum SpaceQuery {
+    /// Every entity (its kind and parameters) and every constraint (what it
+    /// is, its state, its value), and every workplane (where it is, and its
+    /// sketch's entities and constraints).
+    Describe,
+    /// The degrees of freedom left.
+    Dof,
+    /// Degrees of freedom, and the constraints that are redundant, that
+    /// conflict, and that depend on each other.
+    Diagnose,
+    /// How each entity (well-, under-, over-defined) and each constraint (met,
+    /// redundant, conflicting, …) stands.
+    Status,
+    /// The sets of constraints that cannot all hold, each with the one to take
+    /// out.
+    Conflicts,
+    /// How each entity that is not fully defined can still move.
+    Freedoms,
+    /// What adding a 3D constraint would do (independent, redundant,
+    /// conflicting), without adding it.
+    WouldAdd {
+        /// The constraint, as `constrain` takes it.
+        constraint: Value,
+    },
+    /// What a constraint measures where the sketch stands: one of the 3D
+    /// sketch (its name or number), one of a workplane (`{"workplane": 0,
+    /// "constraint": …}`), or a 3D dimension not added (a constraint, with
+    /// any value).
+    Measure {
+        /// A name, a number, a constraint of a workplane, or a constraint.
+        constraint: Value,
+    },
+    /// How fast what `of` measures changes with each dimension that drives the
+    /// sketch; none where that is not determined.
+    Sensitivities {
+        /// A 3D dimension not added (a constraint, with any value).
+        of: Value,
+    },
+    /// 3D dimensions that would define the 3D sketch fully as it stands, from
+    /// a datum point (what a workplane's sketch still needs, the query
+    /// `describe` and its own dimensions say).
+    AutoDimensions {
+        /// The point to measure from, of a 3D entity; the first held point,
+        /// if none.
+        datum: Option<Value>,
+    },
+}
+
+/// A constraint of the sketch on a workplane.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OnPlane {
+    workplane: usize,
+    constraint: Ref,
+}
+
+impl Calls for Space {
+    fn entity_ref(&self, index: usize) -> Value {
+        match self.sketch.entity_slot(index) {
+            Some(Slot::Space(id)) => self.space_entity_ref(id),
+            Some(Slot::Workplane { workplane, index }) => {
+                let names = self.sketch.workplane(workplane).names();
+                let called = names
+                    .entity(index)
+                    .map_or_else(|| index.into(), Value::from);
+                json!({ "workplane": workplane, "entity": called })
+            }
+            None => index.into(),
+        }
+    }
+
+    fn constraint_ref(&self, index: usize) -> Value {
+        match self.sketch.constraint_slot(index) {
+            Some(Slot::Space(c)) => {
+                (self.sketch.names().constraint(c)).map_or_else(|| c.into(), Value::from)
+            }
+            Some(Slot::Workplane { workplane, index }) => {
+                let names = self.sketch.workplane(workplane).names();
+                let called = (names.constraint(index)).map_or_else(|| index.into(), Value::from);
+                json!({ "workplane": workplane, "constraint": called })
+            }
+            None => index.into(),
+        }
+    }
+
+    fn is_constraint_removed(&self, index: usize) -> bool {
+        let state = match self.sketch.constraint_slot(index) {
+            Some(Slot::Space(c)) => self.sketch.constraint_state(c),
+            Some(Slot::Workplane { workplane, index }) => {
+                self.sketch.workplane(workplane).constraint_state(index)
+            }
+            None => ConstraintState::Removed,
+        };
+        state == ConstraintState::Removed
+    }
+}
+
+impl Space {
+    /// Entity `id` of the 3D sketch as an answer calls it.
+    fn space_entity_ref(&self, id: usize) -> Value {
+        (self.sketch.names().entity(id)).map_or_else(|| id.into(), Value::from)
+    }
+
+    /// Entity `id` of the 3D sketch is there and not removed; its kind.
+    fn entity(&self, id: usize) -> Result<SpaceEntityKind> {
+        let count = self.sketch.entities.len();
+        let Some(e) = self.sketch.entities.get(id) else {
+            return Err(Error::new(format!(
+                "there is no entity {id}: there are {count}"
+            )));
+        };
+        if self.sketch.is_entity_removed(id) {
+            return Err(Error::new(format!("entity {id} has been removed")));
+        }
+        Ok(e.kind)
+    }
+
+    fn entity_of(&self, r: &Ref) -> Result<usize> {
+        let id = r.number("entity", |name| self.sketch.names().entity_named(name))?;
+        self.entity(id)?;
+        Ok(id)
+    }
+
+    /// Constraint `r` of the 3D sketch, there and not removed.
+    fn constraint_of(&self, r: &Ref) -> Result<usize> {
+        let c = r.number("constraint", |name| {
+            self.sketch.names().constraint_named(name)
+        })?;
+        let count = self.sketch.constraints.len();
+        if c >= count {
+            return Err(Error::new(format!(
+                "there is no constraint {c}: there are {count}"
+            )));
+        }
+        if self.sketch.constraint_state(c) == ConstraintState::Removed {
+            return Err(Error::new(format!("constraint {c} has been removed")));
+        }
+        Ok(c)
+    }
+
+    /// The sketch on workplane `w`, there.
+    fn workplane(&self, w: usize) -> Result<&gcs::Sketch> {
+        let count = self.sketch.workplanes().len();
+        if w >= count {
+            return Err(Error::new(format!(
+                "there is no workplane {w}: there are {count}"
+            )));
+        }
+        Ok(self.sketch.workplane(w))
+    }
+
+    /// `value` with each text in it the entity of that name: of the 3D
+    /// sketch, or of a workplane's in a point of it.
+    fn resolved(&self, value: Value) -> Result<Value> {
+        Ok(match value {
+            Value::Object(mut map) if map.len() == 1 && map.contains_key("OnWorkplane") => {
+                let mut on = map.remove("OnWorkplane").expect("it is there");
+                if let Some(w) = on.get("workplane").and_then(Value::as_u64) {
+                    let plane = self.workplane(w as usize)?;
+                    if let Some(point) = on.get_mut("point") {
+                        let named = |name: &str| {
+                            (plane.names().entity_named(name)).ok_or_else(|| {
+                                Error::new(format!("no entity of workplane {w} is named {name:?}"))
+                            })
+                        };
+                        *point = super::resolved(point.take(), &named)?;
+                    }
+                }
+                json!({ "OnWorkplane": on })
+            }
+            Value::String(name) => self.entity_of(&Ref::Name(name))?.into(),
+            Value::Array(items) => {
+                let items = items.into_iter().map(|v| self.resolved(v));
+                Value::Array(items.collect::<Result<_>>()?)
+            }
+            Value::Object(map) => {
+                let entries = map.into_iter().map(|(k, v)| Ok((k, self.resolved(v)?)));
+                Value::Object(entries.collect::<Result<_>>()?)
+            }
+            other => other,
+        })
+    }
+
+    /// The constraint `value` stands for, its entities by number or by name.
+    fn constraint_from(&self, value: Value) -> Result<SpaceConstraint> {
+        serde_json::from_value(self.resolved(value)?).map_err(read_error)
+    }
+
+    /// That `c` fits the sketch: added, the model would pass its check.
+    fn fits(&self, c: &SpaceConstraint) -> Result<()> {
+        let mut probe = self.sketch.clone();
+        probe.add_constraint(c.clone());
+        checked(&probe)
+    }
+
+    /// Constraint `c` written out, each entity in it called as an answer
+    /// calls it.
+    fn named(&self, c: &SpaceConstraint) -> Value {
+        let mut standing_in = c.clone();
+        standing_in.renumber(&mut standing, &mut |_, p| p.renumbered(&mut standing));
+        let written = serde_json::to_value(&standing_in).expect("a constraint is JSON");
+        self.unstanding(written)
+    }
+
+    fn unstanding(&self, value: Value) -> Value {
+        match value {
+            Value::Object(mut map) if map.len() == 1 && map.contains_key("OnWorkplane") => {
+                let mut on = map.remove("OnWorkplane").expect("it is there");
+                let w = on.get("workplane").and_then(Value::as_u64).unwrap_or(0) as usize;
+                if let Some(point) = on.get_mut("point") {
+                    let names = self.sketch.workplane(w).names();
+                    let call = |id: usize| names.entity(id).map_or_else(|| id.into(), Value::from);
+                    *point = unstanding(point.take(), &call);
+                }
+                json!({ "OnWorkplane": on })
+            }
+            Value::Array(items) => items.into_iter().map(|v| self.unstanding(v)).collect(),
+            Value::Object(map) => Value::Object(
+                map.into_iter()
+                    .map(|(k, v)| (k, self.unstanding(v)))
+                    .collect(),
+            ),
+            other => unstanding(other, &|id| self.space_entity_ref(id)),
+        }
+    }
+
+    /// Names what was just added `name`, if it is given one, and says what
+    /// it is called.
+    fn added_entity(&mut self, id: usize, name: Option<String>) -> Result<Value> {
+        if let Some(name) = name {
+            self.name_entity(id, &name)?;
+        }
+        Ok(json!({ "entity": self.space_entity_ref(id) }))
+    }
+
+    fn name_entity(&mut self, id: usize, name: &str) -> Result<()> {
+        let named = self.sketch.set_entity_name(id, name);
+        named.map_err(|e| Error::new(format!("entity {id} cannot be named {name:?}: {e}")))
+    }
+
+    /// The edit `edit` of the sketch on workplane `w`, made.
+    fn make_on(&mut self, w: usize, edit: PlaneEdit) -> Result<Value> {
+        let whole = match &edit {
+            PlaneEdit::Solve { .. } => Some("solve"),
+            PlaneEdit::Flip { .. } => Some("flip"),
+            PlaneEdit::SolveNear { .. } => Some("solve_near"),
+            PlaneEdit::Compact => Some("compact"),
+            PlaneEdit::TakeAlternative { .. } => Some("take_alternative"),
+            PlaneEdit::Infer { .. } => Some("infer"),
+            _ => None,
+        };
+        if let Some(kind) = whole {
+            return Err(Error::new(format!(
+                "a {kind} is of the whole 3D sketch, not of a workplane's"
+            )));
+        }
+        if let PlaneEdit::RemoveEntity { entity } = &edit {
+            // The 3D constraints on its points go with it.
+            let plane = Sketch {
+                sketch: self.workplane(w)?.clone(),
+            };
+            let id = plane.entity_of(entity)?;
+            plane.entity(id)?;
+            let before = self.clone();
+            let removed = self.sketch.remove_workplane_entity(w, id);
+            return Ok(json!({ "removed": before.constraint_refs(&removed) }));
+        }
+        self.workplane(w)?;
+        let mut plane = Sketch {
+            sketch: std::mem::take(self.sketch.workplane_mut(w)),
+        };
+        let made = plane.make(edit);
+        *self.sketch.workplane_mut(w) = plane.sketch;
+        made
+    }
+
+    /// The edit `edit`, made.
+    fn made(&mut self, edit: SpaceEdit) -> Result<Value> {
+        let done = json!({});
+        Ok(match edit {
+            SpaceEdit::AddPoint { at, name } => {
+                finite("a point", &at)?;
+                let id = self.sketch.add_point(at[0], at[1], at[2]);
+                self.added_entity(id, name)?
+            }
+            SpaceEdit::AddLine { from, to, name } => {
+                finite("a line", &[from, to].concat())?;
+                let [x1, y1, z1] = from;
+                let [x2, y2, z2] = to;
+                let id = self.sketch.add_line(x1, y1, z1, x2, y2, z2);
+                self.added_entity(id, name)?
+            }
+            SpaceEdit::AddPlane {
+                through,
+                normal,
+                name,
+            } => {
+                finite("a plane", &[through, normal].concat())?;
+                let [nx, ny, nz] = normal;
+                let d = nx * through[0] + ny * through[1] + nz * through[2];
+                let id = self.sketch.add_plane(nx, ny, nz, d);
+                self.added_entity(id, name)?
+            }
+            SpaceEdit::AddSphere { center, r, name } => {
+                finite("a sphere", &[&center[..], &[r]].concat())?;
+                let id = self.sketch.add_sphere(center[0], center[1], center[2], r);
+                self.added_entity(id, name)?
+            }
+            SpaceEdit::AddCylinder {
+                through,
+                axis,
+                r,
+                name,
+            } => {
+                finite("a cylinder", &[&through[..], &axis, &[r]].concat())?;
+                let [cx, cy, cz] = through;
+                let [ax, ay, az] = axis;
+                let id = self.sketch.add_cylinder(cx, cy, cz, ax, ay, az, r);
+                self.added_entity(id, name)?
+            }
+            SpaceEdit::AddCone {
+                apex,
+                axis,
+                angle,
+                name,
+            } => {
+                finite("a cone", &[&apex[..], &axis, &[angle]].concat())?;
+                let id = self.sketch.add_cone(apex, axis, angle);
+                self.added_entity(id, name)?
+            }
+            SpaceEdit::AddTorus {
+                center,
+                axis,
+                major,
+                minor,
+                name,
+            } => {
+                finite("a torus", &[&center[..], &axis, &[major, minor]].concat())?;
+                let id = self.sketch.add_torus(center, axis, major, minor);
+                self.added_entity(id, name)?
+            }
+            SpaceEdit::AddCircle {
+                center,
+                r,
+                normal,
+                name,
+            } => {
+                finite("a circle", &[&center[..], &normal, &[r]].concat())?;
+                // Any x along the circle: the frame picks one.
+                let frame = gcs::space3d::SpaceFrame3::sanitized(
+                    normal.into(),
+                    glam::DVec3::ZERO,
+                    0.0,
+                    0.0,
+                );
+                let [cx, cy, cz] = center;
+                let id = self.sketch.add_circle(cx, cy, cz, r, frame);
+                self.added_entity(id, name)?
+            }
+            SpaceEdit::AddArc {
+                center,
+                r,
+                normal,
+                x_axis,
+                start,
+                end,
+                name,
+            } => {
+                let numbers = [&center[..], &normal, &x_axis, &[r, start, end]].concat();
+                finite("an arc", &numbers)?;
+                let frame =
+                    gcs::space3d::SpaceFrame3::sanitized(normal.into(), x_axis.into(), start, end);
+                let [cx, cy, cz] = center;
+                let id = self.sketch.add_arc(cx, cy, cz, r, frame);
+                self.added_entity(id, name)?
+            }
+            SpaceEdit::AddSpline {
+                control_points,
+                name,
+            } => {
+                if control_points.len() < 4 {
+                    let n = control_points.len();
+                    return Err(Error::new(format!(
+                        "a spline of {n} control points: four or more"
+                    )));
+                }
+                finite("a spline", &control_points.concat())?;
+                let points: Vec<(f64, f64, f64)> =
+                    control_points.iter().map(|&[x, y, z]| (x, y, z)).collect();
+                let id = self.sketch.add_spline(&points);
+                self.added_entity(id, name)?
+            }
+            SpaceEdit::AddWorkplane {
+                origin,
+                normal,
+                x_axis,
+            } => {
+                // None: across the normal, any (the workplane picks one).
+                let x_axis = x_axis.unwrap_or([0.0; 3]);
+                finite("a workplane", &[origin, normal, x_axis].concat())?;
+                if glam::DVec3::from(normal).length() == 0.0 {
+                    return Err(Error::new("a workplane across a normal of no length"));
+                }
+                json!({ "workplane": self.sketch.add_workplane(origin, normal, x_axis) })
+            }
+            SpaceEdit::Workplane { workplane, edits } => {
+                self.workplane(workplane)?;
+                let mut results = Vec::with_capacity(edits.len());
+                for (at, edit) in edits.into_iter().enumerate() {
+                    let kind = (edit.get("edit").and_then(Value::as_str))
+                        .unwrap_or("?")
+                        .to_owned();
+                    let made = (serde_json::from_value::<PlaneEdit>(edit).map_err(read_error))
+                        .and_then(|edit| self.make_on(workplane, edit));
+                    results.push(
+                        made.map_err(|e| {
+                            Error::new(format!("edit {at} ({kind}): {}", e.message()))
+                        })?,
+                    );
+                }
+                json!({ "results": results })
+            }
+            SpaceEdit::Constrain { constraint, name } => {
+                let c = self.constraint_from(constraint)?;
+                self.fits(&c)?;
+                let index = self.sketch.add_constraint(c);
+                if let Some(name) = name {
+                    let named = self.sketch.set_constraint_name(index, name.clone());
+                    named.map_err(|e| {
+                        Error::new(format!("constraint {index} cannot be named {name:?}: {e}"))
+                    })?;
+                }
+                json!({ "constraint": self.constraint_ref(index) })
+            }
+            SpaceEdit::RemoveEntity { entity } => {
+                let id = self.entity_of(&entity)?;
+                // What goes is called as it was before it went.
+                let before = self.clone();
+                let removed = self.sketch.remove_entity(id);
+                json!({ "removed": before.constraint_refs(&removed) })
+            }
+            SpaceEdit::RemoveConstraint { constraint } => {
+                let c = self.constraint_of(&constraint)?;
+                self.sketch.remove_constraint(c);
+                done
+            }
+            SpaceEdit::SetValue { constraint, value } => {
+                let c = self.constraint_of(&constraint)?;
+                finite("a value", &[value])?;
+                if !self.sketch.set_constraint_value(c, value) {
+                    return Err(Error::new(format!("constraint {c} has no value to set")));
+                }
+                done
+            }
+            SpaceEdit::Enable {
+                constraint,
+                enabled,
+            } => {
+                let c = self.constraint_of(&constraint)?;
+                self.sketch.set_constraint_enabled(c, enabled);
+                done
+            }
+            SpaceEdit::Fix { entity } => {
+                self.sketch.fix_entity(self.entity_of(&entity)?);
+                done
+            }
+            SpaceEdit::Unfix { entity } => {
+                self.sketch.unfix_entity(self.entity_of(&entity)?);
+                done
+            }
+            SpaceEdit::NameEntity { entity, name } => {
+                self.name_entity(self.entity_of(&entity)?, &name)?;
+                done
+            }
+            SpaceEdit::NameConstraint { constraint, name } => {
+                let c = self.constraint_of(&constraint)?;
+                let named = self.sketch.set_constraint_name(c, name.clone());
+                named.map_err(|e| {
+                    Error::new(format!("constraint {c} cannot be named {name:?}: {e}"))
+                })?;
+                done
+            }
+            SpaceEdit::Solve { options, seconds } => {
+                let mut options = options.unwrap_or_default();
+                finite("a tolerance", &[options.tolerance])?;
+                if let Some(stop) = super::stop_after(seconds)? {
+                    options.stop = stop;
+                }
+                json!({ "outcome": self.sketch.solve_with(&options) })
+            }
+            SpaceEdit::Flip { constraint } => {
+                let c = self.constraint_of(&constraint)?;
+                json!({ "outcome": self.sketch.flip(c) })
+            }
+            SpaceEdit::Compact => {
+                let r = self.sketch.compact();
+                json!({ "renumbering": { "sketch": r.sketch, "workplanes": r.workplanes } })
+            }
+        })
+    }
+
+    /// Every entity there is, with its kind and parameters, every
+    /// constraint, with what it is, its state and its value, and every
+    /// workplane, with where it is and what its sketch has.
+    fn describe(&self) -> Result<Value> {
+        let sk = &self.sketch;
+        let entities = (0..sk.entities.len())
+            .filter(|&id| !sk.is_entity_removed(id))
+            .map(|id| {
+                let e = &sk.entities[id];
+                let start = e.param_start;
+                let mut d = json!({
+                    "entity": self.space_entity_ref(id),
+                    "kind": e.kind,
+                    "params": sk.params[start..start + e.param_count()],
+                });
+                if let Some(frame) = e.frame {
+                    d["frame"] = serde_json::to_value(frame).expect("a frame is JSON");
+                }
+                d
+            });
+        let constraints = (0..sk.constraints.len())
+            .filter(|&c| sk.constraint_state(c) != ConstraintState::Removed)
+            .map(|c| {
+                let mut d = json!({
+                    "constraint": self.constraint_ref(c),
+                    "is": self.named(&sk.constraints[c]),
+                    "state": sk.constraint_state(c),
+                });
+                if let Some(value) = sk.constraint_value(c) {
+                    d["value"] = value.into();
+                }
+                d
+            });
+        let workplanes = sk.workplanes().iter().enumerate().map(|(w, plane)| {
+            let on = Sketch {
+                sketch: sk.workplane(w).clone(),
+            };
+            let mut d = on.describe()?;
+            d["workplane"] = w.into();
+            d["origin"] = plane.origin().to_array().into();
+            d["axes"] = json!([plane.axes()[0].to_array(), plane.axes()[1].to_array()]);
+            Ok(d)
+        });
+        Ok(json!({
+            "entities": entities.collect::<Vec<_>>(),
+            "constraints": constraints.collect::<Vec<_>>(),
+            "workplanes": workplanes.collect::<Result<Vec<_>>>()?,
+        }))
+    }
+
+    /// Point `value`, of an entity of the 3D sketch that is there.
+    fn datum(&self, value: Value) -> Result<SpacePointRef> {
+        let p: SpacePointRef = serde_json::from_value(self.resolved(value)?).map_err(read_error)?;
+        if p.workplane().is_some() {
+            return Err(Error::new("a datum of a workplane: one of the 3D sketch"));
+        }
+        let kind = self.entity(p.entity())?;
+        if !p.expected_kinds().contains(&kind) {
+            return Err(Error::new(format!(
+                "{p:?}: entity {} is a {kind:?}",
+                p.entity()
+            )));
+        }
+        Ok(p)
+    }
+}
+
+/// That `sketch` is a model to solve.
+fn checked(sketch: &SpaceSketch) -> Result<()> {
+    let model = Model::Space {
+        sketch: Box::new(sketch.clone()),
+    };
+    model.check().map_err(|e| Error::new(e.to_string()))
+}
+
+impl Agent for Space {
+    type Edit = SpaceEdit;
+    type Query = SpaceQuery;
+
+    fn empty() -> Self {
+        Space::default()
+    }
+
+    fn read(model: Model) -> Result<Self> {
+        match model {
+            Model::Space { sketch } => Ok(Space { sketch: *sketch }),
+            other => Err(other_family(&other, "space")),
+        }
+    }
+
+    fn write(&self) -> Model {
+        Model::Space {
+            sketch: Box::new(self.sketch.clone()),
+        }
+    }
+
+    fn make(&mut self, edit: SpaceEdit) -> Result<Value> {
+        self.made(edit)
+    }
+
+    fn ask(&self, query: SpaceQuery) -> Result<Value> {
+        let sk = &self.sketch;
+        Ok(match query {
+            SpaceQuery::Describe => self.describe()?,
+            SpaceQuery::Dof => sk.dof().into(),
+            SpaceQuery::Diagnose => super::diagnosis(&sk.diagnose(), self),
+            SpaceQuery::Status => super::status(&sk.status(), self),
+            SpaceQuery::Conflicts => super::conflicts(&sk.conflicts(), self),
+            SpaceQuery::Freedoms => super::freedoms(sk.freedoms(), self),
+            SpaceQuery::WouldAdd { constraint } => {
+                let c = self.constraint_from(constraint)?;
+                self.fits(&c)?;
+                serde_json::to_value(sk.what_if().would_add(&c)).expect("JSON")
+            }
+            SpaceQuery::Measure { constraint } => match constraint {
+                Value::Object(map) if map.contains_key("workplane") => {
+                    let on: OnPlane =
+                        serde_json::from_value(Value::Object(map)).map_err(read_error)?;
+                    let plane = Sketch {
+                        sketch: self.workplane(on.workplane)?.clone(),
+                    };
+                    plane.measure(plane.constraint_of(&on.constraint)?)?.into()
+                }
+                Value::Object(_) => {
+                    let c = self.constraint_from(constraint)?;
+                    self.fits(&c)?;
+                    sk.measure_constraint(&c).into()
+                }
+                other => {
+                    let r: Ref = serde_json::from_value(other).map_err(read_error)?;
+                    sk.measure(self.constraint_of(&r)?).into()
+                }
+            },
+            SpaceQuery::Sensitivities { of } => {
+                let driven = self.constraint_from(of)?;
+                self.fits(&driven)?;
+                match sk.sensitivities(&driven) {
+                    None => Value::Null,
+                    Some(slopes) => (slopes.into_iter())
+                        .map(|(c, slope)| json!({ "constraint": self.constraint_ref(c), "slope": slope }))
+                        .collect(),
+                }
+            }
+            SpaceQuery::AutoDimensions { datum } => {
+                let datum = datum.map(|p| self.datum(p)).transpose()?;
+                (sk.auto_dimensions(datum).iter())
+                    .map(|c| self.named(c))
+                    .collect()
+            }
+        })
+    }
+}

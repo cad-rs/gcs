@@ -248,6 +248,10 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   entity sits together with a geometric relation is not told apart; the
   witness is one fixed pseudo-random configuration.
 
+- **Advice, beyond what there is.** `Sketch::advise` says what is wrong with a
+  2D sketch and gives the edits that mend it. Not yet: the 3D sketch and the
+  assemblies (an agent asks them for their conflicts, redundancies and
+  freedoms by name, but not for the fixes).
 - **Alternatives, beyond what there is.** `Sketch::alternatives` offers the
   nearest other solutions of a 2D sketch with no freedom left, from flips and
   starts around it. Not yet: the 3D sketch and the assemblies; a sketch that
@@ -497,13 +501,14 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   logs of drags, of a `Motion` and of
   the queries (diagnosis, conflicts); systems with numbers that are not finite.
 - **Bindings, beyond what there is.** C, WebAssembly and Python take JSON
-  requests (`bindings/`), edits and queries of a 2D sketch by name among them
-  (`gcs_host::agent`), and the WebAssembly and Python ones have a typed 2D
-  `Sketch` with drags. Not yet: edits and queries by name of the 3D sketch and
-  of an assembly (they are solved and diagnosed through `request`, by number);
-  splines, offsets, copies, rigid groups and expressions among the edits; the
-  MCP server (`gcs.mcp`) for those families too, and over HTTP as well as
-  standard input and output; typed classes of the 3D sketch and of an
+  requests (`bindings/`), edits and queries by name of every family among them
+  (`gcs_host::agent`, and the MCP server `gcs.mcp` over them), and the
+  WebAssembly and Python ones have a typed 2D `Sketch` with drags. Not yet:
+  splines, offsets, copies, rigid groups and expressions among the 2D edits;
+  the 3D sketch's drags and an assembly's `Motion` (drives stepped, bodies
+  dragged) as requests; names for workplanes (they are numbered, and keep their
+  numbers); the MCP server over HTTP as well as standard input and output;
+  typed classes of the 3D sketch and of an
   assembly with its `Motion` (they go through `request`); the 2D sketch's
   splines, offsets, copies, rigid groups and expressions in the typed class (a
   document read with `from_json` has them); a type for each constraint kind

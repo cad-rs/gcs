@@ -1,0 +1,599 @@
+//! Requests by name of a 3D sketch (with workplanes) and of an assembly
+//! (`gcs_host::agent`): built, solved and asked about in JSON calls that call
+//! everything by its name; what cannot be made makes nothing; and no request,
+//! however wrong, panics.
+
+use gcs_host::request;
+use serde_json::{json, Value};
+
+/// Asks `request` (a JSON value without its header) and reads the answer.
+fn ask(mut asked: Value) -> Value {
+    asked["format"] = "gcs".into();
+    asked["version"] = 1.into();
+    serde_json::from_str(&request(&asked.to_string())).expect("an answer is JSON")
+}
+
+/// Makes `edits` to `model` (an empty one of `family` if none); the answer.
+fn edit(family: &str, model: Option<&Value>, edits: Value) -> Value {
+    let mut asked = json!({ "request": "edit", "family": family, "edits": edits });
+    if let Some(model) = model {
+        asked["model"] = model.clone();
+    }
+    ask(asked)
+}
+
+fn query(model: &Value, queries: Value) -> Value {
+    let answer = ask(json!({ "request": "query", "model": model, "queries": queries }));
+    assert_eq!(answer["answer"], "queried", "{answer}");
+    answer["results"].clone()
+}
+
+/// A post standing up from a held floor at a held spot, 5 long, drawn
+/// leaning; and a solve.
+fn post() -> Value {
+    json!([
+        { "edit": "add_plane", "name": "floor", "through": [0, 0, 0], "normal": [0, 0, 1] },
+        { "edit": "fix", "entity": "floor" },
+        { "edit": "add_point", "name": "spot", "at": [1, 2, 0] },
+        { "edit": "fix", "entity": "spot" },
+        { "edit": "add_line", "name": "post", "from": [1.1, 2.2, 0.3], "to": [1.5, 1.8, 4] },
+        { "edit": "constrain", "name": "foot",
+          "constraint": { "Coincident": [{ "LineStart": "post" }, { "Point": "spot" }] } },
+        { "edit": "constrain", "name": "upright",
+          "constraint": { "LinePerpendicularPlane": { "line": "post", "plane": "floor" } } },
+        { "edit": "constrain", "name": "height",
+          "constraint": { "LineLength": { "line": "post", "length": 5 } } },
+        { "edit": "solve" }
+    ])
+}
+
+fn close(a: &Value, b: &[f64]) -> bool {
+    let a = a.as_array().expect("numbers");
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|(a, b)| (a.as_f64().unwrap() - b).abs() < 1e-7)
+}
+
+/// Built by name in one call and solved, the post stands up; asked about,
+/// the answers call its entities and constraints by name; a repeated and a
+/// conflicting constraint are called by name too.
+#[test]
+fn a_space_sketch_is_built_and_asked_about_by_name() {
+    let built = edit("space", None, post());
+    assert_eq!(built["answer"], "edited", "{built}");
+    assert_eq!(built["model"]["family"], "space");
+    let results = built["results"].as_array().unwrap();
+    assert_eq!(results[0], json!({ "entity": "floor" }));
+    assert_eq!(results[5], json!({ "constraint": "foot" }));
+    assert_eq!(results[8]["outcome"]["converged"], true, "{built}");
+    let model = &built["model"];
+
+    let answers = query(
+        model,
+        json!([{ "query": "describe" }, { "query": "diagnose" }, { "query": "status" }]),
+    );
+    let posts: Vec<&Value> = (answers[0]["entities"].as_array().unwrap().iter())
+        .filter(|e| e["entity"] == "post")
+        .collect();
+    assert!(
+        close(&posts[0]["params"], &[1.0, 2.0, 0.0, 1.0, 2.0, 5.0]),
+        "{}",
+        answers[0]
+    );
+    let height = (answers[0]["constraints"].as_array().unwrap().iter())
+        .find(|c| c["constraint"] == "height")
+        .unwrap();
+    assert_eq!(
+        height["is"],
+        json!({ "LineLength": { "line": "post", "length": 5.0 } })
+    );
+    assert_eq!(height["value"], 5.0);
+    assert_eq!(answers[1]["dof"], 0, "{}", answers[1]);
+    assert!(answers[2]["entities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|e| e["entity"] == "post"));
+
+    // On the floor already: redundant, by name.
+    let again = edit(
+        "space",
+        Some(model),
+        json!([{ "edit": "constrain", "name": "grounded",
+                 "constraint": { "PointOnPlane": { "point": { "LineStart": "post" }, "plane": "floor" } } }]),
+    );
+    let diagnosis = &query(&again["model"], json!([{ "query": "diagnose" }]))[0];
+    assert_eq!(diagnosis["redundant"], json!(["grounded"]), "{diagnosis}");
+
+    // 5 and 6 long at once: a conflict, the newest first and to take out.
+    let tall = edit(
+        "space",
+        Some(model),
+        json!([{ "edit": "constrain", "name": "tall",
+                 "constraint": { "LineLength": { "line": "post", "length": 6 } } }]),
+    );
+    let conflicts = &query(&tall["model"], json!([{ "query": "conflicts" }]))[0];
+    assert_eq!(
+        conflicts,
+        &json!([{ "constraints": ["tall", "height"], "suggested": "tall" }])
+    );
+
+    // What a dimension not added measures, and what adding it would do.
+    let answers = query(
+        model,
+        json!([
+            { "query": "measure", "constraint": { "PointDistance": { "p1": { "Point": "spot" }, "p2": { "LineEnd": "post" }, "distance": 0 } } },
+            { "query": "would_add", "constraint": { "LineLength": { "line": "post", "length": 5 } } },
+            { "query": "sensitivities", "of": { "PointDistance": { "p1": { "Point": "spot" }, "p2": { "LineEnd": "post" }, "distance": 0 } } },
+            { "query": "measure", "constraint": "height" },
+        ]),
+    );
+    assert!(
+        (answers[0].as_f64().unwrap() - 5.0).abs() < 1e-7,
+        "{answers}"
+    );
+    assert_eq!(
+        answers[1],
+        json!({ "verdict": "Redundant", "removes": 0 }),
+        "{answers}"
+    );
+    assert_eq!(
+        answers[2],
+        json!([{ "constraint": "height", "slope": 1.0 }])
+    );
+    assert!((answers[3].as_f64().unwrap() - 5.0).abs() < 1e-7);
+}
+
+/// The sketch on a workplane is edited by name inside a `workplane` edit, its
+/// points tied to 3D entities by name; answers call what is of it
+/// `{"workplane": 0, …}`; an entity of it removed takes the 3D constraints on
+/// its points with it; a compact keeps every name.
+#[test]
+fn a_workplane_is_edited_and_reported_by_name() {
+    // The post without its height and its solve: the beam's plane is where
+    // it ends.
+    let mut edits = post().as_array().unwrap().clone();
+    edits.truncate(7);
+    edits.extend(
+        json!([
+            { "edit": "add_workplane", "origin": [0, 0, 5], "normal": [0, 0, 1], "x_axis": [1, 0, 0] },
+            { "edit": "workplane", "workplane": 0, "edits": [
+                { "edit": "add_line", "name": "beam", "x1": 1.2, "y1": 1.9, "x2": 4, "y2": 2.3 },
+                { "edit": "constrain", "name": "level", "constraint": { "Horizontal": "beam" } },
+                { "edit": "constrain", "name": "span", "constraint": { "LineLength": { "line": "beam", "length": 3 } } }
+            ] },
+            { "edit": "constrain", "name": "joint", "constraint": { "Coincident": [
+                { "LineEnd": "post" },
+                { "OnWorkplane": { "workplane": 0, "point": { "LineStart": "beam" } } }
+            ] } },
+            { "edit": "solve" }
+        ])
+        .as_array()
+        .unwrap()
+        .iter()
+        .cloned(),
+    );
+    let built = edit("space", None, Value::Array(edits));
+    assert_eq!(built["answer"], "edited", "{built}");
+    let results = built["results"].as_array().unwrap();
+    assert_eq!(results[7], json!({ "workplane": 0 }));
+    assert_eq!(
+        results[8],
+        json!({ "results": [{ "entity": "beam" }, { "constraint": "level" }, { "constraint": "span" }] })
+    );
+    assert_eq!(results[10]["outcome"]["converged"], true, "{built}");
+    let model = &built["model"];
+
+    let answers = query(
+        model,
+        json!([{ "query": "describe" }, { "query": "diagnose" }, { "query": "status" }]),
+    );
+    let plane = &answers[0]["workplanes"][0];
+    assert_eq!(plane["workplane"], 0);
+    assert!(close(&plane["origin"], &[0.0, 0.0, 5.0]));
+    let beam = &plane["entities"][0];
+    assert_eq!(beam["entity"], "beam");
+    assert!(close(&beam["params"], &[1.0, 2.0, 4.0, 2.0]), "{beam}");
+    let joint = (answers[0]["constraints"].as_array().unwrap().iter())
+        .find(|c| c["constraint"] == "joint")
+        .unwrap();
+    assert_eq!(
+        joint["is"]["Coincident"][1],
+        json!({ "OnWorkplane": { "workplane": 0, "point": { "LineStart": "beam" } } })
+    );
+    assert_eq!(answers[1]["dof"], 0, "{}", answers[1]);
+    assert_eq!(answers[1]["redundant"], json!([]), "{}", answers[1]);
+    let constraints = answers[2]["constraints"].as_array().unwrap();
+    assert!(constraints
+        .iter()
+        .any(|c| c["constraint"] == json!({ "workplane": 0, "constraint": "level" })));
+    let entities = answers[2]["entities"].as_array().unwrap();
+    assert!(entities
+        .iter()
+        .any(|e| e["entity"] == json!({ "workplane": 0, "entity": "beam" })));
+
+    // What a dimension of the workplane measures.
+    let span = &query(
+        model,
+        json!([{ "query": "measure", "constraint": { "workplane": 0, "constraint": "span" } }]),
+    )[0];
+    assert!((span.as_f64().unwrap() - 3.0).abs() < 1e-7);
+
+    // The beam taken out takes the joint with it; the rest keep their names
+    // through a compact.
+    let removed = edit(
+        "space",
+        Some(model),
+        json!([
+            { "edit": "workplane", "workplane": 0, "edits": [{ "edit": "remove_entity", "entity": "beam" }] },
+            { "edit": "compact" },
+            { "edit": "solve" }
+        ]),
+    );
+    assert_eq!(removed["answer"], "edited", "{removed}");
+    let gone = &removed["results"][0]["results"][0]["removed"];
+    assert_eq!(
+        gone,
+        &json!(["joint", { "workplane": 0, "constraint": "level" }, { "workplane": 0, "constraint": "span" }])
+    );
+    let after = &query(&removed["model"], json!([{ "query": "describe" }]))[0];
+    let names: Vec<&Value> = (after["constraints"].as_array().unwrap().iter())
+        .map(|c| &c["constraint"])
+        .collect();
+    assert_eq!(names, [&json!("foot"), &json!("upright")]);
+    assert_eq!(after["workplanes"][0]["entities"], json!([]));
+}
+
+/// An edit that cannot be made, at any place in the list, makes none of
+/// them: the answer says which and why.
+#[test]
+fn what_cannot_be_made_in_space_makes_nothing() {
+    let built = edit("space", None, post());
+    let model = &built["model"];
+    let wrong = [
+        (
+            json!({ "edit": "constrain", "constraint": { "LineLength": { "line": "nowhere", "length": 1 } } }),
+            "no entity is named \"nowhere\"",
+        ),
+        (
+            json!({ "edit": "constrain", "constraint": { "LineLength": { "line": "floor", "length": 1 } } }),
+            "Plane",
+        ),
+        (
+            json!({ "edit": "constrain", "constraint": { "Coincident": [{ "OnWorkplane": { "workplane": 3, "point": { "Point": 0 } } }, { "Point": "spot" }] } }),
+            "no workplane 3",
+        ),
+        (
+            json!({ "edit": "add_point", "at": [0, 1] }),
+            "invalid length 2",
+        ),
+        (
+            json!({ "edit": "add_spline", "control_points": [[0, 0, 0], [1, 0, 0]] }),
+            "four or more",
+        ),
+        (
+            json!({ "edit": "set_value", "constraint": "foot", "value": 2 }),
+            "no value to set",
+        ),
+        (
+            json!({ "edit": "remove_entity", "entity": 17 }),
+            "no entity 17",
+        ),
+        (
+            json!({ "edit": "workplane", "workplane": 0, "edits": [] }),
+            "no workplane 0",
+        ),
+        (json!({ "edit": "solve", "seconds": -1 }), "not below 0"),
+    ];
+    for (bad, said) in wrong {
+        let answer = edit(
+            "space",
+            Some(model),
+            json!([{ "edit": "set_value", "constraint": "height", "value": 7 }, bad]),
+        );
+        assert_eq!(answer["answer"], "error", "{bad}: {answer}");
+        assert_eq!(answer["at"], 1, "{answer}");
+        let message = answer["message"].as_str().unwrap();
+        assert!(message.contains(said), "{bad}: {message}");
+    }
+    // In a workplane: what is of the whole is not made there.
+    let planed = edit(
+        "space",
+        Some(model),
+        json!([
+            { "edit": "add_workplane", "origin": [0, 0, 0], "normal": [0, 0, 1] },
+            { "edit": "workplane", "workplane": 0, "edits": [{ "edit": "solve" }] }
+        ]),
+    );
+    assert_eq!(planed["at"], 1, "{planed}");
+    assert!(planed["message"]
+        .as_str()
+        .unwrap()
+        .contains("of the whole 3D sketch"));
+    // A model of another family.
+    let crossed = edit("assembly", Some(model), json!([]));
+    assert_eq!(crossed["answer"], "error");
+    assert!(
+        crossed["message"]
+            .as_str()
+            .unwrap()
+            .contains("space family"),
+        "{crossed}"
+    );
+}
+
+/// A base held still and an arm on a hinge driven to half a radian: built,
+/// solved and asked about by name.
+fn hinge() -> Value {
+    let frame = json!({ "origin": [0, 0, 0], "rotation": [0, 0, 0, 1] });
+    json!([
+        { "edit": "add_body", "name": "base" },
+        { "edit": "add_body", "name": "arm", "position": [0.1, -0.2, 0.05], "rotation": [0.02, 0, 0.1, 1] },
+        { "edit": "ground", "body": "base", "name": "held" },
+        { "edit": "constrain", "name": "hinge", "constraint": { "Joint": {
+            "body1": "base", "frame1": frame, "body2": "arm", "frame2": frame, "joint": "Revolute" } } },
+        { "edit": "constrain", "name": "turn", "constraint": { "Drive": {
+            "joint": "hinge", "coordinate": "Angle", "value": 0.5 } } },
+        { "edit": "solve" }
+    ])
+}
+
+#[test]
+fn an_assembly_is_built_and_asked_about_by_name() {
+    let built = edit("assembly", None, hinge());
+    assert_eq!(built["answer"], "edited", "{built}");
+    assert_eq!(built["model"]["family"], "assembly");
+    let results = built["results"].as_array().unwrap();
+    assert_eq!(results[1], json!({ "body": "arm" }));
+    assert_eq!(results[2], json!({ "constraint": "held" }));
+    assert_eq!(results[5]["outcome"]["converged"], true, "{built}");
+    let model = &built["model"];
+
+    let answers = query(
+        model,
+        json!([
+            { "query": "describe" }, { "query": "diagnose" }, { "query": "status" },
+            { "query": "measure", "constraint": "turn" }, { "query": "dof" }
+        ]),
+    );
+    let turn = (answers[0]["constraints"].as_array().unwrap().iter())
+        .find(|c| c["constraint"] == "turn")
+        .unwrap();
+    assert_eq!(
+        turn["is"],
+        json!({ "Drive": { "joint": "hinge", "coordinate": "Angle", "value": 0.5 } })
+    );
+    let hinge = (answers[0]["constraints"].as_array().unwrap().iter())
+        .find(|c| c["constraint"] == "hinge")
+        .unwrap();
+    assert_eq!(hinge["is"]["Joint"]["body2"], "arm");
+    assert_eq!(hinge["is"]["Joint"]["joint"], "Revolute");
+    assert_eq!(answers[1]["dof"], 0, "{}", answers[1]);
+    assert!(answers[2]["entities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|b| b["body"] == "arm"));
+    assert!(
+        (answers[3].as_f64().unwrap() - 0.5).abs() < 1e-7,
+        "{answers}"
+    );
+    assert_eq!(answers[4], 0);
+
+    // Driven on to 1.2 by name, it follows; a second drive of the hinge
+    // conflicts with the first, and the hinge they drive.
+    let on = edit(
+        "assembly",
+        Some(model),
+        json!([{ "edit": "set_value", "constraint": "turn", "value": 1.2 }, { "edit": "solve" }]),
+    );
+    let turned = &query(
+        &on["model"],
+        json!([{ "query": "measure", "constraint": "turn" }]),
+    )[0];
+    assert!((turned.as_f64().unwrap() - 1.2).abs() < 1e-7, "{turned}");
+    let twice = edit(
+        "assembly",
+        Some(model),
+        json!([{ "edit": "constrain", "name": "again", "constraint": { "Drive": {
+            "joint": "hinge", "coordinate": "Angle", "value": 0.9 } } }]),
+    );
+    let conflicts = &query(&twice["model"], json!([{ "query": "conflicts" }]))[0];
+    assert_eq!(
+        conflicts,
+        &json!([{ "constraints": ["again", "turn", "hinge"], "suggested": "again" }])
+    );
+
+    // The arm taken out takes the hinge and its drive with it, called by
+    // name; a compact keeps the names.
+    let removed = edit(
+        "assembly",
+        Some(model),
+        json!([{ "edit": "remove_body", "body": "arm" }, { "edit": "compact" }]),
+    );
+    assert_eq!(
+        removed["results"][0]["removed"],
+        json!(["hinge", "turn"]),
+        "{removed}"
+    );
+    let after = &query(&removed["model"], json!([{ "query": "describe" }]))[0];
+    assert_eq!(after["bodies"].as_array().unwrap().len(), 1);
+    assert_eq!(after["bodies"][0]["body"], "base");
+    assert_eq!(after["constraints"][0]["constraint"], "held");
+}
+
+#[test]
+fn what_cannot_be_made_in_an_assembly_makes_nothing() {
+    let built = edit("assembly", None, hinge());
+    let model = &built["model"];
+    let wrong = [
+        (
+            json!({ "edit": "constrain", "constraint": { "Drive": { "joint": "nowhere", "coordinate": "Angle", "value": 1 } } }),
+            "no constraint is named \"nowhere\"",
+        ),
+        (
+            json!({ "edit": "constrain", "constraint": { "Drive": { "joint": "held", "coordinate": "Angle", "value": 1 } } }),
+            "",
+        ),
+        (
+            json!({ "edit": "constrain", "constraint": { "Distance": { "body1": "arm", "point1": [0, 0, 0], "body2": "ghost", "point2": [0, 0, 0], "distance": 1 } } }),
+            "no body is named \"ghost\"",
+        ),
+        (
+            json!({ "edit": "add_body", "rotation": [0, 0, 0, 0] }),
+            "no length",
+        ),
+        (
+            json!({ "edit": "place", "body": 9, "position": [0, 0, 0] }),
+            "no body 9",
+        ),
+        (
+            json!({ "edit": "set_value", "constraint": "hinge", "value": 1 }),
+            "no value to set",
+        ),
+        (
+            json!({ "edit": "constrain", "constraint": 3 }),
+            "an object of one kind",
+        ),
+    ];
+    for (bad, said) in wrong {
+        let answer = edit(
+            "assembly",
+            Some(model),
+            json!([{ "edit": "set_value", "constraint": "turn", "value": 0.7 }, bad]),
+        );
+        assert_eq!(answer["answer"], "error", "{bad}: {answer}");
+        assert_eq!(answer["at"], 1, "{answer}");
+        let message = answer["message"].as_str().unwrap();
+        assert!(message.contains(said), "{bad}: {message}");
+    }
+}
+
+/// Edits and queries of every kind, of a 3D sketch and of an assembly, with
+/// names and numbers right and wrong, numbers of every size, in random
+/// order: every answer is JSON, and none panics.
+#[test]
+fn no_request_of_space_or_assembly_panics() {
+    let mut seed = 17u64;
+    let mut next = move |n: u64| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed % n
+    };
+    let names = ["a", "b", "c", "", "nowhere"];
+    let mut answered = [0usize; 4];
+    for round in 0..80 {
+        let family = if round % 2 == 0 { "space" } else { "assembly" };
+        let mut model: Option<Value> = None;
+        for _ in 0..25 {
+            let mut pick = |n: u64| next(n);
+            let r: Value = if pick(2) == 0 {
+                names[pick(5) as usize].into()
+            } else {
+                (pick(8) as i64 - 1).into()
+            };
+            let x: Value =
+                [json!(0.5), json!(-3), json!(1e300), json!(7), json!(0)][pick(5) as usize].clone();
+            let name: Value = names[pick(5) as usize].into();
+            let v3 = json!([x, 1, 0]);
+            let (edits, queries) = if family == "space" {
+                let point = [
+                    json!({ "Point": r }),
+                    json!({ "LineEnd": r }),
+                    json!({ "SphereCenter": r }),
+                    json!({ "OnWorkplane": { "workplane": pick(3), "point": { "LineStart": r } } }),
+                ][pick(4) as usize]
+                    .clone();
+                let edits = vec![
+                    json!({ "edit": "add_point", "at": v3, "name": name }),
+                    json!({ "edit": "add_line", "from": [0, 0, 0], "to": v3, "name": name }),
+                    json!({ "edit": "add_plane", "through": v3, "normal": [0, x, 1], "name": name }),
+                    json!({ "edit": "add_sphere", "center": v3, "r": x, "name": name }),
+                    json!({ "edit": "add_circle", "center": v3, "r": x, "normal": [x, 0, 0], "name": name }),
+                    json!({ "edit": "add_spline", "control_points": [v3, [0, 0, 0], [1, 1, 1], [2, 0, x]] }),
+                    json!({ "edit": "add_workplane", "origin": v3, "normal": [0, 0, x] }),
+                    json!({ "edit": "workplane", "workplane": pick(3), "edits": [
+                        { "edit": "add_line", "x1": 0, "y1": 0, "x2": x, "y2": 1, "name": name },
+                        { "edit": "remove_entity", "entity": r }
+                    ] }),
+                    json!({ "edit": "constrain", "constraint": { "LineLength": { "line": r, "length": x } }, "name": name }),
+                    json!({ "edit": "constrain", "constraint": { "PointDistance": { "p1": point, "p2": { "Point": r }, "distance": x } } }),
+                    json!({ "edit": "constrain", "constraint": { "PointOnPlane": { "point": point, "plane": r } } }),
+                    json!({ "edit": "remove_entity", "entity": r }),
+                    json!({ "edit": "remove_constraint", "constraint": r }),
+                    json!({ "edit": "set_value", "constraint": r, "value": x }),
+                    json!({ "edit": "enable", "constraint": r, "enabled": false }),
+                    json!({ "edit": "fix", "entity": r }),
+                    json!({ "edit": "name_entity", "entity": r, "name": name }),
+                    json!({ "edit": "solve" }),
+                    json!({ "edit": "flip", "constraint": r }),
+                    json!({ "edit": "compact" }),
+                ];
+                let queries = vec![
+                    json!({ "query": "describe" }),
+                    json!({ "query": "diagnose" }),
+                    json!({ "query": "status" }),
+                    json!({ "query": "conflicts" }),
+                    json!({ "query": "freedoms" }),
+                    json!({ "query": "measure", "constraint": r }),
+                    json!({ "query": "measure", "constraint": { "workplane": pick(2), "constraint": r } }),
+                    json!({ "query": "would_add", "constraint": { "LineLength": { "line": r, "length": 1 } } }),
+                    json!({ "query": "sensitivities", "of": { "PointDistance": { "p1": point, "p2": { "Point": r }, "distance": 1 } } }),
+                    json!({ "query": "auto_dimensions", "datum": point }),
+                ];
+                (edits, queries)
+            } else {
+                let frame = json!({ "origin": v3, "rotation": [0, 0, x, 1] });
+                let edits = vec![
+                    json!({ "edit": "add_body", "position": v3, "name": name }),
+                    json!({ "edit": "add_body", "rotation": [x, 0, 0, 1] }),
+                    json!({ "edit": "place", "body": r, "position": v3 }),
+                    json!({ "edit": "ground", "body": r, "name": name }),
+                    json!({ "edit": "constrain", "name": name, "constraint": { "Joint": {
+                        "body1": r, "frame1": frame, "body2": names[pick(5) as usize], "frame2": frame, "joint": "Revolute" } } }),
+                    json!({ "edit": "constrain", "constraint": { "Drive": { "joint": r, "coordinate": "Angle", "value": x } } }),
+                    json!({ "edit": "constrain", "constraint": { "Distance": {
+                        "body1": r, "point1": v3, "body2": pick(4), "point2": [0, 0, 0], "distance": x } } }),
+                    json!({ "edit": "remove_body", "body": r }),
+                    json!({ "edit": "remove_constraint", "constraint": r }),
+                    json!({ "edit": "set_value", "constraint": r, "value": x }),
+                    json!({ "edit": "name_body", "body": r, "name": name }),
+                    json!({ "edit": "solve" }),
+                    json!({ "edit": "compact" }),
+                ];
+                let queries = vec![
+                    json!({ "query": "describe" }),
+                    json!({ "query": "diagnose" }),
+                    json!({ "query": "status" }),
+                    json!({ "query": "conflicts" }),
+                    json!({ "query": "freedoms" }),
+                    json!({ "query": "measure", "constraint": r }),
+                    json!({ "query": "would_add", "constraint": { "Drive": { "joint": r, "coordinate": "Angle", "value": 1 } } }),
+                    json!({ "query": "sensitivities", "of": { "Distance": {
+                        "body1": r, "point1": v3, "body2": 0, "point2": [0, 0, 0], "distance": 1 } } }),
+                ];
+                (edits, queries)
+            };
+            let one = edits[pick(edits.len() as u64) as usize].clone();
+            let asked = query_or_edit(family, model.as_ref(), one);
+            let k = if family == "space" { 0 } else { 2 };
+            if asked["answer"] == "edited" {
+                model = Some(asked["model"].clone());
+                answered[k] += 1;
+            }
+            if let Some(m) = &model {
+                let q = queries[pick(queries.len() as u64) as usize].clone();
+                let answer = ask(json!({ "request": "query", "model": m, "queries": [q] }));
+                answered[k + 1] += usize::from(answer["answer"] == "queried");
+            }
+        }
+    }
+    eprintln!("answered (space edits, queries; assembly edits, queries): {answered:?}");
+    assert!(answered.iter().all(|&n| n > 200), "{answered:?}");
+}
+
+fn query_or_edit(family: &str, model: Option<&Value>, one: Value) -> Value {
+    edit(family, model, json!([one]))
+}

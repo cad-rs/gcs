@@ -466,8 +466,9 @@ fn schema(kind: &str) -> PyResult<String> {
     Ok(gcs::interchange::schema(of).to_string())
 }
 
-/// The JSON Schema of the edits and the queries of `request`, as a JSON text
-/// `{"edit": …, "query": …}`.
+/// The JSON Schema of the edits and the queries of `request`, family by
+/// family, as a JSON text `{"sketch": {"edit": …, "query": …}, "space": {…},
+/// "assembly": {…}}`.
 #[pyfunction]
 fn agent_schema() -> String {
     gcs_host::agent::schema().to_string()

@@ -2958,3 +2958,19 @@ ROADMAP 记的局限：把 `Fixed` 换成把点固定到远处（比图形本身
 ### 18.18 发布 0.3.1（2026-12-15）
 
 issue #4 的作者说有标签带上取出曲线就钉标签；用户定发 0.3.1（只打 git 标签，不发 crates.io）。0.3.0 之后同一天的改动，全是增补、不破坏兼容：取出曲线（§18.17）、拟合点多的样条按带状求解（§18.14）、3D 无斜率起点的诊断（§18.15）、固定点挪远图形跟着走（§18.16）、整圈弧（舍入）的范围。所有 crate、Python 包和 MCP 服务报的版本改成 0.3.1，CHANGELOG 标题段加日期和说明。
+
+### 18.19 3D 草图和装配的按名字编辑与询问（2026-12-16）
+
+AI 路线第一步只做了 2D：`gcs_host::request` 的 `edit` / `query` 只认 2D 草图，MCP 服务只有 2D 的工具。用户定的顺序第 ③ 项：把这些扩到 3D 草图和装配。
+
+做法：`bindings/host/src/agent.rs` 拆成目录：`agent/mod.rs`（请求分派、`Agent` 特性（空模型、读、写、编辑、询问）、`Ref`、按名字解析、`STANDING` 占位号、`Calls` 特性和三族共用的诊断 / 状态 / 冲突 / 自由度回答）、`plane.rs`（原来的 2D，原样）、`space.rs`、`assembly.rs`。模型的 `family` 决定用哪一族的编辑和询问；没有模型的编辑看请求的 `family`（缺省 2D）；两者不一致报错。
+- 3D：加点、线、平面（过一点、法向）、球、圆柱、圆锥、圆环、圆、弧、样条（≥4 个控制点）、工作平面；约束、删、改值、启停、固定、命名、求解、翻转、压缩；询问描述、自由度、诊断、状态、冲突、what-if、量值、灵敏度、自动尺寸。工作平面上的 2D 草图用 2D 的编辑，套在 `{"edit": "workplane", "workplane": 0, "edits": […]}` 里，名字各自一张；求解、翻转、帮助点、压缩、取其它解、推断是整个 3D 草图的事，在工作平面里拒绝；在工作平面里删实体走 `remove_workplane_entity`，3D 里引用它的点的约束一起删。3D 约束里 `{"OnWorkplane": {"workplane": 0, "point": …}}` 的点按那个工作平面的名字解析；回答里工作平面上的东西写成 `{"workplane": 0, "constraint": …}`（报告编号经 `constraint_slot` / `entity_slot` 换算）。工作平面不删、不重排，按编号叫，没有名字。
+- 3D 没有 `check_constraint`：加约束（以及 what-if、量值、灵敏度、自动尺寸的参照）先加到副本上过 `Model::check`，不过就拒绝；其余编辑先查编号和数是否有限。量过“每次编辑后整体再查一次”：两个家族都删掉它，测试（含随机请求）一个都不失败——每种可能弄坏模型的编辑都已自己查过，所以删了。
+- 装配：加体（位置、四元数 `[x, y, z, w]`）、摆放、`ground`（按当前位姿加带朝向的 `Fixed`）、约束、删体、删约束、改值、启停、命名、求解（`PoseSolveOptions` + 秒数）、压缩（位姿数组跟着去掉删掉的体）；询问描述（每个体的位姿，每条约束和它现在量到的值）、自由度、诊断、状态、冲突、what-if、量值、灵敏度。约束里的字符串按字段解析：`body`、`body1`、`body2`、`mirror_body` 是体名；`Drive` / `Limit` 的 `joint`、`Gear` 的 `joint1` / `joint2`、`Rack` 的 `pinion` / `slide` 是约束名——`Joint` 的 `joint` 是关节类型（`"Revolute"` 这样的字符串），所以不能像草图那样“所有字符串都是名字”。
+- 核心两处小改：`PoseSolveOptions` 加 `serde(default)`（和 `SolveOptions` 一样，缺的字段取默认；`schema/` 重新生成，只多了默认值）；`SpaceConstraint::renumber` 公开（和 2D 的 `Constraint::renumber` 一样，宿主压缩后重编号要用；回答里写 3D 约束也靠它的占位号）。
+- `agent::schema()` 改成按族分：`{"sketch": {"edit", "query"}, "space": {…}, "assembly": {…}}`；Python 的 `gcs.agent_schema()` 跟着。
+- MCP：按名字存三族的模型；`new_model`（带 `family`）、`edit_sketch` / `edit_space` / `edit_assembly`、`query_*` 各带本族的 schema；工具和模型的族不对就报错并说该用哪个；`constraint_kinds` 带 `family`（3D 列点的种类，装配列面和关系）；名字参数统一叫 `model`；`list_sketches` 改成 `list_models`。不考虑兼容（用户定过）。
+
+测：`bindings/host/tests/families.rs` 6 个：3D 柱子按名字建、解、描述、诊断（冗余、冲突按名字，冲突集新的在前）、量值 / what-if / 灵敏度；工作平面（嵌套编辑、按名字连到 3D、回答里的 `{"workplane": 0, …}`、删工作平面实体带走 3D 约束、压缩后名字不变）；3D 和装配的“做不成就都不做”（错误带 `at`）；装配铰链按名字建、驱动、改值后跟着走、两个驱动冲突（冲突集里还有铰链本身）、删体带走铰链和驱动；随机请求（3D 做成 355 次编辑、答了 479 次询问，装配 334、598 次），不 panic。Python 的 MCP 测试改名后加 3 个（3D 带工作平面、装配驱动、各族约束种类）。变异：工作平面点按 3D 名字解析、装配不认 joint 字段——都抓；“每次编辑后整体再查”是多余的（见上），删了。
+
+剩下（ROADMAP）：3D 草图和装配的 advise、infer、derivatives、alternatives（核心里只有 2D 的）；3D 拖拽和装配 `Motion` 作为请求；工作平面的名字；MCP 走 HTTP。
