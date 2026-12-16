@@ -665,7 +665,7 @@
 
 ## 9. P1 进度
 
-分支 `p1-unified-core`，叠在 `p0-baseline` 之上。每一步单独提交，并以语料报告与上一步逐项对比作为验收。
+分支 `p1-unified-core`，叠在 `p0-baseline` 之上（两者后来都并入 main，2026-12-16 删除，此后直接在 main 上工作，见 §18.25）。每一步单独提交，并以语料报告与上一步逐项对比作为验收。
 
 | 步骤 | 状态 | 说明 |
 |---|---|---|
@@ -3026,3 +3026,7 @@ AI 路线第一步只做了 2D：`gcs_host::request` 的 `edit` / `query` 只认
 ### 18.24 发布 0.4.0（2026-12-16）
 
 ③ 做完后用户说“可以发”。0.3.1 之后的五个提交（§18.19–§18.23）：3D 草图和装配按名字的编辑和询问及 MCP、修法建议、导数、其它解、3D 推断。有破坏性改动，所以是 0.4.0：MCP 工具改名（`new_model`、按族的 `edit_*` / `query_*`、参数 `model`、`list_models`、`constraint_kinds` 带 `family`），`agent::schema()` 按族分；`Advice` / `Fix` / `Inference` 泛型（缺省 2D，原来的写法照样编译）。所有 crate、Python 包和 MCP 服务报的版本改成 0.4.0；CHANGELOG 的 Unreleased 改成 0.4.0 并加“Upgrading from 0.3”。只打 git 标签 `v0.4.0`，不发 crates.io（和以前一样）。
+
+### 18.25 清理分支（2026-12-16）
+
+用户问 `p1-unified-core` 留着做什么，按建议清理。删前逐个核对，内容都在 main 或标签里，没有丢东西：`p1-unified-core` 与 main 同在 `81eae88`；`p0-baseline`（`6bc94b7`）和 `docs-commercial-gap-analysis`（`67f50d8`）是 main 的祖先；`release/0.2` 的末端就是标签 `v0.2.1`（`8a593b6`）；PR #1 的 `fix/contact-tangency-stalls`（`c7342b6`）在 main 上是 `66cd816`，补丁只差格式化和注释里宿主的称呼。这五个本地和 GitHub 上都删了。留下只在本地的 `p3.2-blocks-experiment`（`47a8d38`）：它是 P3.2 第一次试做的唯一副本，§11 指着它。此后直接在 main 上提交和推送；CI 本来就只在推送 main 和 PR 时跑，不受影响。

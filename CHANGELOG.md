@@ -765,7 +765,8 @@ above all the tangency fix of `6ebf91d` (an exactly drawn line–arc join stalle
 under 0.2.0's signed tangency residual), with phase P9 and the gap-analysis
 items up to the symmetric mate. Its entries are those of 0.3.0 above that came
 before `773f291`; the changelog at the tag `v0.2.1` lists them. Nothing in it
-breaks what builds on 0.2.0.
+breaks what builds on 0.2.0. The branch has since been removed; the tag
+keeps the release.
 
 ## 0.2.0 — 2026-12-05
 
