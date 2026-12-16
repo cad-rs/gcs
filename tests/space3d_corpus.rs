@@ -1842,3 +1842,39 @@ fn derivatives_match_differences_of_solves() {
     eprintln!("space derivatives: {pairs} pairs against differences, worst {worst:.1e}; {undetermined} parameters undetermined");
     assert!(pairs > 0);
 }
+
+/// Every alternative `SpaceSketch::alternatives` offers for a case its
+/// dimensions define is a solution of it, apart from it and from the others,
+/// the nearest first, and the same when asked again.
+#[test]
+fn alternatives_are_other_solutions() {
+    let (mut cases, mut offered, mut with_some) = (0, 0, 0);
+    for case in generate() {
+        if !matches!(case.expect, Expect::Solve) {
+            continue;
+        }
+        let mut sk = (case.build)();
+        if !sk.solve().converged || sk.dof() != 0 {
+            continue;
+        }
+        cases += 1;
+        let found = sk.alternatives(8, 16);
+        offered += found.len();
+        with_some += usize::from(!found.is_empty());
+        for (k, a) in found.iter().enumerate() {
+            let mut at = sk.clone();
+            at.set_params(a.params.clone());
+            let r = at.solve();
+            assert!(
+                r.converged && r.iterations == 0,
+                "{}: alternative {k}: {r:?}",
+                case.id
+            );
+            assert!(a.distance > 0.0, "{}", case.id);
+            assert!(k == 0 || found[k - 1].distance <= a.distance, "{}", case.id);
+        }
+        assert_eq!(found, sk.alternatives(8, 16), "{}: the same again", case.id);
+    }
+    eprintln!("space alternatives: {cases} defined cases, {with_some} with some, {offered} in all");
+    assert_eq!((cases, with_some, offered), (18, 8, 8));
+}

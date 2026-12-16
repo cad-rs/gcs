@@ -35,6 +35,7 @@ mod mirror;
 mod motion;
 mod solver;
 
+pub use crate::alternatives::assembly_alternatives;
 pub use constraint::{
     AssemblyError, ComponentId, Constraint, ConstraintKind, ConstraintSystem, ConstraintType,
 };
@@ -45,6 +46,7 @@ pub use diagnosis::{
     sensitivities as assembly_sensitivities, status as assembly_status,
     what_if as assembly_what_if, AssemblyWhatIf, CONSIST_TOL, PARTIAL_TOL, RANK_REL_TOL,
 };
+pub(crate) use equations::pack as pack_poses;
 pub use joint::{Coordinate, Frame, Joint};
 pub use mate::{Face, Relation};
 pub use motion::{Cursor, DriveFrame, Grip, Motion};

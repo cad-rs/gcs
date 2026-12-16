@@ -461,7 +461,8 @@ impl Agent for Sketch {
                 count,
                 tries,
             } => {
-                let found = self.alternatives(count.unwrap_or(8), tries.unwrap_or(32))?;
+                let (count, tries) = super::asked_alternatives(count, tries)?;
+                let found = self.alternatives(count, tries)?;
                 let Some(taken) = found.into_iter().nth(index) else {
                     return Err(Error::new(format!("there is no alternative {index}")));
                 };
@@ -505,7 +506,8 @@ impl Agent for Sketch {
                 &|k| self.named(k),
             ),
             Query::Alternatives { count, tries } => {
-                let found = self.alternatives(count.unwrap_or(8), tries.unwrap_or(32))?;
+                let (count, tries) = super::asked_alternatives(count, tries)?;
+                let found = self.alternatives(count, tries)?;
                 let each = found.iter().map(|a| {
                     let mut at = self.clone();
                     at.sketch.set_params(a.params.clone());

@@ -528,6 +528,7 @@ fn no_request_of_space_or_assembly_panics() {
                     json!({ "edit": "fix", "entity": r }),
                     json!({ "edit": "name_entity", "entity": r, "name": name }),
                     json!({ "edit": "solve" }),
+                    json!({ "edit": "take_alternative", "index": 0, "tries": 4 }),
                     json!({ "edit": "flip", "constraint": r }),
                     json!({ "edit": "compact" }),
                 ];
@@ -539,6 +540,7 @@ fn no_request_of_space_or_assembly_panics() {
                     json!({ "query": "advise" }),
                     json!({ "query": "freedoms" }),
                     json!({ "query": "derivatives" }),
+                    json!({ "query": "alternatives", "count": 2, "tries": 4 }),
                     json!({ "query": "measure", "constraint": r }),
                     json!({ "query": "measure", "constraint": { "workplane": pick(2), "constraint": r } }),
                     json!({ "query": "would_add", "constraint": { "LineLength": { "line": r, "length": 1 } } }),
@@ -563,6 +565,7 @@ fn no_request_of_space_or_assembly_panics() {
                     json!({ "edit": "set_value", "constraint": r, "value": x }),
                     json!({ "edit": "name_body", "body": r, "name": name }),
                     json!({ "edit": "solve" }),
+                    json!({ "edit": "take_alternative", "index": 0, "tries": 4 }),
                     json!({ "edit": "compact" }),
                 ];
                 let queries = vec![
@@ -573,6 +576,7 @@ fn no_request_of_space_or_assembly_panics() {
                     json!({ "query": "advise" }),
                     json!({ "query": "freedoms" }),
                     json!({ "query": "derivatives" }),
+                    json!({ "query": "alternatives", "count": 2, "tries": 4 }),
                     json!({ "query": "measure", "constraint": r }),
                     json!({ "query": "would_add", "constraint": { "Drive": { "joint": r, "coordinate": "Angle", "value": 1 } } }),
                     json!({ "query": "sensitivities", "of": { "Distance": {
@@ -774,4 +778,101 @@ fn derivatives_of_space_and_assembly_by_name() {
         .find(|b| b["body"] == "base")
         .unwrap();
     assert_eq!(base["move"], json!([[], [], []]), "held");
+}
+
+/// Other solutions, by name: a point at given distances from a held
+/// triangle's corners, mirrored through its plane; the other way a four-bar
+/// goes together. Each taken, the model is there.
+#[test]
+fn alternatives_of_space_and_assembly_are_taken_by_name() {
+    let built = edit(
+        "space",
+        None,
+        json!([
+            { "edit": "add_point", "name": "a", "at": [0, 0, 0] },
+            { "edit": "add_point", "name": "b", "at": [4, 0, 0] },
+            { "edit": "add_point", "name": "c", "at": [0, 3, 0] },
+            { "edit": "fix", "entity": "a" }, { "edit": "fix", "entity": "b" }, { "edit": "fix", "entity": "c" },
+            { "edit": "add_point", "name": "apex", "at": [1.2, 0.9, 2.1] },
+            { "edit": "constrain", "constraint": { "PointDistance": { "p1": { "Point": "a" }, "p2": { "Point": "apex" }, "distance": 3 } } },
+            { "edit": "constrain", "constraint": { "PointDistance": { "p1": { "Point": "b" }, "p2": { "Point": "apex" }, "distance": 4 } } },
+            { "edit": "constrain", "constraint": { "PointDistance": { "p1": { "Point": "c" }, "p2": { "Point": "apex" }, "distance": 3.5 } } },
+            { "edit": "solve" }
+        ]),
+    );
+    let model = &built["model"];
+    let found = &query(model, json!([{ "query": "alternatives" }]))[0];
+    assert_eq!(found.as_array().unwrap().len(), 1, "{found}");
+    let apex = |entities: &Value| {
+        (entities.as_array().unwrap().iter())
+            .find(|e| e["entity"] == "apex")
+            .unwrap()["params"][2]
+            .as_f64()
+            .unwrap()
+    };
+    let mirrored = apex(&found[0]["entities"]);
+    let taken = edit(
+        "space",
+        Some(model),
+        json!([{ "edit": "take_alternative", "index": 0 }]),
+    );
+    let described = &query(&taken["model"], json!([{ "query": "describe" }]))[0];
+    let z = apex(&described["entities"]);
+    assert!((z - mirrored).abs() < 1e-12 && z < -1.0, "{z} {mirrored}");
+
+    let at = |x: f64| json!({ "origin": [x, 0, 0], "rotation": [0, 0, 0, 1] });
+    let hinge = |name: &str, a: &str, xa: f64, b: &str, xb: f64| {
+        json!({ "edit": "constrain", "name": name, "constraint": { "Joint": {
+            "body1": a, "frame1": at(xa), "body2": b, "frame2": at(xb), "joint": "Revolute" } } })
+    };
+    let z = |angle: f64| json!([0, 0, (angle / 2.0f64).sin(), (angle / 2.0f64).cos()]);
+    let four = edit(
+        "assembly",
+        None,
+        json!([
+            { "edit": "add_body", "name": "base" },
+            { "edit": "add_body", "name": "crank", "rotation": z(0.9) },
+            { "edit": "add_body", "name": "coupler", "position": [0.62, 0.78, 0], "rotation": z(0.3) },
+            { "edit": "add_body", "name": "rocker", "position": [4, 0, 0], "rotation": z(2.0) },
+            { "edit": "ground", "body": "base" },
+            hinge("shaft", "base", 0.0, "crank", 0.0),
+            hinge("pin", "crank", 1.0, "coupler", 0.0),
+            hinge("elbow", "coupler", 3.5, "rocker", 2.0),
+            hinge("pivot", "rocker", 0.0, "base", 4.0),
+            { "edit": "constrain", "constraint": { "Drive": { "joint": "shaft", "coordinate": "Angle", "value": 0.9 } } },
+            { "edit": "solve" }
+        ]),
+    );
+    assert_eq!(four["answer"], "edited", "{four}");
+    let model = &four["model"];
+    let found = &query(model, json!([{ "query": "alternatives" }]))[0];
+    assert_eq!(found.as_array().unwrap().len(), 1, "{found}");
+    let rocker = |bodies: &Value| {
+        (bodies.as_array().unwrap().iter())
+            .find(|b| b["body"] == "rocker")
+            .unwrap()["rotation"]
+            .clone()
+    };
+    let other = rocker(&found[0]["bodies"]);
+    let taken = edit(
+        "assembly",
+        Some(model),
+        json!([{ "edit": "take_alternative", "index": 0 }]),
+    );
+    let described = &query(&taken["model"], json!([{ "query": "describe" }]))[0];
+    assert_eq!(rocker(&described["bodies"]), other);
+    let before = &query(model, json!([{ "query": "describe" }]))[0];
+    assert_ne!(rocker(&before["bodies"]), other);
+    let none = edit(
+        "assembly",
+        Some(model),
+        json!([{ "edit": "take_alternative", "index": 3 }]),
+    );
+    assert!(
+        none["message"]
+            .as_str()
+            .unwrap()
+            .contains("no alternative 3"),
+        "{none}"
+    );
 }

@@ -253,10 +253,11 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   yet: dimensions to offer an assembly that can still move (which points and
   directions of its bodies to measure); those a workplane's sketch still needs
   in a 3D sketch's advice.
-- **Alternatives, beyond what there is.** `Sketch::alternatives` offers the
-  nearest other solutions of a 2D sketch with no freedom left, from flips and
-  starts around it. Not yet: the 3D sketch and the assemblies; a sketch that
-  can still move (its solutions are a continuum: alternatives up to its free
+- **Alternatives, beyond what there is.** `Sketch::alternatives`,
+  `SpaceSketch::alternatives` and `assembly_alternatives` offer the nearest
+  other solutions of a model with no freedom left, from flips (of a sketch)
+  and starts around it. Not yet: an assembly's mates turned over as flips
+  (only starts find its other ways); a sketch that can still move (its solutions are a continuum: alternatives up to its free
   motions); telling the turned-over and the self-crossing from the rest; a
   search that is sure to find a given one (a homotopy).
 - **Derivatives, beyond what there is.** `Sketch::derivatives`,

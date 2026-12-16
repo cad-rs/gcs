@@ -176,6 +176,14 @@ pub(super) enum SpaceEdit {
     /// Make a line that is parallel to another, to a direction or along a
     /// plane's normal run the other way, and solve.
     Flip { constraint: Ref },
+    /// Move the sketch to another of its solutions: the one numbered `index`
+    /// (from 0) of those the query `alternatives` gives with the same `count`
+    /// and `tries` (the same every time).
+    TakeAlternative {
+        index: usize,
+        count: Option<usize>,
+        tries: Option<usize>,
+    },
     /// Take out what was removed, of the 3D sketch and of each workplane's,
     /// and number the rest anew (names stay).
     Compact,
@@ -212,6 +220,16 @@ pub(super) enum SpaceQuery {
     /// an edit as `edit_space` takes it (one of a workplane's sketch, inside a
     /// `workplane` edit).
     Advise,
+    /// Other solutions of a sketch its dimensions define (no freedom left),
+    /// the nearest first: a point mirrored, a line the other way. Each with how
+    /// far it is, and its entities' parameters (those of the workplanes'
+    /// among them). None for a sketch that can still move.
+    Alternatives {
+        /// How many at most: 8 if none.
+        count: Option<usize>,
+        /// How many starts to look from: 32 if none (at most 1000).
+        tries: Option<usize>,
+    },
     /// How each entity's parameters follow the dimensions, where the sketch
     /// stands (those of the workplanes' entities among them): per parameter,
     /// how far it moves per unit change of each dimension it depends on, or
@@ -708,6 +726,19 @@ impl Space {
                 let c = self.constraint_of(&constraint)?;
                 json!({ "outcome": self.sketch.flip(c) })
             }
+            SpaceEdit::TakeAlternative {
+                index,
+                count,
+                tries,
+            } => {
+                let (count, tries) = super::asked_alternatives(count, tries)?;
+                let found = self.sketch.alternatives(count, tries);
+                let Some(taken) = found.into_iter().nth(index) else {
+                    return Err(Error::new(format!("there is no alternative {index}")));
+                };
+                self.set_plain(&taken.params);
+                json!({ "distance": taken.distance })
+            }
             SpaceEdit::Compact => {
                 let r = self.sketch.compact();
                 json!({ "renumbering": { "sketch": r.sketch, "workplanes": r.workplanes } })
@@ -763,6 +794,42 @@ impl Space {
             "constraints": constraints.collect::<Vec<_>>(),
             "workplanes": workplanes.collect::<Result<Vec<_>>>()?,
         }))
+    }
+
+    /// The parameters of the 3D sketch and then of each workplane's, put in.
+    fn set_plain(&mut self, plain: &[f64]) {
+        let (own, mut rest) = plain.split_at(self.sketch.params.len());
+        self.sketch.set_params(own.to_vec());
+        for w in 0..self.sketch.workplanes().len() {
+            let len = self.sketch.workplane(w).params_snapshot().len();
+            let (mine, after) = rest.split_at(len);
+            self.sketch.workplane_mut(w).set_params(mine.to_vec());
+            rest = after;
+        }
+    }
+
+    /// Every entity that is there, of the 3D sketch and of each workplane's,
+    /// by name, with its parameters.
+    fn entities(&self) -> Vec<Value> {
+        let sk = &self.sketch;
+        let mut each: Vec<Value> = (0..sk.entities.len())
+            .filter(|&id| !sk.is_entity_removed(id))
+            .map(|id| {
+                let e = &sk.entities[id];
+                let params = &sk.params[e.param_start..e.param_start + e.param_count()];
+                json!({ "entity": self.space_entity_ref(id), "params": params })
+            })
+            .collect();
+        let mut index = sk.entities.len();
+        for w in 0..sk.workplanes().len() {
+            let on = sk.workplane(w);
+            for id in (0..on.entities.len()).filter(|&id| !on.is_entity_removed(id)) {
+                let params = on.entity_params(id);
+                each.push(json!({ "entity": self.entity_ref(index + id), "params": params }));
+            }
+            index += on.entities.len();
+        }
+        each
     }
 
     /// The derivatives of every entity's parameters, by name: of the 3D
@@ -861,6 +928,15 @@ impl Agent for Space {
             SpaceQuery::Status => super::status(&sk.status(), self),
             SpaceQuery::Conflicts => super::conflicts(&sk.conflicts(), self),
             SpaceQuery::Freedoms => super::freedoms(sk.freedoms(), self),
+            SpaceQuery::Alternatives { count, tries } => {
+                let (count, tries) = super::asked_alternatives(count, tries)?;
+                let each = sk.alternatives(count, tries).into_iter().map(|a| {
+                    let mut at = self.clone();
+                    at.set_plain(&a.params);
+                    json!({ "distance": a.distance, "entities": at.entities() })
+                });
+                Value::Array(each.collect())
+            }
             SpaceQuery::Derivatives => self.derivatives(),
             SpaceQuery::Advise => super::advice(
                 &sk.advise(),

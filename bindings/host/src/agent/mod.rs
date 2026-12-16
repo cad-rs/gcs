@@ -542,6 +542,16 @@ fn rates(d: &Option<Vec<(usize, f64)>>, calls: &impl Calls) -> Value {
     }
 }
 
+/// The alternatives asked for: `count` (8 if none) of those found from
+/// `tries` starts (32 if none, at most a thousand).
+fn asked_alternatives(count: Option<usize>, tries: Option<usize>) -> Result<(usize, usize)> {
+    let tries = tries.unwrap_or(32);
+    if tries > 1000 {
+        return Err(Error::new(format!("{tries} tries: at most 1000")));
+    }
+    Ok((count.unwrap_or(8), tries))
+}
+
 /// A stop after `seconds`, if given: a number, not below 0.
 fn stop_after(seconds: Option<f64>) -> Result<Option<gcs::Stop>> {
     let Some(seconds) = seconds else {

@@ -1915,3 +1915,63 @@ fn derivatives_match_differences_of_solves() {
     eprintln!("assembly derivatives: {pairs} pairs against differences, worst {worst:.1e}; {undetermined} coordinates undetermined");
     assert!(pairs > 0);
 }
+
+/// Every alternative `assembly_alternatives` offers for a case its
+/// constraints define is a solution of it, apart from it and from the others,
+/// the nearest first, and the same when asked again.
+#[test]
+fn alternatives_are_other_solutions() {
+    let solver = tight_solver();
+    let (mut cases, mut offered, mut with_some) = (0, 0, 0);
+    // (In a debug build, every eighth: the starts of every case take a minute
+    // there.)
+    let every = if cfg!(debug_assertions) { 8 } else { 1 };
+    let solving = generate_all().into_iter();
+    for case in solving
+        .filter(|case| case.expect == Expect::Solve)
+        .step_by(every)
+    {
+        let system = (case.build)();
+        let r = solver.solve(&system);
+        if !r.converged || diagnose_assembly(&system, &r.positions, &r.rotations).dof != 0 {
+            continue;
+        }
+        cases += 1;
+        let found = gcs::rigid3d::assembly_alternatives(&system, &r.positions, &r.rotations, 8, 16);
+        offered += found.len();
+        with_some += usize::from(!found.is_empty());
+        for (k, a) in found.iter().enumerate() {
+            let pos: Vec<DVec3> = a
+                .params
+                .chunks(7)
+                .map(|b| DVec3::new(b[0], b[1], b[2]))
+                .collect();
+            let rot: Vec<DQuat> = a
+                .params
+                .chunks(7)
+                .map(|b| DQuat::from_xyzw(b[3], b[4], b[5], b[6]))
+                .collect();
+            let again = ConstraintSolver::default().solve_from(&system, pos, rot);
+            assert!(
+                again.converged && again.iterations == 0,
+                "{}: alternative {k}: {:?}",
+                case.id,
+                again.status
+            );
+            assert!(a.distance > 0.0, "{}", case.id);
+            assert!(k == 0 || found[k - 1].distance <= a.distance, "{}", case.id);
+        }
+        let asked = gcs::rigid3d::assembly_alternatives(&system, &r.positions, &r.rotations, 8, 16);
+        assert_eq!(found, asked, "{}: the same again", case.id);
+    }
+    eprintln!(
+        "assembly alternatives: {cases} defined cases, {with_some} with some, {offered} in all"
+    );
+    // (Taken as they are stored, a rotation and its negative two, 1015 in 325.)
+    let all = if every == 1 {
+        (326, 34, 142)
+    } else {
+        (41, 4, 10)
+    };
+    assert_eq!((cases, with_some, offered), all);
+}

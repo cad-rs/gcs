@@ -61,6 +61,18 @@ are allowed with an entry here).
   the generated 3D corpus to 1.2e-10, 19 194 of the assembly corpus to
   8.1e-8. The agent's query `derivatives` gives them by name for every
   family (an assembly's as `move` and `turn` of each body).
+- **Other solutions of a 3D sketch and of an assembly:
+  `SpaceSketch::alternatives` and `gcs::rigid3d::assembly_alternatives`**, as
+  `Sketch::alternatives` finds them of a 2D sketch: from each flip (of a
+  sketch) and from starts around it, the nearest first, the same every time,
+  none for a model that can still move. Two are told apart by what they are:
+  a plane, a cylinder or a torus with its normal or axis the other way, or its
+  axis point slid along the axis, is the same; a rotation and its negative are
+  the same turn (taken as stored, the assembly corpus would offer 1015 in 325
+  cases rather than 142 in 34). An alternative of a 3D sketch is its
+  parameters and then each workplane's sketch's, of an assembly the pose
+  numbers of each body. The agent's query `alternatives` and edit
+  `take_alternative` are there for every family.
 - **The MCP server for every family.** `gcs.mcp` holds models of the three
   families by name: `new_model` makes one of a family, `edit_sketch`,
   `edit_space` and `edit_assembly` edit one (with `queries` after, as before),

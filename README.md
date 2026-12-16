@@ -598,6 +598,10 @@ free.
 define, the nearest first: the other way a four-bar goes together, a triangle
 turned over. (All of them are not offered: they combine, every line of a
 rectangle able to point the other way, and are many.)
+`SpaceSketch::alternatives` does the same for a 3D sketch, and
+`rigid3d::assembly_alternatives` for an assembly (the other way a linkage
+goes together); a plane or an axis stored the other way, or a rotation as its
+negative, is no other solution.
 
 `sk.derivatives()` is the same for every parameter at once: how far each moves
 per unit change of each dimension, by the implicit function theorem, or `None`

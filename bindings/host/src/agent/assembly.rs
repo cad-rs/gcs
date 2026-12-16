@@ -94,6 +94,14 @@ pub(super) enum AssemblyEdit {
         /// what it had not solved put back. No limit if none.
         seconds: Option<f64>,
     },
+    /// Move the bodies to another pose the constraints allow: the one
+    /// numbered `index` (from 0) of those the query `alternatives` gives with
+    /// the same `count` and `tries` (the same every time).
+    TakeAlternative {
+        index: usize,
+        count: Option<usize>,
+        tries: Option<usize>,
+    },
     /// Take out what was removed and number the rest anew (names stay).
     Compact,
 }
@@ -125,6 +133,16 @@ pub(super) enum AssemblyQuery {
     /// the bodies that can still move. Each fix is an edit as
     /// `edit_assembly` takes it.
     Advise,
+    /// Other poses of an assembly its constraints define (no freedom left),
+    /// the nearest first: the other way a linkage goes together. Each with
+    /// how far it is, and where each body is and how it is turned. None for
+    /// an assembly that can still move.
+    Alternatives {
+        /// How many at most: 8 if none.
+        count: Option<usize>,
+        /// How many starts to look from: 32 if none (at most 1000).
+        tries: Option<usize>,
+    },
     /// How each body's pose follows the dimensions and drives where the
     /// bodies are: per body, the rates of its move along X, Y and Z and of
     /// its turn about its own x, y and z axes, each how far it goes per unit
@@ -423,6 +441,25 @@ impl Assembly {
                     "residual": r.residual,
                 } })
             }
+            AssemblyEdit::TakeAlternative {
+                index,
+                count,
+                tries,
+            } => {
+                let (count, tries) = super::asked_alternatives(count, tries)?;
+                let found = gcs::rigid3d::assembly_alternatives(
+                    &self.system,
+                    &self.positions,
+                    &self.rotations,
+                    count,
+                    tries,
+                );
+                let Some(taken) = found.into_iter().nth(index) else {
+                    return Err(Error::new(format!("there is no alternative {index}")));
+                };
+                (self.positions, self.rotations) = poses(&taken.params);
+                json!({ "distance": taken.distance })
+            }
             AssemblyEdit::Compact => {
                 let r = self.system.compact();
                 let kept = |b: &usize| r.entity(*b).is_some();
@@ -481,6 +518,15 @@ fn turn(q: [f64; 4]) -> Result<DQuat> {
     Ok(q.normalize())
 }
 
+/// The poses the numbers `params` are: per body `x y z` of its position,
+/// then `x y z w` of its rotation.
+fn poses(params: &[f64]) -> (Vec<DVec3>, Vec<DQuat>) {
+    let bodies = params.chunks(7);
+    let positions = bodies.clone().map(|b| DVec3::new(b[0], b[1], b[2]));
+    let rotations = bodies.map(|b| DQuat::from_xyzw(b[3], b[4], b[5], b[6]));
+    (positions.collect(), rotations.collect())
+}
+
 /// That `model` is one to solve.
 fn checked(model: &Model) -> Result<()> {
     model.check().map_err(|e| Error::new(e.to_string()))
@@ -533,6 +579,25 @@ impl Agent for Assembly {
             }
             AssemblyQuery::Freedoms => {
                 super::freedoms(gcs::rigid3d::assembly_freedoms(sys, at, turned), self)
+            }
+            AssemblyQuery::Alternatives { count, tries } => {
+                let (count, tries) = super::asked_alternatives(count, tries)?;
+                let found = gcs::rigid3d::assembly_alternatives(sys, at, turned, count, tries);
+                let each = found.iter().map(|a| {
+                    let (pos, rot) = poses(&a.params);
+                    let bodies: Vec<Value> = (0..sys.num_components)
+                        .filter(|&b| !sys.is_component_removed(b))
+                        .map(|b| {
+                            json!({
+                                "body": self.entity_ref(b),
+                                "position": pos[b].to_array(),
+                                "rotation": rot[b].to_array(),
+                            })
+                        })
+                        .collect();
+                    json!({ "distance": a.distance, "bodies": bodies })
+                });
+                Value::Array(each.collect())
             }
             AssemblyQuery::Derivatives => {
                 let all = gcs::rigid3d::assembly_derivatives(sys, at, turned);
