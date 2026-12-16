@@ -1878,3 +1878,81 @@ fn alternatives_are_other_solutions() {
     eprintln!("space alternatives: {cases} defined cases, {with_some} with some, {offered} in all");
     assert_eq!((cases, with_some, offered), (18, 8, 8));
 }
+
+/// Every case that solves, moved far by its holds (each `Fixed` held 1000,
+/// −500, 300 further): from where it was drawn, roughly, it comes out where
+/// the solution moved with its holds is, every side as it was; one whose holds
+/// do not agree as it is drawn is solved from where it is, and may come out
+/// on another side, but says so (`BranchFlip`). A case whose solution is not
+/// moved with its holds (a plane in it, a point held another way) is counted,
+/// not compared.
+#[test]
+fn moved_far_by_their_holds_every_case_keeps_its_sides() {
+    let by = [1000.0, -500.0, 300.0];
+    let moved = |sk: &mut SpaceSketch| {
+        for c in 0..sk.constraints.len() {
+            if let SpaceConstraint::Fixed { point, x, y, z } = sk.constraints[c] {
+                let to = SpaceConstraint::Fixed {
+                    point,
+                    x: x + by[0],
+                    y: y + by[1],
+                    z: z + by[2],
+                };
+                sk.replace_constraint(c, to);
+            }
+        }
+    };
+    // Whether its holds are all as far from their points as each other.
+    let agree = |sk: &SpaceSketch| {
+        let offsets: Vec<glam::DVec3> = (0..sk.constraints.len())
+            .filter_map(|c| match sk.constraints[c] {
+                SpaceConstraint::Fixed { point, x, y, z } => {
+                    let (px, py, pz) = point.point_coords(&sk.params, &sk.entities);
+                    Some(glam::DVec3::new(x - px, y - py, z - pz))
+                }
+                _ => None,
+            })
+            .collect();
+        let near = |a: &glam::DVec3| (*a - offsets[0]).length() <= 1e-9 * (1.0 + a.length());
+        offsets.iter().all(near)
+    };
+    let (mut compared, mut not_moved, mut said) = (0, 0, 0);
+    let mut astray = Vec::new();
+    for case in generate() {
+        if case.expect == Expect::Conflict {
+            continue;
+        }
+        let mut solved = (case.build)();
+        if !solved.solve().converged {
+            continue;
+        }
+        moved(&mut solved);
+        let r = solved.solve();
+        if !(r.converged && r.iterations == 0) {
+            not_moved += 1;
+            continue;
+        }
+        let mut rough = (case.build)();
+        moved(&mut rough);
+        let together = agree(&rough);
+        let r = rough.solve();
+        compared += 1;
+        let off = (rough.params.iter().zip(&solved.params))
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f64::max);
+        if r.converged && off <= 1e-4 {
+            continue;
+        }
+        if !together && r.status == SolveStatus::BranchFlip {
+            said += 1;
+            continue;
+        }
+        astray.push(format!("{} ({r:?}, {off:e} off)", case.id));
+    }
+    println!(
+        "moved far: {compared} compared, {said} of them turned and said so, \
+         {not_moved} not moved with their holds"
+    );
+    assert!(compared > 20, "{compared}");
+    assert!(astray.is_empty(), "{} astray: {astray:#?}", astray.len());
+}

@@ -530,3 +530,68 @@ fn a_failed_solve_of_a_drawing_moved_by_its_holds_puts_it_back() {
     assert!(!sk.solve().converged);
     assert_eq!(sk.params, was);
 }
+
+#[test]
+fn a_rough_drawing_moved_far_keeps_the_sides_it_was_drawn_with() {
+    // Drawn roughly, a point placed by two distances above a base whose end
+    // two axis distances place: held much further off than the drawing is
+    // rough, it is moved with its hold and solved there, the point above, as
+    // where it was drawn. From where it was it came out below.
+    for to in [(10.0, 5.0), (-100.0, 7.0), (1000.0, -500.0)] {
+        let mut sk = Sketch::new();
+        let (a, b, c) = (
+            sk.add_point(0.0, 0.0),
+            sk.add_point(4.05, 0.05),
+            sk.add_point(1.95, 2.25),
+        );
+        let (a, b, c) = (PointRef::Point(a), PointRef::Point(b), PointRef::Point(c));
+        let held = sk.add_constraint(Constraint::fix_point(a, 0.0, 0.0));
+        sk.add_constraint(Constraint::DistanceX {
+            p1: b,
+            p2: a,
+            distance: 4.0,
+        });
+        sk.add_constraint(Constraint::DistanceY {
+            p1: b,
+            p2: a,
+            distance: 0.0,
+        });
+        sk.add_constraint(Constraint::point_distance(a, c, 3.0));
+        sk.add_constraint(Constraint::point_distance(b, c, 3.0));
+        sk.replace_constraint(held, Constraint::fix_point(a, to.0, to.1));
+        assert!(sk.solve().converged, "{to:?}");
+        let above = sk.point_coords(c).y - sk.point_coords(a).y;
+        assert!((above - 5f64.sqrt()).abs() < 1e-9, "{to:?}: {above}");
+    }
+
+    // The same in 3D: a point 12 above another by a distance and two axis
+    // distances, a third turned about their line, both as drawn.
+    for to in [(10.0, 5.0, 0.0), (1000.0, -500.0, 300.0)] {
+        let mut sk = SpaceSketch::new();
+        let p1 = sk.add_point(0.0, 0.0, 0.0);
+        let p2 = sk.add_point(3.05, 3.95, 12.05);
+        let p3 = sk.add_point(2.95, 0.05, 0.05);
+        let held = sk.add_constraint(SpaceConstraint::fix_point(p1, 0.0, 0.0, 0.0));
+        sk.add_constraint(SpaceConstraint::point_distance(p1, p2, 13.0));
+        sk.add_constraint(SpaceConstraint::point_distance(p1, p3, 3.0));
+        sk.add_constraint(SpaceConstraint::point_distance(p2, p3, 160f64.sqrt()));
+        for (dx, dy, distance) in [(1.0, 0.0, 3.0), (0.0, 1.0, 4.0)] {
+            sk.add_constraint(SpaceConstraint::PointDistanceAlongDir {
+                p1: p2.into(),
+                p2: p1.into(),
+                dx,
+                dy,
+                dz: 0.0,
+                distance,
+            });
+        }
+        let mut here = sk.clone();
+        assert!(here.solve().converged);
+        sk.replace_constraint(held, SpaceConstraint::fix_point(p1, to.0, to.1, to.2));
+        assert!(sk.solve().converged, "{to:?}");
+        let by = [to.0, to.1, to.2];
+        for (k, (a, b)) in sk.params.iter().zip(&here.params).enumerate() {
+            assert!((a - b - by[k % 3]).abs() < 1e-6, "{to:?}: parameter {k}");
+        }
+    }
+}

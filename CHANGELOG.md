@@ -9,6 +9,17 @@ are allowed with an entry here).
 
 ### Fixed
 
+- A drawing drawn roughly and then moved far by its holds came out with sides
+  no constraint holds mirrored (a triangle's apex below its base rather than
+  above, a 3D point 12 below another rather than above): it was solved from
+  where it had been, and only a solved drawing was moved with its holds. A
+  component whose holds have all moved alike, by more than ten times as much
+  as it is off its other constraints, is moved with them first now, 2D and
+  3D, and solved from there; if that does not arrive, from where it was. Moved
+  1000 off, every case of the 2D and the 3D corpus that is moved with its holds
+  comes out where its solution moved with them does (19 of 463 in 2D and 6 of
+  39 in 3D did not); four whose holds do not agree as drawn are solved from
+  where they are, and say they turned (`BranchFlip`).
 - A solve given a time in the WebAssembly binding (a `solve` edit with
   `seconds`, in any family) panicked: the standard library has no clock on
   `wasm32-unknown-unknown`, and the module had to be loaded again. The

@@ -344,18 +344,18 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   assemblies (an `Expr` knows nothing of dimensions; the angles of the 3D
   sketch compare cosines, so what a value changes is another slope there). The
   target of a `Fixed` cannot be an expression; two axis distances can.
-- **A held point moved far, with the drawing rough or held otherwise too.**
-  A drawing moved by its holds is moved with them before a solve when it was
-  solved (2D and 3D), and in 2D after a solve that does not arrive when it was
-  drawn roughly. A rough one whose solve arrives is left as that solve has it,
-  which can have an unheld side mirrored (a 3D point 12 above another, by two
-  axis distances and a distance, came out 12 below after a move of 1000);
-  translating every rough drawing first instead changed which side two of the
-  2D corpus's rough starts came out on. A drawing that a hold that has not
-  moved or a held point anchors as well, one with a 3D plane in it (whose
-  distance from the origin a move changes), and one moved by holds that do not
-  agree, are solved from where they are; a walk of the target of a `Fixed`, as
-  a dimension is walked, would reach some of those.
+- **A held point moved far, with the drawing held otherwise too.** A
+  drawing moved by its holds is moved with them before a solve when it was
+  solved, or is off its other constraints by much less than its holds moved
+  (a tenth: drawn roughly, and moved), 2D and 3D; from there, every side is as
+  it was drawn (both corpora, moved 1000 off: all that are moved with their
+  holds come out where their solution moved with them does). A drawing that a
+  hold that has not moved or a held point anchors as well, one with a 3D plane
+  in it (whose distance from the origin a move changes), and one moved by
+  holds that do not agree as it is drawn (four of the 2D corpus's copies), are
+  solved from where they are, and can come out on another side, which the
+  solve says (`BranchFlip`); a walk of the target of a `Fixed`, as a dimension
+  is walked, would reach some of those.
 
 ## 4. API and engineering
 

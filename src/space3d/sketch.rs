@@ -1659,20 +1659,37 @@ impl SpaceSketch {
         if !self.workplanes.is_empty() {
             return self.solve_planes(options);
         }
-        // A solved drawing, its holds since moved alike, moved with them (as
-        // a 2D one is: see `Sketch::solve_with`).
+        // A solved drawing, its holds since moved alike, moved with them, and
+        // a rough one moved by much more than it is off (as a 2D one is: see
+        // `Sketch::solve_with`).
         let before = self.params.clone();
         let moved = self.moved_with_holds(&before, options.tolerance);
         if let Some(moved) = &moved {
             self.params.clone_from(moved);
         }
-        let first = crate::jump::solve(self, options);
-        if let Some(moved) = moved.filter(|_| !first.converged) {
+        let mut first = crate::jump::solve(self, options);
+        if let Some(moved) = moved.as_ref().filter(|_| !first.converged) {
             // A failed solve puts the drawing back where the host had it.
             for (p, (m, b)) in moved.iter().zip(&before).enumerate() {
                 if m != b {
                     self.params[p] = *b;
                 }
+            }
+        }
+        if moved.is_some()
+            && !crate::jump::arrived(&first)
+            && first.status != crate::numerics::SolveStatus::Interrupted
+        {
+            // Again from where it was drawn.
+            let mut t = self.clone();
+            t.params = before;
+            let again = crate::jump::solve(&mut t, options);
+            if crate::jump::arrived(&again) {
+                (self.params, self.pending) = (t.params, t.pending);
+                first = SolveResult {
+                    iterations: first.iterations + again.iterations,
+                    ..again
+                };
             }
         }
         let reach = |sk: &Self| sk.unmet_reach(None, options.tolerance);
@@ -1684,7 +1701,8 @@ impl SpaceSketch {
     /// been moved by one and the same amount moved with them, as a 2D
     /// sketch's is (see [`crate::Sketch::solve_with`]): every free point of
     /// it by that much; only a component whose other constraints are met at
-    /// `at` to `tolerance` (it was solved). Not a component that a
+    /// `at` to `tolerance` (it was solved), or that is off them by much less
+    /// than its holds moved ([`crate::sketch::Moved::FAR`]). Not a component that a
     /// hold that has not moved or a held point anchors, nor one with a plane
     /// in it (whose distance from the origin a move changes by its normal).
     /// `None` when no component is so. Of a sketch without workplanes.
@@ -1713,8 +1731,11 @@ impl SpaceSketch {
                 .filter(|&c| !matches!(self.constraints[c], SpaceConstraint::Fixed { .. }))
                 .collect();
             let residuals = system::eval_residuals(&eqs, &rest, at);
-            if crate::numerics::rms(&residuals) > tolerance * system::equation_unit(&eqs, &rest, at)
-            {
+            let unit = system::equation_unit(&eqs, &rest, at);
+            let solved = crate::numerics::rms(&residuals) <= tolerance * unit;
+            let far =
+                by.length() > crate::sketch::Moved::FAR * crate::numerics::largest(&residuals);
+            if !solved && !far {
                 continue;
             }
             let touched = system::touched_params(&eqs, &group, at);
@@ -2040,7 +2061,8 @@ mod tests {
             assert_eq!(m - p, [5.0, 6.0, 7.0][k % 3]);
         }
         // Not where a hold has not moved, a held point anchors it, or a plane
-        // is in it; and a rough one only when asked for any.
+        // is in it; and a rough one only when it was moved by much more than
+        // it is off, or the tolerance is loose.
         let (mut sk, a, b, hold) = held_pair();
         sk.add_constraint(SpaceConstraint::fix_point(b, 2.0, 0.0, 0.0));
         sk.replace_constraint(hold, SpaceConstraint::fix_point(a, 5.0, 6.0, 7.0));
@@ -2062,7 +2084,10 @@ mod tests {
         let (mut sk, a, b, hold) = held_pair();
         let (x, _, _) = SpacePointRef::from(b).param_indices(&sk.entities);
         sk.params[x] += 0.5;
+        // Rough by 0.5: moved by much more, it is moved; by about as much, not.
         sk.replace_constraint(hold, SpaceConstraint::fix_point(a, 5.0, 6.0, 7.0));
+        assert!(sk.moved_with_holds(&sk.params, 1e-10).is_some());
+        sk.replace_constraint(hold, SpaceConstraint::fix_point(a, 0.5, 0.0, 1.0));
         assert!(sk.moved_with_holds(&sk.params, 1e-10).is_none());
         assert!(sk.moved_with_holds(&sk.params, 1e10).is_some());
     }

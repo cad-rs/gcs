@@ -28,7 +28,7 @@ use gcs::constraint::Constraint;
 use gcs::constraint::Constraint::*;
 use gcs::entity::PointRef;
 use gcs::sketch::Sketch;
-use gcs::{By, EntityKind, EntityStatus, Expr, Measure, Motion2};
+use gcs::{By, EntityKind, EntityStatus, Expr, Measure, Motion2, SolveStatus};
 use serde_json::json;
 
 const CONTRACT_TOL: f64 = 1e-9;
@@ -4750,4 +4750,80 @@ fn export_benchmark() {
     let manifest = serde_json::to_string_pretty(&manifest_json(&cases)).expect("written");
     std::fs::write(dir.join("manifest.json"), manifest + "\n").expect("written");
     println!("benchmark: {} cases to {dir:?}", cases.len());
+}
+
+/// Every case that solves, moved far by its holds (each `Fixed` held 1000 and
+/// −500 further): from where it was drawn, roughly, it comes out where the
+/// solution moved with its holds is, every side as it was, as the 3D corpus
+/// has it; one whose holds do not agree as it is drawn (a held point drawn
+/// elsewhere) is solved from where it is, and may come out on another side,
+/// but says so (`BranchFlip`). A case whose solution is not moved with its
+/// holds (a point held another way) is counted, not compared. (Every eighth
+/// unoptimised.)
+#[test]
+fn moved_far_by_their_holds_every_case_keeps_its_sides() {
+    let by = (1000.0, -500.0);
+    let moved = |sk: &mut Sketch| {
+        for c in 0..sk.constraints_len() {
+            if let Constraint::Fixed { point, x, y } = sk.constraints()[c] {
+                sk.replace_constraint(c, Constraint::fix_point(point, x + by.0, y + by.1));
+            }
+        }
+    };
+    // Whether its holds are all as far from their points as each other.
+    let agree = |sk: &Sketch| {
+        let offsets: Vec<glam::DVec2> = (0..sk.constraints_len())
+            .filter_map(|c| match sk.constraints()[c] {
+                Constraint::Fixed { point, x, y } => {
+                    Some(glam::DVec2::new(x, y) - sk.point_coords(point))
+                }
+                _ => None,
+            })
+            .collect();
+        let near = |a: &glam::DVec2| (*a - offsets[0]).length() <= 1e-9 * (1.0 + a.length());
+        offsets.iter().all(near)
+    };
+    let every = if cfg!(debug_assertions) { 8 } else { 1 };
+    let (mut compared, mut not_moved, mut said) = (0, 0, 0);
+    let mut astray = Vec::new();
+    for case in generate_all().into_iter().step_by(every) {
+        if case.expect == Expect::Conflict {
+            continue;
+        }
+        let mut solved = (case.build)();
+        if !solved.solve().converged {
+            continue;
+        }
+        moved(&mut solved);
+        let r = solved.solve();
+        if !(r.converged && r.iterations == 0) {
+            not_moved += 1;
+            continue;
+        }
+        let mut rough = (case.build)();
+        moved(&mut rough);
+        let together = agree(&rough);
+        let r = rough.solve();
+        compared += 1;
+        let off = (rough
+            .params_snapshot()
+            .iter()
+            .zip(&solved.params_snapshot()))
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0, f64::max);
+        if r.converged && off <= 1e-4 {
+            continue;
+        }
+        if !together && r.status == SolveStatus::BranchFlip {
+            said += 1;
+            continue;
+        }
+        astray.push(format!("{} ({r:?}, {off:e} off)", case.id));
+    }
+    println!(
+        "moved far: {compared} compared, {said} of them turned and said so, \
+         {not_moved} not moved with their holds"
+    );
+    assert!(compared > 40, "{compared}");
+    assert!(astray.is_empty(), "{} astray: {astray:#?}", astray.len());
 }
