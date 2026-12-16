@@ -3039,3 +3039,7 @@ AI 路线第一步只做了 2D：`gcs_host::request` 的 `edit` / `query` 只认
 
 调研中顺带发现的本项目问题，都已列为条目、没改代码：README 的装配约束数和配合面过时（C-54）、`src/lib.rs` 顶部文档漏了锥、环、工作面（C-55）、ROADMAP 关于翻转的一句过时（C-56）和一处残句（C-57）、WASM 里带 `seconds` 的求解会走到 wasm32 上 panic 的 `Stop::after`（C-58，读代码确认了调用链，没实跑）、`tests/names.rs` 缺 `serde` 特性的门（C-59）。名字：2026-12-16 crates.io 和 PyPI 上的 `gcs` 都空着，npm 的 `gcs` 已被占（C-36～C-38，需用户决定）。
 
+### 18.27 跟踪文档里的文档漂移（C-54～C-57，2026-12-16）
+
+用户同意先做跟踪文档 §5.7 的小项。本节是文档的四项：README 的装配目录改成 16 种约束、5 种配合面（加锥、环）、带范围的配合和对称配合（C-54），并在 `tests/schema.rs` 加 `the_readme_counts_the_constraints_there_are`：从请求 schema 数出 2D、3D、装配约束的种类（50 / 52 / 16），和 README 目录里写的数对上（把 README 改回 15 时失败，量过）；`src/lib.rs` 顶部的 3D 族加上锥、环和工作面（C-55）；ROADMAP §2 关于翻转的那句改成写清协议有什么（2D、3D 的 `flip`）、缺什么（`flip_turn`、`flip_all`、`restore_sides`，普通 interchange 请求一个都没有）（C-56）；ROADMAP §1 的残句：12-07 的提交 `2cbac19` 把量测记录插进了一句话中间，挪到句末（C-57）。跟踪文档的维护规则改成备注写日期和本文节号（提交写不进自己的 SHA）。
+

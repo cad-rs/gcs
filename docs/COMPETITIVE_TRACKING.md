@@ -223,10 +223,10 @@
 
 | 编号 | 方向 | 依据（来源 / 对手） | 优先级 | 可测的验收标准 | 状态 | 备注 |
 |---|---|---|---|---|---|---|
-| C-54 | README 的装配约束目录过时 | `README.md:721-726` 写「3D rigid pose (15)」，配合面只列平面、圆柱、球；代码里是 16 种（含 `Symmetric`，`src/rigid3d/constraint.rs:72`），5 种面（含 `Cone`、`Torus`，`src/rigid3d/mate.rs:27`） | 高：成本极低，误导读者 | README 改为 16 种、5 种面、含对称配合；加一个测试，把 README 里三族的约束数和枚举的变体数对上，防止再漂移 | 未开始 | |
-| C-55 | `src/lib.rs` 顶部文档漏了锥、环、工作面 | `src/lib.rs:9-10` 的 3D 族只列「points, lines, planes, spheres, cylinders, circles, arcs and Bezier splines」 | 高：成本极低（docs.rs 首页就是它） | 与 `README.md:9` 的说法一致 | 未开始 | |
-| C-56 | ROADMAP §2 关于翻转的一句已过时 | `ROADMAP.md:226-227` 说翻转「不是绑定所用 JSON 请求里的调用」，但智能体协议的 2D 和 3D 都有 `Flip` 编辑（`bindings/host/src/agent/plane.rs:18`、`bindings/host/src/agent/space.rs`） | 高：成本极低 | 改成写清还缺什么（`flip_turn`、`flip_all`、`restore_sides`；`interchange::request` 里没有），并指向 C-28 | 未开始 | |
-| C-57 | ROADMAP §1 闭式解条目后的残句 | `ROADMAP.md:71-73`：「truss. The over-determined part is solved as one…」接在上一条后面，缺了前半句 | 高：成本极低 | 补成完整的句子 | 未开始 | |
+| C-54 | README 的装配约束目录过时 | `README.md:721-726` 写「3D rigid pose (15)」，配合面只列平面、圆柱、球；代码里是 16 种（含 `Symmetric`，`src/rigid3d/constraint.rs:72`），5 种面（含 `Cone`、`Torus`，`src/rigid3d/mate.rs:27`） | 高：成本极低，误导读者 | README 改为 16 种、5 种面、含对称配合；加一个测试，把 README 里三族的约束数和枚举的变体数对上，防止再漂移 | 完成 | 2026-12-16（计划 §18.27）：16 种、5 种面、对称配合；`tests/schema.rs` 的 `the_readme_counts_the_constraints_there_are` 按请求 schema 核对三族的数（README 写回 15 时失败） |
+| C-55 | `src/lib.rs` 顶部文档漏了锥、环、工作面 | `src/lib.rs:9-10` 的 3D 族只列「points, lines, planes, spheres, cylinders, circles, arcs and Bezier splines」 | 高：成本极低（docs.rs 首页就是它） | 与 `README.md:9` 的说法一致 | 完成 | 2026-12-16（计划 §18.27） |
+| C-56 | ROADMAP §2 关于翻转的一句已过时 | `ROADMAP.md:226-227` 说翻转「不是绑定所用 JSON 请求里的调用」，但智能体协议的 2D 和 3D 都有 `Flip` 编辑（`bindings/host/src/agent/plane.rs:18`、`bindings/host/src/agent/space.rs`） | 高：成本极低 | 改成写清还缺什么（`flip_turn`、`flip_all`、`restore_sides`；`interchange::request` 里没有），并指向 C-28 | 完成 | 2026-12-16（计划 §18.27） |
+| C-57 | ROADMAP §1 闭式解条目后的残句 | `ROADMAP.md:71-73`：「truss. The over-determined part is solved as one…」接在上一条后面，缺了前半句 | 高：成本极低 | 补成完整的句子 | 完成 | 2026-12-16（计划 §18.27）：12-07 插进句子中间的量测记录挪到句末 |
 | C-58 | `Stop::after` 在 `wasm32-unknown-unknown` 上 panic，WASM 里带 `seconds` 的求解会触发它 | 文档写明它在 wasm32 上 panic（`src/numerics.rs:209-212`）；智能体的 `solve` 编辑带 `seconds` 时调用 `stop_after` → `gcs::Stop::after`（`bindings/host/src/agent/mod.rs:566-575`）；WASM 绑定把 panic 抛成 `Error`，之后模块要重新加载（`bindings/wasm/src/lib.rs:51-57`）。所以在浏览器里带时限求解，会把模块弄坏（据代码推断，没实测） | 高：浏览器是主要部署面，智能体会传时限 | `bindings/wasm/test.mjs` 发一个带 `seconds` 的求解，得到正常答复而不是错误；方案二选一：经特性接入 JS 时钟，或在 wasm32 上忽略时限并写明；README 同步 | 未开始 | 和 C-29 一起考虑 |
 | C-59 | 单独测 `gcs` 时 `tests/names.rs` 编译失败 | `tests/names.rs:8` 用了只在 `serde` 特性下才有的 `gcs::interchange`；它没有 `tests/evaluate.rs:5`、`tests/interchange.rs:3` 那样的 `#![cfg(feature = "serde")]`，`Cargo.toml:64-81` 也没给它 `required-features`。CI 跑整个工作区，`gcs-host` / `gcs-c` 打开了 `gcs/serde`（`bindings/host/Cargo.toml:12`、`bindings/c/Cargo.toml:16`），所以看不出来 | 高：成本极低；发布到 crates.io 后，别人单独测这个包就会失败 | 加上 `#![cfg(feature = "serde")]`；`cargo test -p gcs`（不开特性）编译并通过；CI 加这一步，避开工作区的特性合并 | 未开始 | |
 | C-60 | 旧调研文档指向本文 | `docs/CATCHUP_PLAN.md` §2 和 `docs/COMMERCIAL_GAP_ANALYSIS_20261205.md` 里的竞品事实已过时：ezpz 改名后的版本、SolveSpace 3.3、FreeCAD 26.3、OndselSolver 的 fork | 低 | 两份文档的相应位置各加一行，说明竞品事实以 `docs/COMPETITIVE_TRACKING.md` 为准 | 完成 | 随本文一起提交（2026-12-16）；`ROADMAP.md` 开头也指向本文 |
@@ -286,7 +286,7 @@
 
 ## 8. 如何维护本文档
 
-- **关闭条目**：关闭一项的那个提交，同时把本文对应行的状态改成「完成」，在备注里写短 SHA 和日期。只做了一部分的，写「进行中」并写清做了哪些。
+- **关闭条目**：关闭一项的那个提交，同时把本文对应行的状态改成「完成」，在备注里写日期和 `docs/CATCHUP_PLAN.md` 里记录它的节号（提交写不进自己的 SHA，按节号或 `git log -S` 查）。只做了一部分的，写「进行中」并写清做了哪些。
 - **暂缓和待决**：标「暂缓（用户定）」或「需用户决定」的，写日期、理由和出处（用户原话或计划文档的段落）。用户改了主意，就改状态并记日期。
 - **编号**：只增不复用。撤销的条目移到 §5.8，保留编号、日期和理由。
 - **新条目**：必须有依据（仓库路径，或带日期的外部来源），还要有可测的验收标准。

@@ -718,12 +718,13 @@ tells which of each body's six coordinates can still move.
   torus / circle / arc / spline incidence, distances (point to point, line or
   plane, line to line, plane to plane), length / angle / radius families,
   tangency, symmetry about a line or a plane, midpoint.
-- **3D rigid pose** (15): Fixed (± orientation), Coincident, Distance,
+- **3D rigid pose** (16): Fixed (± orientation), Coincident, Distance,
   Angle, Parallel, Perpendicular, Concentric, PointOnPlane, Lock; Joint
   (revolute, prismatic, cylindrical, ball, planar, universal, screw), Drive, the
   value of a joint's coordinate, Limit, the range it stays in, and Gear and Rack
-  between two joints; Mate between two faces (planes, cylinders, spheres):
-  touching or a gap apart, concentric, at an angle.
+  between two joints; Mate between two faces (planes, cylinders, spheres,
+  cones, tori): touching or a gap apart, concentric, at an angle, within a
+  range; Symmetric, two faces mirror images about a plane.
 
 ## Examples
 

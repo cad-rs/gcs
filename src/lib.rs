@@ -7,7 +7,8 @@
 //!   B-splines and contacts on them — the sketcher workhorse (coincidence,
 //!   tangency, dimensions, anchoring, ...).
 //! - **3D geometric** ([`space3d::SpaceSketch`]): points, lines, planes,
-//!   spheres, cylinders, circles, arcs and Bezier splines in space.
+//!   spheres, cylinders, cones, tori, circles, arcs and Bezier splines in
+//!   space, and workplanes that each carry a 2D sketch.
 //! - **3D rigid pose** ([`rigid3d`]): per-body 6-DoF position + orientation
 //!   (quaternion manifold) — the assembly/mate solving kernel.
 //!

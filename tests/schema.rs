@@ -183,3 +183,36 @@ fn what_does_not_fit_is_refused() {
     asked["request"] = "dance".into();
     assert!(!schema::errors(schema::of(Schema::Request), &asked).is_empty());
 }
+
+/// The README's catalogue says how many constraints each family has: as many
+/// as the requests can name.
+#[test]
+fn the_readme_counts_the_constraints_there_are() {
+    let schema = serde_json::to_value(gcs::interchange::schema(Schema::Request)).unwrap();
+    let kinds = |name: &str| match schema["$defs"][name]["oneOf"].as_array() {
+        Some(them) => them.len(),
+        None => panic!("{name} is one of several kinds"),
+    };
+    let readme =
+        std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("README.md"))
+            .unwrap();
+    let said = |family: &str| -> usize {
+        let head = format!("- **{family}** (");
+        let Some(at) = readme.find(&head) else {
+            panic!("the README's catalogue has the {family} family")
+        };
+        let count = readme[at + head.len()..].split(')').next().unwrap();
+        count.parse().unwrap()
+    };
+    assert_eq!(said("2D"), kinds("Constraint"), "2D");
+    assert_eq!(
+        said("3D geometric"),
+        kinds("SpaceConstraint"),
+        "3D geometric"
+    );
+    assert_eq!(
+        said("3D rigid pose"),
+        kinds("ConstraintKind"),
+        "3D rigid pose"
+    );
+}

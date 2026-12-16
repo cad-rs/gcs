@@ -66,15 +66,15 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   where it was drawn put two inconsistently drawn circle chains on the far
   side of their neighbours, and predicting its start from a linearisation
   at the start (tried) brought back the wrong configurations of the serial
-  truss. Measured (2026-12-07, the 2D corpus started from 1 to 30 times its
-  size off, 5748 solves and their restarts): 68 500 small blocks, of which the
-  Newton steps gave up on 9, all of two unknowns, and those went on to the
-  general solve; whether one landed on the farther of two roots was not
-  measured (it would take every root). So the closed forms wait for a case
-  that needs them.
   truss. The over-determined part is solved as one, which is all of an
-  assembly or a braced truss, by sparse steps where it is large. The first solve after a change
-  of structure pays for laying out every block (rectangle fields +15%).
+  assembly or a braced truss, by sparse steps where it is large. The first
+  solve after a change of structure pays for laying out every block
+  (rectangle fields +15%). Measured (2026-12-07, the 2D corpus started from 1
+  to 30 times its size off, 5748 solves and their restarts): 68 500 small
+  blocks, of which the Newton steps gave up on 9, all of two unknowns, and
+  those went on to the general solve; whether one landed on the farther of
+  two roots was not measured (it would take every root). So the closed forms
+  wait for a case that needs them.
 - **Small geometry outside 2D solving.** A 2D or 3D sketch component is
   solved at any size: one smaller than a unit is held to the tolerance in
   proportion to its size, and so are the thresholds of its diagnosis
@@ -227,8 +227,11 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   (`Sketch::sides`) and puts back after a solve (`restore_sides`), not a flag
   on the constraint that every solve reads; several flips together try each
   its own way round, all one way and all the other, not every mix; flips
-  are not a call of the JSON request the bindings take (the typed sketch of
-  the WebAssembly binding has them); a help point is a
+  are only partly a call of the JSON requests: the agent requests of a 2D
+  or 3D sketch flip one constraint (`flip`), but not a turn, every flip at
+  once or the sides put back (`flip_turn`, `flip_all`, `restore_sides`), and
+  the plain interchange request has none (the typed sketch of the
+  WebAssembly binding has them all); a help point is a
   place to put a point the sketch stores, not a derived one (an arc's end)
   nor one given beside a constraint, as DCM's are.
 - **Diagnosis away from the current point.** The analysis linearizes at the
