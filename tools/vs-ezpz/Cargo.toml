@@ -1,0 +1,17 @@
+# gcs and ezpz on the same problems (see src/main.rs). Not a member of the
+# workspace, not published, not built by CI: run by hand,
+# `cargo run --release` from this directory, and its results recorded in
+# benches/BASELINE.md.
+[package]
+name = "vs-ezpz"
+version = "0.0.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+gcs = { path = "../.." }
+ezpz = "=0.2.29"
+serde_json = "1.0"
+
+[workspace]

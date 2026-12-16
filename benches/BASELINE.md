@@ -980,6 +980,49 @@ parameter, a conjugate-gradient projection over its hundreds of relations.
 `alternatives` is a few dozen whole solves from scattered starts, and costs
 that.
 
+## gcs and ezpz on the same problems (2026-12-16)
+
+`tools/vs-ezpz` (run by hand, not in the workspace or the package) builds
+every case of the 2D corpus's solver-neutral export
+(`tests/corpus/planegcs_export.json`) that ezpz 0.2.29 can say (points,
+lines, circles, arcs; the constraints it maps) for both solvers from the same
+numbers, and solves each with its own defaults, then with ezpz held to gcs's
+tolerance and iterations (1e-10, 100; its own are 1e-8, 35). Cold solve,
+median of five; this machine, gcs at `ed2715f`.
+
+320 of the 514 cases are built for both (the rest have ellipses, splines,
+variables, contacts or constraints ezpz has no word for). Every redundant,
+singular, well- and under-defined case (300) both solve; of 20 conflicts both
+fail 17, and ezpz calls the other three (a line parallel and perpendicular to
+another) satisfied, with four `Degenerate` warnings: it meets them by giving a
+line no length, which gcs does not count as a solve. Which of their numbers are
+left free after the solve is the same in every case both were asked about.
+
+| ezpz / gcs, per case | ezpz defaults | ezpz at gcs's tolerance |
+|---|---:|---:|
+| geometric mean | 0.69 | 0.72 |
+| median | 0.72 | 0.76 |
+| range | 0.31–3.47 | 0.37–4.34 |
+
+Summed over the cases both solved, in ms (at gcs's tolerance): rectangles
+(120) 31.7 against 23.9, margins (90) 1.46 against 0.66, tangencies (30) 0.28
+against 0.30, the rest within a few hundredths. A grid of n × n points, a
+distance along every edge (one component), ms:
+
+| Parameters | gcs | ezpz, defaults | ezpz, gcs's tolerance |
+|---:|---:|---:|---:|
+| 200 | 0.86 | 0.85 | 0.94 |
+| 800 | 5.30 | 3.93 | 5.45 |
+| 1800 | 16.7 | 12.8 | 19.4 |
+| 3200 | 41.4 | 25.8 | 40.5 |
+| 5000 | 150 | 105 | 148 |
+
+So at one tolerance the two are level on the large coupled component, and
+ezpz spends about a quarter less on the small cases (its overhead per solve).
+The absolute times of this run are above the standalone grid probe's (90–99 ms
+for 5000 parameters run beside it): the process had solved the corpus first;
+both solvers ran in it, one after the other, case by case.
+
 ## Not covered yet
 
 - No gate on time: nothing fails when these numbers get worse. The work the
