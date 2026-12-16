@@ -311,6 +311,39 @@ fn what_cannot_be_made_in_space_makes_nothing() {
         .as_str()
         .unwrap()
         .contains("of the whole 3D sketch"));
+    // Nor a flip of several, or of a turn, or the sides put back, which a 2D
+    // sketch on its own has; a spline is drawn there as in one.
+    for alone in [
+        json!({ "edit": "flip_all", "constraints": [] }),
+        json!({ "edit": "flip_turn", "a": { "Point": 0 }, "b": { "Point": 0 }, "c": { "Point": 0 } }),
+        json!({ "edit": "restore_sides", "sides": { "signs": [] } }),
+    ] {
+        let refused = edit(
+            "space",
+            Some(model),
+            json!([
+                { "edit": "add_workplane", "origin": [0, 0, 0], "normal": [0, 0, 1] },
+                { "edit": "workplane", "workplane": 0, "edits": [alone] }
+            ]),
+        );
+        let said = refused["message"].as_str().unwrap();
+        assert!(said.contains("of a 2D sketch on its own"), "{said}");
+    }
+    let drawn = edit(
+        "space",
+        Some(model),
+        json!([
+            { "edit": "add_workplane", "origin": [0, 0, 0], "normal": [0, 0, 1] },
+            { "edit": "workplane", "workplane": 0, "edits": [
+                { "edit": "add_spline", "name": "curve", "degree": 2, "points": [[0, 0], [1, 1], [2, 0]] }
+            ] }
+        ]),
+    );
+    assert_eq!(
+        drawn["results"][1]["results"][0],
+        json!({ "entity": "curve" }),
+        "{drawn}"
+    );
     // A model of another family.
     let crossed = edit("assembly", Some(model), json!([]));
     assert_eq!(crossed["answer"], "error");

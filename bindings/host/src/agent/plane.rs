@@ -79,6 +79,80 @@ pub(super) enum Edit {
         /// A name for it, its own in the sketch.
         name: Option<String>,
     },
+    /// Add the piece of an ellipse about (cx, cy), its major axis ending at
+    /// (mx, my), its minor radius `minor`, from the parameter `start`
+    /// counter-clockwise to `end` (measured from the major end, in radians).
+    AddEllipseArc {
+        cx: f64,
+        cy: f64,
+        mx: f64,
+        my: f64,
+        minor: f64,
+        start: f64,
+        end: f64,
+        /// A name for it, its own in the sketch.
+        name: Option<String>,
+    },
+    /// Add a B-spline of degree `degree` over the control points `points`
+    /// ([x, y] each, more than the degree), through the first and the last.
+    /// A control point of it is `{"Control": {"spline": <its name>, "index":
+    /// k}}`; its ends `{"SplineStart": …}` and `{"SplineEnd": …}`.
+    AddSpline {
+        degree: usize,
+        points: Vec<[f64; 2]>,
+        /// A name for it, its own in the sketch.
+        name: Option<String>,
+    },
+    /// Add the B-spline of degree `degree` through the points `points`, with
+    /// the derivative given at each point where one is (`derivatives`: none,
+    /// or one for each point, null where there is none), and a contact held
+    /// at each point: to move a point, set where its contact is.
+    AddSplineThrough {
+        degree: usize,
+        points: Vec<[f64; 2]>,
+        derivatives: Option<Vec<Option<[f64; 2]>>>,
+        /// A name for it, its own in the sketch.
+        name: Option<String>,
+        /// Names for the contacts, one for each point.
+        point_names: Option<Vec<String>>,
+    },
+    /// Add the curve `distance` to the left of the curve `of` all along it
+    /// (to the right, below 0): it goes with that curve.
+    AddOffsetCurve {
+        of: Ref,
+        distance: f64,
+        /// A name for it, its own in the sketch.
+        name: Option<String>,
+    },
+    /// Add a copy of the entity `of` that lies to it as `by` says, and the
+    /// constraint that keeps it so: `{"Mirror": "axis"}`, `{"Move": {"from":
+    /// {"Point": "a"}, "to": {"Point": "b"}, "times": 2}}`, `{"Turn":
+    /// {"about": {"Point": "o"}, "angle_rad": 1.0472}}` (the angle is the
+    /// constraint's value).
+    AddCopy {
+        of: Ref,
+        by: Value,
+        /// A name for the copy, its own in the sketch.
+        name: Option<String>,
+        /// A name for the constraint, its own among the constraints.
+        constraint_name: Option<String>,
+    },
+    /// Keep the entities `group` as they lie to each other now: they move as
+    /// one from here on.
+    AddRigid {
+        group: Vec<Ref>,
+        /// A name for the constraint, its own among the constraints.
+        name: Option<String>,
+    },
+    /// Give a dimension the value of an expression over the variables, or
+    /// none to take its expression away: `{"Variable": "width"}`,
+    /// `{"Number": 2}`, `{"Combine": ["Multiply", {"Number": 2}, {"Variable":
+    /// "width"}]}`, `{"Apply": ["Sqrt", …]}` (every form is in the schema
+    /// of a document).
+    SetExpression {
+        constraint: Ref,
+        expression: Option<Value>,
+    },
     /// Add a constraint: `{"Horizontal": "base"}`, `{"Coincident": [{"LineEnd":
     /// "base"}, {"LineStart": "side"}]}`, `{"LineLength": {"line": "base",
     /// "length": 40}}`, `{"Fixed": {"point": {"Point": "p"}, "x": 0, "y": 0}}`,
@@ -132,6 +206,16 @@ pub(super) enum Edit {
     /// Put a constraint on its other side (a tangency, an angle, a side of a
     /// line) and solve.
     Flip { constraint: Ref },
+    /// Put several constraints on their other sides all together and solve:
+    /// what cannot be flipped one at a time can be together.
+    FlipAll { constraints: Vec<Ref> },
+    /// Turn the points a, b, c the other way round (c to the other side of the
+    /// line through a and b), every constraint keeping its side: a linkage
+    /// put together the other way, say.
+    FlipTurn { a: Value, b: Value, c: Value },
+    /// Flip back every constraint that is on another side than in `sides`
+    /// (what the query `sides` gave), and solve.
+    RestoreSides { sides: gcs::Sides },
     /// Solve for the solution nearest to `point` put at (x, y).
     SolveNear {
         /// A point: `{"Point": "p"}`, `{"LineEnd": "base"}`, `{"Center": "c"}`.
@@ -198,6 +282,9 @@ pub(super) enum Query {
     /// dimension it depends on, or none where it is not determined (it can
     /// move with no dimension changing).
     Derivatives,
+    /// Which side every constraint that has one is on, as it stands: to keep,
+    /// and to put the sketch back to with the edit `restore_sides`.
+    Sides,
     /// The relations the drawing nearly has, as constraints that could be
     /// added all at once, the most confident first (see the edit `infer`).
     Infer {
@@ -272,6 +359,61 @@ impl Sketch {
 
     fn point_from(&self, value: Value) -> Result<PointRef> {
         serde_json::from_value(self.resolved(value)?).map_err(read_error)
+    }
+
+    /// The expression `value` stands for, its variables by number or by name
+    /// (only theirs: the names of functions and operators are texts too).
+    fn expression_from(&self, value: Value) -> Result<gcs::Expr> {
+        fn variables(sk: &Sketch, value: Value) -> Result<Value> {
+            Ok(match value {
+                Value::Object(map) => {
+                    let entries = map.into_iter().map(|(k, v)| {
+                        let v = match (k.as_str(), v) {
+                            ("Variable", Value::String(name)) => {
+                                sk.entity_of(&Ref::Name(name))?.into()
+                            }
+                            (_, v) => variables(sk, v)?,
+                        };
+                        Ok((k, v))
+                    });
+                    Value::Object(entries.collect::<Result<_>>()?)
+                }
+                Value::Array(items) => {
+                    let items = items.into_iter().map(|v| variables(sk, v));
+                    Value::Array(items.collect::<Result<_>>()?)
+                }
+                other => other,
+            })
+        }
+        serde_json::from_value(variables(self, value)?).map_err(read_error)
+    }
+
+    /// Expression `e` written out, each variable in it called as an answer
+    /// calls it.
+    fn expression_named(&self, e: &gcs::Expr) -> Value {
+        fn call(sk: &Sketch, value: Value) -> Value {
+            match value {
+                Value::Object(map) => Value::Object(
+                    map.into_iter()
+                        .map(|(k, v)| match (k.as_str(), v) {
+                            ("Variable", Value::Number(n)) if n.as_u64().is_some() => {
+                                let id = n.as_u64().unwrap() as usize;
+                                (k, sk.entity_ref(id))
+                            }
+                            (_, v) => (k, call(sk, v)),
+                        })
+                        .collect(),
+                ),
+                Value::Array(items) => {
+                    Value::Array(items.into_iter().map(|v| call(sk, v)).collect())
+                }
+                other => other,
+            }
+        }
+        call(
+            self,
+            serde_json::to_value(e).expect("an expression is JSON"),
+        )
     }
 
     /// Constraint `c` written out, each entity in it called as an answer
@@ -366,6 +508,95 @@ impl Agent for Sketch {
                 let id = self.add_variable(value)?;
                 self.added_entity(id, name)?
             }
+            Edit::AddEllipseArc {
+                cx,
+                cy,
+                mx,
+                my,
+                minor,
+                start,
+                end,
+                name,
+            } => {
+                let id = self.add_ellipse_arc(cx, cy, mx, my, minor, start, end)?;
+                self.added_entity(id, name)?
+            }
+            Edit::AddSpline {
+                degree,
+                points,
+                name,
+            } => {
+                let id = self.add_spline(degree, &points)?;
+                self.added_entity(id, name)?
+            }
+            Edit::AddSplineThrough {
+                degree,
+                points,
+                derivatives,
+                name,
+                point_names,
+            } => {
+                if let Some(names) = &point_names {
+                    if names.len() != points.len() {
+                        return Err(Error::new(format!(
+                            "{} names for {} points",
+                            names.len(),
+                            points.len()
+                        )));
+                    }
+                }
+                let (id, fits) =
+                    self.add_spline_through(degree, &points, derivatives.as_deref())?;
+                let mut added = self.added_entity(id, name)?;
+                for (k, name) in point_names.into_iter().flatten().enumerate() {
+                    self.set_entity_name(fits[k], &name)?;
+                }
+                let fits: Vec<Value> = fits.iter().map(|&f| self.entity_ref(f)).collect();
+                added["points"] = fits.into();
+                added
+            }
+            Edit::AddOffsetCurve { of, distance, name } => {
+                let of = self.entity_of(&of)?;
+                let id = self.add_offset_curve(of, distance)?;
+                self.added_entity(id, name)?
+            }
+            Edit::AddCopy {
+                of,
+                by,
+                name,
+                constraint_name,
+            } => {
+                let of = self.entity_of(&of)?;
+                let by: gcs::By = serde_json::from_value(self.resolved(by)?).map_err(read_error)?;
+                let (id, index) = self.add_copy(of, by)?;
+                let mut added = self.added_entity(id, name)?;
+                if let Some(name) = constraint_name {
+                    self.set_constraint_name(index, &name)?;
+                }
+                added["constraint"] = self.constraint_ref(index);
+                added
+            }
+            Edit::AddRigid { group, name } => {
+                let group =
+                    (group.iter().map(|r| self.entity_of(r))).collect::<Result<Vec<_>>>()?;
+                let index = self.add_rigid(&group)?;
+                if let Some(name) = name {
+                    self.set_constraint_name(index, &name)?;
+                }
+                json!({ "constraint": self.constraint_ref(index) })
+            }
+            Edit::SetExpression {
+                constraint,
+                expression,
+            } => {
+                let index = self.constraint_of(&constraint)?;
+                let expression = match expression {
+                    Some(e) => Some(self.expression_from(e)?),
+                    None => None,
+                };
+                self.set_constraint_expression(index, expression)?;
+                done
+            }
             Edit::Constrain { constraint, name } => {
                 let c = self.constraint_from(constraint)?;
                 let index = self.add_constraint(c)?;
@@ -451,6 +682,20 @@ impl Agent for Sketch {
                 let index = self.constraint_of(&constraint)?;
                 json!({ "outcome": self.flip(index)? })
             }
+            Edit::FlipAll { constraints } => {
+                let indices = (constraints.iter().map(|r| self.constraint_of(r)))
+                    .collect::<Result<Vec<_>>>()?;
+                json!({ "outcome": self.flip_all(&indices)? })
+            }
+            Edit::FlipTurn { a, b, c } => {
+                let (a, b, c) = (
+                    self.point_from(a)?,
+                    self.point_from(b)?,
+                    self.point_from(c)?,
+                );
+                json!({ "outcome": self.flip_turn(a, b, c)? })
+            }
+            Edit::RestoreSides { sides } => json!({ "outcome": self.restore_sides(&sides)? }),
             Edit::SolveNear { point, x, y } => {
                 let point = self.point_from(point)?;
                 json!({ "outcome": self.solve_near(point, x, y)? })
@@ -520,6 +765,7 @@ impl Agent for Sketch {
                 });
                 Value::Array(each.collect())
             }
+            Query::Sides => serde_json::to_value(self.sides()?).expect("sides are JSON"),
             Query::Derivatives => {
                 let all = self.derivatives()?;
                 let sk = self.sketch();
@@ -577,11 +823,16 @@ impl Sketch {
         let entities = (0..sk.entities.len())
             .filter(|&id| !sk.is_entity_removed(id))
             .map(|id| {
-                json!({
+                let mut d = json!({
                     "entity": self.entity_ref(id),
                     "kind": sk.entities[id].kind,
                     "params": sk.entity_params(id),
-                })
+                });
+                if let Some(s) = &sk.entities[id].spline {
+                    d["degree"] = s.degree.into();
+                    d["knots"] = s.knots.clone().into();
+                }
+                d
             });
         let constraints = (0..sk.constraints_len())
             .filter(|&c| sk.constraint_state(c) != ConstraintState::Removed)
@@ -593,6 +844,9 @@ impl Sketch {
                 });
                 if let Ok(Some(value)) = self.constraint_value(c) {
                     d["value"] = value.into();
+                }
+                if let Some(e) = sk.constraint_expression(c) {
+                    d["expression"] = self.expression_named(e);
                 }
                 d
             });

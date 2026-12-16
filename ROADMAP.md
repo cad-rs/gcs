@@ -227,11 +227,9 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   (`Sketch::sides`) and puts back after a solve (`restore_sides`), not a flag
   on the constraint that every solve reads; several flips together try each
   its own way round, all one way and all the other, not every mix; flips
-  are only partly a call of the JSON requests: the agent requests of a 2D
-  or 3D sketch flip one constraint (`flip`), but not a turn, every flip at
-  once or the sides put back (`flip_turn`, `flip_all`, `restore_sides`), and
-  the plain interchange request has none (the typed sketch of the
-  WebAssembly binding has them all); a help point is a
+  are a call of the agent requests (`flip`, and of a 2D sketch on its own
+  `flip_all`, `flip_turn`, the query `sides` and `restore_sides`), not of the
+  plain interchange request; a help point is a
   place to put a point the sketch stores, not a derived one (an arc's end)
   nor one given beside a constraint, as DCM's are.
 - **Diagnosis away from the current point.** The analysis linearizes at the
@@ -517,10 +515,11 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   requests (`bindings/`), edits and queries by name of every family among them
   (`gcs_host::agent`, and the MCP server `gcs.mcp` over them), and the
   WebAssembly and Python ones have a typed 2D `Sketch` with drags. Not yet:
-  splines, offsets, copies, rigid groups and expressions among the 2D edits;
-  the 3D sketch's drags and an assembly's `Motion` (drives stepped, bodies
-  dragged) as requests; names for workplanes (they are numbered, and keep their
-  numbers); the MCP server over HTTP as well as standard input and output;
+  an outline offset with its corners (`Sketch::add_offset`) among the 2D
+  edits, which have an offset curve and the `Offset` constraint; drags (2D and
+  3D) and an assembly's `Motion` (drives stepped, bodies dragged) as requests;
+  names for workplanes (they are numbered, and keep their numbers); the MCP
+  server over HTTP as well as standard input and output;
   typed classes of the 3D sketch and of an
   assembly with its `Motion` (they go through `request`); the 2D sketch's
   splines, offsets, copies, rigid groups and expressions in the typed class (a

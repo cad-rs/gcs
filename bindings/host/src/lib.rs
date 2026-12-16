@@ -28,7 +28,7 @@ pub use agent::request;
 use gcs::interchange::Model;
 use gcs::{
     Addition, Conflict, Constraint, ConstraintState, Diagnosis, Drag, DragFrame, EntityFreedom,
-    EntityId, EntityKind, Motion2, PointRef, SolveOptions, SolveResult, Status,
+    EntityId, EntityKind, Motion2, PointRef, Sides, SolveOptions, SolveResult, Status,
 };
 
 /// What a call could not do, and why, in words.
@@ -170,6 +170,131 @@ impl Sketch {
     pub fn add_variable(&mut self, value: f64) -> Result<EntityId> {
         finite("a variable", &[value])?;
         Ok(self.sketch.add_variable(value))
+    }
+
+    /// Adds the piece of an ellipse about `(cx, cy)` with the end of its
+    /// major axis at `(mx, my)` and the minor radius `minor`, from the
+    /// parameter `start` counter-clockwise to `end` (see
+    /// [`gcs::Sketch::add_ellipse_arc`]); its id.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_ellipse_arc(
+        &mut self,
+        cx: f64,
+        cy: f64,
+        mx: f64,
+        my: f64,
+        minor: f64,
+        start: f64,
+        end: f64,
+    ) -> Result<EntityId> {
+        finite("an arc of an ellipse", &[cx, cy, mx, my, minor, start, end])?;
+        Ok(self
+            .sketch
+            .add_ellipse_arc((cx, cy), (mx, my), minor, start, end))
+    }
+
+    /// Adds the B-spline of degree `degree` over the control points
+    /// `points`, clamped to its first and last, its pieces equally long (see
+    /// [`gcs::Sketch::add_spline`]); its id. Its control points are
+    /// `{"Control": {"spline": id, "index": k}}`.
+    pub fn add_spline(&mut self, degree: usize, points: &[[f64; 2]]) -> Result<EntityId> {
+        finite("a spline", points.as_flattened())?;
+        if degree == 0 || points.len() <= degree {
+            return Err(Error::new(format!(
+                "a spline of degree {degree} takes more than {degree} control points, and a \
+                 degree of at least 1: there are {}",
+                points.len()
+            )));
+        }
+        Ok(self.sketch.add_spline(degree, points))
+    }
+
+    /// Adds the B-spline of degree `degree` through the points `points`, with
+    /// the derivatives `derivatives` there where one is given (none, or one
+    /// for each point), and a contact held at each of the points (see
+    /// [`gcs::Sketch::add_spline_through`]): its id and theirs.
+    pub fn add_spline_through(
+        &mut self,
+        degree: usize,
+        points: &[[f64; 2]],
+        derivatives: Option<&[Option<[f64; 2]>]>,
+    ) -> Result<(EntityId, Vec<EntityId>)> {
+        let points: Vec<glam::DVec2> = points.iter().map(|&p| p.into()).collect();
+        let derivatives: Vec<Option<glam::DVec2>> = match derivatives {
+            Some(given) => given.iter().map(|d| d.map(Into::into)).collect(),
+            None => Vec::new(),
+        };
+        // What would make it panic is what this says is wrong.
+        if let Err(why) = gcs::Spline::through(degree, &points, &derivatives) {
+            return Err(Error::new(format!("the spline of degree {degree} {why}")));
+        }
+        Ok(self
+            .sketch
+            .add_spline_through(degree, &points, &derivatives))
+    }
+
+    /// Adds the curve `distance` to the left of the curve `of` all along it
+    /// (see [`gcs::Sketch::add_offset_curve`]); its id.
+    pub fn add_offset_curve(&mut self, of: EntityId, distance: f64) -> Result<EntityId> {
+        finite("an offset", &[distance])?;
+        let kind = self.entity(of)?;
+        if !kind.is_curve() {
+            return Err(Error::new(format!(
+                "entity {of} is a {kind:?}, not a curve"
+            )));
+        }
+        Ok(self.sketch.add_offset_curve(of, distance))
+    }
+
+    /// That entity `id` is one that can be copied or put in a rigid group:
+    /// there, and not a contact, a variable or an offset.
+    fn shape(&self, id: EntityId) -> Result<()> {
+        use EntityKind::*;
+        match self.entity(id)? {
+            Point | Line | Circle | Arc | Ellipse | EllipseArc | Spline => Ok(()),
+            kind => Err(Error::new(format!(
+                "entity {id} is a {kind:?}, which has no copies and is in no group"
+            ))),
+        }
+    }
+
+    /// Adds a copy of entity `of`, as `by` says it lies to it (see
+    /// [`gcs::Sketch::add_copy`]): its id, and the constraint that keeps it
+    /// so.
+    pub fn add_copy(&mut self, of: EntityId, by: gcs::By) -> Result<(EntityId, usize)> {
+        self.shape(of)?;
+        match by {
+            gcs::By::Mirror(line) => {
+                let kind = self.entity(line)?;
+                if kind != EntityKind::Line {
+                    return Err(Error::new(format!(
+                        "a mirror is a line: entity {line} is a {kind:?}"
+                    )));
+                }
+            }
+            gcs::By::Move { from, to, times } => {
+                self.check_point(from)?;
+                self.check_point(to)?;
+                finite("how many times the way", &[times])?;
+            }
+            gcs::By::Turn { about, angle_rad } => {
+                self.check_point(about)?;
+                finite("an angle", &[angle_rad])?;
+            }
+        }
+        Ok(self.sketch.add_copy(of, by))
+    }
+
+    /// Keeps the entities `group` as they lie to each other now (see
+    /// [`gcs::Sketch::add_rigid`]); the constraint.
+    pub fn add_rigid(&mut self, group: &[EntityId]) -> Result<usize> {
+        if group.is_empty() {
+            return Err(Error::new("a rigid group of nothing"));
+        }
+        for &id in group {
+            self.shape(id)?;
+        }
+        Ok(self.sketch.add_rigid(group))
     }
 
     /// Removes entity `id` and every constraint on it; the indices of those.
@@ -621,6 +746,73 @@ impl Sketch {
         self.constraint_slot(index)?;
         self.valid()?;
         Ok(self.sketch.flip(index))
+    }
+
+    /// Puts the constraints `indices` on their other sides all together (see
+    /// [`gcs::Sketch::flip_all`]); none when one of them has no side a flip
+    /// reaches, or is named twice.
+    pub fn flip_all(&mut self, indices: &[usize]) -> Result<Option<SolveResult>> {
+        for &index in indices {
+            self.constraint_slot(index)?;
+        }
+        self.valid()?;
+        Ok(self.sketch.flip_all(indices))
+    }
+
+    /// Turns the points `a`, `b`, `c` the other way round, every constraint
+    /// keeping its side (see [`gcs::Sketch::flip_turn`]); none when they run
+    /// neither way round.
+    pub fn flip_turn(
+        &mut self,
+        a: PointRef,
+        b: PointRef,
+        c: PointRef,
+    ) -> Result<Option<SolveResult>> {
+        for p in [a, b, c] {
+            self.check_point(p)?;
+        }
+        self.valid()?;
+        Ok(self.sketch.flip_turn(a, b, c))
+    }
+
+    /// Which side every constraint that has one is on, as it stands (see
+    /// [`gcs::Sketch::sides`]): to put it back to with
+    /// [`Sketch::restore_sides`].
+    pub fn sides(&self) -> Result<Sides> {
+        Ok(self.valid()?.sides())
+    }
+
+    /// Flips back every constraint that is on another side than in `sides`
+    /// (see [`gcs::Sketch::restore_sides`]); none when nothing is.
+    pub fn restore_sides(&mut self, sides: &Sides) -> Result<Option<SolveResult>> {
+        self.valid()?;
+        Ok(self.sketch.restore_sides(sides))
+    }
+
+    /// Gives dimension `index` the value of `expression`, over the variables
+    /// of the sketch, or takes the one it has away (see
+    /// [`gcs::Sketch::set_constraint_expression`]).
+    pub fn set_constraint_expression(
+        &mut self,
+        index: usize,
+        expression: Option<gcs::Expr>,
+    ) -> Result<()> {
+        self.constraint_slot(index)?;
+        for id in expression.iter().flat_map(gcs::Expr::variables) {
+            let kind = self.entity(id)?;
+            if kind != EntityKind::Variable {
+                return Err(Error::new(format!(
+                    "an expression is of variables: entity {id} is a {kind:?}"
+                )));
+            }
+        }
+        if self.sketch.set_constraint_expression(index, expression) {
+            Ok(())
+        } else {
+            Err(Error::new(format!(
+                "constraint {index} has no value for an expression to give (or has limits)"
+            )))
+        }
     }
 
     /// Solves from point `p` put at `(x, y)`: the solution nearest to it

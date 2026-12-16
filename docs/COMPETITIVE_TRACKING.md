@@ -182,7 +182,7 @@
 
 | 编号 | 方向 | 依据（来源 / 对手） | 优先级 | 可测的验收标准 | 状态 | 备注 |
 |---|---|---|---|---|---|---|
-| C-28 | 智能体协议补齐 2D 词汇和选解调用 | 协议里没有样条（含过点样条）、偏置、复制 / 阵列、刚性组、表达式，也没有 `flip_turn`、`flip_all`、`restore_sides`；工作面没有名字（`ROADMAP.md:509-522`）。智能体今天经 MCP 建不了这些 | 高：差异化卖点上的缺口，改动只在协议层 | 每一项都能经 `gcs_host::request` 编辑和查询；`schema/*.json` 重新生成，`tests/schema.rs` 通过；随机请求的模糊轮次覆盖新编辑，0 panic；MCP 的 `constraint_kinds` 列出新项 | 未开始 | |
+| C-28 | 智能体协议补齐 2D 词汇和选解调用 | 协议里没有样条（含过点样条）、偏置、复制 / 阵列、刚性组、表达式，也没有 `flip_turn`、`flip_all`、`restore_sides`；工作面没有名字（`ROADMAP.md:509-522`）。智能体今天经 MCP 建不了这些 | 高：差异化卖点上的缺口，改动只在协议层 | 每一项都能经 `gcs_host::request` 编辑和查询；`schema/*.json` 重新生成，`tests/schema.rs` 通过；随机请求的模糊轮次覆盖新编辑，0 panic；MCP 的 `constraint_kinds` 列出新项 | 完成 | 2026-12-16（计划 §18.31）：编辑 `add_ellipse_arc`、`add_spline`、`add_spline_through`、`add_offset_curve`、`add_copy`、`add_rigid`、`set_expression`、`flip_all`、`flip_turn`、`restore_sides` 和查询 `sides`；`describe` 给样条的次数、节点和尺寸的表达式；host 的 `Sketch` 逐项校验。没做的另立 C-61（工作面命名、带角的轮廓偏置）|
 | C-29 | 查询的时限与取消 | `diagnose`、`conflicts`、`infer`、`advise` 内部的求解停不下来，拖拽只有迭代预算（`README.md:80-85`、`docs/CATCHUP_PLAN.md:2869-2880`）；MCP 只给求解默认 30 s（`bindings/python/python/gcs/mcp.py:38-41`） | 中：模型一大，智能体就会卡住 | 这些查询都接受时限，超时返回结构化的「中断」答复，模型不变；MCP 对查询也设默认时限；有一个大模型上的测试 | 未开始 | 和 C-58 一起解决 wasm32 上的时钟 |
 | C-30 | 交互操作进协议：2D 拖拽会话、装配 `Motion`（驱动步进、拖拽），以及 C-07 之后的 3D 拖拽 | `ROADMAP.md:509-522` | 中 | 协议有拖拽开始 / 移动 / 结束和 `Motion` 步进；同一请求序列能逐位重放；模糊轮次覆盖这些编辑 | 未开始 | |
 | C-31 | 在公开基准上测推断质量 | SketchGraphs 约 1500 万张 Onshape 草图，带约束图 [AI-SG]；从图像推断的 CF1 约 0.63 [AI-DAVINCI]；用 Fusion 求解器反馈对齐后 93% 的草图被完全约束（监督微调 34%）[AI-ALIGN]；HistCAD 编辑成功率 52.4% / 29.0% [AI-HIST] | 高：只有这样，推断的说法才能和前沿比；还能顺带提供真实草图（C-47） | 脚本放在发布包之外；在 SketchGraphs 测试集（Vitruvion 的划分，5000 张）上报：gcs 各类关系的查准率、查全率和 CF1，`infer` 加 `auto_dimensions` 之后的完全约束率、过约束率、几何畸变 | 需用户决定 | 数据来源和许可要用户定（V-09）。gcs 从矢量几何推断，应与「给定图元」的设置比，不与图像输入比 |
@@ -190,6 +190,7 @@
 | C-33 | 推断补齐：样条控制点、对称、直线延长线上的相切、屏幕空间容差 | `ROADMAP.md:270-280` | 低 | 新类别达到现有类别的水平（精确图 22,707/22,741，单实体 0.1% 噪声 97.3%，`CHANGELOG.md:305-319`） | 未开始 | 装配推断要宿主提供面信息，不在本条 |
 | C-34 | MCP 走 streamable HTTP | `ROADMAP.md:516`；BREP_mcp 支持 stdio 和 streamable HTTP [RC-BREPMCP] | 低 | 现有 MCP 工具测试在 HTTP 传输上全部通过 | 未开始 | |
 | C-35 | 智能体端到端实验：有没有诊断和修法工具，成功率差多少 | 没找到测过这一点的研究；ReliCAD 用运行时证据定位并修错 [AI-RELI]；大模型自己判断不了全局约束状态 [AI-DECOD] | 低 | 固定一组任务（比如向语料草图注入冲突），同一个大模型智能体分别带和不带 `conflicts` / `advise` 跑，报告成功率和轮数 | 需用户决定 | 要调用外部大模型，有费用 |
+| C-61 | 协议余项：工作面命名；带角的轮廓偏置（`Sketch::add_offset`） | 工作面只按编号称呼（`bindings/host/src/agent/space.rs` 的 `workplane` 编辑；`ROADMAP.md` §5）；协议有偏置曲线和 `Offset` 约束，没有一次给一圈轮廓配好角的 `add_offset`（C-28 之后） | 低：编号稳定，偏置可以逐段组合 | 工作面能命名，嵌套编辑和回答里按名字称呼，名字随文档写出读回；`add_offset` 进协议，带角的矩形轮廓偏置后按名字可查 | 未开始 | C-28 拆出来的 |
 
 ### 5.5 绑定与发布 / 生态
 

@@ -506,6 +506,17 @@ impl Space {
                 "a {kind} is of the whole 3D sketch, not of a workplane's"
             )));
         }
+        let alone = match &edit {
+            PlaneEdit::FlipAll { .. } => Some("flip_all"),
+            PlaneEdit::FlipTurn { .. } => Some("flip_turn"),
+            PlaneEdit::RestoreSides { .. } => Some("restore_sides"),
+            _ => None,
+        };
+        if let Some(kind) = alone {
+            return Err(Error::new(format!(
+                "a {kind} is of a 2D sketch on its own: a 3D sketch flips one constraint (flip)"
+            )));
+        }
         if let PlaneEdit::RemoveEntity { entity } = &edit {
             // The 3D constraints on its points go with it.
             let plane = Sketch {

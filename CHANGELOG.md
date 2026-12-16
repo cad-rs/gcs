@@ -21,6 +21,16 @@ are allowed with an entry here).
 
 ### Added
 
+- The rest of the 2D vocabulary in the agent requests (`gcs_host::agent`, and
+  so the MCP server): the edits `add_ellipse_arc`, `add_spline` (control
+  points), `add_spline_through` (through points, a contact named at each),
+  `add_offset_curve`, `add_copy` (by a mirror, a move or a turn, the copy and
+  its constraint named), `add_rigid`, `set_expression` (an expression over the
+  variables, by name), `flip_all`, `flip_turn` and `restore_sides` with the
+  query `sides` (of a 2D sketch on its own: not on a workplane, where the 2D
+  edits that add are made too). `describe` gives a spline's degree and knots
+  and a dimension's expression. The host's `Sketch` has each of them,
+  checked: what would make the solver panic is an error.
 - `Stop::set_clock(now)`: a clock the host gives, in seconds, for the solver
   to keep its times by (`Stop::after`) where the standard library has none.
   The first one given is kept, for every solve after.

@@ -300,6 +300,22 @@ fn no_request_panics() {
                 json!({ "Center": r }),
             ][pick(3) as usize]
                 .clone();
+            let other: Value = names[pick(5) as usize].into();
+            let degree = pick(4);
+            let all = [json!([0, 0]), json!([x, 1]), json!([2, x]), json!([3, 0])];
+            let points = Value::Array(all[..pick(5) as usize].to_vec());
+            let by = [
+                json!({ "Mirror": r }),
+                json!({ "Move": { "from": point, "to": { "Point": r }, "times": x } }),
+                json!({ "Turn": { "about": point, "angle_rad": x } }),
+            ][pick(3) as usize]
+                .clone();
+            let expression = [
+                Value::Null,
+                json!({ "Variable": r }),
+                json!({ "Combine": ["Divide", { "Number": x }, { "Variable": r }] }),
+            ][pick(3) as usize]
+                .clone();
             let edits = [
                 json!({ "edit": "add_point", "name": name, "x": x, "y": 1 }),
                 json!({ "edit": "add_line", "x1": 0, "y1": 0, "x2": x, "y2": 1, "name": name }),
@@ -316,6 +332,17 @@ fn no_request_panics() {
                 json!({ "edit": "flip", "constraint": r }),
                 json!({ "edit": "solve_near", "point": point, "x": x, "y": 0 }),
                 json!({ "edit": "compact" }),
+                json!({ "edit": "add_variable", "value": x, "name": name }),
+                json!({ "edit": "add_ellipse_arc", "cx": 0, "cy": 0, "mx": x, "my": 1, "minor": x, "start": 0, "end": x, "name": name }),
+                json!({ "edit": "add_spline", "degree": degree, "points": points, "name": name }),
+                json!({ "edit": "add_spline_through", "degree": degree, "points": points }),
+                json!({ "edit": "add_offset_curve", "of": r, "distance": x, "name": name }),
+                json!({ "edit": "add_copy", "of": r, "by": by }),
+                json!({ "edit": "add_rigid", "group": [r, other], "name": name }),
+                json!({ "edit": "set_expression", "constraint": r, "expression": expression }),
+                json!({ "edit": "flip_all", "constraints": [r, other] }),
+                json!({ "edit": "flip_turn", "a": point, "b": { "Point": r }, "c": { "Center": r } }),
+                json!({ "edit": "restore_sides", "sides": { "signs": [[1], [-1, 0], []] } }),
             ];
             let queries = [
                 json!({ "query": "describe" }),
@@ -328,6 +355,7 @@ fn no_request_panics() {
                 json!({ "query": "would_add", "constraint": { "Vertical": r } }),
                 json!({ "query": "sensitivities", "of": { "PointDistance": { "p1": point, "p2": { "Point": r }, "distance": 1 } } }),
                 json!({ "query": "auto_dimensions", "datum": point }),
+                json!({ "query": "sides" }),
             ];
             let edit = edits[pick(edits.len() as u64) as usize].clone();
             let query = queries[pick(queries.len() as u64) as usize].clone();
@@ -557,4 +585,123 @@ fn the_other_solution_is_taken() {
             .contains("no alternative 3"),
         "{none}"
     );
+}
+
+/// The rest of the 2D vocabulary, by name: a copy across a line, a radius an
+/// expression of a variable gives, a spline and one through points, an
+/// offset, a rigid group (of what can be in one); and the flips of several
+/// constraints and of a turn, and the sides put back.
+#[test]
+fn the_rest_of_the_vocabulary_by_name() {
+    let built = ask(json!({ "request": "edit", "edits": [
+        { "edit": "add_line", "name": "axis", "x1": 0, "y1": -5, "x2": 0, "y2": 5 },
+        { "edit": "fix", "entity": "axis" },
+        { "edit": "add_circle", "name": "c", "cx": 3, "cy": 1, "r": 1 },
+        { "edit": "constrain", "constraint": { "Fixed": { "point": { "Center": "c" }, "x": 3, "y": 1 } } },
+        { "edit": "add_copy", "of": "c", "by": { "Mirror": "axis" }, "name": "c2", "constraint_name": "mirrored" },
+        { "edit": "add_variable", "name": "r", "value": 1.5 },
+        { "edit": "constrain", "constraint": { "VariableValue": { "variable": "r", "value": 1.5 } } },
+        { "edit": "constrain", "name": "radius", "constraint": { "Radius": { "circle": "c", "radius": 1 } } },
+        { "edit": "set_expression", "constraint": "radius",
+          "expression": { "Combine": ["Multiply", { "Number": 2 }, { "Variable": "r" }] } },
+        { "edit": "add_spline", "name": "s", "degree": 3, "points": [[5, 0], [6, 1], [7, -1], [8, 0], [9, 1]] },
+        { "edit": "add_spline_through", "name": "t", "degree": 3, "points": [[0, 7], [1, 8], [2, 7], [3, 8]],
+          "point_names": ["t0", "t1", "t2", "t3"] },
+        { "edit": "add_offset_curve", "name": "ring", "of": "c", "distance": 0.5 },
+        { "edit": "add_rigid", "name": "held", "group": ["s", "t"] },
+        { "edit": "solve" },
+    ] }));
+    assert_eq!(built["answer"], "edited", "{built}");
+    let results = built["results"].as_array().unwrap();
+    assert_eq!(
+        results[4],
+        json!({ "entity": "c2", "constraint": "mirrored" })
+    );
+    assert_eq!(
+        results[10],
+        json!({ "entity": "t", "points": ["t0", "t1", "t2", "t3"] })
+    );
+    assert_eq!(results[12], json!({ "constraint": "held" }));
+    assert_eq!(results[13]["outcome"]["converged"], true, "{}", results[13]);
+
+    let model = built["model"].clone();
+    let asked =
+        ask(json!({ "request": "query", "model": model, "queries": [{ "query": "describe" }] }));
+    let described = &asked["results"][0];
+    let entity = |name: &str| {
+        let all = described["entities"].as_array().unwrap();
+        all.iter().find(|e| e["entity"] == name).unwrap().clone()
+    };
+    let constraint = |name: &str| {
+        let all = described["constraints"].as_array().unwrap();
+        all.iter()
+            .find(|c| c["constraint"] == name)
+            .unwrap()
+            .clone()
+    };
+    // Across the axis, and of the radius twice the variable.
+    let c2 = entity("c2")["params"].clone();
+    assert!((c2[0].as_f64().unwrap() + 3.0).abs() < 1e-9, "{c2}");
+    assert!((c2[2].as_f64().unwrap() - 3.0).abs() < 1e-9, "{c2}");
+    assert_eq!(entity("s")["degree"], 3);
+    assert_eq!(entity("ring")["kind"], "Offset");
+    assert_eq!(
+        constraint("radius")["expression"],
+        json!({ "Combine": ["Multiply", { "Number": 2.0 }, { "Variable": "r" }] })
+    );
+    assert_eq!(
+        constraint("mirrored")["is"]["Copy"]["by"],
+        json!({ "Mirror": "axis" })
+    );
+
+    // What is no shape is in no group, and what cannot be made makes nothing.
+    for wrong in [
+        json!({ "edit": "add_rigid", "group": ["c", "ring"] }),
+        json!({ "edit": "add_rigid", "group": [] }),
+        json!({ "edit": "add_copy", "of": "c", "by": { "Mirror": "c" } }),
+        json!({ "edit": "add_spline", "degree": 3, "points": [[0, 0], [1, 1], [2, 0]] }),
+        json!({ "edit": "add_spline_through", "degree": 1, "points": [[0, 0], [0, 0]] }),
+        json!({ "edit": "add_offset_curve", "of": "r", "distance": 1 }),
+        json!({ "edit": "set_expression", "constraint": "radius", "expression": { "Variable": "c" } }),
+        json!({ "edit": "set_expression", "constraint": "held", "expression": { "Number": 1 } }),
+    ] {
+        let answer = ask(json!({ "request": "edit", "model": model, "edits": [wrong] }));
+        assert_eq!(answer["answer"], "error", "{wrong} → {answer}");
+    }
+
+    // A triangle on a fixed base turned the other way round; the sides of
+    // the first put back with what it was.
+    let triangle = ask(json!({ "request": "edit", "edits": [
+        { "edit": "add_point", "name": "a", "x": 0, "y": 0 },
+        { "edit": "add_point", "name": "b", "x": 4, "y": 0 },
+        { "edit": "add_point", "name": "c", "x": 2, "y": 3 },
+        { "edit": "fix", "entity": "a" }, { "edit": "fix", "entity": "b" },
+        { "edit": "constrain", "constraint": { "PointDistance": { "p1": { "Point": "a" }, "p2": { "Point": "c" }, "distance": 3.6 } } },
+        { "edit": "constrain", "constraint": { "PointDistance": { "p1": { "Point": "b" }, "p2": { "Point": "c" }, "distance": 3.6 } } },
+        { "edit": "solve" },
+    ] }));
+    let model = triangle["model"].clone();
+    let sides =
+        ask(json!({ "request": "query", "model": model, "queries": [{ "query": "sides" }] }));
+    let sides = sides["results"][0].clone();
+    let turned = ask(json!({ "request": "edit", "model": model, "edits": [
+        { "edit": "flip_turn", "a": { "Point": "a" }, "b": { "Point": "b" }, "c": { "Point": "c" } },
+        { "edit": "flip_all", "constraints": [] },
+    ] }));
+    assert_eq!(turned["answer"], "edited", "{turned}");
+    assert_eq!(
+        turned["results"][0]["outcome"]["converged"], true,
+        "{turned}"
+    );
+    assert_eq!(turned["results"][1]["outcome"]["iterations"], 0, "{turned}");
+    let below = turned["model"]["sketch"]["params"][5].as_f64().unwrap();
+    assert!(below < -2.9, "c below the base: {below}");
+    // Nothing a flip turns tells the sides apart here: none to put back.
+    let back = ask(
+        json!({ "request": "edit", "model": turned["model"], "edits": [
+        { "edit": "restore_sides", "sides": sides },
+    ] }),
+    );
+    assert_eq!(back["answer"], "edited", "{back}");
+    assert_eq!(back["results"][0]["outcome"], Value::Null, "{back}");
 }
