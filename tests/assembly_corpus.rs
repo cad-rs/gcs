@@ -1794,3 +1794,68 @@ fn export_benchmark() {
     std::fs::write(dir.join("manifest.json"), manifest + "\n").expect("written");
     println!("benchmark: {} cases to {dir:?}", cases.len());
 }
+
+/// What `advise_assembly` offers mends every conflicting case: each fix (a
+/// value for one of its dimensions or drives, or taking one of its members
+/// out) leaves the case at its start pose without a conflict; a case that can
+/// still move has its moving bodies named.
+#[test]
+fn advice_mends_every_conflict() {
+    use gcs::{Fix, Problem};
+    let (mut conflicts, mut values, mut dimensions, mut free) = (0, 0, 0, 0);
+    for case in generate_all() {
+        let system = (case.build)();
+        let (pos, rot) = ConstraintSolver::seed_fixed(&system);
+        match case.expect {
+            Expect::Conflict => {
+                let advice = gcs::rigid3d::advise_assembly(&system, &pos, &rot);
+                let conflict = (advice.iter())
+                    .find(|a| matches!(a.problem, Problem::Conflict { .. }))
+                    .unwrap_or_else(|| panic!("{}: {advice:?}", case.id));
+                let Problem::Conflict { constraints } = &conflict.problem else {
+                    unreachable!()
+                };
+                dimensions += (constraints.iter())
+                    .filter(|&&c| system.constraint_value(c).is_some())
+                    .count();
+                for fix in &conflict.fixes {
+                    let mut mended = system.clone();
+                    match fix {
+                        Fix::SetValue {
+                            constraint, value, ..
+                        } => {
+                            assert!(mended.set_constraint_value(*constraint, *value));
+                            values += 1;
+                        }
+                        Fix::Remove { constraint } => {
+                            assert!(mended.remove_constraint(*constraint));
+                        }
+                        Fix::Add { .. } => panic!("{}: {fix:?}", case.id),
+                    }
+                    let left = gcs::rigid3d::assembly_conflicts(&mended, &pos, &rot);
+                    assert_eq!(left, Vec::new(), "{}: {fix:?}", case.id);
+                }
+                conflicts += 1;
+            }
+            Expect::Under => {
+                let r = tight_solver().solve(&system);
+                let advice = gcs::rigid3d::advise_assembly(&system, &r.positions, &r.rotations);
+                let named = advice.iter().any(|a| {
+                    matches!(&a.problem, Problem::UnderDefined { entities, .. } if !entities.is_empty())
+                });
+                assert!(named, "{}: {advice:?}", case.id);
+                free += 1;
+            }
+            _ => {}
+        }
+    }
+    eprintln!(
+        "assembly advice: {conflicts} conflicts mended; {values} values for the \
+         {dimensions} dimensions and drives in them; {free} free cases named"
+    );
+    assert_eq!((conflicts, free), (26, 15));
+    assert_eq!(
+        values, dimensions,
+        "every dimension and drive of a conflict has a value that mends it"
+    );
+}

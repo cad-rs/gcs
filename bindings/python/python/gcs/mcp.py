@@ -62,12 +62,13 @@ geometry and constraints to it by name (edit_sketch, edit_space or
 edit_assembly: add_point, add_line, add_body, constrain, ...; give everything a
 name and call it by its name), solve it (the edit "solve"), and ask about it
 (query_sketch, query_space, query_assembly: describe, diagnose, conflicts,
-freedoms). A model is fully defined when "dof" is 0. For a 2D sketch, when
-something is wrong (a solve does not converge, a constraint is redundant, the
-sketch can still move), ask "advise": each problem with its cause and its
-fixes, each fix an edit to pass to edit_sketch as it is. Geometry drawn roughly
-(corners nearly joined, lines nearly level) is made what it nearly is by the
-edit "infer"; the query "infer" shows first what it would add. A 3D sketch
+freedoms). A model is fully defined when "dof" is 0. When something is wrong
+(a solve does not converge, a constraint is redundant, the model can still
+move), ask "advise": each problem with its cause and its fixes, each fix an
+edit to pass to the edit tool of the model's family as it is. Geometry of a 2D
+sketch drawn roughly (corners nearly joined, lines nearly level) is made what
+it nearly is by the edit "infer"; the query "infer" shows first what it would
+add. A 3D sketch
 holds 2D sketches on its workplanes (the edit "add_workplane", then the edit
 "workplane" with 2D edits); a 3D constraint takes a point of one as
 {"OnWorkplane": {"workplane": 0, "point": {"LineEnd": "name"}}}. An assembly's

@@ -536,6 +536,7 @@ fn no_request_of_space_or_assembly_panics() {
                     json!({ "query": "diagnose" }),
                     json!({ "query": "status" }),
                     json!({ "query": "conflicts" }),
+                    json!({ "query": "advise" }),
                     json!({ "query": "freedoms" }),
                     json!({ "query": "measure", "constraint": r }),
                     json!({ "query": "measure", "constraint": { "workplane": pick(2), "constraint": r } }),
@@ -568,6 +569,7 @@ fn no_request_of_space_or_assembly_panics() {
                     json!({ "query": "diagnose" }),
                     json!({ "query": "status" }),
                     json!({ "query": "conflicts" }),
+                    json!({ "query": "advise" }),
                     json!({ "query": "freedoms" }),
                     json!({ "query": "measure", "constraint": r }),
                     json!({ "query": "would_add", "constraint": { "Drive": { "joint": r, "coordinate": "Angle", "value": 1 } } }),
@@ -596,4 +598,109 @@ fn no_request_of_space_or_assembly_panics() {
 
 fn query_or_edit(family: &str, model: Option<&Value>, one: Value) -> Value {
     edit(family, model, json!([one]))
+}
+
+/// Advice by name, of a 3D sketch and of an assembly: a conflict with its
+/// cause and its fixes, each an edit that, made as it is, mends it (one of a
+/// workplane's dimension inside a `workplane` edit); a body that can still
+/// turn, named.
+#[test]
+fn advice_of_space_and_assembly_is_edits_that_mend() {
+    let built = edit(
+        "space",
+        None,
+        json!([
+            { "edit": "add_workplane", "origin": [0, 0, 5], "normal": [0, 0, 1], "x_axis": [1, 0, 0] },
+            { "edit": "workplane", "workplane": 0, "edits": [
+                { "edit": "add_line", "name": "beam", "x1": 0, "y1": 0, "x2": 3.2, "y2": 0.1 },
+                { "edit": "constrain", "constraint": { "Fixed": { "point": { "LineStart": "beam" }, "x": 0, "y": 0 } } },
+                { "edit": "constrain", "constraint": { "Horizontal": "beam" } },
+                { "edit": "constrain", "name": "span", "constraint": { "LineLength": { "line": "beam", "length": 3 } } }
+            ] },
+            { "edit": "constrain", "name": "reach", "constraint": { "PointDistance": {
+                "p1": { "OnWorkplane": { "workplane": 0, "point": { "LineStart": "beam" } } },
+                "p2": { "OnWorkplane": { "workplane": 0, "point": { "LineEnd": "beam" } } },
+                "distance": 4 } } }
+        ]),
+    );
+    assert_eq!(built["answer"], "edited", "{built}");
+    let model = &built["model"];
+    let advice = &query(model, json!([{ "query": "advise" }]))[0];
+    let conflict = &advice[0];
+    let span = json!({ "workplane": 0, "constraint": "span" });
+    // Newest first: the workplane's constraints come after the 3D ones.
+    assert_eq!(
+        conflict["problem"]["conflict"],
+        json!([span, "reach"]),
+        "{advice}"
+    );
+    let fixes = conflict["fixes"].as_array().unwrap();
+    assert!(
+        fixes.contains(&json!({ "edit": "workplane", "workplane": 0, "edits": [
+        { "edit": "remove_constraint", "constraint": "span" }
+    ] })),
+        "{advice}"
+    );
+    assert!(conflict["cause"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|c| c["constraint"] == span && c["asks"] == 3.0));
+    for fix in fixes {
+        let mended = edit("space", Some(model), json!([fix, { "edit": "solve" }]));
+        assert_eq!(mended["answer"], "edited", "{fix}: {mended}");
+        let left = &query(&mended["model"], json!([{ "query": "conflicts" }]))[0];
+        assert_eq!(left, &json!([]), "{fix}");
+    }
+
+    let twice = edit(
+        "assembly",
+        None,
+        json!([
+            { "edit": "add_body", "name": "base" },
+            { "edit": "add_body", "name": "arm", "position": [0.1, -0.2, 0.05] },
+            { "edit": "ground", "body": "base" },
+            { "edit": "constrain", "name": "hinge", "constraint": { "Joint": {
+                "body1": "base", "frame1": { "origin": [0, 0, 0], "rotation": [0, 0, 0, 1] },
+                "body2": "arm", "frame2": { "origin": [0, 0, 0], "rotation": [0, 0, 0, 1] },
+                "joint": "Revolute" } } }
+        ]),
+    );
+    let free = &query(&twice["model"], json!([{ "query": "advise" }]))[0];
+    assert_eq!(
+        free,
+        &json!([{ "problem": { "under_defined": { "dof": 1, "bodies": ["arm"] } }, "fixes": [] }])
+    );
+    let driven = edit(
+        "assembly",
+        Some(&twice["model"]),
+        json!([
+            { "edit": "constrain", "name": "turn", "constraint": { "Drive": { "joint": "hinge", "coordinate": "Angle", "value": 0.5 } } },
+            { "edit": "constrain", "name": "again", "constraint": { "Drive": { "joint": "hinge", "coordinate": "Angle", "value": 0.9 } } }
+        ]),
+    );
+    let advice = &query(&driven["model"], json!([{ "query": "advise" }]))[0];
+    assert_eq!(
+        advice[0]["problem"],
+        json!({ "conflict": ["again", "turn", "hinge"] })
+    );
+    let first = &advice[0]["fixes"][0];
+    assert_eq!(first["edit"], "set_value");
+    assert_eq!(first["constraint"], "again");
+    assert!(
+        (first["value"].as_f64().unwrap() - 0.5).abs() < 1e-9,
+        "{advice}"
+    );
+    for fix in advice[0]["fixes"].as_array().unwrap() {
+        let mended = edit(
+            "assembly",
+            Some(&driven["model"]),
+            json!([fix, { "edit": "solve" }]),
+        );
+        assert_eq!(mended["answer"], "edited", "{fix}: {mended}");
+        assert_eq!(
+            mended["results"][1]["outcome"]["converged"], true,
+            "{fix}: {mended}"
+        );
+    }
 }

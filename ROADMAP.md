@@ -248,10 +248,11 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   entity sits together with a geometric relation is not told apart; the
   witness is one fixed pseudo-random configuration.
 
-- **Advice, beyond what there is.** `Sketch::advise` says what is wrong with a
-  2D sketch and gives the edits that mend it. Not yet: the 3D sketch and the
-  assemblies (an agent asks them for their conflicts, redundancies and
-  freedoms by name, but not for the fixes).
+- **Advice, beyond what there is.** `Sketch::advise`, `SpaceSketch::advise`
+  and `advise_assembly` say what is wrong and give the edits that mend it. Not
+  yet: dimensions to offer an assembly that can still move (which points and
+  directions of its bodies to measure); those a workplane's sketch still needs
+  in a 3D sketch's advice.
 - **Alternatives, beyond what there is.** `Sketch::alternatives` offers the
   nearest other solutions of a 2D sketch with no freedom left, from flips and
   starts around it. Not yet: the 3D sketch and the assemblies; a sketch that

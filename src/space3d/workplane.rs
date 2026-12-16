@@ -872,9 +872,35 @@ impl SpaceSketch {
         }
     }
 
+    /// The value of dimension slot `slot` of the numbering of reports; none
+    /// for a constraint without one, or one whose value an expression gives.
+    pub(crate) fn slot_value(&self, slot: usize) -> Option<f64> {
+        match self.constraint_slot(slot)? {
+            Slot::Space(c) => self.constraint_value(c),
+            Slot::Workplane { workplane, index } => {
+                let plane = &self.workplanes[workplane].sketch;
+                if plane.constraint_expression(index).is_some() {
+                    return None;
+                }
+                plane.constraint_value(index)
+            }
+        }
+    }
+
+    /// What dimension slot `slot` of the numbering of reports measures where
+    /// the sketch stands, whatever its state.
+    pub(crate) fn measure_slot(&self, slot: usize) -> Option<f64> {
+        match self.constraint_slot(slot)? {
+            Slot::Space(c) => self.measure(c),
+            Slot::Workplane { workplane, index } => {
+                self.workplanes[workplane].sketch.measure(index)
+            }
+        }
+    }
+
     /// Puts `value` in dimension slot `slot` of the numbering of reports,
     /// without it counting as a jump.
-    fn set_slot_value(&mut self, slot: usize, value: f64) -> bool {
+    pub(crate) fn set_slot_value(&mut self, slot: usize, value: f64) -> bool {
         match self.constraint_slot(slot) {
             Some(Slot::Space(c)) => self.constraints[c].set_value(value),
             Some(Slot::Workplane { workplane, index }) => {

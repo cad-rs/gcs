@@ -36,6 +36,19 @@ are allowed with an entry here).
     constraint and what it measures), its freedoms, diagnosis, status,
     conflicts, what a constraint would add, what one measures and
     sensitivities.
+- **Advice for a 3D sketch and an assembly: `SpaceSketch::advise` and
+  `gcs::rigid3d::advise_assembly`**, as `Sketch::advise` gives it of a 2D
+  sketch: each conflict with the value each of its dimensions (and drives)
+  would mend it at and each member to take out, each redundant constraint,
+  and what can still move, with the 3D dimensions that would define a 3D
+  sketch (an assembly has none to offer yet). A 3D sketch's are in the
+  numbering of reports, a dimension of a workplane's sketch among them. The
+  agent's query `advise` gives it for every family, each fix an edit to make
+  as it is (one of a workplane's sketch inside a `workplane` edit). On the
+  generated corpora every fix of every conflict mends it (18 conflicts of
+  the 3D one, 26 of the assembly one), every dimension and drive in a
+  conflict has a value that does, and the dimensions offered define every
+  free 3D case.
 - **The MCP server for every family.** `gcs.mcp` holds models of the three
   families by name: `new_model` makes one of a family, `edit_sketch`,
   `edit_space` and `edit_assembly` edit one (with `queries` after, as before),
@@ -54,6 +67,8 @@ are allowed with an entry here).
   `new_sketch` is `new_model` (with a `family`), `list_sketches` is
   `list_models` (each name with its family), and `constraint_kinds` takes a
   `family`. A model is edited and asked about by the tools of its family only.
+- `Advice` and `Fix` are of the constraints of a family: `Advice<C>`, `Fix<C>`,
+  `C` the 2D `Constraint` unless said.
 - `PoseSolveOptions` reads with any field left out at its default, as
   `SolveOptions` does (`{"tolerance": 1e-9}` is options).
 

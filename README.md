@@ -655,8 +655,11 @@ sketch a model wrote with coordinates a little off, or one read from a scan.
 act on it: each conflict with the value each of its dimensions would mend it at
 (what the rest make it) and the constraints that could go, each redundant
 constraint, and the dimensions that would define a sketch that can still move.
-The `advise` query of the agent requests gives the fixes as edits to make as
-they are.
+`SpaceSketch::advise` gives the same of a 3D sketch (a dimension of a
+workplane's sketch among those it mends), `rigid3d::advise_assembly` of an
+assembly at a pose (the bodies that can still move named, no dimension
+offered). The `advise` query of the agent requests gives the fixes as edits to
+make as they are.
 
 For assemblies, `rigid3d::diagnose_assembly` is the same diagnosis over six
 columns per body, the constraints reported by slot as in the sketches, and

@@ -1720,3 +1720,79 @@ fn export_benchmark() {
     std::fs::write(dir.join("manifest.json"), manifest + "\n").expect("written");
     println!("benchmark: {} cases to {dir:?}", cases.len());
 }
+
+/// What `SpaceSketch::advise` offers mends every case that needs it: each fix
+/// of a conflict (a value for one of its dimensions, or taking one of its
+/// members out) leaves the case without a conflict; the dimensions offered for
+/// a case that can still move each take a freedom and repeat nothing.
+#[test]
+fn advice_mends_every_case() {
+    use gcs::{Fix, Problem, Verdict};
+    let (mut conflicts, mut values, mut dimensions) = (0, 0, 0);
+    let (mut free, mut defined) = (0, 0);
+    for case in generate() {
+        let sk = (case.build)();
+        match case.expect {
+            Expect::Conflict => {
+                let advice = sk.advise();
+                let conflict = (advice.iter())
+                    .find(|a| matches!(a.problem, Problem::Conflict { .. }))
+                    .unwrap_or_else(|| panic!("{}: {advice:?}", case.id));
+                let Problem::Conflict { constraints } = &conflict.problem else {
+                    unreachable!()
+                };
+                dimensions += (constraints.iter())
+                    .filter(|&&c| sk.constraint_value(c).is_some())
+                    .count();
+                for fix in &conflict.fixes {
+                    let mut mended = sk.clone();
+                    match fix {
+                        Fix::SetValue {
+                            constraint, value, ..
+                        } => {
+                            assert!(mended.set_constraint_value(*constraint, *value));
+                            values += 1;
+                        }
+                        Fix::Remove { constraint } => {
+                            assert!(mended.remove_constraint(*constraint));
+                        }
+                        Fix::Add { .. } => panic!("{}: {fix:?}", case.id),
+                    }
+                    assert_eq!(mended.conflicts(), Vec::new(), "{}: {fix:?}", case.id);
+                }
+                conflicts += 1;
+            }
+            Expect::Under => {
+                let advice = sk.advise();
+                let under = (advice.iter())
+                    .find(|a| matches!(a.problem, Problem::UnderDefined { .. }))
+                    .unwrap_or_else(|| panic!("{}: {advice:?}", case.id));
+                let mut with = sk.clone();
+                for fix in &under.fixes {
+                    let Fix::Add { constraint } = fix else {
+                        panic!("{}: {fix:?}", case.id);
+                    };
+                    let adding = with.what_if().would_add(constraint);
+                    assert_eq!(adding.verdict, Verdict::Independent, "{}", case.id);
+                    with.add_constraint(constraint.clone());
+                }
+                free += 1;
+                defined += usize::from(with.dof() == 0);
+            }
+            _ => {}
+        }
+    }
+    eprintln!(
+        "space advice: {conflicts} conflicts mended; {values} values for the \
+         {dimensions} dimensions in them; {defined} of {free} free cases defined"
+    );
+    assert_eq!((conflicts, free), (18, 18));
+    assert_eq!(
+        values, dimensions,
+        "every dimension of a conflict has a value that mends it"
+    );
+    assert_eq!(
+        defined, free,
+        "the dimensions offered define every free case"
+    );
+}

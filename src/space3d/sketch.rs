@@ -1425,6 +1425,87 @@ impl SpaceSketch {
         crate::conflict::find_conflicts(&self.components(), &groups, &fails)
     }
 
+    /// What is wrong with the sketch, and what would mend it, as
+    /// [`crate::Sketch::advise`] has it of a 2D sketch (see
+    /// [`crate::advice`]): each conflict, with the value each of its
+    /// dimensions would mend it at (the sketch solved without that dimension
+    /// measures it so, and given it the dimension is in no conflict) and each
+    /// of its members to take out; each redundant constraint that is in no
+    /// conflict, to take out; and, for a sketch that can still move, the
+    /// entities that can and the dimensions that would define it
+    /// ([`SpaceSketch::auto_dimensions`]).
+    ///
+    /// With workplanes, the constraints and the entities are those of the
+    /// numbering of reports (see [`crate::space3d::workplane`]), a dimension
+    /// of a workplane's sketch among them; the dimensions offered are 3D ones,
+    /// and what a workplane's sketch still needs is not among them.
+    pub fn advise(&self) -> Vec<crate::advice::Advice<SpaceConstraint>> {
+        use crate::advice::{Advice, Fix, Problem};
+        let mut out = Vec::new();
+        let conflicts = self.conflicts();
+        for conflict in &conflicts {
+            let mut fixes = Vec::new();
+            for &c in &conflict.constraints {
+                fixes.extend(self.value_that_mends(c));
+                fixes.push(Fix::Remove { constraint: c });
+            }
+            out.push(Advice {
+                problem: Problem::Conflict {
+                    constraints: conflict.constraints.clone(),
+                },
+                fixes,
+            });
+        }
+        let in_conflict = |c: &usize| conflicts.iter().any(|k| k.constraints.contains(c));
+        let d = self.diagnose();
+        for &c in d.redundant.iter().filter(|c| !in_conflict(c)) {
+            out.push(Advice {
+                problem: Problem::Redundant { constraint: c },
+                fixes: vec![Fix::Remove { constraint: c }],
+            });
+        }
+        if d.dof > 0 {
+            let freedoms = self.freedoms();
+            let entities = (freedoms.iter().enumerate())
+                .filter(|(_, f)| f.as_ref().is_some_and(|f| !f.motions.is_empty()))
+                .map(|(id, _)| id)
+                .collect();
+            out.push(Advice {
+                problem: Problem::UnderDefined {
+                    dof: d.dof,
+                    entities,
+                },
+                fixes: (self.auto_dimensions(None).into_iter())
+                    .map(|constraint| Fix::Add { constraint })
+                    .collect(),
+            });
+        }
+        out
+    }
+
+    /// The value of dimension `slot` (of the numbering of reports), of a
+    /// conflict, that the rest of the sketch make it, as
+    /// [`crate::Sketch::advise`] finds it.
+    fn value_that_mends(&self, slot: usize) -> Option<crate::advice::Fix<SpaceConstraint>> {
+        let now = self.slot_value(slot)?;
+        let mut without = self.clone();
+        without.set_slot_enabled(slot, false);
+        if !without.solve().converged {
+            return None;
+        }
+        let value = without.measure_slot(slot)?;
+        let mut mended = self.clone();
+        if !mended.set_slot_value(slot, value) {
+            return None;
+        }
+        let still = (mended.conflicts().iter()).any(|k| k.constraints.contains(&slot));
+        (!still).then_some(crate::advice::Fix::SetValue {
+            constraint: slot,
+            value,
+            now,
+        })
+    }
+
     /// How each entity can still move, in geometric terms (see
     /// [`crate::freedom`] and [`crate::Sketch::freedoms`]). A plane's
     /// normal length and a cylinder's axis point sliding along its axis are

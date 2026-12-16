@@ -497,7 +497,13 @@ impl Agent for Sketch {
             Query::Status => super::status(&self.status()?, self),
             Query::Conflicts => super::conflicts(&self.conflicts()?, self),
             Query::Freedoms => super::freedoms(self.freedoms()?, self),
-            Query::Advise => self.advice()?,
+            Query::Advise => super::advice(
+                &self.advise()?,
+                &self.diagnose()?.dependency_groups,
+                self,
+                &|c, e| super::of_constraint(self, c, e),
+                &|k| self.named(k),
+            ),
             Query::Alternatives { count, tries } => {
                 let found = self.alternatives(count.unwrap_or(8), tries.unwrap_or(32))?;
                 let each = found.iter().map(|a| {
@@ -567,78 +573,6 @@ impl Agent for Sketch {
 }
 
 impl Sketch {
-    /// What is wrong and what would mend it, by name: each problem with its
-    /// cause and its fixes, each fix an edit as an `edit` request takes it.
-    fn advice(&self) -> Result<Value> {
-        let advice = self.advise()?;
-        let groups = self.diagnose()?.dependency_groups;
-        let each = advice.iter().map(|a| {
-            let fixes: Vec<Value> = a.fixes.iter().map(|f| self.fix(f)).collect();
-            match &a.problem {
-                gcs::Problem::Conflict { constraints } => {
-                    let cause = a.fixes.iter().filter_map(|f| match f {
-                        gcs::Fix::SetValue {
-                            constraint,
-                            value,
-                            now,
-                        } => Some(json!({
-                            "constraint": self.constraint_ref(*constraint),
-                            "asks": now,
-                            "the_rest_make_it": value,
-                        })),
-                        _ => None,
-                    });
-                    json!({
-                        "problem": { "conflict": self.constraint_refs(constraints) },
-                        "cause": cause.collect::<Vec<_>>(),
-                        "fixes": fixes,
-                    })
-                }
-                gcs::Problem::Redundant { constraint } => {
-                    let with = groups.iter().find(|g| g.contains(constraint));
-                    let others: Vec<usize> = (with.into_iter().flatten())
-                        .copied()
-                        .filter(|c| c != constraint)
-                        .collect();
-                    json!({
-                        "problem": { "redundant": self.constraint_ref(*constraint) },
-                        "cause": { "repeats": self.constraint_refs(&others) },
-                        "fixes": fixes,
-                    })
-                }
-                gcs::Problem::UnderDefined { dof, entities } => {
-                    let free: Vec<Value> = entities.iter().map(|&e| self.entity_ref(e)).collect();
-                    json!({
-                        "problem": { "under_defined": { "dof": dof, "entities": free } },
-                        "fixes": fixes,
-                    })
-                }
-            }
-        });
-        Ok(Value::Array(each.collect()))
-    }
-
-    /// Fix `f` as the edit that makes it.
-    fn fix(&self, f: &gcs::Fix) -> Value {
-        match f {
-            gcs::Fix::SetValue {
-                constraint, value, ..
-            } => json!({
-                "edit": "set_value",
-                "constraint": self.constraint_ref(*constraint),
-                "value": value,
-            }),
-            gcs::Fix::Remove { constraint } => json!({
-                "edit": "remove_constraint",
-                "constraint": self.constraint_ref(*constraint),
-            }),
-            gcs::Fix::Add { constraint } => json!({
-                "edit": "constrain",
-                "constraint": self.named(constraint),
-            }),
-        }
-    }
-
     /// Every entity there is, with its kind and parameters, and every
     /// constraint, with what it is, its state and its value.
     pub(super) fn describe(&self) -> Result<Value> {

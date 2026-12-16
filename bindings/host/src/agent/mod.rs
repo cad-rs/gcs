@@ -378,6 +378,9 @@ trait Calls {
     /// What an entity is called in an answer: `"entity"`, or `"body"`.
     const ENTITY: &'static str = "entity";
 
+    /// What entities are called in an answer: `"entities"`, or `"bodies"`.
+    const ENTITIES: &'static str = "entities";
+
     /// Entity `index`.
     fn entity_ref(&self, index: usize) -> Value;
 
@@ -450,6 +453,81 @@ fn freedoms<C: Calls, M: serde::Serialize>(
         })
     });
     Value::Array(free.collect())
+}
+
+/// Advice, by name: each problem with its cause and its fixes, each fix an
+/// edit as an `edit` request of the family takes it. `groups` are the
+/// diagnosis's dependency groups (what a redundant constraint repeats);
+/// `edit(c, e)` is the edit `e` made of constraint `c` (`e` with its
+/// `"constraint"`, or inside the edit of the sketch `c` is of); `added(k)`
+/// is the constraint `k` as `constrain` takes it.
+fn advice<C, A: Calls>(
+    advice: &[gcs::Advice<C>],
+    groups: &[Vec<usize>],
+    calls: &A,
+    edit: &dyn Fn(usize, Value) -> Value,
+    added: &dyn Fn(&C) -> Value,
+) -> Value {
+    let fix = |f: &gcs::Fix<C>| match f {
+        gcs::Fix::SetValue {
+            constraint, value, ..
+        } => edit(*constraint, json!({ "edit": "set_value", "value": value })),
+        gcs::Fix::Remove { constraint } => {
+            edit(*constraint, json!({ "edit": "remove_constraint" }))
+        }
+        gcs::Fix::Add { constraint } => {
+            json!({ "edit": "constrain", "constraint": added(constraint) })
+        }
+    };
+    let each = advice.iter().map(|a| {
+        let fixes: Vec<Value> = a.fixes.iter().map(fix).collect();
+        match &a.problem {
+            gcs::Problem::Conflict { constraints } => {
+                let cause = a.fixes.iter().filter_map(|f| match f {
+                    gcs::Fix::SetValue {
+                        constraint,
+                        value,
+                        now,
+                    } => Some(json!({
+                        "constraint": calls.constraint_ref(*constraint),
+                        "asks": now,
+                        "the_rest_make_it": value,
+                    })),
+                    _ => None,
+                });
+                json!({
+                    "problem": { "conflict": calls.constraint_refs(constraints) },
+                    "cause": cause.collect::<Vec<_>>(),
+                    "fixes": fixes,
+                })
+            }
+            gcs::Problem::Redundant { constraint } => {
+                let with = groups.iter().find(|g| g.contains(constraint));
+                let others: Vec<usize> = (with.into_iter().flatten())
+                    .copied()
+                    .filter(|c| c != constraint)
+                    .collect();
+                json!({
+                    "problem": { "redundant": calls.constraint_ref(*constraint) },
+                    "cause": { "repeats": calls.constraint_refs(&others) },
+                    "fixes": fixes,
+                })
+            }
+            gcs::Problem::UnderDefined { dof, entities } => {
+                let free: Vec<Value> = entities.iter().map(|&e| calls.entity_ref(e)).collect();
+                let mut under = json!({ "dof": dof });
+                under[A::ENTITIES] = free.into();
+                json!({ "problem": { "under_defined": under }, "fixes": fixes })
+            }
+        }
+    });
+    Value::Array(each.collect())
+}
+
+/// Edit `e` of constraint `c`, called as `calls` calls it.
+fn of_constraint(calls: &impl Calls, c: usize, mut e: Value) -> Value {
+    e["constraint"] = calls.constraint_ref(c);
+    e
 }
 
 /// A stop after `seconds`, if given: a number, not below 0.

@@ -205,6 +205,13 @@ pub(super) enum SpaceQuery {
     Conflicts,
     /// How each entity that is not fully defined can still move.
     Freedoms,
+    /// What is wrong with the sketch, and what would mend it: each conflict,
+    /// with the value each of its dimensions would mend it at and the
+    /// constraints that could go; each redundant constraint; the 3D
+    /// dimensions that would define a sketch that can still move. Each fix is
+    /// an edit as `edit_space` takes it (one of a workplane's sketch, inside a
+    /// `workplane` edit).
+    Advise,
     /// What adding a 3D constraint would do (independent, redundant,
     /// conflicting), without adding it.
     WouldAdd {
@@ -410,6 +417,20 @@ impl Space {
                     .collect(),
             ),
             other => unstanding(other, &|id| self.space_entity_ref(id)),
+        }
+    }
+
+    /// Edit `e` of constraint `slot` of the numbering of reports: of the 3D
+    /// sketch, or inside the edit of the workplane it is of.
+    fn fix_of(&self, slot: usize, mut e: Value) -> Value {
+        match self.sketch.constraint_slot(slot) {
+            Some(Slot::Workplane { workplane, index }) => {
+                let names = self.sketch.workplane(workplane).names();
+                e["constraint"] =
+                    (names.constraint(index)).map_or_else(|| index.into(), Value::from);
+                json!({ "edit": "workplane", "workplane": workplane, "edits": [e] })
+            }
+            _ => super::of_constraint(self, slot, e),
         }
     }
 
@@ -797,6 +818,13 @@ impl Agent for Space {
             SpaceQuery::Status => super::status(&sk.status(), self),
             SpaceQuery::Conflicts => super::conflicts(&sk.conflicts(), self),
             SpaceQuery::Freedoms => super::freedoms(sk.freedoms(), self),
+            SpaceQuery::Advise => super::advice(
+                &sk.advise(),
+                &sk.diagnose().dependency_groups,
+                self,
+                &|c, e| self.fix_of(c, e),
+                &|k| self.named(k),
+            ),
             SpaceQuery::WouldAdd { constraint } => {
                 let c = self.constraint_from(constraint)?;
                 self.fits(&c)?;

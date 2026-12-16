@@ -159,3 +159,191 @@ fn redundant_and_free_sketches_are_mended() {
     assert!(good.solve().converged);
     assert!(good.advise().is_empty(), "{:?}", good.advise());
 }
+
+/// A 3D distance between the ends of a line on a workplane says 4 where the
+/// workplane's own dimension of the line says 3: the conflict is of both, one
+/// of them a constraint of the workplane's sketch (in the numbering of
+/// reports); each is mended at the other's value, or taken out.
+#[test]
+fn a_space_conflict_with_a_workplane_dimension_is_mended() {
+    use gcs::space3d::{Slot, SpaceConstraint, SpacePointRef, SpaceSketch};
+    let mut sk = SpaceSketch::new();
+    let w = sk.add_workplane([0.0, 0.0, 5.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let plane = sk.workplane_mut(w);
+    let beam = plane.add_line(0.0, 0.0, 3.2, 0.1);
+    plane.add_constraint(Constraint::fix_point(PointRef::LineStart(beam), 0.0, 0.0));
+    plane.add_constraint(Constraint::Horizontal(beam));
+    let span = plane.add_constraint(Constraint::LineLength {
+        line: beam,
+        length: 3.0,
+    });
+    let reach = sk.add_constraint(SpaceConstraint::point_distance(
+        SpacePointRef::on(w, PointRef::LineStart(beam)),
+        SpacePointRef::on(w, PointRef::LineEnd(beam)),
+        4.0,
+    ));
+    let span = (0..10)
+        .find(|&i| {
+            sk.constraint_slot(i)
+                == Some(Slot::Workplane {
+                    workplane: w,
+                    index: span,
+                })
+        })
+        .unwrap();
+    let advice = sk.advise();
+    assert_eq!(advice.len(), 1, "{advice:?}");
+    let Problem::Conflict { constraints } = &advice[0].problem else {
+        panic!("{advice:?}");
+    };
+    let mut members = constraints.clone();
+    members.sort();
+    assert_eq!(members, [reach, span]);
+    let value_of = |c: usize| {
+        advice[0].fixes.iter().find_map(|f| match f {
+            Fix::SetValue {
+                constraint, value, ..
+            } if *constraint == c => Some(*value),
+            _ => None,
+        })
+    };
+    assert!((value_of(reach).unwrap() - 3.0).abs() < 1e-9);
+    assert!((value_of(span).unwrap() - 4.0).abs() < 1e-9);
+    for fix in &advice[0].fixes {
+        let mut mended = sk.clone();
+        let (Fix::SetValue { constraint, .. } | Fix::Remove { constraint }) = fix else {
+            panic!("{fix:?}");
+        };
+        match (mended.constraint_slot(*constraint).unwrap(), fix) {
+            (Slot::Space(c), Fix::SetValue { value, .. }) => {
+                assert!(mended.set_constraint_value(c, *value))
+            }
+            (Slot::Space(c), _) => assert!(mended.remove_constraint(c)),
+            (Slot::Workplane { workplane, index }, Fix::SetValue { value, .. }) => {
+                assert!(mended
+                    .workplane_mut(workplane)
+                    .set_constraint_value(index, *value))
+            }
+            (Slot::Workplane { workplane, index }, _) => {
+                assert!(mended.workplane_mut(workplane).remove_constraint(index))
+            }
+        }
+        assert_eq!(mended.conflicts(), Vec::new(), "{fix:?}");
+        assert!(mended.solve().converged, "{fix:?}");
+    }
+}
+
+/// A 3D line with an end held is free to turn and to stretch: the advice
+/// names it, and the dimensions it offers, each taking a freedom and
+/// repeating nothing, define it; a length said twice is redundant.
+#[test]
+fn a_free_or_repeated_space_sketch_is_mended() {
+    use gcs::space3d::{SpaceConstraint, SpacePointRef, SpaceSketch};
+    let mut sk = SpaceSketch::new();
+    let line = sk.add_line(0.0, 0.0, 0.0, 3.0, 1.0, 0.5);
+    sk.add_constraint(SpaceConstraint::fix_point(
+        SpacePointRef::LineStart(line),
+        0.0,
+        0.0,
+        0.0,
+    ));
+    let advice = sk.advise();
+    assert_eq!(advice.len(), 1, "{advice:?}");
+    let Problem::UnderDefined { dof, entities } = &advice[0].problem else {
+        panic!("{advice:?}");
+    };
+    assert_eq!((*dof, entities.as_slice()), (3, [line].as_slice()));
+    let mut defined = sk.clone();
+    for fix in &advice[0].fixes {
+        let Fix::Add { constraint } = fix else {
+            panic!("{fix:?}");
+        };
+        let adding = defined.what_if().would_add(constraint);
+        assert_eq!(adding.verdict, Verdict::Independent, "{constraint:?}");
+        defined.add_constraint(constraint.clone());
+    }
+    assert_eq!(defined.dof(), 0);
+    assert!(defined.advise().is_empty(), "{:?}", defined.advise());
+
+    let again = defined.add_constraint(SpaceConstraint::LineLength {
+        line,
+        length: defined
+            .measure_constraint(&SpaceConstraint::LineLength { line, length: 0.0 })
+            .unwrap(),
+    });
+    assert!(
+        matches!(defined.advise()[..], [Advice { problem: Problem::Redundant { constraint }, .. }] if constraint == again),
+        "{:?}",
+        defined.advise()
+    );
+}
+
+/// An arm on a hinge driven to two angles at once: the conflict is of both
+/// drives and the hinge they drive; each drive is mended at the other's
+/// angle, and any of the three taken out. Without a drive the arm can turn,
+/// and the advice names it, with no dimension to offer.
+#[test]
+fn an_assembly_conflict_is_mended_and_a_free_body_named() {
+    use gcs::rigid3d::{
+        advise_assembly, assembly_conflicts, Constraint as Mate, ConstraintSolver,
+        ConstraintSystem, Coordinate, Frame, Joint,
+    };
+    use glam::{DQuat, DVec3};
+    let mut system = ConstraintSystem::new();
+    let (base, arm) = (system.add_component(), system.add_component());
+    let at = Frame::new(DVec3::ZERO, DQuat::IDENTITY);
+    system.add_constraint(Mate::fixed_with_orientation(
+        base,
+        DVec3::ZERO,
+        DQuat::IDENTITY,
+    ));
+    let hinge = system.add_constraint(Mate::joint(base, at, arm, at, Joint::Revolute));
+    let pos = vec![DVec3::ZERO, DVec3::new(0.1, -0.2, 0.05)];
+    let rot = vec![DQuat::IDENTITY, DQuat::from_rotation_z(0.2)];
+    let free = advise_assembly(&system, &pos, &rot);
+    assert_eq!(free.len(), 1, "{free:?}");
+    assert!(
+        matches!(&free[0].problem, Problem::UnderDefined { dof: 1, entities } if entities == &[arm]),
+        "{free:?}"
+    );
+    assert!(free[0].fixes.is_empty());
+
+    let first = system.add_constraint(Mate::drive(hinge, Coordinate::Angle, 0.5));
+    let second = system.add_constraint(Mate::drive(hinge, Coordinate::Angle, 0.9));
+    let advice = advise_assembly(&system, &pos, &rot);
+    assert_eq!(advice.len(), 1, "{advice:?}");
+    assert_eq!(
+        advice[0].problem,
+        Problem::Conflict {
+            constraints: vec![second, first, hinge]
+        }
+    );
+    let value_of = |c: usize| {
+        advice[0].fixes.iter().find_map(|f| match f {
+            Fix::SetValue {
+                constraint, value, ..
+            } if *constraint == c => Some(*value),
+            _ => None,
+        })
+    };
+    assert!((value_of(second).unwrap() - 0.5).abs() < 1e-9);
+    assert!((value_of(first).unwrap() - 0.9).abs() < 1e-9);
+    assert_eq!(value_of(hinge), None, "a joint has no value");
+    for fix in &advice[0].fixes {
+        let mut mended = system.clone();
+        match fix {
+            Fix::SetValue {
+                constraint, value, ..
+            } => assert!(mended.set_constraint_value(*constraint, *value)),
+            Fix::Remove { constraint } => assert!(mended.remove_constraint(*constraint)),
+            Fix::Add { .. } => panic!("{fix:?}"),
+        }
+        assert_eq!(
+            assembly_conflicts(&mended, &pos, &rot),
+            Vec::new(),
+            "{fix:?}"
+        );
+        let solved = ConstraintSolver::default().solve_from(&mended, pos.clone(), rot.clone());
+        assert!(solved.converged, "{fix:?}");
+    }
+}

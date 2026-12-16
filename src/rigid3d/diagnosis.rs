@@ -176,6 +176,91 @@ pub fn conflicts(
     crate::conflict::find_conflicts(&components, &groups, &fails)
 }
 
+/// What is wrong with an assembly at the given pose, and what would mend it,
+/// as [`crate::Sketch::advise`] has it of a sketch (see [`crate::advice`]):
+/// each conflict ([`conflicts`]), with the value each of its dimensions and
+/// drives would mend it at (the assembly solved from the pose without it
+/// measures it so, and given it the constraint is in no conflict) and each of
+/// its members to take out; each redundant constraint that is in no conflict,
+/// to take out; and, for an assembly that can still move, the bodies that can
+/// ([`freedoms`]). No dimension is offered to take a freedom away: there is
+/// no way yet of choosing the points and directions of a body to measure.
+pub fn advise(
+    system: &ConstraintSystem,
+    positions: &[Point3],
+    rots: &[DQuat],
+) -> Vec<crate::advice::Advice<crate::rigid3d::Constraint>> {
+    use crate::advice::{Advice, Fix, Problem};
+    let mut out = Vec::new();
+    let found = conflicts(system, positions, rots);
+    for conflict in &found {
+        let mut fixes = Vec::new();
+        for &c in &conflict.constraints {
+            fixes.extend(value_that_mends(system, positions, rots, c));
+            fixes.push(Fix::Remove { constraint: c });
+        }
+        out.push(Advice {
+            problem: Problem::Conflict {
+                constraints: conflict.constraints.clone(),
+            },
+            fixes,
+        });
+    }
+    let in_conflict = |c: &usize| found.iter().any(|k| k.constraints.contains(c));
+    let d = diagnose(system, positions, rots);
+    for &c in d.redundant.iter().filter(|c| !in_conflict(c)) {
+        out.push(Advice {
+            problem: Problem::Redundant { constraint: c },
+            fixes: vec![Fix::Remove { constraint: c }],
+        });
+    }
+    if d.dof > 0 {
+        let bodies = (freedoms(system, positions, rots).iter().enumerate())
+            .filter(|(_, f)| f.as_ref().is_some_and(|f| !f.motions.is_empty()))
+            .map(|(body, _)| body)
+            .collect();
+        out.push(Advice {
+            problem: Problem::UnderDefined {
+                dof: d.dof,
+                entities: bodies,
+            },
+            fixes: Vec::new(),
+        });
+    }
+    out
+}
+
+/// The value of dimension or drive `c`, of a conflict, that the rest of the
+/// assembly make it: what it measures once the assembly is solved from the
+/// pose without it; none for a constraint without a value, or one still in a
+/// conflict given that value.
+fn value_that_mends(
+    system: &ConstraintSystem,
+    positions: &[Point3],
+    rots: &[DQuat],
+    c: usize,
+) -> Option<crate::advice::Fix<crate::rigid3d::Constraint>> {
+    let now = system.constraint_value(c)?;
+    let mut without = system.clone();
+    without.set_constraint_enabled(c, false);
+    let solved =
+        ConstraintSolver::default().solve_from(&without, positions.to_vec(), rots.to_vec());
+    if !solved.converged {
+        return None;
+    }
+    let value = without.measure(c, &solved.positions, &solved.rotations)?;
+    let mut mended = system.clone();
+    if !mended.set_constraint_value(c, value) {
+        return None;
+    }
+    let still = (conflicts(&mended, positions, rots).iter()).any(|k| k.constraints.contains(&c));
+    (!still).then_some(crate::advice::Fix::SetValue {
+        constraint: c,
+        value,
+        now,
+    })
+}
+
 /// The pose, packed, that a solve with the default [`ConstraintSolver`]
 /// from `positions` and `rots` gives the clusters that hold a constraint
 /// `diagnosis` names conflicting (see [`crate::diagnosis`]); `None` when

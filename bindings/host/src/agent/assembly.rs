@@ -119,6 +119,12 @@ pub(super) enum AssemblyQuery {
     Conflicts,
     /// How each body that is not fully defined can still move.
     Freedoms,
+    /// What is wrong with the assembly, and what would mend it: each
+    /// conflict, with the value each of its dimensions and drives would mend
+    /// it at and the constraints that could go; each redundant constraint;
+    /// the bodies that can still move. Each fix is an edit as
+    /// `edit_assembly` takes it.
+    Advise,
     /// What adding a constraint would do (independent, redundant,
     /// conflicting), without adding it.
     WouldAdd {
@@ -155,6 +161,7 @@ fn joints(kind: &str) -> &'static [&'static str] {
 
 impl Calls for Assembly {
     const ENTITY: &'static str = "body";
+    const ENTITIES: &'static str = "bodies";
 
     fn entity_ref(&self, id: usize) -> Value {
         (self.system.names().entity(id)).map_or_else(|| id.into(), Value::from)
@@ -521,6 +528,13 @@ impl Agent for Assembly {
             AssemblyQuery::Freedoms => {
                 super::freedoms(gcs::rigid3d::assembly_freedoms(sys, at, turned), self)
             }
+            AssemblyQuery::Advise => super::advice(
+                &gcs::rigid3d::advise_assembly(sys, at, turned),
+                &gcs::rigid3d::diagnose_assembly(sys, at, turned).dependency_groups,
+                self,
+                &|c, e| super::of_constraint(self, c, e),
+                &|k| self.named(k),
+            ),
             AssemblyQuery::WouldAdd { constraint } => {
                 let c = self.constraint_from(constraint)?;
                 self.fits(&c)?;
