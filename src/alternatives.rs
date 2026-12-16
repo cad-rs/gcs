@@ -128,7 +128,7 @@ impl Sketch {
             return Vec::new();
         }
         let mut found = Found::new(here.params.clone());
-        for c in 0..here.constraints.len() {
+        for c in (0..here.constraints.len()).take_while(|_| !crate::numerics::interrupted()) {
             let mut flipped = here.clone();
             if flipped.flip_with(c, &options).is_some_and(|r| r.converged) {
                 found.keep(flipped.params.clone(), flipped.params);
@@ -136,7 +136,7 @@ impl Sketch {
         }
         let size = extent(&here.params).max(f64::MIN_POSITIVE);
         let mut next = uniform(SEED);
-        for k in 0..tries {
+        for k in (0..tries).take_while(|_| !crate::numerics::interrupted()) {
             let scale = SCALES[k % SCALES.len()] * size;
             let mut moved = here.clone();
             moved.params = moved_off(&here.params, &here.fixed, scale, &mut next);
@@ -163,7 +163,7 @@ impl SpaceSketch {
             return Vec::new();
         }
         let mut found = Found::new(here.shape());
-        for c in 0..here.constraints.len() {
+        for c in (0..here.constraints.len()).take_while(|_| !crate::numerics::interrupted()) {
             let mut flipped = here.clone();
             if flipped.flip_with(c, &options).is_some_and(|r| r.converged) {
                 found.keep(flipped.plain_params(), flipped.shape());
@@ -176,7 +176,7 @@ impl SpaceSketch {
         }
         let size = extent(&base).max(f64::MIN_POSITIVE);
         let mut next = uniform(SEED);
-        for k in 0..tries {
+        for k in (0..tries).take_while(|_| !crate::numerics::interrupted()) {
             let scale = SCALES[k % SCALES.len()] * size;
             let mut moved = here.clone();
             moved.set_plain_params(&moved_off(&base, &held, scale, &mut next));
@@ -277,7 +277,7 @@ pub fn assembly_alternatives(
     let mut next = uniform(SEED);
     let mut off =
         |scale: f64| DVec3::new(next(), next(), next()) * (2.0 * scale) - DVec3::splat(scale);
-    for k in 0..tries {
+    for k in (0..tries).take_while(|_| !crate::numerics::interrupted()) {
         let share = SCALES[k % SCALES.len()];
         let mut pos = at.0.clone();
         let mut rot = at.1.clone();

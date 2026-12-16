@@ -304,3 +304,19 @@ def test_the_constraint_kinds_of_each_family_are_listed(client):
     assert "Concentric" in {r["kind"] for r in assembly["relations"]}
     error, told = client.call("constraint_kinds", family="nowhere")
     assert error
+
+
+def test_a_call_out_of_time_is_told_so():
+    # (In this process: the server's own time is too long to run out here.)
+    from gcs.mcp import CALL_SECONDS, ToolError, _ask
+
+    assert CALL_SECONDS > 0
+    model = _ask({"request": "edit", "edits": RECTANGLE})["model"]
+    with pytest.raises(ToolError) as told:
+        _ask({"request": "query", "model": model, "queries": [{"query": "dof"}], "seconds": 0})
+    answer = told.value.answer
+    assert answer["interrupted"] and answer["at"] == 0 and answer["results"] == []
+    assert "not done in 0 seconds" in answer["error"]
+    assert _ask({"request": "query", "model": model, "queries": [{"query": "dof"}], "seconds": 60})[
+        "results"
+    ] == [0]

@@ -85,7 +85,11 @@ restarted nor walked on; never told, it goes as it always did, to the last bit.
 The 3D sketch and the assemblies (`PoseSolveOptions::stop`) stop the same way.
 The time is the standard library's, or a clock the host gives
 (`Stop::set_clock`) where there is none: on `wasm32-unknown-unknown` the
-WebAssembly binding gives JavaScript's `performance.now()`.
+WebAssembly binding gives JavaScript's `performance.now()`. A query can be
+given one too: `stop.during(|| sk.alternatives(8, 32))` stops every solve in
+it, and its long loops between them, and is `None` when it was stopped (a
+query of a few dozen solves, `alternatives`, takes seconds on a sketch of a
+thousand parameters; `benches/BASELINE.md` has what each query costs).
 
 How it scales: the steps and the diagnosis of a large component are sparse, so
 they cost about as much per constraint as those of a small one. On the reference
@@ -874,7 +878,10 @@ constraint of a family, with its fields and what it asks for), `get_document` /
 (`claude mcp add gcs -- gcs-mcp` for Claude Code.) An agent gives what it adds
 a name and calls it by that name; a list of edits that cannot be made whole
 makes nothing, and says which edit and why; `conflicts` names the constraint to
-take out when a solve does not converge.
+take out when a solve does not converge. A request may be given a time,
+`"seconds": 10`, for all it asks: past it the answer is `"interrupted"`, with
+where it ran out and the answers to the queries before it, and no edit is made.
+The server gives each call a minute, and a solve half that.
 
 ### Curves taken out of a sketch
 

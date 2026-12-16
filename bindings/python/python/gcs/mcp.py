@@ -37,6 +37,10 @@ from ._gcs import agent_schema, request, schema
 #: How long a solve that is given no time takes at most, in seconds.
 SOLVE_SECONDS = 30.0
 
+#: How long the edits of one call, or its queries, take at most, in seconds:
+#: past it the call is answered as interrupted, and nothing is made.
+CALL_SECONDS = 60.0
+
 #: The versions of the protocol this speaks, the newest first.
 PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"]
 
@@ -187,7 +191,12 @@ class Server:
                 else e
                 for e in args["edits"]
             ]
-            asked: Dict[str, Any] = {"request": "edit", "family": family, "edits": edits}
+            asked: Dict[str, Any] = {
+                "request": "edit",
+                "family": family,
+                "edits": edits,
+                "seconds": CALL_SECONDS,
+            }
             if held["model"] is not None:
                 asked["model"] = held["model"]
             answer = _ask(asked)
@@ -195,7 +204,12 @@ class Server:
             out = {"results": answer["results"]}
             if args.get("queries"):
                 queried = _ask(
-                    {"request": "query", "model": answer["model"], "queries": args["queries"]}
+                    {
+                        "request": "query",
+                        "model": answer["model"],
+                        "queries": args["queries"],
+                        "seconds": CALL_SECONDS,
+                    }
                 )
                 out["answers"] = queried["results"]
             return out
@@ -205,7 +219,14 @@ class Server:
     def _asker(self, family: str) -> Callable[[Dict[str, Any]], Any]:
         def query(args: Dict[str, Any]) -> Any:
             model = self._model(self._held(args["model"], family))
-            answer = _ask({"request": "query", "model": model, "queries": args["queries"]})
+            answer = _ask(
+                {
+                    "request": "query",
+                    "model": model,
+                    "queries": args["queries"],
+                    "seconds": CALL_SECONDS,
+                }
+            )
             return {"results": answer["results"]}
 
         return query
@@ -341,8 +362,13 @@ class ToolError(Exception):
 def _ask(asked: Dict[str, Any]) -> Dict[str, Any]:
     """The answer of `gcs.request` to `asked`; an error raised as one."""
     answer = json.loads(request(json.dumps({"format": "gcs", "version": 1, **asked})))
-    if answer.get("answer") == "error":
-        told = {"error": answer["message"]}
+    if answer.get("answer") in ("error", "interrupted"):
+        told: Dict[str, Any] = {"error": answer["message"]}
+        if answer["answer"] == "interrupted":
+            # Out of time: what was answered before it, and nothing made.
+            told["interrupted"] = True
+            if "results" in answer:
+                told["results"] = answer["results"]
         if "at" in answer:
             told["at"] = answer["at"]
         raise ToolError(answer["message"], told)

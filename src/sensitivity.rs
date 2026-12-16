@@ -174,7 +174,11 @@ pub(crate) fn parameter_derivatives<E: Equations + ?Sized, G: Gauge>(
             }
         }
         let relations = eliminated.by.relations();
-        for &p in &touched {
+        // (Long on a large component: a call that is stopped stops here.)
+        for &p in touched
+            .iter()
+            .take_while(|_| !crate::numerics::interrupted())
+        {
             let mut g = vec![0.0_f64; n];
             for &(k, w) in place.get(&p).into_iter().flatten() {
                 g[k] += w;

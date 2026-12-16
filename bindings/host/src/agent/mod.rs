@@ -44,6 +44,12 @@
 //! be made, none is, and the answer is an error that says which (`at`, from
 //! 0) and why. A request that is neither an edit nor a query is answered by
 //! [`gcs::interchange::request`] (a solve or a diagnosis, of any family).
+//!
+//! A call may be given a time, `"seconds": 10`, for all it asks: past it,
+//! what was being made or asked stops ([`gcs::Stop::during`]), and the answer
+//! is `{"answer": "interrupted", "at": …, "message": …}`, with the answers to
+//! the queries before (`results`); of edits none is made. (A solve's own
+//! `seconds` is of it alone, and ends it `Interrupted`.)
 
 mod assembly;
 mod plane;
@@ -137,11 +143,32 @@ enum Asked {
         #[serde(default)]
         family: Option<Family>,
         edits: Vec<Value>,
+        /// How long the edits may take, in all.
+        #[serde(default)]
+        seconds: Option<f64>,
     },
     Query {
         model: Value,
         queries: Vec<Value>,
+        /// How long the queries may take, in all.
+        #[serde(default)]
+        seconds: Option<f64>,
     },
+}
+
+/// The time a call is given, and what stops it then.
+struct Within {
+    stop: gcs::Stop,
+    seconds: f64,
+}
+
+impl Within {
+    fn of(seconds: Option<f64>) -> std::result::Result<Option<Within>, Failed> {
+        let stop = stop_after(seconds).map_err(|e| (None, e))?;
+        Ok(stop
+            .zip(seconds)
+            .map(|(stop, seconds)| Within { stop, seconds }))
+    }
 }
 
 /// The family of a model.
@@ -180,7 +207,9 @@ fn answer(asked: Value) -> std::result::Result<Value, Failed> {
             model,
             family,
             edits,
+            seconds,
         } => {
+            let within = Within::of(seconds)?;
             let of_model = (model.as_ref().map(Family::of).transpose()).map_err(|e| (None, e))?;
             let family = match (of_model, family) {
                 (Some(m), Some(f)) if m != f => {
@@ -193,17 +222,26 @@ fn answer(asked: Value) -> std::result::Result<Value, Failed> {
                 }
                 (m, f) => m.or(f).unwrap_or(Family::Sketch),
             };
+            let within = within.as_ref();
             match family {
-                Family::Sketch => edited::<Sketch>(model, edits),
-                Family::Space => edited::<space::Space>(model, edits),
-                Family::Assembly => edited::<assembly::Assembly>(model, edits),
+                Family::Sketch => edited::<Sketch>(model, edits, within),
+                Family::Space => edited::<space::Space>(model, edits, within),
+                Family::Assembly => edited::<assembly::Assembly>(model, edits, within),
             }
         }
-        Asked::Query { model, queries } => match Family::of(&model).map_err(|e| (None, e))? {
-            Family::Sketch => queried::<Sketch>(model, queries),
-            Family::Space => queried::<space::Space>(model, queries),
-            Family::Assembly => queried::<assembly::Assembly>(model, queries),
-        },
+        Asked::Query {
+            model,
+            queries,
+            seconds,
+        } => {
+            let within = Within::of(seconds)?;
+            let within = within.as_ref();
+            match Family::of(&model).map_err(|e| (None, e))? {
+                Family::Sketch => queried::<Sketch>(model, queries, within),
+                Family::Space => queried::<space::Space>(model, queries, within),
+                Family::Assembly => queried::<assembly::Assembly>(model, queries, within),
+            }
+        }
     }
 }
 
@@ -226,49 +264,99 @@ trait Agent: Sized {
     fn ask(&self, query: Self::Query) -> Result<Value>;
 }
 
-fn edited<A: Agent>(model: Option<Value>, edits: Vec<Value>) -> std::result::Result<Value, Failed> {
+fn edited<A: Agent>(
+    model: Option<Value>,
+    edits: Vec<Value>,
+    within: Option<&Within>,
+) -> std::result::Result<Value, Failed> {
     let mut agent = match model {
         Some(model) => model_of(model).and_then(A::read).map_err(|e| (None, e))?,
         None => A::empty(),
     };
-    let results = each(edits, "edit", |edit| {
+    let results = each(edits, "edit", within, |edit| {
         serde_json::from_value::<A::Edit>(edit)
             .map_err(read_error)
             .and_then(|edit| agent.make(edit))
     })?;
+    let results = match results {
+        Each::Done(results) => results,
+        // Nothing is made: the model is as it was.
+        Each::Stopped { at, said, .. } => return Ok(interrupted(at, said, None)),
+    };
     let model = value_of(&agent.write()).map_err(|e| (None, e))?;
     Ok(json!({ "answer": "edited", "model": model, "results": results }))
 }
 
-fn queried<A: Agent>(model: Value, queries: Vec<Value>) -> std::result::Result<Value, Failed> {
+fn queried<A: Agent>(
+    model: Value,
+    queries: Vec<Value>,
+    within: Option<&Within>,
+) -> std::result::Result<Value, Failed> {
     let agent = model_of(model).and_then(A::read).map_err(|e| (None, e))?;
-    let results = each(queries, "query", |query| {
+    let results = each(queries, "query", within, |query| {
         serde_json::from_value::<A::Query>(query)
             .map_err(read_error)
             .and_then(|query| agent.ask(query))
     })?;
-    Ok(json!({ "answer": "queried", "results": results }))
+    Ok(match results {
+        Each::Done(results) => json!({ "answer": "queried", "results": results }),
+        Each::Stopped { at, said, results } => interrupted(at, said, Some(results)),
+    })
+}
+
+/// What [`each`] came to: an answer to every one, or where the time ran out.
+enum Each {
+    Done(Vec<Value>),
+    Stopped {
+        at: usize,
+        said: String,
+        results: Vec<Value>,
+    },
+}
+
+/// The answer of a call whose time ran out at `at`, with the answers before.
+fn interrupted(at: usize, said: String, results: Option<Vec<Value>>) -> Value {
+    let mut answer = json!({ "answer": "interrupted", "at": at, "message": said });
+    if let Some(results) = results {
+        answer["results"] = results.into();
+    }
+    answer
 }
 
 /// What `answer` comes to for each of `asked` in turn (an edit or a query,
-/// as `field` says which), or why the first that fails does, and which it is.
+/// as `field` says which), or why the first that fails does, and which it is;
+/// or, `within` a time, where that ran out.
 fn each(
     asked: Vec<Value>,
     field: &str,
+    within: Option<&Within>,
     mut answer: impl FnMut(Value) -> Result<Value>,
-) -> std::result::Result<Vec<Value>, Failed> {
+) -> std::result::Result<Each, Failed> {
     let mut results = Vec::with_capacity(asked.len());
     for (at, one) in asked.into_iter().enumerate() {
         let kind = (one.get(field).and_then(Value::as_str))
             .unwrap_or("?")
             .to_owned();
-        let answered = answer(one).map_err(|e| {
+        let answered = match within {
+            None => answer(one),
+            Some(within) => match within.stop.during(|| answer(one)) {
+                Some(answered) => answered,
+                None => {
+                    let said = format!(
+                        "{field} {at} ({kind}): not done in {} seconds",
+                        within.seconds
+                    );
+                    return Ok(Each::Stopped { at, said, results });
+                }
+            },
+        };
+        let answered = answered.map_err(|e| {
             let said = format!("{field} {at} ({kind}): {}", e.message());
             (Some(at), Error::new(said))
         })?;
         results.push(answered);
     }
-    Ok(results)
+    Ok(Each::Done(results))
 }
 
 /// The request without its header, which [`Asked`] does not have.

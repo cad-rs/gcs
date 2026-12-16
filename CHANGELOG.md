@@ -29,6 +29,15 @@ are allowed with an entry here).
 
 ### Added
 
+- `Stop::during(f)`: a call with a time, or one to call off, over a query as
+  over a solve. Every solve in it stops when it does, and the long loops of
+  `alternatives` (its flips and its tries) and of `derivatives` between
+  them; it is `None` when it was stopped, or a call it is made in was.
+- A request by name may be given a time, `"seconds"`, for all it asks: past
+  it the answer is `{"answer": "interrupted", "at": …, "message": …}`, with
+  the answers to the queries before (`results`), and no edit is made. The
+  MCP server gives each call a minute (`CALL_SECONDS`) and tells an agent
+  that ran out of it so, with what was answered.
 - The rest of the 2D vocabulary in the agent requests (`gcs_host::agent`, and
   so the MCP server): the edits `add_ellipse_arc`, `add_spline` (control
   points), `add_spline_through` (through points, a contact named at each),

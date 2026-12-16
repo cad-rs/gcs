@@ -283,12 +283,76 @@ impl Stop {
         }
     }
 
-    /// Whether the solve is to stop: called off, or its time up.
+    /// Whether the solve is to stop: called off, or its time up, or that of a
+    /// call it is made in ([`Stop::during`]).
     pub fn is_stopped(&self) -> bool {
+        self.of_its_own() || interrupted()
+    }
+
+    /// Called off, or its time up: this one, not the calls it is made in.
+    fn of_its_own(&self) -> bool {
         let called =
             (self.called.as_ref()).is_some_and(|c| c.load(std::sync::atomic::Ordering::Relaxed));
         called || self.by.is_some_and(Deadline::passed)
     }
+
+    /// Calls `f` with this stop over it: every solve in it stops when this
+    /// does, whatever its own options say, and so does a query between its
+    /// solves where it is long (the derivatives, the alternatives), on this
+    /// thread. What `f` came to, or `None` when this, or a call it is made
+    /// in, stopped by the end: then what it came to was not finished, and a
+    /// query was not answered.
+    ///
+    /// ```
+    /// use gcs::constraint::Constraint;
+    /// use gcs::{PointRef, Sketch, Stop};
+    ///
+    /// let mut sk = Sketch::new();
+    /// let p = sk.add_point(0.0, 0.0);
+    /// let q = sk.add_point(3.0, 1.0);
+    /// sk.add_constraint(Constraint::PointDistance {
+    ///     p1: PointRef::Point(p),
+    ///     p2: PointRef::Point(q),
+    ///     distance: 5.0,
+    /// });
+    /// // Called off before it starts: not answered.
+    /// let stop = Stop::new();
+    /// stop.stop();
+    /// assert!(stop.during(|| sk.alternatives(4, 8)).is_none());
+    /// // Never called off: answered as without it.
+    /// let found = Stop::new().during(|| sk.alternatives(4, 8));
+    /// assert_eq!(found, Some(sk.alternatives(4, 8)));
+    /// ```
+    ///
+    /// (With the feature `parallel`, a component solved on another thread
+    /// goes to its own end; the call is not answered all the same.)
+    pub fn during<T>(&self, f: impl FnOnce() -> T) -> Option<T> {
+        /// Takes the stop off when the call is over, however it ends.
+        struct Over;
+        impl Drop for Over {
+            fn drop(&mut self) {
+                DURING.with(|d| d.borrow_mut().pop());
+            }
+        }
+        DURING.with(|d| d.borrow_mut().push(self.clone()));
+        let over = Over;
+        let out = f();
+        drop(over);
+        // (Stopped by a call it is made in, it was not finished either.)
+        (!self.is_stopped()).then_some(out)
+    }
+}
+
+thread_local! {
+    /// The stops of the calls in progress on this thread ([`Stop::during`]),
+    /// the innermost last.
+    static DURING: std::cell::RefCell<Vec<Stop>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Whether a call in progress on this thread is to stop ([`Stop::during`]):
+/// what a long query looks at between its solves.
+pub(crate) fn interrupted() -> bool {
+    DURING.with(|d| d.borrow().iter().any(Stop::of_its_own))
 }
 
 impl PartialEq for Stop {

@@ -1,7 +1,11 @@
 //! A solve told to stop (`SolveOptions::stop`, `gcs::Stop`): by its time, or
 //! called off from another thread, it ends `Interrupted`, what it had not
 //! solved put back; it is not restarted, nor walked on; and one that is never
-//! told goes as it always did. In every family.
+//! told goes as it always did. In every family. And a call given a time
+//! (`Stop::during`), a query among them.
+
+#[path = "../benches/common/mod.rs"]
+mod common;
 
 use std::time::Duration;
 
@@ -158,4 +162,52 @@ fn every_family_stops() {
     assert_eq!(r.positions, poses.0, "put back");
     let r = ConstraintSolver::new().solve_from(&system, poses.0, poses.1);
     assert!(r.converged);
+}
+
+/// A call given a time (`Stop::during`): every solve in it stops when it
+/// does, and so do the long queries between their solves; it is not
+/// answered. A query of a few dozen whole solves is stopped soon after its
+/// time, not when it is done; one called off before it starts is not answered
+/// at all, and one never stopped is answered as without.
+#[test]
+fn a_call_is_stopped_where_it_is() {
+    let mut chain = common::rectangle_chain(20);
+    chain.solve();
+    let started = std::time::Instant::now();
+    let found = Stop::after(Duration::from_millis(50)).during(|| chain.alternatives(8, 1000));
+    assert!(found.is_none());
+    // A thousand tries take minutes unoptimised, and its flips, before them,
+    // seconds; stopped, a moment.
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+
+    // A solve in it is stopped, whatever its own options say.
+    let (mut sk, width) = rectangle();
+    assert!(sk.set_constraint_value(width, 9.0));
+    let mut status = None;
+    let stop = Stop::after(Duration::ZERO);
+    assert_eq!(stop.during(|| status = Some(sk.solve().status)), None);
+    assert_eq!(status, Some(SolveStatus::Interrupted));
+
+    let mut truss = common::truss(30);
+    truss.solve();
+    let called_off = Stop::new();
+    called_off.stop();
+    assert!(called_off.during(|| truss.derivatives()).is_none());
+    assert_eq!(
+        Stop::new().during(|| truss.derivatives()),
+        Some(truss.derivatives())
+    );
+
+    // Stopped by the call it is made in, an inner one is not finished either.
+    let outer = Stop::new();
+    outer.stop();
+    let mut inner = None;
+    let outermost = outer.during(|| inner = Some(Stop::new().during(|| chain.alternatives(2, 4))));
+    assert_eq!((outermost, inner), (None, Some(None)));
+    let inner = Stop::new().during(|| outer.during(|| 1));
+    assert_eq!(inner, Some(None));
 }

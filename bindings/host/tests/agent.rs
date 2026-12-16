@@ -705,3 +705,44 @@ fn the_rest_of_the_vocabulary_by_name() {
     assert_eq!(back["answer"], "edited", "{back}");
     assert_eq!(back["results"][0]["outcome"], Value::Null, "{back}");
 }
+
+/// A call given a time: past it, the answer says where it ran out, with the
+/// answers before; of edits none is made. Given none, or time enough, it is
+/// answered as without.
+#[test]
+fn a_call_is_given_a_time() {
+    let built = ask(json!({ "request": "edit", "edits": rectangle() }));
+    let model = built["model"].clone();
+    let queries = json!([{ "query": "dof" }, { "query": "alternatives" }]);
+    let late = ask(json!({ "request": "query", "model": model, "queries": queries, "seconds": 0 }));
+    assert_eq!(late["answer"], "interrupted", "{late}");
+    assert_eq!(late["at"], 0);
+    assert_eq!(late["results"], json!([]));
+    let said = late["message"].as_str().unwrap();
+    assert!(
+        said.contains("query 0 (dof): not done in 0 seconds"),
+        "{said}"
+    );
+    let timely =
+        ask(json!({ "request": "query", "model": model, "queries": queries, "seconds": 60 }));
+    assert_eq!(timely["answer"], "queried", "{timely}");
+    assert_eq!(timely["results"][0], 0);
+
+    let edits =
+        json!([{ "edit": "set_value", "constraint": "width", "value": 5 }, { "edit": "solve" }]);
+    let late = ask(json!({ "request": "edit", "model": model, "edits": edits, "seconds": 0 }));
+    assert_eq!(late["answer"], "interrupted", "{late}");
+    assert!(
+        late.get("model").is_none() && late.get("results").is_none(),
+        "{late}"
+    );
+    let timely = ask(json!({ "request": "edit", "model": model, "edits": edits, "seconds": 60 }));
+    assert_eq!(
+        timely["results"][1]["outcome"]["converged"], true,
+        "{timely}"
+    );
+
+    let wrong =
+        ask(json!({ "request": "query", "model": model, "queries": queries, "seconds": -1 }));
+    assert_eq!(wrong["answer"], "error", "{wrong}");
+}
