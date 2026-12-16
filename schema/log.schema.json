@@ -1633,6 +1633,40 @@
             "AngleAt"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The derivative of a curve at a point of it, with respect to the\ncurve's parameter, is `times` the way from `from` to `to`: a handle\nthat says which way the curve leaves the point and how fast. (2\nequations: the difference, along x and along y)\n\n`at` is a point on a curve, as for [`Constraint::TangentAt`]; `from`\nand `to` are points, usually the point itself and a free one, the\nhandle. A handle moved turns the curve there and makes it run on\nfurther or less far before it bends away; a handle held holds both,\nand a handle given a length or an angle gives them to the curve.\n`times` is its value: how fast the curve goes for a handle a unit\nlong. A spline's parameter runs from 0 to 1, so there a derivative as\nlong as its chords together is as fast as the curve goes on average\n([`crate::Spline::through`]); [`crate::Sketch::add_spline_handles`]\nmakes a spline with a handle at each point it passes through.",
+          "properties": {
+            "DerivativeAt": {
+              "properties": {
+                "at": {
+                  "$ref": "#/$defs/PointRef"
+                },
+                "from": {
+                  "$ref": "#/$defs/PointRef"
+                },
+                "times": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "to": {
+                  "$ref": "#/$defs/PointRef"
+                }
+              },
+              "required": [
+                "at",
+                "from",
+                "to",
+                "times"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "DerivativeAt"
+          ],
+          "type": "object"
         }
       ]
     },

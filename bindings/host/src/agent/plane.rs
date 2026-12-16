@@ -116,6 +116,22 @@ pub(super) enum Edit {
         /// Names for the contacts, one for each point.
         point_names: Option<Vec<String>>,
     },
+    /// Add a spline of degree `degree` (two or more) through the points
+    /// `points`, with a handle at each: a point the curve's derivative there
+    /// is held to (`DerivativeAt`, whose value is the rate), so that a handle
+    /// moved, given a length or an angle bends the curve there. Its points
+    /// are contacts held where they are along it; what holds them, and the
+    /// handles, is up to the edits that follow.
+    AddSplineHandles {
+        degree: usize,
+        points: Vec<[f64; 2]>,
+        /// A name for it, its own in the sketch.
+        name: Option<String>,
+        /// Names for the contacts at the points, one for each.
+        point_names: Option<Vec<String>>,
+        /// Names for the handles, one for each point.
+        handle_names: Option<Vec<String>>,
+    },
     /// Add the curve `distance` to the left of the curve `of` all along it
     /// (to the right, below 0): it goes with that curve.
     AddOffsetCurve {
@@ -553,6 +569,40 @@ impl Agent for Sketch {
                 }
                 let fits: Vec<Value> = fits.iter().map(|&f| self.entity_ref(f)).collect();
                 added["points"] = fits.into();
+                added
+            }
+            Edit::AddSplineHandles {
+                degree,
+                points,
+                name,
+                point_names,
+                handle_names,
+            } => {
+                for names in [&point_names, &handle_names].into_iter().flatten() {
+                    if names.len() != points.len() {
+                        return Err(Error::new(format!(
+                            "{} names for {} points",
+                            names.len(),
+                            points.len()
+                        )));
+                    }
+                }
+                let made = self.add_spline_handles(degree, &points)?;
+                let mut added = self.added_entity(made.spline, name)?;
+                for (ids, names) in [(&made.points, point_names), (&made.handles, handle_names)] {
+                    for (&id, name) in ids.iter().zip(names.into_iter().flatten()) {
+                        self.set_entity_name(id, &name)?;
+                    }
+                }
+                let call = |ids: &[EntityId]| -> Vec<Value> {
+                    ids.iter().map(|&id| self.entity_ref(id)).collect()
+                };
+                added["points"] = call(&made.points).into();
+                added["handles"] = call(&made.handles).into();
+                let constraints: Vec<Value> = (made.derivatives.iter())
+                    .map(|&c| self.constraint_ref(c))
+                    .collect();
+                added["constraints"] = constraints.into();
                 added
             }
             Edit::AddOffsetCurve { of, distance, name } => {

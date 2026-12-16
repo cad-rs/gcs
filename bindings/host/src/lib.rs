@@ -233,6 +233,22 @@ impl Sketch {
             .add_spline_through(degree, &points, &derivatives))
     }
 
+    /// Adds a spline of degree `degree` through `points` with a handle at
+    /// each, a point its derivative there is held to (see
+    /// [`gcs::Sketch::add_spline_handles`]).
+    pub fn add_spline_handles(
+        &mut self,
+        degree: usize,
+        points: &[[f64; 2]],
+    ) -> Result<gcs::SplineHandles> {
+        let points: Vec<glam::DVec2> = points.iter().map(|&p| p.into()).collect();
+        // What would make it panic is what this says is wrong.
+        if let Err(why) = gcs::Spline::through_handled(degree, &points) {
+            return Err(Error::new(format!("the spline of degree {degree} {why}")));
+        }
+        Ok(self.sketch.add_spline_handles(degree, &points))
+    }
+
     /// Adds the curve `distance` to the left of the curve `of` all along it
     /// (see [`gcs::Sketch::add_offset_curve`]); its id.
     pub fn add_offset_curve(&mut self, of: EntityId, distance: f64) -> Result<EntityId> {

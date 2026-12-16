@@ -336,6 +336,7 @@ fn no_request_panics() {
                 json!({ "edit": "add_ellipse_arc", "cx": 0, "cy": 0, "mx": x, "my": 1, "minor": x, "start": 0, "end": x, "name": name }),
                 json!({ "edit": "add_spline", "degree": degree, "points": points, "name": name }),
                 json!({ "edit": "add_spline_through", "degree": degree, "points": points }),
+                json!({ "edit": "add_spline_handles", "degree": degree, "points": points, "name": name }),
                 json!({ "edit": "add_offset_curve", "of": r, "distance": x, "name": name }),
                 json!({ "edit": "add_copy", "of": r, "by": by }),
                 json!({ "edit": "add_rigid", "group": [r, other], "name": name }),
@@ -745,4 +746,46 @@ fn a_call_is_given_a_time() {
     let wrong =
         ask(json!({ "request": "query", "model": model, "queries": queries, "seconds": -1 }));
     assert_eq!(wrong["answer"], "error", "{wrong}");
+}
+
+/// A spline with handles, by name: its points held, one handle held below its
+/// point, the curve leaves the point heading down; the constraint that holds
+/// the derivative to the handle is written out with the names.
+#[test]
+fn a_spline_with_handles_by_name() {
+    let built = ask(json!({ "request": "edit", "edits": [
+        { "edit": "add_spline_handles", "name": "s", "degree": 3,
+          "points": [[0, 0], [2, 1], [4, 0]],
+          "point_names": ["a", "b", "c"], "handle_names": ["ha", "hb", "hc"] },
+        { "edit": "constrain", "constraint": { "Fixed": { "point": { "OnCurve": "a" }, "x": 0, "y": 0 } } },
+        { "edit": "constrain", "constraint": { "Fixed": { "point": { "OnCurve": "b" }, "x": 2, "y": 1 } } },
+        { "edit": "constrain", "constraint": { "Fixed": { "point": { "OnCurve": "c" }, "x": 4, "y": 0 } } },
+        { "edit": "constrain", "name": "down",
+          "constraint": { "Fixed": { "point": { "Point": "hb" }, "x": 2, "y": 0.5 } } },
+        { "edit": "solve" },
+    ] }));
+    assert_eq!(built["answer"], "edited", "{built}");
+    let made = &built["results"][0];
+    assert_eq!(made["entity"], "s");
+    assert_eq!(made["points"], json!(["a", "b", "c"]));
+    assert_eq!(made["handles"], json!(["ha", "hb", "hc"]));
+    assert_eq!(made["constraints"], json!([0, 1, 2]));
+    assert_eq!(built["results"][5]["outcome"]["converged"], true, "{built}");
+    let asked = ask(
+        json!({ "request": "query", "model": built["model"], "queries": [{ "query": "describe" }] }),
+    );
+    let held = &asked["results"][0]["constraints"][1];
+    assert_eq!(
+        held["is"]["DerivativeAt"]["to"],
+        json!({ "Point": "hb" }),
+        "{held}"
+    );
+    for wrong in [
+        json!({ "edit": "add_spline_handles", "degree": 1, "points": [[0, 0], [1, 1]] }),
+        json!({ "edit": "add_spline_handles", "degree": 3, "points": [[0, 0], [0, 0]] }),
+        json!({ "edit": "add_spline_handles", "degree": 3, "points": [[0, 0], [1, 1]], "handle_names": ["one"] }),
+    ] {
+        let answer = ask(json!({ "request": "edit", "edits": [wrong] }));
+        assert_eq!(answer["answer"], "error", "{wrong} → {answer}");
+    }
 }

@@ -303,7 +303,11 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   control points as keep to it (*The NURBS Book* §9.4); inserting a knot or
   raising the degree without changing the curve; equal third derivatives
   (G3). Of 4000 joints without a jump in curvature drawn at random, 18 came
-  out with the spline leaving its joint the other way, as `BranchFlip`.
+  out with the spline leaving its joint the other way, as `BranchFlip`. A
+  handle's rate (`DerivativeAt`) is a value the host gives anew when the
+  points move, not one worked out from the chords in the solve; and a spline
+  with handles is the curve through its points with their derivatives, much
+  the same as the one without, not a piecewise Bézier curve.
 - **Curves taken out of a sketch (`gcs::curves`):** `nearest` and `extremes`
   on an ellipse, a spline or an offset look at 64 places a piece and close in
   between them, so a low of the distance in a hollow narrower than that, or a

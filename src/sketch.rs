@@ -457,6 +457,92 @@ impl Sketch {
         (spline, fits)
     }
 
+    /// A spline of `degree` through `points` with a handle at each point it
+    /// passes through: a point the curve's derivative there is held to by a
+    /// [`Constraint::DerivativeAt`], so that moving a handle turns the curve
+    /// there and makes it run on further or less far before it bends away,
+    /// and a handle held holds both.
+    ///
+    /// The spline is [`Spline::through_handled`]'s: through the points with
+    /// the derivatives the spline through them alone has there, and a control
+    /// point more for each, much the same curve, not the same, and one the
+    /// handles have the freedom to bend. Each handle points
+    /// the way the curve goes at its point, as far from it as a third of the
+    /// chords on either side, together halved (a third of the one chord at an
+    /// end), where the curve goes as fast as it does on average, and further
+    /// where it goes faster: its constraint's value, `times`, is all the
+    /// chords together over that third. A host that moves the points and
+    /// wants the handles' lengths to stay in step gives `times` anew
+    /// ([`Sketch::set_constraint_value`]).
+    ///
+    /// The contacts at the points are held where they are along the curve,
+    /// as [`Sketch::add_spline_through`] holds them; what holds the points
+    /// themselves, and the handles, is the host's.
+    ///
+    /// ```
+    /// use gcs::constraint::Constraint;
+    /// use gcs::{PointRef, Sketch};
+    ///
+    /// let mut sk = Sketch::new();
+    /// let points = [(0.0, 0.0), (2.0, 1.0), (4.0, 0.0)];
+    /// let made = sk.add_spline_handles(3, &points);
+    /// for (&fit, &(x, y)) in made.points.iter().zip(&points) {
+    ///     sk.add_constraint(Constraint::fix_point(PointRef::OnCurve(fit), x, y));
+    /// }
+    /// // As made, the curve is where its handles have it.
+    /// assert_eq!(sk.solve().iterations, 0);
+    /// // The middle handle held straight below its point: the curve leaves
+    /// // the point heading down.
+    /// let handle = PointRef::Point(made.handles[1]);
+    /// sk.add_constraint(Constraint::fix_point(handle, 2.0, 0.5));
+    /// assert!(sk.solve().converged);
+    /// let t = sk.entity_params(made.points[1])[0];
+    /// let d1 = sk.curve(made.spline).unwrap().at(t).d1;
+    /// assert!(d1.x.abs() < 1e-9 && d1.y < 0.0);
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// What [`Spline::through_handled`] says is wrong: what
+    /// [`Sketch::add_spline_through`] panics on, and a degree below two,
+    /// where a spline takes no derivatives.
+    pub fn add_spline_handles<P: Copy + Into<DVec2>>(
+        &mut self,
+        degree: usize,
+        points: &[P],
+    ) -> SplineHandles {
+        let points: Vec<DVec2> = points.iter().map(|&p| p.into()).collect();
+        let (_, natural) = Spline::through_handled(degree, &points)
+            .unwrap_or_else(|why| panic!("the spline of degree {degree} {why}"));
+        let given: Vec<Option<DVec2>> = natural.iter().copied().map(Some).collect();
+        let (spline, fits) = self.add_spline_through(degree, &points, &given);
+        let chords: Vec<f64> = points.windows(2).map(|w| w[0].distance(w[1])).collect();
+        let all: f64 = chords.iter().sum();
+        let mut handles = Vec::with_capacity(fits.len());
+        let mut derivatives = Vec::with_capacity(fits.len());
+        for (k, (&fit, d)) in fits.iter().zip(&natural).enumerate() {
+            let near = [k.checked_sub(1).map(|j| chords[j]), chords.get(k).copied()];
+            let near: Vec<f64> = near.into_iter().flatten().collect();
+            let unit = near.iter().sum::<f64>() / near.len() as f64 / 3.0;
+            let times = all / unit;
+            let at = points[k] + *d / times;
+            let handle = self.add_point(at.x, at.y);
+            handles.push(handle);
+            derivatives.push(self.add_constraint(Constraint::DerivativeAt {
+                at: PointRef::OnCurve(fit),
+                from: PointRef::OnCurve(fit),
+                to: PointRef::Point(handle),
+                times,
+            }));
+        }
+        SplineHandles {
+            spline,
+            points: fits,
+            handles,
+            derivatives,
+        }
+    }
+
     /// Curve `id` taken out of the sketch as it stands, to keep and evaluate
     /// without it (see [`crate::curves`]): a line, a circle, an arc, an
     /// ellipse or an arc of one, a spline, or an offset (with the curve it is
@@ -3969,6 +4055,20 @@ impl crate::jump::Jumping for Sketch {
     fn jump_residual(&self) -> f64 {
         system::residual_rms(&self.equations(), &self.params)
     }
+}
+
+/// What [`Sketch::add_spline_handles`] adds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SplineHandles {
+    /// The spline.
+    pub spline: EntityId,
+    /// A contact at each point it passes through, held where it is along it,
+    /// in their order.
+    pub points: Vec<EntityId>,
+    /// A point for each: the handle the curve's derivative there is held to.
+    pub handles: Vec<EntityId>,
+    /// The [`Constraint::DerivativeAt`] of each.
+    pub derivatives: Vec<usize>,
 }
 
 /// Which components of a drawing whose holds have all moved alike a solve

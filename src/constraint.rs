@@ -465,6 +465,28 @@ pub enum Constraint {
         b: PointRef,
         angle_rad: f64,
     },
+
+    /// The derivative of a curve at a point of it, with respect to the
+    /// curve's parameter, is `times` the way from `from` to `to`: a handle
+    /// that says which way the curve leaves the point and how fast. (2
+    /// equations: the difference, along x and along y)
+    ///
+    /// `at` is a point on a curve, as for [`Constraint::TangentAt`]; `from`
+    /// and `to` are points, usually the point itself and a free one, the
+    /// handle. A handle moved turns the curve there and makes it run on
+    /// further or less far before it bends away; a handle held holds both,
+    /// and a handle given a length or an angle gives them to the curve.
+    /// `times` is its value: how fast the curve goes for a handle a unit
+    /// long. A spline's parameter runs from 0 to 1, so there a derivative as
+    /// long as its chords together is as fast as the curve goes on average
+    /// ([`crate::Spline::through`]); [`crate::Sketch::add_spline_handles`]
+    /// makes a spline with a handle at each point it passes through.
+    DerivativeAt {
+        at: PointRef,
+        from: PointRef,
+        to: PointRef,
+        times: f64,
+    },
 }
 
 impl Constraint {
@@ -530,7 +552,8 @@ impl Constraint {
             | Constraint::SymmetricPoint { .. }
             | Constraint::Concentric(..)
             | Constraint::Collinear(..)
-            | Constraint::Midpoint { .. } => 2,
+            | Constraint::Midpoint { .. }
+            | Constraint::DerivativeAt { .. } => 2,
             _ => 1,
         }
     }
@@ -570,6 +593,15 @@ impl Constraint {
             }
             Constraint::SymmetricPoint { p1, p2, about } => {
                 (at(p1) + at(p2) - at(about) * 2.0).write_to_slice(out);
+            }
+            Constraint::DerivativeAt {
+                at: point,
+                from,
+                to,
+                times,
+            } => {
+                let d1 = curve::jet_at(*point, params, entities).d1;
+                (d1 - (at(to) - at(from)) * *times).write_to_slice(out);
             }
             Constraint::Symmetric { p1, p2, line } => {
                 let (start, p1, p2) = (pair(line, 0), at(p1), at(p2));
@@ -767,6 +799,19 @@ impl Constraint {
             Constraint::SymmetricPoint { p1, p2, about } => per_axis(
                 out,
                 &[(moves(p1), 1.0), (moves(p2), 1.0), (moves(about), -2.0)],
+            ),
+            Constraint::DerivativeAt {
+                at: point,
+                from,
+                to,
+                times,
+            } => per_axis(
+                out,
+                &[
+                    (tangent_moves(point, params, entities), 1.0),
+                    (moves(from), *times),
+                    (moves(to), -*times),
+                ],
             ),
             Constraint::Symmetric { p1, p2, line } => {
                 let (moves1, moves2) = (moves(p1), moves(p2));
@@ -1350,6 +1395,7 @@ impl Constraint {
             | Constraint::AngleAt { .. }
             | Constraint::EqualCurvatureAt { .. }
             | Constraint::CurveLength { .. } => direction_kinds(&p),
+            Constraint::DerivativeAt { at, .. } if p == *at => direction_kinds(&p),
             _ => p.expected_kinds(),
         };
         self.operands()
@@ -1400,6 +1446,9 @@ impl Constraint {
             } => [point(p1), point(p2), None, None],
             Constraint::SymmetricPoint { p1, p2, about } => {
                 [point(p1), point(p2), point(about), None]
+            }
+            Constraint::DerivativeAt { at, from, to, .. } => {
+                [point(at), point(from), point(to), None]
             }
             Constraint::BetweenEnds(contact) => [of(contact, CONTACT), None, None, None],
             Constraint::VariableValue { variable, .. } => {
@@ -1507,6 +1556,12 @@ impl Constraint {
                 vertex: about,
                 b: p2,
                 ..
+            }
+            | Constraint::DerivativeAt {
+                at: p1,
+                from: about,
+                to: p2,
+                ..
             } => {
                 point(p1, f);
                 point(p2, f);
@@ -1609,6 +1664,7 @@ impl Constraint {
             | Constraint::MinorRadius { radius, .. } => Some(*radius),
             Constraint::Diameter { diameter, .. } => Some(*diameter),
             Constraint::VariableValue { value, .. } => Some(*value),
+            Constraint::DerivativeAt { times, .. } => Some(*times),
             Constraint::Copy { by, .. } => match **by {
                 By::Turn { angle_rad, .. } => Some(angle_rad),
                 _ => None,
@@ -1644,6 +1700,7 @@ impl Constraint {
             | Constraint::MinorRadius { radius, .. } => *radius = value,
             Constraint::Diameter { diameter, .. } => *diameter = value,
             Constraint::VariableValue { value: own, .. } => *own = value,
+            Constraint::DerivativeAt { times, .. } => *times = value,
             Constraint::Copy { by, .. } => match &mut **by {
                 By::Turn { angle_rad, .. } => *angle_rad = value,
                 _ => return false,
@@ -1788,6 +1845,17 @@ impl Constraint {
                 curve::jet_at(*a, params, entities).d1,
                 curve::jet_at(*b, params, entities).d1,
             )),
+            // How many times the handle the derivative is, along it.
+            Constraint::DerivativeAt {
+                at: point,
+                from,
+                to,
+                ..
+            } => {
+                let handle = at(to) - at(from);
+                let d1 = curve::jet_at(*point, params, entities).d1;
+                (handle.length_squared() > 0.0).then(|| d1.dot(handle) / handle.length_squared())
+            }
             Constraint::CurveLength { from, to, .. } => {
                 Some(curve::length(*from, *to, false, params, entities))
             }

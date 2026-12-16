@@ -323,6 +323,36 @@ impl Spline {
         })
     }
 
+    /// The spline of `degree` through `points` with, at each, the derivative
+    /// the spline through them alone has there ([`Spline::through`] with none
+    /// given, of `degree`, or with too few points for that one below their
+    /// count), and those derivatives: much the same curve as that one, with a
+    /// control point more for each point, which a handle there can bend
+    /// ([`crate::Sketch::add_spline_handles`]).
+    ///
+    /// # Errors
+    ///
+    /// What [`Spline::through`] says of either, to follow "the spline …".
+    pub fn through_handled(
+        degree: usize,
+        points: &[DVec2],
+    ) -> Result<(SplineThrough, Vec<DVec2>), &'static str> {
+        // (Of a degree the points alone carry: below their count.)
+        let alone = degree.min(points.len().saturating_sub(1)).max(1);
+        let plain = Spline::through(alone, points, &[])?;
+        let natural: Vec<DVec2> = (plain.parameters.iter())
+            .map(|&t| {
+                let (first, shares) = plain.spline.shares(t);
+                let along = shares.iter().enumerate();
+                along
+                    .map(|(k, share)| plain.control_points[first + k] * share[1])
+                    .sum()
+            })
+            .collect();
+        let given: Vec<Option<DVec2>> = natural.iter().copied().map(Some).collect();
+        Ok((Spline::through(degree, points, &given)?, natural))
+    }
+
     /// The control points over which it is what `sites` say, each a
     /// parameter, the order of a derivative (0 for the point) and what that
     /// is to be there; `None` when they are too nearly not one answer.

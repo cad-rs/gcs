@@ -168,6 +168,7 @@
 | C-21 | 3D 曲面关联：环面、B 样条曲面上的点，到曲面的距离 | `ROADMAP.md:307-308`；CDS 有 NURBS 曲面 [CD] | 低 | 各有测试和语料族 | 未开始 | |
 | C-22 | 干涉与碰撞检测 | D3：纯位置级的关节、限位、耦合放进本库，碰撞和动力学留给宿主（`docs/CATCHUP_PLAN.md:503`）。DCM 为此有单独的 CDM 组件 [DC-PAGE] | 低 | — | 暂缓（用户定） | 2026-11-13（D3），理由：碰撞属于宿主 |
 | C-23 | 2D 线–线距离的专用约束 | 现在要用 `Parallel` 加 `PointLineDistance` 组合（`docs/CATCHUP_PLAN.md:2737`） | 低：智能体少走一步组合 | 新约束带符号；进协议；有语料族 | 未开始 | |
+| C-63 | 曲线的切线把手：导数随把手点在求解中联动（issue #5） | 过点样条的导数只在创建时用一次，`TangentAt` 只管方向不管大小，宿主（GitHub issue #5，2026-12-16）要的是把手和导数在 `solve()` 里一起动 | 中：可编辑草图器的下一步 | 把手移动、给长度或角度时曲线在该点的导数随之；建好时求解 0 次迭代；点和把手都定住时 dof 0 | 完成 | 2026-12-16（计划 §18.35）：`Constraint::DerivativeAt`、`Sketch::add_spline_handles`、`Spline::through_handled`、协议编辑 `add_spline_handles` |
 
 ### 5.3 诊断与修复
 

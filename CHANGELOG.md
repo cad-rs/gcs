@@ -40,6 +40,17 @@ are allowed with an entry here).
 
 ### Added
 
+- Handles of a curve (issue #5). `Constraint::DerivativeAt { at, from, to,
+  times }` holds the derivative of a curve at a point of it to `times` the
+  way from one point to another: a handle that the curve's direction and
+  speed there follow in a solve, moved, held, or given a length or an angle,
+  on a spline, an arc, a circle or an ellipse (its value is `times`, which a
+  host gives anew). `Sketch::add_spline_handles(degree, points)` makes a
+  spline through the points with one at each, at the derivatives the spline
+  through them alone has there (`Spline::through_handled`), its rate all the
+  chords over a third of those beside the point; held where they are, the
+  curve is as it was made. In the agent requests, the edit
+  `add_spline_handles`, the points and handles named.
 - `Stop::during(f)`: a call with a time, or one to call off, over a query as
   over a solve. Every solve in it stops when it does, and the long loops of
   `alternatives` (its flips and its tries) and of `derivatives` between
