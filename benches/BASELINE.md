@@ -954,6 +954,32 @@ at every size on `d68973b` (not looked into). The cold solve of 5000
 parameters is 1.6 times the 50 ms the plan set for it (P2), as it was on the
 other machine (82.8 ms).
 
+## The queries on large models (2026-12-16)
+
+By hand, release, one run each, in ms, on the fixtures of `benches/common`
+(the 2D chain solved, a second length given to its first bottom for the
+conflict; the truss and the assembly chain solved). What an agent asks.
+
+| | `diagnose` | `conflicts` | `advise` | `infer` | `alternatives` (8, 32) | `derivatives` before → after |
+|---|---:|---:|---:|---:|---:|---:|
+| 2D chain, 198 parameters | 1.7 | 2.1 | 7.1 | 1.1 | 84 | — |
+| 2D chain, 792 | 4.8 | 7.2 | 24 | 13 | 2 778 | 27 → 4.6 |
+| 2D chain, 1800 | 11 | 16 | 1 053 | 2 510 | 64 344 | 77 → 22 |
+| 3D truss, 180 | 2.2 | 2.0 | 3.7 | 6.4 | 537 | 182 → 54 |
+| 3D truss, 360 | | | | | 1 149 | 2 915 → 838 |
+| 3D truss, 780 | 46 | 45 | 86 | 284 | 7 700 | 73 876 → 53 462 |
+| assembly chain, 100 bodies | 1.5 | 8.0 | 7.2 | | 473 | 148 → 7.2 |
+| assembly chain, 250 | | | | | 1 957 | 1 085 → 39 |
+| assembly chain, 500 | 11 | 31 | 42 | | 5 580 | 7 919 → 163 |
+
+The derivatives read the slope of each row's value and the relations of the
+rows once per component, not once per parameter: the same numbers to the last
+bit (eight fixtures of the three families compared), from 3 to 48 times
+faster. What is left on the braced truss is the shortest coefficients of each
+parameter, a conjugate-gradient projection over its hundreds of relations.
+`alternatives` is a few dozen whole solves from scattered starts, and costs
+that.
+
 ## Not covered yet
 
 - No gate on time: nothing fails when these numbers get worse. The work the

@@ -19,6 +19,14 @@ are allowed with an entry here).
   run only with it. CI tests the crate alone too, where no other member of
   the workspace turns its features on.
 
+### Changed
+
+- `derivatives` of every family reads what is the same for every parameter
+  once per component: the slope of each row's value and the relations of the
+  rows. The same numbers to the last bit; an assembly chain of 500 bodies in
+  163 ms rather than 7.9 s, a 2D chain of 1800 parameters in 22 ms rather
+  than 77, a braced 3D truss of 780 in 53 s rather than 74.
+
 ### Added
 
 - The rest of the 2D vocabulary in the agent requests (`gcs_host::agent`, and

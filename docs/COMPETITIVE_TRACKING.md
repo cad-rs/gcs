@@ -175,8 +175,9 @@
 |---|---|---|---|---|---|---|
 | C-24 | 3D 草图和装配的奇异见证；`SpaceSketch` 的逐参数 mobility | 见证只在 2D 有（`ROADMAP.md:242-249`）；`SpaceSketch` 没有 `mobility()`（`ROADMAP.md:167-171`）。DCM 的专利区分「奇异导致的欠定」（UDS）[DC-PAT] | 中：3D 和装配里把奇异读成冗余，给出的修法会误导 | `status()` 在 3D 和装配上能报 `Singular`；构造的奇异用例（比如垂直关节的两轴平行）100% 分对；`SpaceSketch::mobility` 可用 | 未开始 | |
 | C-25 | 装配的修法给尺寸和驱动；装配版 `auto_dimensions` | 装配的 `advise` 不给尺寸（`ROADMAP.md:251-255`）；`auto_dimensions` 没有装配版（`ROADMAP.md:182-188`）。SOLIDWORKS 的 Smart Mate References（beta）[AI-SWAI]、Creo 2027 的预测装配放置（已宣布）[AI-CREO27] | 中 | 装配语料里 15 个欠定用例，全部能被给出的尺寸或驱动定住（2D 的对应结果是 42/42，`CHANGELOG.md:327-329`） | 未开始 | |
-| C-26 | `conflicts()` / `advise()` 在大模型上的代价 | 每个成员一次求解；没实现 QuickXplain；代价没测过（`ROADMAP.md:195-206`）。SolveSpace 的同类搜索靠超时兜底 [SS-SYS] | 中：智能体会频繁调用 | 在 800 参数的 2D 分量（含一个冲突）和 500 体装配上记录耗时；超过 100 ms 的，实现 QuickXplain 后再记一次 | 未开始 | |
+| C-26 | `conflicts()` / `advise()` 在大模型上的代价 | 每个成员一次求解；没实现 QuickXplain；代价没测过（`ROADMAP.md:195-206`）。SolveSpace 的同类搜索靠超时兜底 [SS-SYS] | 中：智能体会频繁调用 | 在 800 参数的 2D 分量（含一个冲突）和 500 体装配上记录耗时；超过 100 ms 的，实现 QuickXplain 后再记一次 | 进行中 | 2026-12-16 量过（`benches/BASELINE.md`「The queries on large models」）：一个冲突时 `conflicts` 在 1800 参数的 2D 链上 16 ms、500 体装配链 31 ms，都在 100 ms 以内，不必上 QuickXplain；`advise` 在 1800 参数上 1.05 s，超出，原因没查（不是冲突搜索）。先量时把线长加在了点上，畸形约束让冲突搜索从整个分量开始、跑了 17 s：核心 API 不校验这种输入，是 C-08 |
 | C-27 | 灵敏度的持久探针和二阶导 | 每次调用都重新分解，没有二阶导（`ROADMAP.md:177-181`、`ROADMAP.md:263-269`） | 低 | 同一模型连续调用 100 次 `sensitivities` 的总时间下降并记录；二阶导与中心差分对照 | 未开始 | |
+| C-62 | 大模型上查询的代价：导数、多解、推断 | 量过（`benches/BASELINE.md`「The queries on large models」）：`derivatives` 原来在 500 体装配链 7.9 s、780 参数 3D 桁架 74 s；`alternatives` 1800 参数 2D 链 64 s、500 体装配 5.6 s；`infer` 1800 参数 2.5 s（792 参数 13 ms，增长过快） | 中：智能体会在大模型上问这些；时限（C-29）兜底，但该快的要快 | `derivatives` 在三族的大夹具上按参数数近线性（记入 BASELINE）；`infer` 在 1800 参数上 ≤ 100 ms 或写明为何不能；`alternatives` 的代价写进文档并受时限约束 | 进行中 | 2026-12-16（计划 §18.32）：导数里每行的斜率和行间关系改成每个分量读一次，输出逐位不变（8 个夹具比对），装配链 500 体 7.9 s → 163 ms、2D 1800 参数 77 → 22 ms；加撑桁架 780 参数 74 → 53 s，剩下的是每个参数一次的共轭梯度最短系数投影（几百条关系） |
 
 ### 5.4 AI / agent
 

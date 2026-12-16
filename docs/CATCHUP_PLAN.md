@@ -3065,3 +3065,9 @@ C-44（和 ezpz 对拍）的对拍程序写好了（放在仓库外），但下�
 
 测：`bindings/host/tests/agent.rs` 新 `the_rest_of_the_vocabulary_by_name`（镜像副本落在轴另一侧、半径是变量的两倍——变量要有 `VariableValue` 才是给定的，否则它也是未知数，第一次写测试时就是这样被求解器改成了 0.5；样条次数；偏置的种类；表达式按名字写回；8 种该拒绝的编辑；三角形 `flip_turn` 后顶点到底边下方，`flip_all` 空列表 0 次迭代，`restore_sides` 无可恢复时为 null）；随机请求测试加入全部新编辑和 `sides` 查询（成功编辑 415 → 365，因为新编辑多数被随机引用拒绝，查询 813 → 864，都在门槛 300 以上）；`families.rs` 加工作面上三种编辑被拒、样条能加。变异：去掉工作面上的拒绝，`families` 失败；去掉刚性组的种类检查，测试里核心直接 panic。没做的拆成跟踪文档 C-61：工作面命名、带角的轮廓偏置 `add_offset`。
 
+### 18.32 大模型上查询的代价；导数提速（C-26、C-62，2026-12-16）
+
+做 C-29（查询的时限）前先量：仓库外的探针在 `benches/common` 的夹具上逐个计时 `diagnose`、`status`、`conflicts`、`advise`、`infer`、`alternatives(8, 32)`、`auto_dimensions`、`freedoms`、`derivatives`（表在 `benches/BASELINE.md`「The queries on large models」）。第一次量时把“第二个线长”加在了实体 0 上，那是原点而不是线：核心的 `add_constraint` 不校验，诊断报了冲突却没有依赖组，冲突搜索只好从整个分量逐条删，792 参数 17.7 s、1800 参数 99 s。改成第一条底边后：`conflicts` 1800 参数 16 ms，`advise` 1.05 s。所以冲突搜索本身不需要 QuickXplain（C-26 记了数），畸形输入的问题归 C-08。
+
+真慢的是：`alternatives`（几十次整体求解，2D 1800 参数 64 s，装配 500 体 5.6 s，3D 780 参数 7.7 s）、`infer` 在 1800 参数上 2.5 s（792 参数才 13 ms）、`derivatives`（3D 780 参数 74 s，装配 500 体 7.9 s）。导数先修：`parameter_derivatives` 对每个参数都重新读每一行的斜率（3D 的斜率是对残差做差分，每次都为一条约束建一遍方程组）和行间的关系（`Eliminated::coefficients` 里每次调用 `relations()`）。两者对所有参数都一样，改成每个分量读一次（`coefficients_by` 接收读好的关系）。输出逐位不变：2D 两个、3D 三个、装配三个夹具的导数做哈希，新旧代码相同。结果：装配 500 体 7.9 s → 163 ms，2D 1800 参数 77 → 22 ms，3D 桁架 360 参数 2.9 → 0.84 s、780 参数 74 → 53 s。桁架剩下的是每个参数一次的共轭梯度（最短系数，在几百条关系上投影），没动：要逐位不变就得留着它。跟踪文档新开 C-62（导数、多解、推断的代价），C-26 改成“进行中”并记了数。
+

@@ -180,6 +180,16 @@ impl Elimination {
     /// them; what is not is left in it. There are many where rows depend on
     /// others: these are the shortest.
     pub(crate) fn coefficients(&self, row: &mut [f64]) -> Vec<f64> {
+        self.coefficients_by(row, &self.relations())
+    }
+
+    /// [`Eliminated::coefficients`] with the [`Eliminated::relations`],
+    /// `relations`, read once for many rows.
+    pub(crate) fn coefficients_by(
+        &self,
+        row: &mut [f64],
+        relations: &[(usize, SparseRow)],
+    ) -> Vec<f64> {
         let mut of = vec![0.0_f64; self.n_rows];
         for kept in &self.kept {
             let times = row[kept.column] / kept.entry;
@@ -190,7 +200,7 @@ impl Elimination {
             }
         }
         self.go_back(&mut of, self.kept.len());
-        shortest(of, &self.relations())
+        shortest(of, relations)
     }
 
     /// The motions the rows leave free, each over the columns: a basis.

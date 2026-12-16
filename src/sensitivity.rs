@@ -160,6 +160,20 @@ pub(crate) fn parameter_derivatives<E: Equations + ?Sized, G: Gauge>(
         }
         let n = columns.len();
         let scale = &eliminated.largest;
+        // How each row's residual follows its value: the same for every
+        // parameter, so read once (a 3D sketch reads it off its residual).
+        let mut slopes: Vec<Option<f64>> = Vec::with_capacity(scale.len());
+        for &c in &group {
+            for k in 0..eqs.equation_count(c) {
+                let row = slopes.len();
+                slopes.push(if scale[row] > 0.0 {
+                    slope_of(c, k)
+                } else {
+                    None
+                });
+            }
+        }
+        let relations = eliminated.by.relations();
         for &p in &touched {
             let mut g = vec![0.0_f64; n];
             for &(k, w) in place.get(&p).into_iter().flatten() {
@@ -169,7 +183,7 @@ pub(crate) fn parameter_derivatives<E: Equations + ?Sized, G: Gauge>(
             if g_norm == 0.0 {
                 continue;
             }
-            let y = eliminated.by.coefficients(&mut g);
+            let y = eliminated.by.coefficients_by(&mut g, &relations);
             if norm(&g) > DETERMINED_TOL * g_norm {
                 continue;
             }
@@ -177,9 +191,8 @@ pub(crate) fn parameter_derivatives<E: Equations + ?Sized, G: Gauge>(
             let mut row = 0;
             for &c in &group {
                 let count = eqs.equation_count(c);
-                let d: f64 = (0..count)
-                    .filter(|k| scale[row + k] > 0.0)
-                    .filter_map(|k| Some(-(y[row + k] / scale[row + k]) * slope_of(c, k)?))
+                let d: f64 = (row..row + count)
+                    .filter_map(|r| Some(-(y[r] / scale[r]) * slopes[r]?))
                     .sum();
                 if d.abs() > 1.0e-12 {
                     by.push((c, d));
