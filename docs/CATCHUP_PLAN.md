@@ -3043,3 +3043,7 @@ AI 路线第一步只做了 2D：`gcs_host::request` 的 `edit` / `query` 只认
 
 用户同意先做跟踪文档 §5.7 的小项。本节是文档的四项：README 的装配目录改成 16 种约束、5 种配合面（加锥、环）、带范围的配合和对称配合（C-54），并在 `tests/schema.rs` 加 `the_readme_counts_the_constraints_there_are`：从请求 schema 数出 2D、3D、装配约束的种类（50 / 52 / 16），和 README 目录里写的数对上（把 README 改回 15 时失败，量过）；`src/lib.rs` 顶部的 3D 族加上锥、环和工作面（C-55）；ROADMAP §2 关于翻转的那句改成写清协议有什么（2D、3D 的 `flip`）、缺什么（`flip_turn`、`flip_all`、`restore_sides`，普通 interchange 请求一个都没有）（C-56）；ROADMAP §1 的残句：12-07 的提交 `2cbac19` 把量测记录插进了一句话中间，挪到句末（C-57）。跟踪文档的维护规则改成备注写日期和本文节号（提交写不进自己的 SHA）。
 
+### 18.28 WASM 里带时限的求解（C-58，2026-12-16）
+
+先实测：`bindings/wasm/test.mjs` 加一个按名字的编辑请求，改尺寸后 `{"edit": "solve", "seconds": …}`，在 Node 里跑，旧代码 panic（"time not implemented on this platform"，`Stop::after` 里的 `Instant::now`），模块只能重新加载。修法：`Stop` 的期限是标准库的时刻或宿主时钟上的秒数（私有 `Deadline`），`Stop::set_clock(fn() -> f64)` 让宿主给一个时钟（只留第一次给的，返回这次是否被留下）；给了就用它，不给照旧用标准库的。WASM 绑定在启动时给 `performance.now() / 1000`（经 wasm-bindgen 导入，不加依赖；浏览器、worker、Node 都有）。没选的做法：核心库按特性依赖 `js-sys` / `web-time`（多依赖，且离线拿不到）；在 wasm32 上忽略时限（智能体传了时限却不起作用）。测：Node 里 60 s 解出、0 s 结束于 `Interrupted`；`tests/clock.rs`（单独一个测试二进制，因为时钟是全局的）用只在被拨动时才走的假时钟：2 s 的期限在 1.5 s 未到、2 s 到；只留第一次给的时钟；有时间的求解收敛、到点的求解 `Interrupted`。变异：让 `Deadline::after` 不用给的时钟，`tests/clock.rs` 失败。CHANGELOG 有 Unreleased 一节（Fixed、Added）；README 的时限一段写明时钟从哪来。查询的时限（C-29）不在本项。
+

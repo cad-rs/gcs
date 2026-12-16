@@ -5,6 +5,22 @@ All notable changes to `gcs` are recorded here. The format follows
 policy is [Semantic Versioning](https://semver.org/) (0.x: breaking changes
 are allowed with an entry here).
 
+## Unreleased
+
+### Fixed
+
+- A solve given a time in the WebAssembly binding (a `solve` edit with
+  `seconds`, in any family) panicked: the standard library has no clock on
+  `wasm32-unknown-unknown`, and the module had to be loaded again. The
+  binding gives the solver JavaScript's clock (`performance.now()`), and the
+  time is kept: time enough and it is solved, none and it ends `Interrupted`.
+
+### Added
+
+- `Stop::set_clock(now)`: a clock the host gives, in seconds, for the solver
+  to keep its times by (`Stop::after`) where the standard library has none.
+  The first one given is kept, for every solve after.
+
 ## 0.4.0 — 2026-12-16
 
 What an agent could do with a 2D sketch it can do with a 3D sketch and an

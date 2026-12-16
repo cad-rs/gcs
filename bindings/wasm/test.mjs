@@ -160,4 +160,22 @@ const queried = ask({ request: "query", model: built.model, queries: [{ query: "
 assert.deepEqual(queried.results, [[], 1]);
 const unnamed = ask({ request: "edit", edits: [{ edit: "fix", entity: "nowhere" }] });
 assert.deepEqual([unnamed.answer, unnamed.at], ["error", 0]);
+
+// A solve given a time keeps it by JavaScript's clock (the standard library
+// has none here): with time enough it is solved, with none it stops.
+const timed = (seconds) =>
+  ask({
+    request: "edit",
+    model: built.model,
+    edits: [
+      { edit: "set_value", constraint: "d", value: 7 },
+      { edit: "solve", seconds },
+    ],
+  });
+const inTime = timed(60);
+assert.equal(inTime.answer, "edited", JSON.stringify(inTime));
+assert.equal(inTime.results[1].outcome.status, "Converged", JSON.stringify(inTime));
+const outOfTime = timed(0);
+assert.equal(outOfTime.answer, "edited", JSON.stringify(outOfTime));
+assert.equal(outOfTime.results[1].outcome.status, "Interrupted", JSON.stringify(outOfTime));
 console.log("gcs-wasm: built, solved, diagnosed, dragged and refused as it should");

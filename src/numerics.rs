@@ -207,13 +207,45 @@ pub struct SolveOptions {
 /// thread ([`Stop::stop`]). Make one for each call: the time starts when it
 /// is made. Clones share the call: stopping one stops them all.
 ///
-/// (On `wasm32-unknown-unknown` the standard library has no clock, and
-/// [`Stop::after`] panics there as `std::time::Instant::now` does; a stop
-/// called from elsewhere still works.)
+/// The time is the standard library's, or one the host gives
+/// ([`Stop::set_clock`]): on `wasm32-unknown-unknown` the standard library has
+/// none, and there [`Stop::after`] needs one given, and panics without, as
+/// `std::time::Instant::now` does (the WebAssembly binding gives JavaScript's
+/// `performance.now()`). A stop called from elsewhere works on any platform.
 #[derive(Debug, Clone, Default)]
 pub struct Stop {
     called: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
-    by: Option<std::time::Instant>,
+    by: Option<Deadline>,
+}
+
+/// The clock the host gave ([`Stop::set_clock`]), if it gave one.
+static CLOCK: std::sync::OnceLock<fn() -> f64> = std::sync::OnceLock::new();
+
+/// When a solve is to be done by: on the standard library's clock, or in the
+/// seconds of the one the host gave.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Deadline {
+    At(std::time::Instant),
+    By(f64),
+}
+
+impl Deadline {
+    /// `limit` from now, on the host's clock if it gave one.
+    fn after(limit: std::time::Duration) -> Self {
+        match CLOCK.get() {
+            Some(now) => Deadline::By(now() + limit.as_secs_f64()),
+            None => Deadline::At(std::time::Instant::now() + limit),
+        }
+    }
+
+    /// Whether it is past. (A time on the host's clock was taken when there
+    /// was one, and a clock once given stays.)
+    fn passed(self) -> bool {
+        match self {
+            Deadline::At(at) => std::time::Instant::now() >= at,
+            Deadline::By(by) => CLOCK.get().is_some_and(|now| now() >= by),
+        }
+    }
 }
 
 impl Stop {
@@ -228,9 +260,19 @@ impl Stop {
     /// One that stops `limit` from now, or when it is called off before.
     pub fn after(limit: std::time::Duration) -> Self {
         Self {
-            by: Some(std::time::Instant::now() + limit),
+            by: Some(Deadline::after(limit)),
             ..Self::new()
         }
+    }
+
+    /// Gives the solver a clock to keep its times by ([`Stop::after`]), in
+    /// place of the standard library's: `now()` is the time in seconds from
+    /// any start, never going back. For a platform whose standard library
+    /// has none (`wasm32-unknown-unknown`, where the WebAssembly binding gives
+    /// JavaScript's); any other may keep its own. The first clock given is
+    /// the one kept, for every solve after: whether this one was.
+    pub fn set_clock(now: fn() -> f64) -> bool {
+        CLOCK.set(now).is_ok()
     }
 
     /// Calls the solve off, from any thread; nothing, for one made by
@@ -245,7 +287,7 @@ impl Stop {
     pub fn is_stopped(&self) -> bool {
         let called =
             (self.called.as_ref()).is_some_and(|c| c.load(std::sync::atomic::Ordering::Relaxed));
-        called || self.by.is_some_and(|by| std::time::Instant::now() >= by)
+        called || self.by.is_some_and(Deadline::passed)
     }
 }
 

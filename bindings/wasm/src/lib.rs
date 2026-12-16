@@ -48,8 +48,18 @@ pub fn request(text: &str) -> String {
     gcs_host::request(text)
 }
 
+#[wasm_bindgen]
+extern "C" {
+    /// The time in milliseconds since the page or the process began, never
+    /// going back.
+    #[wasm_bindgen(js_namespace = performance, js_name = now)]
+    fn performance_now() -> f64;
+}
+
 /// Makes a panic an `Error` thrown to the caller with what it was, rather than
-/// a bare `unreachable`. The module is left as the panic left it.
+/// a bare `unreachable`. The module is left as the panic left it. And gives
+/// the solver JavaScript's clock to keep a solve's time by: the standard
+/// library has none here.
 #[wasm_bindgen(start)]
 fn start() {
     std::panic::set_hook(Box::new(|info| {
@@ -57,6 +67,7 @@ fn start() {
             "the solver panicked ({info}): please report what led to it; load the module again before using it further"
         ))
     }));
+    gcs::Stop::set_clock(|| performance_now() / 1000.0);
 }
 
 #[wasm_bindgen(typescript_custom_section)]

@@ -83,6 +83,9 @@ clone of it elsewhere) in its options, made for the call. Told to stop, it ends
 `SolveStatus::Interrupted` and puts back what it had not solved, and is neither
 restarted nor walked on; never told, it goes as it always did, to the last bit.
 The 3D sketch and the assemblies (`PoseSolveOptions::stop`) stop the same way.
+The time is the standard library's, or a clock the host gives
+(`Stop::set_clock`) where there is none: on `wasm32-unknown-unknown` the
+WebAssembly binding gives JavaScript's `performance.now()`.
 
 How it scales: the steps and the diagnosis of a large component are sparse, so
 they cost about as much per constraint as those of a small one. On the reference
