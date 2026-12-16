@@ -5,6 +5,7 @@
 
 use gcs::constraint::Constraint;
 use gcs::entity::PointRef;
+#[cfg(feature = "serde")]
 use gcs::interchange::{Error, Model};
 use gcs::rigid3d::{diagnose_assembly, Constraint as Mate, ConstraintSystem};
 use gcs::space3d::{SpaceConstraint, SpacePointRef, SpaceSketch};
@@ -239,7 +240,9 @@ fn an_assembly_names_its_bodies_and_constraints() {
 }
 
 /// Written out and read back, a model has its names; a name of what is not
-/// there, two names of one thing and an empty name are not read.
+/// there, two names of one thing and an empty name are not read. (Written
+/// out with `serde`: the crate alone has no `interchange` without it.)
+#[cfg(feature = "serde")]
 #[test]
 fn names_are_written_out_and_read_back() {
     let mut sk = Sketch::new();

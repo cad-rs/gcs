@@ -3047,3 +3047,7 @@ AI 路线第一步只做了 2D：`gcs_host::request` 的 `edit` / `query` 只认
 
 先实测：`bindings/wasm/test.mjs` 加一个按名字的编辑请求，改尺寸后 `{"edit": "solve", "seconds": …}`，在 Node 里跑，旧代码 panic（"time not implemented on this platform"，`Stop::after` 里的 `Instant::now`），模块只能重新加载。修法：`Stop` 的期限是标准库的时刻或宿主时钟上的秒数（私有 `Deadline`），`Stop::set_clock(fn() -> f64)` 让宿主给一个时钟（只留第一次给的，返回这次是否被留下）；给了就用它，不给照旧用标准库的。WASM 绑定在启动时给 `performance.now() / 1000`（经 wasm-bindgen 导入，不加依赖；浏览器、worker、Node 都有）。没选的做法：核心库按特性依赖 `js-sys` / `web-time`（多依赖，且离线拿不到）；在 wasm32 上忽略时限（智能体传了时限却不起作用）。测：Node 里 60 s 解出、0 s 结束于 `Interrupted`；`tests/clock.rs`（单独一个测试二进制，因为时钟是全局的）用只在被拨动时才走的假时钟：2 s 的期限在 1.5 s 未到、2 s 到；只留第一次给的时钟；有时间的求解收敛、到点的求解 `Interrupted`。变异：让 `Deadline::after` 不用给的时钟，`tests/clock.rs` 失败。CHANGELOG 有 Unreleased 一节（Fixed、Added）；README 的时限一段写明时钟从哪来。查询的时限（C-29）不在本项。
 
+### 18.29 单独测这个 crate（C-59，2026-12-16）
+
+`cargo test -p gcs --no-run`（不开特性）只有 `tests/names.rs` 编不过：它的最后一个测试 `names_are_written_out_and_read_back` 经 `gcs::interchange` 写出读回，而 `interchange` 要 `serde`。工作区里 `gcs-host`、`gcs-c` 打开了 `gcs/serde`，所以 CI 和门禁一直看不出来。只给这一个测试和它的 import 加 `#[cfg(feature = "serde")]`，同文件另外 5 个名字测试不开特性照样跑（没像 `tests/evaluate.rs` 那样整个文件加门）。之后 `cargo test -p gcs` 不开特性 909 个全过、没有警告。CI 的 test job 加“the crate alone”一步，只在 Linux 上跑（三平台都跑要多花三份时间，这一步查的是特性，和平台无关）；本地门禁加第 4a 步，同一条命令。到这里跟踪文档 §5.7 的 C-54～C-59 全部完成（C-60 随跟踪文档完成）。
+

@@ -14,6 +14,10 @@ are allowed with an entry here).
   `wasm32-unknown-unknown`, and the module had to be loaded again. The
   binding gives the solver JavaScript's clock (`performance.now()`), and the
   time is kept: time enough and it is solved, none and it ends `Interrupted`.
+- The crate's tests build without its features: one of the names tests
+  wrote a model out through `interchange`, which needs `serde`, and is now
+  run only with it. CI tests the crate alone too, where no other member of
+  the workspace turns its features on.
 
 ### Added
 
