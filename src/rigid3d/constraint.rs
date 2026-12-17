@@ -1223,6 +1223,10 @@ pub struct ConstraintSystem {
         serde(default, skip_serializing_if = "Names::is_empty")
     )]
     names: Names,
+    /// What the last solve kept of the structure (see
+    /// [`ConstraintSystem::kept_plans`]).
+    #[cfg_attr(feature = "serde", serde(skip))]
+    plans: crate::system::SharedPlanCache,
 }
 
 impl ConstraintSystem {
@@ -1319,6 +1323,42 @@ impl ConstraintSystem {
                 .kind
                 .joints()
                 .all(|(joint, _)| active(joint))
+    }
+
+    /// The plans of the grounded equations `eqs` of this system (see
+    /// [`crate::system::PlanCache`]), made at `params` unless they are kept for
+    /// the system as it stands: for its topology revision and a digest of what
+    /// the structure is read from besides, which a host may edit directly (per
+    /// constraint slot: how many equations it has, the bodies it is of, and
+    /// whether it grounds one).
+    pub(crate) fn kept_plans(
+        &self,
+        eqs: &super::equations::RigidEquations<'_>,
+        params: &[f64],
+    ) -> std::sync::Arc<crate::system::Plans> {
+        use crate::system::Equations as _;
+        let mut digest = crate::system::Digest::new();
+        digest.mix(self.num_components as u64);
+        digest.mix(self.constraints.len() as u64);
+        digest.mix(self.states.len() as u64);
+        digest.mix(self.removed.len() as u64);
+        for (index, constraint) in self.constraints.iter().enumerate() {
+            digest.mix(eqs.equation_count(index) as u64);
+            let grounds = matches!(
+                constraint.kind,
+                ConstraintKind::Fixed {
+                    orientation: Some(_),
+                    ..
+                }
+            );
+            digest.mix(u64::from(grounds));
+            for body in self.bodies_of(index) {
+                digest.mix(body as u64);
+            }
+        }
+        let key = (self.revision, digest.value());
+        self.plans
+            .get(key, || crate::system::Plans::new(eqs, params))
     }
 
     /// The components constraint `index` acts on: those it names, and those

@@ -16,7 +16,7 @@
 //! not physical freedoms (the 3D planes and cylinders).
 
 use std::collections::HashMap;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use crate::alias::{Aliases, ClassSpace, Classes};
 use crate::cholesky::{Cholesky, Symbolic};
@@ -681,8 +681,33 @@ impl Partition {
     }
 }
 
+/// The components a solve goes over: as a caller gives them, each laid out
+/// for that solve alone, or those of [`Plans`], laid out once and kept there.
+#[derive(Clone, Copy)]
+pub(crate) enum Parts<'a> {
+    Given(&'a [Vec<usize>]),
+    Planned(&'a Plans),
+}
+
+impl<'a> Parts<'a> {
+    /// The components, in order.
+    pub(crate) fn components(self) -> &'a [Vec<usize>] {
+        match self {
+            Parts::Given(components) => components,
+            Parts::Planned(plans) => plans.components(),
+        }
+    }
+
+    fn plans(self) -> Option<&'a Plans> {
+        match self {
+            Parts::Given(_) => None,
+            Parts::Planned(plans) => Some(plans),
+        }
+    }
+}
+
 /// Solve the selected connected components (`only` holds ordinals into
-/// `components`; `None` selects all), one Newton solve each. Unselected
+/// `parts`; `None` selects all), one Newton solve each. Unselected
 /// components are not iterated and their parameters are not touched.
 ///
 /// `after_solve` runs once the selected components are done, before the
@@ -696,7 +721,7 @@ pub(crate) fn solve_components<E, F>(
     eqs: &E,
     params: &mut [f64],
     fixed: &[bool],
-    components: &[Vec<usize>],
+    parts: Parts<'_>,
     only: Option<&[usize]>,
     options: &CoreOptions,
     after_solve: F,
@@ -705,16 +730,7 @@ where
     E: Equations + ?Sized,
     F: FnOnce(&mut [f64], &[usize]),
 {
-    solve_parts(
-        eqs,
-        params,
-        fixed,
-        components,
-        None,
-        only,
-        options,
-        after_solve,
-    )
+    solve_parts(eqs, params, fixed, parts, only, options, after_solve)
 }
 
 /// [`solve_components`] over the components of `plans`, keeping the plan of
@@ -727,25 +743,15 @@ pub(crate) fn solve_planned<E: Equations + ?Sized>(
     only: Option<&[usize]>,
     options: &CoreOptions,
 ) -> SolveResult {
-    solve_parts(
-        eqs,
-        params,
-        fixed,
-        plans.components(),
-        Some(plans),
-        only,
-        options,
-        |_, _| {},
-    )
+    let parts = Parts::Planned(plans);
+    solve_parts(eqs, params, fixed, parts, only, options, |_, _| {})
 }
 
-#[allow(clippy::too_many_arguments)]
 fn solve_parts<E, F>(
     eqs: &E,
     params: &mut [f64],
     fixed: &[bool],
-    components: &[Vec<usize>],
-    plans: Option<&Plans>,
+    parts: Parts<'_>,
     only: Option<&[usize]>,
     options: &CoreOptions,
     after_solve: F,
@@ -754,6 +760,7 @@ where
     E: Equations + ?Sized,
     F: FnOnce(&mut [f64], &[usize]),
 {
+    let (components, plans) = (parts.components(), parts.plans());
     let groups: Vec<&[usize]> = components
         .iter()
         .enumerate()
@@ -924,6 +931,8 @@ pub(crate) struct Plan {
     /// component without classes, and only if a solve needs it (it falls
     /// back to the whole system) for one with them.
     whole: OnceLock<(Assembly, SparseJacobian)>,
+    /// The analysis of the pattern of `whole` (see [`numerics::Analysis`]).
+    whole_analysis: numerics::Analysis,
     /// With classes of aliased parameters (see [`crate::alias`]): which
     /// rows they absorb, the layout over the classes and its step space.
     classes: Option<ClassPlan>,
@@ -939,6 +948,7 @@ struct ClassPlan {
     absorbed: Vec<bool>,
     assembly: Assembly,
     pattern: SparseJacobian,
+    analysis: numerics::Analysis,
     space: ClassSpace,
 }
 
@@ -972,6 +982,7 @@ impl Plan {
                     absorbed: classes.absorbed.clone(),
                     assembly,
                     pattern,
+                    analysis: numerics::Analysis::new(),
                     space,
                 })
             }
@@ -1014,6 +1025,7 @@ impl Plan {
             Self {
                 touched,
                 whole,
+                whole_analysis: numerics::Analysis::new(),
                 classes: plan,
                 blocks,
             },
@@ -1091,6 +1103,98 @@ impl Plans {
     }
 }
 
+/// The components of a model and what each one's solve needs that depends
+/// on the structure alone ([`Plans`]), kept from one solve to the next while
+/// the structure holds: while the key its owner makes of it is the same (its
+/// topology revision, and a [`Digest`] of what a host may change without the
+/// revision seeing it). A clone shares them.
+#[derive(Clone, Default)]
+pub(crate) struct PlanCache {
+    key: Option<(u64, u64)>,
+    plans: Option<Arc<Plans>>,
+}
+
+impl std::fmt::Debug for PlanCache {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PlanCache")
+            .field("key", &self.key)
+            .field("kept", &self.plans.is_some())
+            .finish()
+    }
+}
+
+impl PlanCache {
+    /// The plans for `key`, made by `make` unless they are kept for it.
+    pub(crate) fn get(&mut self, key: (u64, u64), make: impl FnOnce() -> Plans) -> Arc<Plans> {
+        if self.key != Some(key) || self.plans.is_none() {
+            self.plans = Some(Arc::new(make()));
+            self.key = Some(key);
+        }
+        Arc::clone(self.plans.as_ref().expect("just made"))
+    }
+}
+
+/// A [`PlanCache`] behind a lock, for a model that is solved through a
+/// shared reference (an assembly). A clone starts with what the original
+/// kept, and two are equal whatever they kept: it is not part of what the
+/// model is.
+#[derive(Default)]
+pub(crate) struct SharedPlanCache(std::sync::Mutex<PlanCache>);
+
+impl SharedPlanCache {
+    /// [`PlanCache::get`].
+    pub(crate) fn get(&self, key: (u64, u64), make: impl FnOnce() -> Plans) -> Arc<Plans> {
+        let mut cache = self
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        cache.get(key, make)
+    }
+
+    fn kept(&self) -> PlanCache {
+        let cache = self
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        cache.clone()
+    }
+}
+
+impl Clone for SharedPlanCache {
+    fn clone(&self) -> Self {
+        Self(std::sync::Mutex::new(self.kept()))
+    }
+}
+
+impl PartialEq for SharedPlanCache {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl std::fmt::Debug for SharedPlanCache {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.kept().fmt(f)
+    }
+}
+
+/// A digest of 64-bit words (FNV-1a), for the key of a [`PlanCache`].
+pub(crate) struct Digest(u64);
+
+impl Digest {
+    pub(crate) fn new() -> Self {
+        Self(0xcbf2_9ce4_8422_2325)
+    }
+
+    pub(crate) fn mix(&mut self, word: u64) {
+        self.0 = (self.0 ^ word).wrapping_mul(0x0000_0100_0000_01b3);
+    }
+
+    pub(crate) fn value(&self) -> u64 {
+        self.0
+    }
+}
+
 /// One block of a component (see [`crate::structure`]), laid out for its
 /// own solve: its equations over its own columns, the rest held.
 struct BlockPlan {
@@ -1102,6 +1206,7 @@ struct BlockPlan {
     kept: usize,
     assembly: Assembly,
     pattern: SparseJacobian,
+    analysis: numerics::Analysis,
     /// Over classes, or over plain parameters.
     space: Box<dyn StepSpace + Send + Sync>,
 }
@@ -1167,6 +1272,7 @@ fn block_plans<E: Equations + ?Sized>(
                 keep,
                 assembly,
                 pattern,
+                analysis: numerics::Analysis::new(),
                 space,
             }
         })
@@ -1198,7 +1304,7 @@ fn solve_blocks<E: Equations + ?Sized>(
                 Some(&block.keep),
                 params,
                 &*block.space,
-                (&block.assembly, &block.pattern),
+                (&block.assembly, &block.pattern, &block.analysis),
                 unit,
                 scratch,
                 options,
@@ -1500,7 +1606,11 @@ fn solve_one<E: Equations + ?Sized>(
                 None,
                 params,
                 &class_plan.space,
-                (&class_plan.assembly, &class_plan.pattern),
+                (
+                    &class_plan.assembly,
+                    &class_plan.pattern,
+                    &class_plan.analysis,
+                ),
                 unit,
                 &mut scratch,
                 options,
@@ -1520,7 +1630,7 @@ fn solve_one<E: Equations + ?Sized>(
         None,
         params,
         &*space,
-        (assembly, pattern),
+        (assembly, pattern, &plan.whole_analysis),
         unit,
         &mut scratch,
         options,
@@ -1570,12 +1680,12 @@ fn newton_over<E: Equations + ?Sized>(
     keep: Option<&[bool]>,
     params: &mut [f64],
     space: &dyn StepSpace,
-    layout: (&Assembly, &SparseJacobian),
+    layout: (&Assembly, &SparseJacobian, &numerics::Analysis),
     unit: f64,
     scratch: &mut Vec<SparseRow>,
     options: &CoreOptions,
 ) -> SolveResult {
-    let (assembly, pattern) = layout;
+    let (assembly, pattern, analysis) = layout;
     let scales = eqs.step_scales(group, &assembly.free, params);
     let scaled = scales.as_ref().map(|scales| ScaledSpace { space, scales });
     let space = scaled.as_ref().map_or(space, |scaled| scaled);
@@ -1624,6 +1734,7 @@ fn newton_over<E: Equations + ?Sized>(
                     numerics::scale_columns(j, scales);
                 }
             },
+            analysis: Some(analysis),
         },
         Some(numerics::Magnitudes {
             columns: &mut columns,

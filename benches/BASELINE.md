@@ -1066,6 +1066,59 @@ The absolute times of this run are above the standalone grid probe's (90–99 ms
 for 5000 parameters run beside it): the process had solved the corpus first;
 both solvers ran in it, one after the other, case by case.
 
+## What a re-solve keeps, beyond 2D (2026-12-17)
+
+A 3D sketch and an assembly now keep their components and plans from one
+solve to the next, as a 2D sketch has since P3.4, and every family keeps with
+a component's plan the ordering of its sparse factor (C-05). Before this, a
+re-solve of the two large fixtures spent most of its time laying out again
+what had not changed. Timed piece by piece once, with temporary probes:
+
+- On the assembly chain of 500 bodies (3000 columns), one solve after a
+  change of one value took about 17 ms. Of that, 10.6–11 ms was ordering the
+  sparse factor (once per solve, in the first Newton step). Another 1.2 ms
+  was the plan of its one cluster, and 1.0 ms the grounded equations and
+  their clusters. The two Newton steps and the polish were the rest.
+- On the braced truss of 780 parameters, a solve after a point was moved
+  took about 3 ms. The ordering was 1.5 ms of that and the plan 0.2 ms.
+
+The probe, a release build run outside the repository, works as follows:
+
+- **Truss.** The braced truss is over-determined (four ties per point for
+  three freedoms), so changing one of its values alone is a contradiction.
+  Instead, a free point is moved by 1e-3, a different one each time, and the
+  truss is solved again.
+- **Assembly chain.** The angle of one body is changed by ±0.01 rad, a
+  different body each time.
+
+Each case was run 21 times; the figures are the medians. The build of
+`b24d0a4` and the build with this change took turns over three rounds, and
+the table gives the range of the three medians:
+
+| Re-solve | Before | After |
+|---|---:|---:|
+| truss 780, a point moved (2 iterations) | 3.1–3.3 ms | 1.35–1.46 ms |
+| truss 780, nothing changed | 0.43–0.53 ms | 0.19–0.23 ms |
+| truss 360, a point moved | 1.46–1.64 ms | 0.52–0.64 ms |
+| assembly chain 500, one angle (2 iterations) | 15.4–16.7 ms | 4.8–5.3 ms |
+| assembly chain 500, nothing changed | 14.0–14.5 ms | 2.4–2.6 ms |
+| assembly chain 100, one angle | 3.1–5.3 ms | 0.84–0.95 ms |
+| 2D chain of 100 rectangles (1800 parameters), one width | 0.27–0.42 ms | 0.26–0.38 ms |
+
+The 2D chain kept its plans before this change too. Its blocks are too small
+to have a sparse factor, so there was no ordering to save.
+
+`tests/plan_cache.rs` checks the 3D sketch and the assembly as it checks the
+2D sketch. A model that was solved before an edit, and so may reuse what it
+kept, gives the same result, bit for bit, as one built in the edited state
+and never solved. The edits tested are:
+
+- a value edit;
+- structural edits;
+- an edit made directly to the public list;
+- a clone edited on its own;
+- for the assembly, a selection of components cut across its clusters.
+
 ## Not covered yet
 
 - No gate on time: nothing fails when these numbers get worse. The work the

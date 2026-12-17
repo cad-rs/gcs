@@ -121,6 +121,20 @@ are allowed with an entry here).
   rows. The same numbers to the last bit; an assembly chain of 500 bodies in
   163 ms rather than 7.9 s, a 2D chain of 1800 parameters in 22 ms rather
   than 77, a braced 3D truss of 780 in 53 s rather than 74.
+- A 3D sketch (without workplanes) and an assembly keep their structure from
+  one solve to the next, as a 2D sketch does: the components and, per
+  component, what its solve lays out (the columns its equations list, the
+  layout of its Jacobian), while the topology revision holds and so does a
+  digest of what a host may edit directly (a 3D sketch's entity list, an
+  assembly's constraint list). An assembly is solved through a shared
+  reference, so it keeps them behind a lock; a clone starts with what the
+  original kept, and `==` does not look at them. Every family now keeps with
+  that the ordering and pattern of a component's sparse factorisation, which
+  each solve used to work out again. Solved again after a change of one
+  value, a braced 3D truss of 780 parameters takes 1.4 ms rather than 3.2,
+  and an assembly chain of 500 bodies 5 ms rather than 16 (of which 11 were
+  that ordering); a solve that kept nothing gives the same result as one
+  that kept everything, to the last bit.
 
 ### Added
 

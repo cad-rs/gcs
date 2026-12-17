@@ -12,7 +12,7 @@ use crate::cholesky::Symbolic;
 use crate::drag::{self, Aim, DragFrame, Session};
 use crate::follow::{self, Change, Linear, Place, LEAP, LONGER};
 use crate::numerics::{self, dot, CoreOptions, SolveResult, SolveStatus};
-use crate::system::{self, Equations, Plans, SparseRow};
+use crate::system::{self, Equations, Parts, Plans, SparseRow};
 
 /// How far one step may turn what is driven: an angle is met at any turn.
 const TURN: f64 = std::f64::consts::FRAC_PI_8;
@@ -742,7 +742,15 @@ impl Motion {
     fn solve(&self, params: &mut [f64], clusters: &[Vec<usize>]) -> SolveResult {
         let solve = |eqs: &RigidEquations, params: &mut [f64]| {
             let (fixed, options) = (&self.fixed, &self.options);
-            system::solve_components(eqs, params, fixed, clusters, None, options, |_, _| {})
+            system::solve_components(
+                eqs,
+                params,
+                fixed,
+                Parts::Given(clusters),
+                None,
+                options,
+                |_, _| {},
+            )
         };
         let eqs = RigidEquations::grounded(&self.system);
         let mut solved = solve(&eqs, params);

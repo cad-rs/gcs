@@ -597,7 +597,7 @@ impl<'a> Whole<'a> {
             &self.entities,
             params,
             fixed,
-            &components,
+            crate::system::Parts::Given(&components),
             Some(&only),
             options,
         )

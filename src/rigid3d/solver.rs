@@ -26,7 +26,7 @@ use crate::numerics::{
     extent, uniform, CoreOptions, FailurePolicy, SolveStatus, MAX_ITER, RESIDUAL_TOL,
 };
 use crate::space3d::entity::least_aligned_axis;
-use crate::system;
+use crate::system::{self, Parts};
 
 /// Finite-difference step of the test that checks the analytic Jacobian.
 #[cfg(test)]
@@ -334,25 +334,51 @@ impl ConstraintSolver {
         // clusters that hang off them come apart.
         let eqs = RigidEquations::grounded(system);
         let mut params = pack(&positions, &rots);
-        let mut clusters: Vec<Vec<usize>> = Vec::new();
-        for (ordinal, group) in components.iter().enumerate() {
-            if only.is_some_and(|selected| !selected.contains(&ordinal)) {
-                continue;
-            }
+        let chosen = |ordinal: &usize| only.is_none_or(|selected| selected.contains(ordinal));
+        let mut picked = vec![false; system.constraints.len()];
+        for (_, group) in components.iter().enumerate().filter(|(o, _)| chosen(o)) {
             eqs.snap_grounded(group, &mut params);
-            clusters.extend(system::components_of(&eqs, group, &params));
+            for &index in group {
+                if let Some(picked) = picked.get_mut(index) {
+                    *picked = true;
+                }
+            }
         }
+        // The clusters of the chosen components: those of the plans the system
+        // keeps, unless a grouping of the host's own cuts one of them in two.
+        let plans = system.kept_plans(&eqs, &params);
+        let planned: Vec<usize> = (plans.components().iter().enumerate())
+            .filter(|(_, cluster)| cluster.iter().any(|&index| picked[index]))
+            .map(|(ordinal, _)| ordinal)
+            .collect();
+        let whole = (planned.iter()).all(|&o| plans.components()[o].iter().all(|&i| picked[i]));
+        let given: Vec<Vec<usize>> = if whole {
+            Vec::new()
+        } else {
+            let groups = components.iter().enumerate().filter(|(o, _)| chosen(o));
+            (groups.flat_map(|(_, group)| system::components_of(&eqs, group, &params))).collect()
+        };
+        let (parts, clustered) = if whole {
+            (Parts::Planned(&plans), planned)
+        } else {
+            (Parts::Given(&given), (0..given.len()).collect())
+        };
+        let clusters = parts.components();
 
         let fixed = system.held_columns();
         let start = params.clone();
         let signature = crate::branch::of_system(&eqs, &params);
         let options = self.options.core();
+        let solve_parts =
+            |eqs: &RigidEquations, params: &mut [f64], parts: Parts<'_>, only: Option<&[usize]>| {
+                system::solve_components(eqs, params, &fixed, parts, only, &options, |_, _| {})
+            };
         let solve = |eqs: &RigidEquations, params: &mut [f64], clusters: &[Vec<usize>]| {
-            system::solve_components(eqs, params, &fixed, clusters, None, &options, |_, _| {})
+            solve_parts(eqs, params, Parts::Given(clusters), None)
         };
-        let on_its_own = |group: &Vec<usize>| self.options.restarts > 0 || eqs.is_geared(group);
-        let (alone, plain): (Vec<_>, Vec<_>) = clusters.into_iter().partition(on_its_own);
-        let mut result = solve(&eqs, &mut params, &plain);
+        let on_its_own = |o: &usize| self.options.restarts > 0 || eqs.is_geared(&clusters[*o]);
+        let (alone, plain): (Vec<usize>, Vec<usize>) = clustered.into_iter().partition(on_its_own);
+        let mut result = solve_parts(&eqs, &mut params, parts, Some(&plain));
         // One of those alone, with the teeth in the gaps they are nearest to; if
         // that cannot be, in those they are next to when all the rest is in place.
         let anew = || RigidEquations::grounded(system);
@@ -371,11 +397,11 @@ impl ConstraintSolver {
             }
             one
         };
-        for cluster in alone {
-            let mut one = solve_one(&eqs, &mut params, &cluster);
+        for cluster in alone.iter().map(|&o| &clusters[o]) {
+            let mut one = solve_one(&eqs, &mut params, cluster);
             if !one.converged && self.options.restarts > 0 {
-                let tree = [eqs.tree(&cluster)];
-                let bodies = eqs.free_bodies(&cluster);
+                let tree = [eqs.tree(cluster)];
+                let bodies = eqs.free_bodies(cluster);
                 let mut from = params.clone();
                 copy_poses(&mut from, &start, &bodies);
                 let mut next = uniform(NUDGE_SEED);
@@ -397,7 +423,7 @@ impl ConstraintSolver {
                     let at = bodies.iter().map(|&b| STORED_PER_BODY * b);
                     let at: Vec<f64> = at.flat_map(|b| there[b..b + 3].to_vec()).collect();
                     size = size.max(extent(&at));
-                    let other = solve_one(&anew(), &mut there, &cluster);
+                    let other = solve_one(&anew(), &mut there, cluster);
                     one.iterations += other.iterations;
                     if other.converged {
                         (one.converged, one.status) = (true, other.status);

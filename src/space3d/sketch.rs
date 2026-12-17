@@ -16,8 +16,9 @@ use crate::space3d::entity::{
 };
 use crate::space3d::solver::SpaceEquations;
 use crate::space3d::workplane::{Slot, Workplane, WorkplaneId};
-use crate::system;
+use crate::system::{self, Parts, PlanCache};
 use crate::{DragFrame, EntityId, PointRef, Sketch};
+use std::sync::Arc;
 
 /// A defect found by [`SpaceSketch::validate`].
 pub type SpaceSketchError = SketchError<SpaceEntityKind>;
@@ -130,6 +131,9 @@ pub struct SpaceSketch {
     /// How many drags have been begun: the session a [`SpaceDrag`] names.
     #[cfg_attr(feature = "serde", serde(skip))]
     drags: u64,
+    /// What the last solve kept of the structure (see [`PlanCache`]).
+    #[cfg_attr(feature = "serde", serde(skip))]
+    plans: PlanCache,
 }
 
 /// A drag of a 3D sketch that is running ([`SpaceSketch::begin_drag`]): what
@@ -210,6 +214,7 @@ impl SpaceSketch {
             names: Names::default(),
             drag: None,
             drags: 0,
+            plans: PlanCache::default(),
         }
     }
 
@@ -1442,6 +1447,39 @@ impl SpaceSketch {
     }
 
     /// The enforced constraints of this sketch, as the pipeline sees them.
+    /// The plans of the sketch as it stands, made afresh when the structure
+    /// has changed (see [`PlanCache`]). Of a sketch without workplanes.
+    fn current_plans(&mut self) -> Arc<system::Plans> {
+        let key = self.plan_key();
+        let eqs = SpaceEquations::with_states(
+            &self.entities,
+            &self.constraints,
+            &self.states,
+            &self.ranges,
+            &self.expressions,
+        );
+        self.plans
+            .get(key, || system::Plans::new(&eqs, &self.params))
+    }
+
+    /// The key of a [`PlanCache`]: the topology revision, and a digest of
+    /// what the structure is read from besides (the entity list, which a host
+    /// may edit directly, and the sizes of the parameter, constraint and state
+    /// lists).
+    fn plan_key(&self) -> (u64, u64) {
+        let mut digest = system::Digest::new();
+        digest.mix(self.params.len() as u64);
+        digest.mix(self.constraints.len() as u64);
+        digest.mix(self.states.len() as u64);
+        for e in &self.entities {
+            digest.mix(e.kind as u64);
+            digest.mix(e.param_start as u64);
+            digest.mix(e.control_point_count as u64);
+            digest.mix(u64::from(e.frame.is_some()));
+        }
+        (self.revision, digest.value())
+    }
+
     pub(crate) fn equations(&self) -> SpaceEquations<'_> {
         self.equations_with(&self.states)
     }
@@ -2636,7 +2674,7 @@ impl SpaceSketch {
             &eqs,
             &mut self.params,
             &self.fixed,
-            &components,
+            Parts::Given(&components),
             None,
             options,
         )
@@ -2980,6 +3018,7 @@ impl SpaceSketch {
         only: Option<&[usize]>,
         options: &SolveOptions,
     ) -> SolveResult {
+        let plans = self.current_plans();
         let eqs = SpaceEquations::with_states(
             &self.entities,
             &self.constraints,
@@ -2987,12 +3026,11 @@ impl SpaceSketch {
             &self.ranges,
             &self.expressions,
         );
-        let components = system::components(&eqs, &self.params);
         crate::space3d::solver::solve_equations(
             &eqs,
             &mut self.params,
             &self.fixed,
-            &components,
+            Parts::Planned(&plans),
             only,
             options,
         )
@@ -3021,6 +3059,7 @@ impl SpaceSketch {
         if !self.workplanes.is_empty() {
             return self.solve_planes_incremental(changed_constraints, options);
         }
+        let plans = self.current_plans();
         let eqs = SpaceEquations::with_states(
             &self.entities,
             &self.constraints,
@@ -3028,8 +3067,7 @@ impl SpaceSketch {
             &self.ranges,
             &self.expressions,
         );
-        let components = system::components(&eqs, &self.params);
-        let selected: Vec<usize> = components
+        let selected: Vec<usize> = (plans.components())
             .iter()
             .enumerate()
             .filter(|(_, group)| group.iter().any(|c| changed_constraints.contains(c)))
@@ -3042,7 +3080,7 @@ impl SpaceSketch {
             &eqs,
             &mut self.params,
             &self.fixed,
-            &components,
+            Parts::Planned(&plans),
             Some(&selected),
             options,
         );

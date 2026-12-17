@@ -30,7 +30,7 @@ use crate::constraint::Constraint;
 use crate::entity::{Entity, EntityId};
 use crate::expression::Expr;
 use crate::numerics::{CoreOptions, FailurePolicy};
-use crate::system::{self, Equations, SparseRow};
+use crate::system::{self, Equations, Parts, SparseRow};
 
 /// What it costs to move an unknown variable, next to moving geometry as far:
 /// a solve takes the shortest step, and a drag the shortest motion. It is per
@@ -198,7 +198,15 @@ pub(crate) fn settle_differences(
         on_failure: FailurePolicy::KeepLast,
         ..options.clone()
     };
-    system::solve_components(&eqs, params, &held, &components, None, &options, |_, _| {});
+    system::solve_components(
+        &eqs,
+        params,
+        &held,
+        Parts::Given(&components),
+        None,
+        &options,
+        |_, _| {},
+    );
     for &(p, was) in &were {
         if !params[p].is_finite() {
             params[p] = was;

@@ -23,7 +23,7 @@
 //! ([`FailurePolicy`]).
 
 use std::borrow::Cow;
-use std::cell::OnceCell;
+use std::sync::OnceLock;
 
 use crate::cholesky::Symbolic;
 use crate::sparse_step::{self, Steps};
@@ -591,8 +591,17 @@ pub(crate) enum Jacobian<'a> {
         /// column per free coordinate.
         pattern: SparseJacobian,
         build: &'a mut JacobianBuilder<'a>,
+        /// Where the analysis of `pattern` for a sparse step is kept, if the
+        /// caller keeps it from one solve to the next (see [`Analysis`]).
+        analysis: Option<&'a Analysis>,
     },
 }
+
+/// The analysis of the pattern of a Jacobian for a sparse step
+/// ([`sparse_step::analyse`]), made at the first step that needs one: it
+/// depends on the pattern alone, so whoever keeps the pattern from one solve
+/// to the next keeps this with it.
+pub(crate) type Analysis = OnceLock<Option<Symbolic>>;
 
 /// A Jacobian in compressed sparse rows: per equation, the columns it may
 /// have a derivative in (ascending) and the derivatives.
@@ -1167,9 +1176,16 @@ where
     let mut residual;
     let mut iters = 0;
     // The pattern is laid out once; every Jacobian rewrites its values.
-    let (mut j, mut analytic) = match jacobian {
-        Jacobian::FiniteDifference => (SparseJacobian::dense(n_eq, n_free), None),
-        Jacobian::Analytic { pattern, build } => (pattern, Some(build)),
+    // What the steps of a large system are taken with, once one is: the
+    // analysis of the pattern, the caller's if it keeps one.
+    let own = Analysis::new();
+    let (mut j, mut analytic, symbolic) = match jacobian {
+        Jacobian::FiniteDifference => (SparseJacobian::dense(n_eq, n_free), None, &own),
+        Jacobian::Analytic {
+            pattern,
+            build,
+            analysis,
+        } => (pattern, Some(build), analysis.unwrap_or(&own)),
     };
     debug_assert_eq!(j.n_rows(), n_eq);
     debug_assert_eq!(j.n_cols, n_free);
@@ -1183,9 +1199,6 @@ where
             j.copy_from_dense(&dense);
         }
     };
-
-    // What the steps of a large system are taken with, once one is.
-    let symbolic = OnceCell::new();
 
     // The residual vector at the current iterate (weighted, once there are
     // weights). An accepted trial step hands its residuals over, so each

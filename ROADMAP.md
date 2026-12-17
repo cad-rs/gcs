@@ -39,8 +39,10 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   nothing. What would: finding whether each dependent row is consistent during
   the elimination, its residual taken along, without forming its relation, and
   the dependency groups some other way;
-  neither order nor pattern is kept from one solve or query to the next; a
-  component that stalls on contradicting equations takes a hundred steps.
+  a solve keeps the order and the pattern of a component's factor with the
+  rest of its plan (see "Reuse across re-solves"), a query works them out
+  afresh; a component that stalls on contradicting equations takes a
+  hundred steps.
 - **Elimination of trivial equations, beyond what 2D solving does.** A 2D
   solve groups its parameters into classes by the equations that only
   alias one parameter to another or to a value, and iterates on the rest
@@ -478,15 +480,19 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   nothing fails a change that makes them worse yet. Wall-clock gates on
   shared CI runners are noisy; a base-vs-head comparison in one job is the
   usual answer.
-- **Reuse across re-solves, beyond 2D.** A 2D sketch keeps its components
-  and, per component, the columns its equations list, its layouts and the
-  step space of its alias classes from one solve to the next while its
-  topology revision and entity list hold (`system::Plans`). Not yet: the
-  3D-geometric family and assemblies rebuild all of it every solve; what
-  depends on the dimension values is still recomputed every time (the
-  offsets of the alias classes, the size of each component, the
-  diagnosis); and the order and the pattern of a sparse factorisation are
-  worked out again by every solve and every query.
+- **Reuse across re-solves, beyond what there is.** A 2D sketch, a 3D
+  sketch without workplanes and an assembly keep their components and, per
+  component, the columns its equations list, its layouts, the step space of
+  its alias classes and the order and pattern of its sparse factor from one
+  solve to the next while the structure holds (`system::Plans`, keyed by the
+  topology revision and a digest of what a host may edit directly). Not
+  yet: a 3D sketch with workplanes lays out what is solved together afresh
+  every solve; drags and motions make plans of their own for each session;
+  what depends on the dimension values is still recomputed every time (the
+  offsets of the alias classes, the size of each component); and every
+  query, the diagnosis above all, works out its order and pattern afresh.
+  What is left of a re-solve of the 500-body chain after a change of one
+  value (5 ms) has not been taken apart.
 - **The remaining allocations of an iteration.** Each step still allocates
   its normal matrix (one buffer) and a few vectors of length n (gradient,
   steps, trial residuals, saved parameters): 359 allocations in all on the

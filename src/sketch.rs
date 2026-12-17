@@ -18,7 +18,7 @@ use crate::numerics::CoreOptions;
 use crate::offset;
 use crate::solver::{solve_within, SketchEquations, SolveOptions, SolveResult};
 use crate::spline::{control_points, Spline};
-use crate::system::{self, Equations as _, NoGauge};
+use crate::system::{self, Equations as _, NoGauge, PlanCache};
 use crate::variables;
 
 /// Detailed DOF analysis result.
@@ -121,37 +121,6 @@ pub struct Sketch {
     weak_plans: PlanCache,
 }
 
-/// The components of a sketch and what each one's solve needs that depends
-/// on the structure alone (`system::Plans`), kept from one solve to the
-/// next while the structure holds: while the topology revision is the same
-/// and so are the entities (a host may edit the public entity list
-/// directly, which the revision does not see). A clone shares them.
-#[derive(Clone, Default)]
-struct PlanCache {
-    key: Option<(u64, u64)>,
-    plans: Option<Arc<system::Plans>>,
-}
-
-impl std::fmt::Debug for PlanCache {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("PlanCache")
-            .field("key", &self.key)
-            .field("kept", &self.plans.is_some())
-            .finish()
-    }
-}
-
-impl PlanCache {
-    /// The plans for `key`, made by `make` unless they are kept for it.
-    fn get(&mut self, key: (u64, u64), make: impl FnOnce() -> system::Plans) -> Arc<system::Plans> {
-        if self.key != Some(key) || self.plans.is_none() {
-            self.plans = Some(Arc::new(make()));
-            self.key = Some(key);
-        }
-        Arc::clone(self.plans.as_ref().expect("just made"))
-    }
-}
-
 impl Sketch {
     /// Create an empty sketch.
     pub fn new() -> Self {
@@ -192,17 +161,14 @@ impl Sketch {
             .get(key, || system::Plans::new(&eqs, &self.params))
     }
 
-    /// The key of [`PlanCache`]: the topology revision, and a digest of
-    /// what the structure is read from besides (the entity list, the sizes
-    /// of the parameter, constraint and state lists, and where on a spline
-    /// each held place is: see [`curve::window`]).
+    /// The key of a [`PlanCache`]: the topology revision, and a digest of
+    /// what the structure is read from besides (the entity list, which a host
+    /// may edit directly; the sizes of the parameter, constraint and state
+    /// lists; and where on a spline each held place is: see
+    /// [`curve::window`]).
     fn plan_key(&self) -> (u64, u64) {
-        // FNV-1a over 64-bit words.
-        let mut digest: u64 = 0xcbf2_9ce4_8422_2325;
-        let mut mix = |word: u64| {
-            digest ^= word;
-            digest = digest.wrapping_mul(0x0000_0100_0000_01b3);
-        };
+        let mut digest = system::Digest::new();
+        let mut mix = |word: u64| digest.mix(word);
         mix(self.params.len() as u64);
         mix(self.constraints.len() as u64);
         mix(self.states.len() as u64);
@@ -219,7 +185,7 @@ impl Sketch {
                 mix(first as u64);
             }
         }
-        (self.revision, digest)
+        (self.revision, digest.value())
     }
 
     // ── Entity constructors ───────────────────────────────────────────────────

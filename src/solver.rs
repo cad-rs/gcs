@@ -897,7 +897,7 @@ pub fn solve_components_with(
         &eqs,
         params,
         fixed,
-        components,
+        system::Parts::Given(components),
         only,
         &CoreOptions::from(options),
         |_, _| {},

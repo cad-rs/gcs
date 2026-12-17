@@ -25,7 +25,7 @@ use crate::numerics::{CoreOptions, FailurePolicy, SolveOptions, SolveResult, Sol
 use crate::space3d::constraint::SpaceConstraint;
 use crate::space3d::diagnosis::SpaceGauge;
 use crate::space3d::entity::{SpaceEntity, SpaceEntityId, SpaceEntityKind};
-use crate::system::{self, Equations, SparseRow};
+use crate::system::{self, Equations, Parts, SparseRow};
 use crate::variables::{self, Given};
 
 pub use crate::numerics::{FD_H, MAX_ITER, PIVOT_TOL, RESIDUAL_TOL, SOLVER_NORM_TOL};
@@ -735,7 +735,7 @@ pub fn solve_components_with(
         &SpaceEquations::new(entities, constraints),
         params,
         fixed,
-        components,
+        Parts::Given(components),
         only,
         options,
     )
@@ -747,12 +747,12 @@ pub(crate) fn solve_equations(
     eqs: &SpaceEquations<'_>,
     params: &mut [f64],
     fixed: &[bool],
-    components: &[Vec<usize>],
+    parts: Parts<'_>,
     only: Option<&[usize]>,
     options: &SolveOptions,
 ) -> SolveResult {
     let signature = crate::branch::of_system(eqs, params);
-    let mut result = solve_within(eqs, params, fixed, components, only, options);
+    let mut result = solve_within(eqs, params, fixed, parts, only, options);
     // On another branch than it started on: a tangency to the other side
     // of its plane, an axis turned end for end (see [`crate::branch`]).
     // The solution found is kept; it is a drag that puts such a thing
@@ -769,11 +769,12 @@ fn solve_settled(
     eqs: &SpaceEquations<'_>,
     params: &mut [f64],
     fixed: &[bool],
-    components: &[Vec<usize>],
+    parts: Parts<'_>,
     only: Option<&[usize]>,
     options: &SolveOptions,
 ) -> SolveResult {
     let entities = eqs.entities;
+    let components = parts.components();
     let selected = || (0..components.len()).filter(|o| only.is_none_or(|s| s.contains(o)));
     let is_open = |o: &usize| components[*o].iter().any(|&c| eqs.is_open(c));
     let open: Vec<usize> = if eqs.has_expressions() {
@@ -782,18 +783,11 @@ fn solve_settled(
         Vec::new()
     };
     if open.is_empty() {
-        return solve_space_components(eqs, entities, params, fixed, components, only, options);
+        return solve_space_components(eqs, entities, params, fixed, parts, only, options);
     }
     let rest: Vec<usize> = selected().filter(|o| !open.contains(o)).collect();
-    let mut result = solve_space_components(
-        eqs,
-        entities,
-        params,
-        fixed,
-        components,
-        Some(&rest),
-        options,
-    );
+    let mut result =
+        solve_space_components(eqs, entities, params, fixed, parts, Some(&rest), options);
     let param_of = |v: SpaceEntityId| entities[v].param(0);
     for ordinal in open {
         let slots = components[ordinal].iter().filter(|&&c| eqs.is_open(c));
@@ -805,7 +799,7 @@ fn solve_settled(
             entities,
             params,
             fixed,
-            components,
+            parts,
             Some(&[ordinal]),
             options,
         );
@@ -827,15 +821,16 @@ pub(crate) fn solve_within(
     eqs: &SpaceEquations<'_>,
     params: &mut [f64],
     fixed: &[bool],
-    components: &[Vec<usize>],
+    parts: Parts<'_>,
     only: Option<&[usize]>,
     options: &SolveOptions,
 ) -> SolveResult {
     if eqs.limits().next().is_none() {
-        return solve_settled(eqs, params, fixed, components, only, options);
+        return solve_settled(eqs, params, fixed, parts, only, options);
     }
     let start = params.to_vec();
-    let mut result = solve_settled(eqs, params, fixed, components, only, options);
+    let mut result = solve_settled(eqs, params, fixed, parts, only, options);
+    let components = parts.components();
     let limited = eqs.clone().with_limits();
     let solved = only.map(|only| {
         let groups = only.iter().filter_map(|&o| components.get(o));
@@ -861,7 +856,14 @@ pub(crate) fn solve_within(
             continue;
         }
         let solve = |params: &mut [f64]| {
-            solve_settled(&limited, params, fixed, &groups, Some(&[ordinal]), options)
+            solve_settled(
+                &limited,
+                params,
+                fixed,
+                Parts::Given(&groups),
+                Some(&[ordinal]),
+                options,
+            )
         };
         let mut one = solve(params);
         if !one.converged {
@@ -884,7 +886,7 @@ pub(crate) fn solve_space_components<E: Equations + ?Sized>(
     entities: &[SpaceEntity],
     params: &mut [f64],
     fixed: &[bool],
-    components: &[Vec<usize>],
+    parts: Parts<'_>,
     only: Option<&[usize]>,
     options: &SolveOptions,
 ) -> SolveResult {
@@ -895,7 +897,7 @@ pub(crate) fn solve_space_components<E: Equations + ?Sized>(
         eqs,
         params,
         fixed,
-        components,
+        parts,
         only,
         &CoreOptions::from(options),
         |params, touched| normalize_planes_touched(params, entities, fixed, touched),
@@ -907,7 +909,7 @@ pub(crate) fn solve_space_components<E: Equations + ?Sized>(
         entities,
         params,
         &before,
-        components,
+        parts.components(),
         only,
         &mut result,
         options,

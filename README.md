@@ -143,10 +143,12 @@ sk.validate()?;                           // wrong kinds, dangling references
 `sk.topology_revision()` changes only when the structure does (something
 added, removed, enabled, suppressed or fixed), not when a value or the
 geometry changes, so structure-derived data can be cached against it. The
-2D `Sketch` does so itself: it keeps its components and the layout of each
-one's solve while the revision holds, so re-solving the same sketch (or a
-clone of a solved one) after a dimension edit or a drag skips that work;
-the result is the same, bit for bit.
+sketches do so themselves, and so does an assembly's `ConstraintSystem`:
+each keeps its components and, per component, the layout of its solve and
+the ordering of its sparse factorisation while the revision holds, so
+re-solving it (or a clone of a solved one) after a dimension edit or a drag
+skips that work; the result is the same, bit for bit. (A 3D sketch with
+workplanes lays out what it solves together afresh each time.)
 
 A dimension changed by more than a solve can follow is walked there
 instead of being jumped to: when the solve that follows
