@@ -215,6 +215,11 @@ pub(super) enum AssemblyQuery {
         /// A name, a number, or a constraint.
         constraint: Value,
     },
+    /// Drives and dimensions that would define the assembly fully as it
+    /// stands, as constraints `constrain` takes: a drive of each coordinate of
+    /// each joint, a body held where it is, distances from a body's points to
+    /// those of one that is held. Each takes a freedom no other does.
+    AutoDimensions,
     /// How fast what `of` measures changes with each dimension and drive of
     /// the assembly; none where that is not determined.
     Sensitivities {
@@ -778,6 +783,10 @@ impl Agent for Assembly {
                 &|c, e| super::of_constraint(self, c, e),
                 &|k| self.named(k),
             ),
+            AssemblyQuery::AutoDimensions => {
+                let offered = gcs::rigid3d::assembly_auto_dimensions(sys, at, turned);
+                offered.iter().map(|c| self.named(c)).collect()
+            }
             AssemblyQuery::WouldAdd { constraint } => {
                 let c = self.constraint_from(constraint)?;
                 self.fits(&c)?;

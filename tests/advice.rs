@@ -281,7 +281,7 @@ fn a_free_or_repeated_space_sketch_is_mended() {
 /// An arm on a hinge driven to two angles at once: the conflict is of both
 /// drives and the hinge they drive; each drive is mended at the other's
 /// angle, and any of the three taken out. Without a drive the arm can turn,
-/// and the advice names it, with no dimension to offer.
+/// and the advice names it, with a drive of the hinge at its angle to offer.
 #[test]
 fn an_assembly_conflict_is_mended_and_a_free_body_named() {
     use gcs::rigid3d::{
@@ -306,7 +306,15 @@ fn an_assembly_conflict_is_mended_and_a_free_body_named() {
         matches!(&free[0].problem, Problem::UnderDefined { dof: 1, entities } if entities == &[arm]),
         "{free:?}"
     );
-    assert!(free[0].fixes.is_empty());
+    let offered = matches!(
+        &free[0].fixes[..],
+        [Fix::Add { constraint }] if matches!(
+            constraint.kind,
+            gcs::rigid3d::ConstraintKind::Drive { joint, coordinate: Coordinate::Angle, value }
+                if joint == hinge && (value - 0.2).abs() < 1e-9
+        )
+    );
+    assert!(offered, "{free:?}");
 
     let first = system.add_constraint(Mate::drive(hinge, Coordinate::Angle, 0.5));
     let second = system.add_constraint(Mate::drive(hinge, Coordinate::Angle, 0.9));

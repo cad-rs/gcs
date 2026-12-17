@@ -225,8 +225,8 @@ pub fn conflicts(
 /// measures it so, and given it the constraint is in no conflict) and each of
 /// its members to take out; each redundant constraint that is in no conflict,
 /// to take out; and, for an assembly that can still move, the bodies that can
-/// ([`freedoms`]). No dimension is offered to take a freedom away: there is
-/// no way yet of choosing the points and directions of a body to measure.
+/// ([`freedoms`]) and the drives and dimensions that would define it
+/// ([`auto_dimensions`]).
 ///
 /// # Panics
 ///
@@ -282,8 +282,141 @@ pub fn advise(
                 dof: d.dof,
                 entities: bodies,
             },
-            fixes: Vec::new(),
+            fixes: (auto_dimensions(system, positions, rots).into_iter())
+                .map(|constraint| Fix::Add { constraint })
+                .collect(),
         });
+    }
+    out
+}
+
+/// Drives and dimensions that would define an assembly fully at the given
+/// pose, as [`crate::Sketch::auto_dimensions`] has them of a sketch: a list of
+/// constraints, each set to what it measures, that together take away every
+/// freedom left; empty when the assembly is fully defined. Nothing is added
+/// to the system.
+///
+/// They are offered in this order, each taken when every one of its
+/// equations takes a freedom no earlier one took (so that they hold at the
+/// pose and repeat nothing): a drive ([`Drive`]) of each coordinate of each
+/// joint, the turn of a hinge, the slide of a slider; a body held where it
+/// is, turned as it is ([`Fixed`]), or else at its origin only; and for what
+/// a body can still do, distances from points of it (its origin and a step
+/// along each of its axes, of the size of the assembly) to such points of
+/// the first body that can no longer move.
+///
+/// [`Drive`]: crate::rigid3d::ConstraintKind::Drive
+/// [`Fixed`]: crate::rigid3d::ConstraintKind::Fixed
+///
+/// # Panics
+///
+/// Unless there is one position and one rotation per component slot (the
+/// removed ones included: [`ConstraintSystem::num_components`](crate::rigid3d::ConstraintSystem::num_components)).
+pub fn auto_dimensions(
+    system: &ConstraintSystem,
+    positions: &[Point3],
+    rots: &[DQuat],
+) -> Vec<crate::rigid3d::Constraint> {
+    use crate::rigid3d::{Constraint, ConstraintKind};
+    system.assert_poses(positions.len(), rots.len());
+    let params = pack(positions, rots);
+    let fixed = system.held_columns();
+    let mut space =
+        crate::autodim::NullBasis::of(&RigidEquations::new(system), &params, &fixed, &NoGauge);
+    let mut out = Vec::new();
+    if space.dimension() == 0 {
+        return out;
+    }
+    let count = system.num_components;
+    // Whether `c` takes freedoms (and then they are taken): its rows, of it
+    // alone after the joint it drives (which it then names as the first
+    // constraint), if it drives one.
+    let offer = |c: &Constraint,
+                 joint: Option<&Constraint>,
+                 space: &mut crate::autodim::NullBasis| {
+        let mut probe = ConstraintSystem::with_components(count);
+        let mut alone = *c;
+        if let (Some(joint), ConstraintKind::Drive { joint: of, .. }) = (joint, &mut alone.kind) {
+            probe.constraints.push(*joint);
+            *of = 0;
+        }
+        probe.constraints.push(alone);
+        let index = probe.constraints.len() - 1;
+        let eqs = RigidEquations::new(&probe);
+        space.take(&crate::autodim::rows_at(&eqs, index, &params, &fixed))
+    };
+    // The coordinates of the joints.
+    for (index, c) in system.constraints.iter().enumerate() {
+        if !system.is_active(index) {
+            continue;
+        }
+        let ConstraintKind::Joint { joint, .. } = c.kind else {
+            continue;
+        };
+        for &coordinate in joint.coordinates() {
+            let Some(value) = system.joint_coordinate(index, coordinate, positions, rots) else {
+                continue;
+            };
+            let drive = Constraint::drive(index, coordinate, value);
+            if offer(&drive, Some(c), &mut space) {
+                out.push(drive);
+            }
+        }
+    }
+    // Bodies held where they are.
+    let live: Vec<usize> = (0..count)
+        .filter(|&b| !system.is_component_removed(b))
+        .collect();
+    let moves = |b: usize, space: &crate::autodim::NullBasis| {
+        (b * COLUMNS_PER_BODY..(b + 1) * COLUMNS_PER_BODY).any(|c| space.moves(c))
+    };
+    for &b in &live {
+        if !moves(b, &space) {
+            continue;
+        }
+        let held = |orientation: Option<DQuat>| {
+            Constraint::new(ConstraintKind::Fixed {
+                body: b,
+                position: positions[b],
+                orientation,
+            })
+        };
+        for c in [held(Some(rots[b])), held(None)] {
+            if offer(&c, None, &mut space) {
+                out.push(c);
+                break;
+            }
+        }
+    }
+    // What is left, by distances to the first body that cannot move.
+    let Some(&ground) = live.iter().find(|&&b| !moves(b, &space)) else {
+        return out;
+    };
+    let coordinates: Vec<f64> = positions.iter().flat_map(|p| p.to_array()).collect();
+    let size = crate::numerics::extent(&coordinates).max(1.0);
+    let steps = [
+        DVec3::ZERO,
+        DVec3::X * size,
+        DVec3::Y * size,
+        DVec3::Z * size,
+    ];
+    let at = |b: usize, local: DVec3| positions[b] + rots[b] * local;
+    for &b in &live {
+        for &on in &steps {
+            for &to in &steps {
+                if b == ground || !moves(b, &space) {
+                    break;
+                }
+                let distance = at(b, on).distance(at(ground, to));
+                if distance <= 1e-9 * size {
+                    continue;
+                }
+                let c = Constraint::distance(b, on, ground, to, distance);
+                if offer(&c, None, &mut space) {
+                    out.push(c);
+                }
+            }
+        }
     }
     out
 }

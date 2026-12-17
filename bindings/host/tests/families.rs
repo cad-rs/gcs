@@ -697,6 +697,43 @@ fn an_assembly_is_driven_and_dragged_by_name() {
     }
 }
 
+/// The hinged arm without its motor: what would define it is a drive of the
+/// hinge, by name, offered by `auto_dimensions` and in the advice as an edit
+/// that, made as it is, leaves no freedom.
+#[test]
+fn what_would_define_an_assembly_is_offered_by_name() {
+    let built = edit("assembly", None, hinge());
+    let free = edit(
+        "assembly",
+        Some(&built["model"]),
+        json!([{ "edit": "remove_constraint", "constraint": "turn" }]),
+    );
+    let answers = query(
+        &free["model"],
+        json!([{ "query": "auto_dimensions" }, { "query": "advise" }]),
+    );
+    let offered = answers[0].as_array().unwrap();
+    assert_eq!(offered.len(), 1, "{answers:?}");
+    let drive = &offered[0]["Drive"];
+    assert_eq!(drive["joint"], "hinge", "{answers:?}");
+    assert_eq!(drive["coordinate"], "Angle");
+    assert!(
+        (drive["value"].as_f64().unwrap() - 0.5).abs() < 1e-9,
+        "{drive}"
+    );
+    let advice = answers[1].as_array().unwrap();
+    let fixes = advice[0]["fixes"].as_array().unwrap();
+    assert_eq!(fixes[0]["edit"], "constrain", "{advice:?}");
+    let mended = edit(
+        "assembly",
+        Some(&free["model"]),
+        Value::Array(fixes.clone()),
+    );
+    assert_eq!(mended["answer"], "edited", "{mended}");
+    let dof = &query(&mended["model"], json!([{ "query": "dof" }]))[0];
+    assert_eq!(dof, &json!(0), "{dof}");
+}
+
 /// A base held still and an arm on a hinge driven to half a radian: built,
 /// solved and asked about by name.
 fn hinge() -> Value {
@@ -973,6 +1010,7 @@ fn no_request_of_space_or_assembly_panics() {
                     json!({ "query": "freedoms" }),
                     json!({ "query": "derivatives" }),
                     json!({ "query": "alternatives", "count": 2, "tries": 4 }),
+                    json!({ "query": "auto_dimensions" }),
                     json!({ "query": "measure", "constraint": r }),
                     json!({ "query": "would_add", "constraint": { "Drive": { "joint": r, "coordinate": "Angle", "value": 1 } } }),
                     json!({ "query": "sensitivities", "of": { "Distance": {
@@ -1069,9 +1107,11 @@ fn advice_of_space_and_assembly_is_edits_that_mend() {
         ]),
     );
     let free = &query(&twice["model"], json!([{ "query": "advise" }]))[0];
+    let drive = json!({ "edit": "constrain", "constraint": { "Drive": {
+        "joint": "hinge", "coordinate": "Angle", "value": 0.0 } } });
     assert_eq!(
         free,
-        &json!([{ "problem": { "under_defined": { "dof": 1, "bodies": ["arm"] } }, "fixes": [] }])
+        &json!([{ "problem": { "under_defined": { "dof": 1, "bodies": ["arm"] } }, "fixes": [drive] }])
     );
     let driven = edit(
         "assembly",

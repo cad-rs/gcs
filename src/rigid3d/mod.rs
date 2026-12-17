@@ -40,9 +40,9 @@ pub use constraint::{
     AssemblyError, ComponentId, Constraint, ConstraintKind, ConstraintSystem, ConstraintType,
 };
 pub use diagnosis::{
-    advise as advise_assembly, conflicts as assembly_conflicts,
-    derivatives as assembly_derivatives, diagnose as diagnose_assembly,
-    freedoms as assembly_freedoms, mobility as assembly_mobility,
+    advise as advise_assembly, auto_dimensions as assembly_auto_dimensions,
+    conflicts as assembly_conflicts, derivatives as assembly_derivatives,
+    diagnose as diagnose_assembly, freedoms as assembly_freedoms, mobility as assembly_mobility,
     sensitivities as assembly_sensitivities, status as assembly_status,
     what_if as assembly_what_if, AssemblyWhatIf, CONSIST_TOL, PARTIAL_TOL, RANK_REL_TOL,
 };

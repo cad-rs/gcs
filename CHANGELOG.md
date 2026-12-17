@@ -156,6 +156,16 @@ are allowed with an entry here).
   by name), and `describe` gives a 3D dimension's expression. The 3D corpus
   has a family whose distances are expressions, given ones as good as typed
   (3/3) and unknown ones found (3/3).
+- What would define an assembly: `rigid3d::assembly_auto_dimensions`, as
+  `auto_dimensions` is of a sketch. A drive of each coordinate of each joint
+  (the turn of a hinge, the slide of a slider, the three of a planar joint),
+  a body held where it is (in full, or at its origin), and for what is left,
+  distances from points of a body to those of one that is held; each taken
+  when it takes a freedom no other does, so together they leave none and
+  repeat nothing. `advise_assembly` offers them for an assembly that can
+  still move (it offered none), and the agent requests have the query
+  `auto_dimensions` of an assembly. All 15 free cases of the assembly corpus
+  come out defined.
 - Drags and motions as requests (`gcs_host::agent`, and so the MCP server).
   The edit `drag` of a 2D sketch and of a 3D sketch takes the handles and,
   frame after frame, a cursor for each (`[x, y]`; in 3D a point or the line

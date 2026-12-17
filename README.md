@@ -637,7 +637,10 @@ bit): for optimising a design, or sampling one for training.
 `sk.auto_dimensions(None)` suggests dimensions that would define the
 sketch fully as it stands (each set to what it measures, nothing
 redundant): radii, lengths, and the x and y distances of points from a
-datum. Add the ones you want.
+datum. Add the ones you want. `SpaceSketch::auto_dimensions` does the same in
+3D, and `rigid3d::assembly_auto_dimensions` of an assembly at a pose: a drive of
+each coordinate of each joint, a body held where it is, and distances from
+points of a body to those of one that is held.
 
 `sk.what_if()` answers "what would this constraint do?" before it is
 added: `probe.would_add(&c)` gives the verdict the diagnosis would give
@@ -686,8 +689,8 @@ act on it: each conflict with the value each of its dimensions would mend it at
 constraint, and the dimensions that would define a sketch that can still move.
 `SpaceSketch::advise` gives the same of a 3D sketch (a dimension of a
 workplane's sketch among those it mends), `rigid3d::advise_assembly` of an
-assembly at a pose (the bodies that can still move named, no dimension
-offered). The `advise` query of the agent requests gives the fixes as edits to
+assembly at a pose (the bodies that can still move named, with the drives and
+dimensions that would define it). The `advise` query of the agent requests gives the fixes as edits to
 make as they are.
 
 For assemblies, `rigid3d::diagnose_assembly` is the same diagnosis over six

@@ -23,6 +23,10 @@ use crate::system::{self, Eliminated, Equations, Gauge, SparseRow};
 /// does not count: it would be a near-dependency to the diagnosis.
 const TAKE_TOL: f64 = 1.0e-6;
 
+/// A part of a basis vector below this is no motion (see
+/// [`NullBasis::moves`]).
+const MOVES_TOL: f64 = 1.0e-9;
+
 /// A sparse vector over stored parameters, ascending.
 type Sparse = Vec<(usize, f64)>;
 
@@ -151,11 +155,13 @@ impl NullBasis {
         self.basis.len()
     }
 
-    /// Whether stored parameter `p` takes part in some freedom.
+    /// Whether stored parameter `p` takes part in some freedom. (Of the unit
+    /// vectors of the basis, a part below [`MOVES_TOL`] is what is left of
+    /// one taken out, not a motion.)
     pub(crate) fn moves(&self, p: usize) -> bool {
-        self.basis
-            .iter()
-            .any(|b| b.binary_search_by_key(&p, |&(q, _)| q).is_ok())
+        self.basis.iter().any(|b| {
+            (b.binary_search_by_key(&p, |&(q, _)| q)).is_ok_and(|i| b[i].1.abs() > MOVES_TOL)
+        })
     }
 
     /// Takes the candidate with rows `rows` (over stored parameters, held
@@ -258,8 +264,18 @@ pub(crate) fn rows_of<E: Equations + ?Sized>(
     params: &[f64],
     fixed: &[bool],
 ) -> Vec<SparseRow> {
-    let mut rows: Vec<SparseRow> = vec![Vec::new(); eqs.equation_count(0)];
-    eqs.jacobian(0, params, &mut rows);
+    rows_at(eqs, 0, params, fixed)
+}
+
+/// The rows of constraint `index` of `eqs` over the free parameters.
+pub(crate) fn rows_at<E: Equations + ?Sized>(
+    eqs: &E,
+    index: usize,
+    params: &[f64],
+    fixed: &[bool],
+) -> Vec<SparseRow> {
+    let mut rows: Vec<SparseRow> = vec![Vec::new(); eqs.equation_count(index)];
+    eqs.jacobian(index, params, &mut rows);
     rows.into_iter()
         .map(|row| {
             let mut acc: HashMap<usize, f64> = HashMap::new();

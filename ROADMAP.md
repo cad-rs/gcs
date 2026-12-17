@@ -186,12 +186,15 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   there. First order only: at a singular configuration (an exact
   tangency) the derivative is that of the linearisation.
 - **Automatic dimensioning.** `auto_dimensions()` (2D and 3D sketches)
-  offers dimensions only, in a fixed order. Left: geometric relations
-  (horizontal, vertical, coincident where the geometry already has them);
-  a preference for dimensions a person would draw (chained, baseline,
-  symmetric) rather than distances from one datum; a cylinder's axis and
-  a spline's control points in 3D (nothing in the vocabulary dimensions
-  them); the assembly family (automatic mates).
+  offers dimensions only, in a fixed order; `assembly_auto_dimensions` drives
+  of the joints' coordinates, a body held where it is, and distances from a
+  body's points to a held one's (all 15 free cases of the assembly corpus come
+  out defined). Left: geometric relations (horizontal, vertical, coincident
+  where the geometry already has them); a preference for dimensions a person
+  would draw (chained, baseline, symmetric) rather than distances from one
+  datum; a cylinder's axis and a spline's control points in 3D (nothing in
+  the vocabulary dimensions them); mates rather than distances for an
+  assembly (a face's plane against a held one's), which needs its faces.
 - **What-if.** `what_if().would_add()` agrees with the diagnosis on every
   candidate tried (2D corpus, an assembly sample, 3D fixtures). Left: it
   does not apply the witness of `status()` (a redundant answer may be
@@ -258,10 +261,9 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   assembly corpus has a singular case.
 
 - **Advice, beyond what there is.** `Sketch::advise`, `SpaceSketch::advise`
-  and `advise_assembly` say what is wrong and give the edits that mend it. Not
-  yet: dimensions to offer an assembly that can still move (which points and
-  directions of its bodies to measure); those a workplane's sketch still needs
-  in a 3D sketch's advice.
+  and `advise_assembly` say what is wrong and give the edits that mend it, an
+  assembly that can still move the drives and dimensions that define it. Not
+  yet: those a workplane's sketch still needs in a 3D sketch's advice.
 - **Alternatives, beyond what there is.** `Sketch::alternatives`,
   `SpaceSketch::alternatives` and `assembly_alternatives` offer the nearest
   other solutions of a model with no freedom left, from flips (of a sketch)

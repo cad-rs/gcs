@@ -1803,6 +1803,7 @@ fn export_benchmark() {
 fn advice_mends_every_conflict() {
     use gcs::{Fix, Problem};
     let (mut conflicts, mut values, mut dimensions, mut free) = (0, 0, 0, 0);
+    let mut defined = 0;
     for case in generate_all() {
         let system = (case.build)();
         let (pos, rot) = ConstraintSolver::seed_fixed(&system);
@@ -1839,11 +1840,42 @@ fn advice_mends_every_conflict() {
             }
             Expect::Under => {
                 let r = tight_solver().solve(&system);
-                let advice = gcs::rigid3d::advise_assembly(&system, &r.positions, &r.rotations);
-                let named = advice.iter().any(|a| {
-                    matches!(&a.problem, Problem::UnderDefined { entities, .. } if !entities.is_empty())
-                });
-                assert!(named, "{}: {advice:?}", case.id);
+                let (pos, rot) = (r.positions, r.rotations);
+                let advice = gcs::rigid3d::advise_assembly(&system, &pos, &rot);
+                let under = (advice.iter())
+                    .find(|a| {
+                        matches!(&a.problem, Problem::UnderDefined { entities, .. } if !entities.is_empty())
+                    })
+                    .unwrap_or_else(|| panic!("{}: {advice:?}", case.id));
+                // The drives and dimensions offered each take a freedom, and
+                // together leave none.
+                let mut with = system.clone();
+                for fix in &under.fixes {
+                    let Fix::Add { constraint } = fix else {
+                        panic!("{}: {fix:?}", case.id);
+                    };
+                    let adding =
+                        gcs::rigid3d::assembly_what_if(&with, &pos, &rot).would_add(constraint);
+                    assert_eq!(
+                        adding.verdict,
+                        gcs::Verdict::Independent,
+                        "{}: {fix:?}",
+                        case.id
+                    );
+                    with.add_constraint(*constraint);
+                }
+                // (Nothing newly redundant: the shaft family's coincidence and
+                // concentric say one thing twice already.)
+                let before = gcs::rigid3d::diagnose_assembly(&system, &pos, &rot);
+                let d = gcs::rigid3d::diagnose_assembly(&with, &pos, &rot);
+                if d.dof == 0 && d.redundant == before.redundant {
+                    defined += 1;
+                } else {
+                    println!(
+                        "NOT DEFINED {}: dof {} -> {}, redundant {:?}: {:?}",
+                        case.id, before.dof, d.dof, d.redundant, under.fixes
+                    );
+                }
                 free += 1;
             }
             _ => {}
@@ -1851,9 +1883,13 @@ fn advice_mends_every_conflict() {
     }
     eprintln!(
         "assembly advice: {conflicts} conflicts mended; {values} values for the \
-         {dimensions} dimensions and drives in them; {free} free cases named"
+         {dimensions} dimensions and drives in them; {defined} of {free} free cases defined"
     );
     assert_eq!((conflicts, free), (26, 15));
+    assert_eq!(
+        defined, free,
+        "the drives and dimensions offered define every free case"
+    );
     assert_eq!(
         values, dimensions,
         "every dimension and drive of a conflict has a value that mends it"
