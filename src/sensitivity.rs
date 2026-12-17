@@ -167,6 +167,7 @@ pub(crate) fn parameter_derivatives<E: Equations + ?Sized, G: Gauge>(
             }
         }
         let relations = eliminated.by.relations();
+        let shortest = eliminated.by.shortest(&relations);
         // (Long on a large component: a call that is stopped stops here.)
         for &p in touched
             .iter()
@@ -180,7 +181,7 @@ pub(crate) fn parameter_derivatives<E: Equations + ?Sized, G: Gauge>(
             if g_norm == 0.0 {
                 continue;
             }
-            let y = eliminated.by.coefficients_by(&mut g, &relations);
+            let y = eliminated.by.coefficients_by(&mut g, &shortest);
             if norm(&g) > DETERMINED_TOL * g_norm {
                 continue;
             }

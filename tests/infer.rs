@@ -166,6 +166,32 @@ fn what_is_said_already_is_not_offered() {
     assert!(inferred(&sk).is_empty());
 }
 
+/// A point the sketch puts at the end of a line is of the line's size, as
+/// the end is, not the drawing's: two short lines 3 apart, each with a point
+/// held at its start, in a drawing 1000 long (whose hundredth is 10) are not
+/// nearly in one place (they were), only at one height. (The lines are
+/// drawn parallel.)
+#[test]
+fn a_point_is_of_the_size_of_what_it_is_held_to() {
+    let mut sk = Sketch::new();
+    sk.add_line(0.0, 500.0, 600.0, 1300.0);
+    for x in [0.0, 3.0] {
+        let point = sk.add_point(x, 0.0);
+        let line = sk.add_line(x, 0.0, x + 1.0, 2.0);
+        sk.add_constraint(Constraint::coincident(
+            PointRef::Point(point),
+            PointRef::LineStart(line),
+        ));
+    }
+    let found = inferred(&sk);
+    let points = (PointRef::Point(1), PointRef::Point(3));
+    let want = [
+        Constraint::Parallel(2, 4),
+        Constraint::HorizontalPoints(points.0, points.1),
+    ];
+    assert_eq!(format!("{found:?}"), format!("{want:?}"));
+}
+
 /// Two ellipses nearly about one centre are concentric (an ellipse reaches
 /// as far as its major axis, for the size of the drawing).
 #[test]
@@ -460,5 +486,29 @@ mod space {
         sk.add_point(3.0, 3.0, 0.5);
         let found = sk.infer(Tolerances::default());
         assert_eq!(found.len(), 0, "{found:?}");
+    }
+
+    /// A point the sketch puts at the end of a line is of the line's size,
+    /// not the drawing's (as of a 2D sketch): of a row of 150 short lines
+    /// along x, 3 apart, each with a point held at its start, no two points
+    /// are nearly in one place.
+    #[test]
+    fn a_point_in_space_is_of_the_size_of_what_it_is_held_to() {
+        let mut sk = SpaceSketch::new();
+        for i in 0..150 {
+            let x = 3.0 * i as f64;
+            let point = sk.add_point(x, 0.0, 0.0);
+            let line = sk.add_line(x, 0.0, 0.0, x + 2.0, 0.0, 0.0);
+            sk.add_constraint(SpaceConstraint::Coincident(
+                SpacePointRef::Point(point),
+                SpacePointRef::LineStart(line),
+            ));
+        }
+        let found = sk.infer(Tolerances::default());
+        let joined = |i: &gcs::Inference<SpaceConstraint>| {
+            matches!(i.constraint, SpaceConstraint::Coincident(..))
+        };
+        assert!(!found.iter().any(joined), "{found:?}");
+        assert!(!found.is_empty());
     }
 }

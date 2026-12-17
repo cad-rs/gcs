@@ -28,6 +28,7 @@
 use glam::DVec2;
 
 use crate::constraint::Constraint;
+use crate::edit::ConstraintState;
 use crate::entity::{EntityId, EntityKind, PointRef};
 use crate::Sketch;
 
@@ -41,8 +42,9 @@ pub struct Tolerances {
     pub angle_rad: f64,
     /// For places and sizes: how far apart two points, two lengths or two
     /// radii may be, as a share of the size of what they are of (a line's
-    /// length, a circle's diameter; the smaller of two), or of the drawing for
-    /// a point alone.
+    /// length, a circle's diameter; the smaller of two). A point alone is of
+    /// the size of what the sketch already puts in one place with it (the
+    /// smallest), or of the drawing's if nothing.
     pub length: f64,
 }
 
@@ -81,7 +83,7 @@ struct Spot {
     /// A point entity of its own.
     alone: bool,
     /// The size of its entity: a line's length, a circle's diameter;
-    /// none (infinite) for a point alone.
+    /// for a point alone, that of what it is joined to, or none (infinite).
     scale: f64,
 }
 
@@ -116,14 +118,19 @@ impl Round {
     }
 }
 
-/// What the relations kept so far say, in classes: points in one place, lines
-/// of one direction (level and upright among them), of one length, circles of
-/// one radius. A candidate whose two members are of one class says nothing
-/// new, and is passed over without asking the sketch; there are many such
-/// (every two level lines are parallel).
+/// What the sketch's own relations and those kept so far say, in classes:
+/// points in one place, at one height, one above the other; lines of one
+/// direction (level and upright among them), of one length, circles of one
+/// radius. A candidate whose two members are of one class says nothing new,
+/// and is passed over without asking the sketch; there are many such (every
+/// two level lines are parallel, every two points of a row level).
 #[derive(Default)]
 struct Joined {
     points: Classes<PointRef>,
+    /// Points at one height.
+    level: Classes<PointRef>,
+    /// Points one above the other.
+    plumb: Classes<PointRef>,
     /// Lines, and the two directions `LEVEL` and `UPRIGHT`.
     directions: Classes<Direction>,
     /// The pairs of lines kept square to each other.
@@ -144,13 +151,22 @@ impl Joined {
     /// Whether the relations kept say `c` already.
     fn says(&mut self, c: &Constraint) -> bool {
         use Direction::*;
+        let ends = |l: EntityId| (PointRef::LineStart(l), PointRef::LineEnd(l));
         match *c {
-            Constraint::Coincident(p, q) => self.points.same(p, q),
+            Constraint::Coincident(p, q) => self.same_place(p, q),
             Constraint::Concentric(a, b) => {
-                self.points.same(PointRef::Center(a), PointRef::Center(b))
+                self.same_place(PointRef::Center(a), PointRef::Center(b))
             }
-            Constraint::Horizontal(l) => self.directions.same(Of(l), Level),
-            Constraint::Vertical(l) => self.directions.same(Of(l), Upright),
+            Constraint::HorizontalPoints(p, q) => self.level.same(p, q),
+            Constraint::VerticalPoints(p, q) => self.plumb.same(p, q),
+            Constraint::Horizontal(l) => {
+                let (a, b) = ends(l);
+                self.directions.same(Of(l), Level) || self.level.same(a, b)
+            }
+            Constraint::Vertical(l) => {
+                let (a, b) = ends(l);
+                self.directions.same(Of(l), Upright) || self.plumb.same(a, b)
+            }
             Constraint::Parallel(a, b) => self.directions.same(Of(a), Of(b)),
             Constraint::Perpendicular(a, b) => {
                 let (a, b) = (self.directions.find(Of(a)), self.directions.find(Of(b)));
@@ -167,16 +183,36 @@ impl Joined {
         }
     }
 
+    /// Whether `p` and `q` are said to be in one place: so, or level and
+    /// one above the other.
+    fn same_place(&mut self, p: PointRef, q: PointRef) -> bool {
+        self.points.same(p, q) || (self.level.same(p, q) && self.plumb.same(p, q))
+    }
+
     /// `c` is kept.
     fn join(&mut self, c: &Constraint) {
         use Direction::*;
+        let ends = |l: EntityId| (PointRef::LineStart(l), PointRef::LineEnd(l));
+        let mut together = |p: PointRef, q: PointRef| {
+            self.points.join(p, q);
+            self.level.join(p, q);
+            self.plumb.join(p, q);
+        };
         match *c {
-            Constraint::Coincident(p, q) => self.points.join(p, q),
-            Constraint::Concentric(a, b) => {
-                self.points.join(PointRef::Center(a), PointRef::Center(b))
+            Constraint::Coincident(p, q) => together(p, q),
+            Constraint::Concentric(a, b) => together(PointRef::Center(a), PointRef::Center(b)),
+            Constraint::HorizontalPoints(p, q) => self.level.join(p, q),
+            Constraint::VerticalPoints(p, q) => self.plumb.join(p, q),
+            Constraint::Horizontal(l) => {
+                self.directions.join(Of(l), Level);
+                let (a, b) = ends(l);
+                self.level.join(a, b);
             }
-            Constraint::Horizontal(l) => self.directions.join(Of(l), Level),
-            Constraint::Vertical(l) => self.directions.join(Of(l), Upright),
+            Constraint::Vertical(l) => {
+                self.directions.join(Of(l), Upright);
+                let (a, b) = ends(l);
+                self.plumb.join(a, b);
+            }
             Constraint::Parallel(a, b) => self.directions.join(Of(a), Of(b)),
             Constraint::Perpendicular(a, b) => self.square.push((Of(a), Of(b))),
             Constraint::EqualLength(a, b) => self.lengths.join(a, b),
@@ -255,14 +291,21 @@ impl Sketch {
     /// stands and none of them repeats or contradicts the rest there. Nothing
     /// is added to the sketch.
     pub fn infer(&self, tolerances: Tolerances) -> Vec<Inference> {
-        let mut candidates = self.candidates(tolerances);
+        // What the sketch says (its own relations, active and required).
+        let mut joined = Joined::default();
+        for (index, c) in self.constraints.iter().enumerate() {
+            let held = self.constraint_state(index) == ConstraintState::Active;
+            if held && self.constraint_priority(index) == 0 {
+                joined.join(c);
+            }
+        }
+        let mut candidates = self.candidates(tolerances, &mut joined.points);
         candidates.sort_by(|a, b| {
             (b.confidence.total_cmp(&a.confidence))
                 .then_with(|| rank(&a.constraint).cmp(&rank(&b.constraint)))
         });
-        // What those before say already goes, without asking the sketch: of
-        // every two level lines, that they are parallel.
-        let mut joined = Joined::default();
+        // What the sketch and those before say already goes, without asking
+        // the sketch: of every two level lines, that they are parallel.
         let kept: Vec<Inference> = (candidates.into_iter())
             .filter(|c| {
                 let new = !joined.says(&c.constraint);
@@ -287,6 +330,9 @@ impl Sketch {
     fn settled_inferences(&self, mut kept: Vec<Inference>) -> Vec<Inference> {
         // (What geometry that is no number measures is nothing to propose.)
         kept.retain(|k| self.check_constraint(&k.constraint).is_ok());
+        if kept.is_empty() {
+            return kept;
+        }
         let own = self.constraints.len();
         let with = |kept: &[Inference]| {
             let mut sk = self.clone();
@@ -340,8 +386,14 @@ impl Sketch {
     /// How near two places or two sizes have to be goes with the size of the
     /// things they are of (a line's length, a circle's diameter), the smaller
     /// of the two: what is close for a part of a drawing is far for a detail
-    /// of it. A point alone has no size, and takes that of the drawing.
-    fn candidates(&self, tolerances: Tolerances) -> Vec<Inference> {
+    /// of it. A point alone has no size: it takes that of the things the
+    /// sketch puts in one place with it (`together`), the smallest, and if
+    /// there are none, that of the drawing.
+    fn candidates(
+        &self,
+        tolerances: Tolerances,
+        together: &mut Classes<PointRef>,
+    ) -> Vec<Inference> {
         let live = |id: &EntityId| !self.is_entity_removed(*id);
         let ids: Vec<EntityId> = (0..self.entities.len()).filter(live).collect();
         let mut spots: Vec<Spot> = Vec::new();
@@ -396,6 +448,23 @@ impl Sketch {
                     spots.push(spot(PointRef::OnCurve(id), false, true, f64::INFINITY))
                 }
                 _ => {}
+            }
+        }
+        // (Of a hundred rectangles in a row, each held by a point at its
+        // corner, the drawing is four hundred long, and its hundredth is a
+        // rectangle's width: every two points of corners next to each other
+        // would be nearly in one place.)
+        let mut sized: std::collections::HashMap<PointRef, f64> = std::collections::HashMap::new();
+        for s in spots
+            .iter()
+            .filter(|s| s.scale.is_finite() && s.scale > 0.0)
+        {
+            let least = sized.entry(together.find(s.point)).or_insert(s.scale);
+            *least = least.min(s.scale);
+        }
+        for s in spots.iter_mut().filter(|s| s.alone) {
+            if let Some(&scale) = sized.get(&together.find(s.point)) {
+                s.scale = scale;
             }
         }
         // The size of the drawing: the diagonal of the box about it.

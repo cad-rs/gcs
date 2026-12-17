@@ -35,7 +35,8 @@ struct Spot {
     /// Its entity.
     of: SpaceEntityId,
     /// The size of its entity (a line's length, a sphere's or a circle's
-    /// diameter); none for a point alone or an apex.
+    /// diameter); for a point alone or an apex, that of what it is joined
+    /// to, or none (infinite).
     scale: f64,
 }
 
@@ -76,7 +77,8 @@ enum Direction {
     Axis(usize),
 }
 
-/// What the relations kept so far say in so many words.
+/// What the sketch's own relations and those kept so far say in so many
+/// words.
 #[derive(Default)]
 struct Joined {
     points: Classes<SpacePointRef>,
@@ -197,12 +199,20 @@ impl SpaceSketch {
     /// or contradicts the rest there. Of the entities of the 3D sketch (a
     /// workplane's sketch has its own); nothing is added to the sketch.
     pub fn infer(&self, tolerances: Tolerances) -> Vec<Inference<SpaceConstraint>> {
-        let mut candidates = self.candidates(tolerances);
+        // What the sketch says (its own relations, active and required), and
+        // then those kept before.
+        let mut joined = Joined::default();
+        for (index, c) in self.constraints.iter().enumerate() {
+            let held = self.constraint_state(index) == crate::edit::ConstraintState::Active;
+            if held && self.constraint_priority(index) == 0 {
+                joined.join(c);
+            }
+        }
+        let mut candidates = self.candidates(tolerances, &mut joined.points);
         candidates.sort_by(|a, b| {
             (b.confidence.total_cmp(&a.confidence))
                 .then_with(|| rank(&a.constraint).cmp(&rank(&b.constraint)))
         });
-        let mut joined = Joined::default();
         let kept: Vec<Inference<SpaceConstraint>> = (candidates.into_iter())
             .filter(|c| {
                 let new = !joined.says(&c.constraint);
@@ -230,6 +240,9 @@ impl SpaceSketch {
     ) -> Vec<Inference<SpaceConstraint>> {
         // (What geometry that is no number measures is nothing to propose.)
         kept.retain(|k| self.check_constraint(&k.constraint).is_ok());
+        if kept.is_empty() {
+            return kept;
+        }
         let own = self.constraints.len();
         let with = |kept: &[Inference<SpaceConstraint>]| {
             let mut sk = self.clone();
@@ -286,8 +299,14 @@ impl SpaceSketch {
         kept
     }
 
-    /// Every relation the drawing has to within `tolerances`, with how near.
-    fn candidates(&self, tolerances: Tolerances) -> Vec<Inference<SpaceConstraint>> {
+    /// Every relation the drawing has to within `tolerances`, with how near
+    /// (a point alone, or an apex, of the size of what the sketch puts in one
+    /// place with it, `together`, as [`crate::Sketch::infer`] has it).
+    fn candidates(
+        &self,
+        tolerances: Tolerances,
+        together: &mut Classes<SpacePointRef>,
+    ) -> Vec<Inference<SpaceConstraint>> {
         let mut spots: Vec<Spot> = Vec::new();
         let mut segments: Vec<Segment> = Vec::new();
         let mut flats: Vec<Flat> = Vec::new();
@@ -364,6 +383,20 @@ impl SpaceSketch {
                     spot(SpacePointRef::TorusCenter(id), at(0), scale);
                 }
                 SpaceEntityKind::SpaceSpline | SpaceEntityKind::Variable => {}
+            }
+        }
+        let mut sized: std::collections::HashMap<SpacePointRef, f64> =
+            std::collections::HashMap::new();
+        for s in spots
+            .iter()
+            .filter(|s| s.scale.is_finite() && s.scale > 0.0)
+        {
+            let least = sized.entry(together.find(s.point)).or_insert(s.scale);
+            *least = least.min(s.scale);
+        }
+        for s in spots.iter_mut().filter(|s| s.scale.is_infinite()) {
+            if let Some(&scale) = sized.get(&together.find(s.point)) {
+                s.scale = scale;
             }
         }
         // The size of the drawing: the diagonal of the box about it.

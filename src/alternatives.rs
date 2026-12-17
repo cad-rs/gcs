@@ -24,6 +24,15 @@
 //! assembly has no flips (the side a mate is on is part of it, `flipped`): its
 //! bodies are moved off as a sketch's points are, and turned by the same
 //! shares of a radian.
+//!
+//! What it costs is a solve of the whole model for each start: one for each
+//! constraint with a side, and `tries` more. With `(8, 32)`, measured on the
+//! fixtures of the benchmarks (`benches/BASELINE.md`, "The queries on large
+//! models"; release): 84 ms for a 2D chain of 198 parameters and 64 s for one
+//! of 1800, 7.7 s for a 3D truss of 780, 5.6 s for an assembly chain of 500
+//! bodies. A host that cannot wait so long gives it a time:
+//! [`crate::Stop::during`] (the agent requests' `seconds`) stops it where it is,
+//! and nothing is answered.
 
 use glam::{DQuat, DVec3};
 

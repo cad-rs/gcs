@@ -261,19 +261,41 @@ impl Symbolic {
 /// `JᵀJ + λI = L Lᵀ`, with the rows and columns taken in the order of a
 /// [`Symbolic`].
 pub(crate) struct Cholesky<'s> {
-    symbolic: &'s Symbolic,
+    symbolic: std::borrow::Cow<'s, Symbolic>,
     /// The factor below the diagonal, entry for entry of the symbolic
     /// `l_rows`.
     values: Vec<f64>,
     diagonal: Vec<f64>,
 }
 
+impl Cholesky<'static> {
+    /// [`Cholesky::factor`] of a `j` whose pattern is made for it alone.
+    pub(crate) fn of(j: &SparseJacobian, lambda: f64) -> Option<Self> {
+        let symbolic = Symbolic::of(j);
+        let (values, diagonal) = Cholesky::arithmetic(&symbolic, j, lambda)?;
+        Some(Self {
+            symbolic: std::borrow::Cow::Owned(symbolic),
+            values,
+            diagonal,
+        })
+    }
+}
+
 impl<'s> Cholesky<'s> {
     /// Factor `JᵀJ + λI` for a `j` of the pattern `symbolic` was made for;
     /// `None` when a pivot is not a positive, finite number.
     pub(crate) fn factor(symbolic: &'s Symbolic, j: &SparseJacobian, lambda: f64) -> Option<Self> {
-        debug_assert!(symbolic.fits(j), "a Jacobian of another pattern");
-        let s = symbolic;
+        let (values, diagonal) = Self::arithmetic(symbolic, j, lambda)?;
+        Some(Self {
+            symbolic: std::borrow::Cow::Borrowed(symbolic),
+            values,
+            diagonal,
+        })
+    }
+
+    /// The factor below the diagonal and the diagonal of [`Cholesky::factor`].
+    fn arithmetic(s: &Symbolic, j: &SparseJacobian, lambda: f64) -> Option<(Vec<f64>, Vec<f64>)> {
+        debug_assert!(s.fits(j), "a Jacobian of another pattern");
         let n = s.order.len();
         let mut a = vec![0.0_f64; s.a_rows.len()];
         for k in 0..n {
@@ -323,16 +345,12 @@ impl<'s> Cholesky<'s> {
                 x[i] = 0.0;
             }
         }
-        Some(Self {
-            symbolic,
-            values,
-            diagonal,
-        })
+        Some((values, diagonal))
     }
 
     /// Solve `(JᵀJ + λI) x = b`.
     pub(crate) fn solve(&self, b: &[f64]) -> Vec<f64> {
-        let s = self.symbolic;
+        let s = &*self.symbolic;
         let n = s.order.len();
         let mut y: Vec<f64> = s.order.iter().map(|&c| b[c]).collect();
         // L z = y, then Lᵀ w = z, in place.

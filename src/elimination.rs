@@ -18,9 +18,9 @@
 //! an assembly of 200 bodies, and which of several rows depends on the others was
 //! up to the sizes of them.)
 
-use crate::cholesky::minimum_degree;
+use crate::cholesky::{minimum_degree, Cholesky};
 use crate::diagnosis::RANK_REL_TOL;
-use crate::numerics::{dot, gt};
+use crate::numerics::{dot, gt, LuFactors, SparseJacobian, Square};
 use crate::system::SparseRow;
 
 /// What an entry that is zero but for rounding is no larger than, of rows whose
@@ -180,16 +180,25 @@ impl Elimination {
     /// them; what is not is left in it. There are many where rows depend on
     /// others: these are the shortest.
     pub(crate) fn coefficients(&self, row: &mut [f64]) -> Vec<f64> {
-        self.coefficients_by(row, &self.relations())
+        shortest(self.some_coefficients(row), &self.relations())
     }
 
-    /// [`Eliminated::coefficients`] with the [`Eliminated::relations`],
-    /// `relations`, read once for many rows.
-    pub(crate) fn coefficients_by(
-        &self,
-        row: &mut [f64],
-        relations: &[(usize, SparseRow)],
-    ) -> Vec<f64> {
+    /// [`Elimination::coefficients`] of many rows, with what takes the
+    /// relations from them made once ([`Elimination::shortest`]).
+    pub(crate) fn coefficients_by(&self, row: &mut [f64], shortest: &Shortest) -> Vec<f64> {
+        shortest.of(self.some_coefficients(row))
+    }
+
+    /// What takes `relations`, its [`Elimination::relations`], from rows of
+    /// coefficients.
+    pub(crate) fn shortest<'r>(&self, relations: &'r [(usize, SparseRow)]) -> Shortest<'r> {
+        Shortest::new(relations, self.n_rows)
+    }
+
+    /// Coefficients of the rows in `row`, as far as it is a combination of
+    /// them (what is not is left in it), of the many there are where rows
+    /// depend on others: those of the rows that are kept.
+    fn some_coefficients(&self, row: &mut [f64]) -> Vec<f64> {
         let mut of = vec![0.0_f64; self.n_rows];
         for kept in &self.kept {
             let times = row[kept.column] / kept.entry;
@@ -200,7 +209,7 @@ impl Elimination {
             }
         }
         self.go_back(&mut of, self.kept.len());
-        shortest(of, relations)
+        of
     }
 
     /// The motions the rows leave free, each over the columns: a basis.
@@ -251,6 +260,99 @@ fn shortest(mut of: Vec<f64>, relations: &[(usize, SparseRow)]) -> Vec<f64> {
         rest = next;
     }
     of
+}
+
+/// What [`shortest`] does, for many: the relations, and the matrix of their
+/// products with each other, `R Rᵀ`, factored, so that what they take from a
+/// row of coefficients `y` is `Rᵀ (R Rᵀ)⁻¹ R y`, two passes over them and a
+/// solve. (On a braced truss of 780 parameters, 255 relations of some 680 rows
+/// each, conjugate gradients took a few hundred passes for each of its
+/// parameters, 60 s for them all.) Every relation has a row to itself, with a
+/// one there, so the matrix is one plus what is square: nothing below one in
+/// it, and nothing to fear in solving with it.
+///
+/// Relations that share no row have no product. Where most pairs of them
+/// share one (the truss) the matrix is factored as a full one; where few do
+/// (an assembly chain of 500 bodies has 500 relations of a few rows each) as
+/// the sparse matrix it is: full, its solves alone took five times as long
+/// as conjugate gradients did there, and sparse, the truss's took three times
+/// as long as full ones, its pattern alone hundreds of megabytes.
+pub(crate) struct Shortest<'r> {
+    relations: &'r [(usize, SparseRow)],
+    products: Option<Products>,
+}
+
+/// `R Rᵀ`, factored.
+enum Products {
+    Full(LuFactors),
+    Sparse(Box<Cholesky<'static>>),
+}
+
+impl<'r> Shortest<'r> {
+    /// Of `relations` ([`Elimination::relations`]) among `rows` rows.
+    pub(crate) fn new(relations: &'r [(usize, SparseRow)], rows: usize) -> Self {
+        let m = relations.len();
+        if m == 0 {
+            return Self {
+                relations,
+                products: None,
+            };
+        }
+        // `Rᵀ`: what each row has of each relation.
+        let mut at: Vec<Vec<(usize, f64)>> = vec![Vec::new(); rows];
+        for (i, (r, by)) in relations.iter().enumerate() {
+            at[*r].push((i, 1.0));
+            for &(s, v) in by {
+                at[s].push((i, -v));
+            }
+        }
+        // As many products as there are entries of the matrix, or a
+        // quarter of them: it is as good as full.
+        let pairs: usize = at.iter().map(|row| row.len() * row.len()).sum();
+        let products = if 4 * pairs >= m * m {
+            let mut full = Square::zeros(m);
+            for entries in &at {
+                for &(i, a) in entries {
+                    let row = full.row_mut(i);
+                    entries.iter().for_each(|&(j, b)| row[j] += a * b);
+                }
+            }
+            LuFactors::factor(full).map(Products::Full)
+        } else {
+            let pattern: Vec<Vec<usize>> = (at.iter())
+                .map(|row| row.iter().map(|&(i, _)| i).collect())
+                .collect();
+            let mut transposed = SparseJacobian::from_rows(m, &pattern);
+            for (t, row) in at.iter().enumerate() {
+                let values = transposed.row_values_mut(t);
+                values.iter_mut().zip(row).for_each(|(v, &(_, x))| *v = x);
+            }
+            Cholesky::of(&transposed, 0.0).map(|c| Products::Sparse(Box::new(c)))
+        };
+        Self {
+            relations,
+            products,
+        }
+    }
+
+    /// `of` without what the relations can take from it.
+    pub(crate) fn of(&self, mut of: Vec<f64>) -> Vec<f64> {
+        let Some(products) = &self.products else {
+            return shortest(of, self.relations);
+        };
+        let along =
+            |(r, by): &(usize, SparseRow)| of[*r] - by.iter().map(|&(s, v)| v * of[s]).sum::<f64>();
+        let mut along: Vec<f64> = self.relations.iter().map(along).collect();
+        let times = match products {
+            Products::Full(lu) => lu.solve(&mut along),
+            Products::Sparse(cholesky) => cholesky.solve(&along),
+        };
+        for ((r, by), times) in self.relations.iter().zip(times) {
+            of[*r] -= times;
+            by.iter().for_each(|&(s, v)| of[s] += v * times);
+        }
+        of
+    }
 }
 
 /// The length of the longest of `rows`.
@@ -514,6 +616,54 @@ mod tests {
         let mut left = motion.clone();
         e.coefficients(&mut left);
         assert!(dot(&left, &motion) > 0.1);
+    }
+
+    /// The coefficients of many rows, the relations' products factored once,
+    /// are those of conjugate gradients: of short relations few of which share
+    /// a row (factored sparse) and of relations that all share every row (in
+    /// full).
+    #[test]
+    fn many_coefficients_are_as_short_as_one() {
+        let n = 150;
+        let mut short = banded(n, 100, 8);
+        for k in 0..60 {
+            let made = sum(&short[k], 0.9, &short[k + 1]);
+            short.push(made);
+        }
+        let mut next = uniform(4);
+        let mut full: Vec<SparseRow> = (0..30)
+            .map(|_| (0..40).map(|c| (c, next() - 0.5)).collect())
+            .collect();
+        for k in 0..5 {
+            let made = sum(&full[k], -0.3, &full[k + 7]);
+            full.push(made);
+        }
+        for (rows, n, sparse) in [(short, n, true), (full, 40, false)] {
+            let e = Elimination::of(&rows, n);
+            let relations = e.relations();
+            let shortest = e.shortest(&relations);
+            let factored = matches!(shortest.products, Some(Products::Sparse(_)));
+            assert_eq!(factored, sparse);
+            for _ in 0..5 {
+                let mut row = vec![0.0; n];
+                for r in &rows {
+                    let by = next() - 0.5;
+                    r.iter().for_each(|&(c, v)| row[c] += by * v);
+                }
+                let (mut one, mut many) = (row.clone(), row);
+                let (y, z) = (
+                    e.coefficients(&mut one),
+                    e.coefficients_by(&mut many, &shortest),
+                );
+                assert_eq!(one, many);
+                let apart = y
+                    .iter()
+                    .zip(&z)
+                    .map(|(a, b)| (a - b).abs())
+                    .fold(0.0, f64::max);
+                assert!(apart < 1e-12, "{apart}");
+            }
+        }
     }
 
     /// Rows that have everything are as good.

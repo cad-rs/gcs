@@ -156,6 +156,25 @@ are allowed with an entry here).
   by name), and `describe` gives a 3D dimension's expression. The 3D corpus
   has a family whose distances are expressions, given ones as good as typed
   (3/3) and unknown ones found (3/3).
+- `Sketch::infer` and `SpaceSketch::infer`: a point alone (a point entity, a
+  point on a curve, an apex) is near another by the size of what the sketch
+  already puts in one place with it (the end of a line it is held to: the
+  line's length), not by the drawing's, which grows with the drawing: in a
+  row of 100 rectangles, each held by a point at its corner, the corner
+  points next to each other were nearly in one place, and a two-point case
+  of that is in `tests/infer.rs`. What the sketch says already in so many
+  words (corners joined, sides level or upright, points at one height or one
+  above the other) is passed over before the diagnosis, and with nothing left
+  to offer there is no solve and diagnosis at all. `infer` on a 2D chain of
+  1800 parameters, 1.2 s → 12 ms; on a 3D truss of 780, 103 → 0.1 ms. Over
+  the corpus with its relations taken out, at six levels of roughness, the
+  same relations come back but one.
+- `Sketch::derivatives`, `SpaceSketch::derivatives`,
+  `rigid3d::assembly_derivatives`: the shortest coefficients of every
+  parameter are taken with one factorisation of the relations' products
+  (in full, or sparse where few relations share a row) instead of conjugate
+  gradients for each: a braced 3D truss of 780 parameters, 60 s → 0.3 s.
+  The numbers move by rounding only (1.6e-11 at most of values up to 71).
 - What would define an assembly: `rigid3d::assembly_auto_dimensions`, as
   `auto_dimensions` is of a sketch. A drive of each coordinate of each joint
   (the turn of a hinge, the slide of a slider, the three of a planar joint),

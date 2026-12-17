@@ -980,6 +980,49 @@ parameter, a conjugate-gradient projection over its hundreds of relations.
 `alternatives` is a few dozen whole solves from scattered starts, and costs
 that.
 
+### Inference and derivatives, again (2026-12-17)
+
+The same fixtures, this machine, one run each, in ms, before and after.
+
+| | `infer` | `derivatives` | its entries | per entry, µs |
+|---|---:|---:|---:|---:|
+| 2D chain, 198 parameters | 1.5 → 0.9 | 0.5 → 0.6 | 583 | 1.0 |
+| 2D chain, 792 | 14.0 → 3.7 | 4.2 → 5.1 | 8 866 | 0.58 |
+| 2D chain, 1800 | 1 167 → 12 | 19.8 → 26 | 45 350 | 0.58 |
+| 3D truss, 180 | 3.8 → 0.0 | 56.9 → 4.9 | 36 300 | 0.13 |
+| 3D truss, 360 | 12.6 → 0.0 | 899 → 30 | 158 700 | 0.19 |
+| 3D truss, 780 | 103 → 0.1 | 60 131 → 300 | 779 475 | 0.38 |
+| assembly chain, 100 bodies | | 4.2 → 5.3 | 5 050 | 1.0 |
+| assembly chain, 250 | | 20.0 → 25 | 31 375 | 0.81 |
+| assembly chain, 500 | | 73.2 → 94 | 125 250 | 0.75 |
+
+`infer` on the 2D chain: each rectangle is held by a point at its corner, and
+a point alone took the size of the drawing for how near it is to another. At
+100 rectangles the drawing is 400 long and its hundredth a rectangle's width,
+so every two corner points next to each other were nearly in one place: 99
+candidates that do not hold, a solve that stalls with them, and a diagnosis of
+over 6 000 candidates that throws them out (1.07 s). A point alone now takes
+the size of what the sketch already puts in one place with it, as the end of a
+line takes the line's. And what the sketch says already in so many words (its
+corners joined, its sides level) and what points at one height say of each
+other are passed over before the diagnosis: 6 345 candidates came to it, now
+555. The truss offers nothing at all, and is no longer solved and diagnosed to
+find that out.
+
+`derivatives` on the truss: the shortest coefficients of each parameter take
+from the coefficients what its 255 relations of some 680 rows each can, and
+conjugate gradients took a few hundred passes over them for each parameter.
+That projection is the same for every parameter, `Rᵀ (R Rᵀ)⁻¹ R`, so `R Rᵀ`
+is factored once: in full where most relations share rows (the truss), sparse
+where few do (the assembly chain, where full solves took five times as long as
+conjugate gradients). The numbers move by rounding only: of the 158 700 of the
+360-parameter truss, none more than 1.6e-11 (the largest is 71); the 2D chain's
+and the assembly chain's are the same to the last bit.
+
+Every parameter of a chain follows every dimension before it, so the
+derivatives grow with the square of its size: what they cost is near-linear in
+how many there are, not in the parameters.
+
 ## gcs and ezpz on the same problems (2026-12-16)
 
 `tools/vs-ezpz` (run by hand, not in the workspace or the package) builds
