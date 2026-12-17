@@ -374,6 +374,13 @@ pub enum SpaceConstraint {
         second_index: usize,
         line: SpaceEntityId,
     },
+
+    // ── Variables ────────────────────────────────────────────────────────────
+    /// A variable ([`SpaceEntityKind::Variable`]) is worth `value`: its
+    /// dimension, which an expression can give too (see
+    /// [`crate::space3d::SpaceSketch::set_constraint_expression`]).
+    /// (1 equation)
+    VariableValue { variable: SpaceEntityId, value: f64 },
 }
 
 impl SpaceConstraint {
@@ -425,7 +432,8 @@ impl SpaceConstraint {
             | SpaceConstraint::PointAtArcEndpoint { arc: e, .. }
             | SpaceConstraint::PointOnSpline { spline: e, .. }
             | SpaceConstraint::SplineEndpoint { spline: e, .. }
-            | SpaceConstraint::SplineControlPointMidpoint { spline: e, .. } => id(e, f),
+            | SpaceConstraint::SplineControlPointMidpoint { spline: e, .. }
+            | SpaceConstraint::VariableValue { variable: e, .. } => id(e, f),
             SpaceConstraint::LineParallelLine(a, b)
             | SpaceConstraint::LinePerpendicularLine(a, b)
             | SpaceConstraint::EqualLineLength(a, b)
@@ -829,6 +837,11 @@ impl SpaceConstraint {
                 let (first, second) = (cp(first_index), cp(second_index));
                 symmetric(params, first, second, &entities[*line], out);
             }
+
+            // ── Variables ────────────────────────────────────────────────────
+            SpaceConstraint::VariableValue { variable, value } => {
+                out[0] = param(variable, 0) - value;
+            }
         }
     }
 
@@ -976,6 +989,9 @@ impl SpaceConstraint {
             }
             SpaceConstraint::TorusMinorRadius { torus, .. } => {
                 out[0].push((index(torus, 7), 1.0));
+            }
+            SpaceConstraint::VariableValue { variable, .. } => {
+                out[0].push((index(variable, 0), 1.0));
             }
 
             // ── Lines ────────────────────────────────────────────────────────
@@ -1329,6 +1345,8 @@ const ARC: &[SpaceEntityKind] = &[SpaceEntityKind::SpaceArc];
 const SPLINE: &[SpaceEntityKind] = &[SpaceEntityKind::SpaceSpline];
 const CONE: &[SpaceEntityKind] = &[SpaceEntityKind::Cone];
 const TORUS: &[SpaceEntityKind] = &[SpaceEntityKind::Torus];
+/// What an expression's variable is, and a [`SpaceConstraint::VariableValue`]'s.
+pub(crate) const VARIABLE: &[SpaceEntityKind] = &[SpaceEntityKind::Variable];
 /// What `Concentric3D` accepts: every kind whose first three parameters are
 /// a centre (or, for the cylinder, the axis point it uses as one).
 const CENTERED: &[SpaceEntityKind] = &[
@@ -1445,6 +1463,7 @@ impl SpaceConstraint {
             SpaceConstraint::SplineControlPointSymmetric { spline, line, .. } => {
                 vec![(*spline, SPLINE), (*line, LINE)]
             }
+            SpaceConstraint::VariableValue { variable, .. } => vec![(*variable, VARIABLE)],
         }
     }
 
@@ -1493,7 +1512,22 @@ impl SpaceConstraint {
             | SpaceConstraint::AnglePlanePlane { angle_rad, .. }
             | SpaceConstraint::AngleLinePlane { angle_rad, .. } => Some(*angle_rad),
             SpaceConstraint::ConeAngle { angle, .. } => Some(*angle),
+            SpaceConstraint::VariableValue { value, .. } => Some(*value),
             _ => None,
+        }
+    }
+
+    /// The derivative of the residual over [`SpaceConstraint::value`]: of a
+    /// length, minus one; of an angle, of what its equation compares (a
+    /// cosine, or a sine between a line and a plane). Zero for a constraint
+    /// without a value.
+    pub(crate) fn value_slope(&self) -> f64 {
+        match self {
+            SpaceConstraint::AngleLineLine { angle_rad, .. }
+            | SpaceConstraint::AnglePlanePlane { angle_rad, .. } => -angle_rad.sin(),
+            SpaceConstraint::AngleLinePlane { angle_rad, .. } => angle_rad.cos(),
+            c if c.value().is_some() => -1.0,
+            _ => 0.0,
         }
     }
 
@@ -1518,6 +1552,7 @@ impl SpaceConstraint {
             | SpaceConstraint::AnglePlanePlane { angle_rad, .. }
             | SpaceConstraint::AngleLinePlane { angle_rad, .. } => *angle_rad = value,
             SpaceConstraint::ConeAngle { angle, .. } => *angle = value,
+            SpaceConstraint::VariableValue { value: own, .. } => *own = value,
             _ => return false,
         }
         true
@@ -1620,6 +1655,9 @@ impl SpaceConstraint {
             }
             SpaceConstraint::TorusMinorRadius { torus, .. } => {
                 Some(params[entities[*torus].param(7)])
+            }
+            SpaceConstraint::VariableValue { variable, .. } => {
+                Some(params[entities[*variable].param(0)])
             }
             _ => None,
         }
@@ -2146,6 +2184,7 @@ mod jacobian_tests {
             0.1, 0.2, -0.3, 1.2, 1.6, 0.4, 2.3, 1.1, 1.5, 3.4, -0.2, 0.6, // spline 14
             -0.8, 0.5, -1.4, 0.4, -0.3, 1.1, 0.5, // cone 15
             0.9, -1.2, 0.3, 0.2, 0.7, 0.9, 1.6, 0.4, // torus 16
+            2.7, // variable 17
         ];
         let frame = |normal: glam::DVec3, x: glam::DVec3, a0: f64, a1: f64| {
             SpaceFrame3::sanitized(normal, x, a0, a1)
@@ -2199,6 +2238,7 @@ mod jacobian_tests {
             SpaceEntity::with_control_points(SpaceEntityKind::SpaceSpline, 64, 4),
             SpaceEntity::new(SpaceEntityKind::Cone, 76),
             SpaceEntity::new(SpaceEntityKind::Torus, 83),
+            SpaceEntity::new(SpaceEntityKind::Variable, 91),
         ];
         (params, entities)
     }
@@ -2516,7 +2556,41 @@ mod jacobian_tests {
                 p2: Point(1),
                 distance: 1.0,
             },
+            SpaceConstraint::VariableValue {
+                variable: 17,
+                value: 1.5,
+            },
         ]
+    }
+
+    /// The slope of each dimension's residual over its value is the
+    /// derivative a central difference of the residual finds.
+    #[test]
+    fn the_slope_over_the_value_is_the_derivative() {
+        let (params, entities) = fixture();
+        let mut checked = 0;
+        for c in all_variants() {
+            let Some(value) = c.value() else {
+                assert_eq!(c.value_slope(), 0.0, "{c:?}");
+                continue;
+            };
+            let at = |v: f64| {
+                let mut c = c.clone();
+                c.set_value(v);
+                let mut f = [0.0];
+                c.residuals(&params, &entities, &mut f);
+                f[0]
+            };
+            let h = 1e-6;
+            let differed = (at(value + h) - at(value - h)) / (2.0 * h);
+            assert!(
+                (c.value_slope() - differed).abs() < 1e-8,
+                "{c:?}: {} vs {differed}",
+                c.value_slope()
+            );
+            checked += 1;
+        }
+        assert!(checked >= 10, "only {checked}");
     }
 
     /// The cubic of the fixture (entity 14) and a point exactly on it.

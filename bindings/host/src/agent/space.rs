@@ -34,6 +34,14 @@ pub(super) enum SpaceEdit {
         /// A name for it, its own in the sketch.
         name: Option<String>,
     },
+    /// Add a variable, a number that 3D dimensions can be worked out from
+    /// (`set_expression`); `{"VariableValue": {"variable": "w", "value": 5}}`
+    /// gives it a value.
+    AddVariable {
+        value: f64,
+        /// A name for it, its own in the sketch.
+        name: Option<String>,
+    },
     /// Add a line from `from` to `to`.
     AddLine {
         from: [f64; 3],
@@ -166,6 +174,15 @@ pub(super) enum SpaceEdit {
         constraint: Ref,
         min: Option<f64>,
         max: Option<f64>,
+    },
+    /// Give a 3D dimension the value of an expression over the variables of
+    /// the 3D sketch, or none to take its expression away: `{"Variable":
+    /// "width"}`, `{"Combine": ["Multiply", {"Number": 2}, {"Variable":
+    /// "width"}]}` (every form is in the schema of a document). An angle is in
+    /// radians.
+    SetExpression {
+        constraint: Ref,
+        expression: Option<Value>,
     },
     /// Hold every parameter of an entity where it is.
     Fix { entity: Ref },
@@ -555,6 +572,11 @@ impl Space {
                 let id = self.sketch.add_point(at[0], at[1], at[2]);
                 self.added_entity(id, name)?
             }
+            SpaceEdit::AddVariable { value, name } => {
+                finite("a variable", &[value])?;
+                let id = self.sketch.add_variable(value);
+                self.added_entity(id, name)?
+            }
             SpaceEdit::AddLine { from, to, name } => {
                 finite("a line", &[from, to].concat())?;
                 let [x1, y1, z1] = from;
@@ -757,7 +779,26 @@ impl Space {
                 }
                 if !self.sketch.set_constraint_limits(c, limits) {
                     return Err(Error::new(format!(
-                        "constraint {c} is no dimension to limit"
+                        "constraint {c} is no dimension to limit (or has an expression)"
+                    )));
+                }
+                done
+            }
+            SpaceEdit::SetExpression {
+                constraint,
+                expression,
+            } => {
+                let c = self.constraint_of(&constraint)?;
+                let expression = match expression {
+                    Some(e) => Some(super::expression_from(e, &|name| {
+                        self.entity_of(&Ref::Name(name))
+                    })?),
+                    None => None,
+                };
+                if !self.sketch.set_constraint_expression(c, expression) {
+                    return Err(Error::new(format!(
+                        "constraint {c} has no value for an expression to give (or has limits), \
+                         or the expression is of what is no variable"
                     )));
                 }
                 done
@@ -863,6 +904,9 @@ impl Space {
                 });
                 if let Some(value) = sk.constraint_value(c) {
                     d["value"] = value.into();
+                }
+                if let Some(e) = sk.constraint_expression(c) {
+                    d["expression"] = super::expression_named(e, &|id| self.space_entity_ref(id));
                 }
                 super::put_priority_and_limits(
                     &mut d,

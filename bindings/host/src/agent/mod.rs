@@ -379,6 +379,58 @@ fn read_error(e: serde_json::Error) -> Error {
     Error::new(e.to_string())
 }
 
+/// The expression `value` stands for, its variables by number or by name, a
+/// name looked up by `entity_of` (only theirs: the names of functions and
+/// operators are texts too).
+fn expression_from(value: Value, entity_of: &dyn Fn(String) -> Result<usize>) -> Result<gcs::Expr> {
+    fn variables(value: Value, entity_of: &dyn Fn(String) -> Result<usize>) -> Result<Value> {
+        Ok(match value {
+            Value::Object(map) => {
+                let entries = map.into_iter().map(|(k, v)| {
+                    let v = match (k.as_str(), v) {
+                        ("Variable", Value::String(name)) => entity_of(name)?.into(),
+                        (_, v) => variables(v, entity_of)?,
+                    };
+                    Ok((k, v))
+                });
+                Value::Object(entries.collect::<Result<_>>()?)
+            }
+            Value::Array(items) => {
+                let items = items.into_iter().map(|v| variables(v, entity_of));
+                Value::Array(items.collect::<Result<_>>()?)
+            }
+            other => other,
+        })
+    }
+    serde_json::from_value(variables(value, entity_of)?).map_err(read_error)
+}
+
+/// Expression `e` written out, each variable in it called as `entity_ref`
+/// calls it.
+fn expression_named(e: &gcs::Expr, entity_ref: &dyn Fn(usize) -> Value) -> Value {
+    fn call(value: Value, entity_ref: &dyn Fn(usize) -> Value) -> Value {
+        match value {
+            Value::Object(map) => Value::Object(
+                map.into_iter()
+                    .map(|(k, v)| match (k.as_str(), v) {
+                        ("Variable", Value::Number(n)) if n.as_u64().is_some() => {
+                            let id = n.as_u64().unwrap() as usize;
+                            (k, entity_ref(id))
+                        }
+                        (_, v) => (k, call(v, entity_ref)),
+                    })
+                    .collect(),
+            ),
+            Value::Array(items) => {
+                Value::Array(items.into_iter().map(|v| call(v, entity_ref)).collect())
+            }
+            other => other,
+        }
+    }
+    let written = serde_json::to_value(e).expect("an expression is JSON");
+    call(written, entity_ref)
+}
+
 /// Puts what `describe` says of a constraint's priority (when it is above
 /// zero) and limits (when it is one: `{"min", "max"}`, none for no end) into
 /// `d`.

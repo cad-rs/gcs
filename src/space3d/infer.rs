@@ -363,7 +363,7 @@ impl SpaceSketch {
                     let scale = 2.0 * (p[6].abs() + p[7].abs());
                     spot(SpacePointRef::TorusCenter(id), at(0), scale);
                 }
-                SpaceEntityKind::SpaceSpline => {}
+                SpaceEntityKind::SpaceSpline | SpaceEntityKind::Variable => {}
             }
         }
         // The size of the drawing: the diagonal of the box about it.

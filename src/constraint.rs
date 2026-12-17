@@ -2600,13 +2600,15 @@ mod tests {
                 }
                 // How the residual goes with the value.
                 let value = c.value().unwrap_or(0.0);
-                let slope = crate::sensitivity::value_slope(value, &|v| {
+                let residual = |v: f64| {
                     let mut at = c.clone();
                     let mut out = [0.0; 2];
                     let has_value = at.set_value(v);
                     at.residuals(params, &entities, &mut out[..c.equation_count(&entities)]);
                     out[0] * f64::from(u8::from(has_value))
-                });
+                };
+                let h = 1.0e-6 * value.abs().max(1.0);
+                let slope = (residual(value + h) - residual(value - h)) / (2.0 * h);
                 let analytic = c.value_slope(0, params, &entities);
                 assert!(
                     (analytic - slope).abs() < 1e-7,

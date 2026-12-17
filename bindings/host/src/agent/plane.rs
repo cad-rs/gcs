@@ -377,59 +377,15 @@ impl Sketch {
         serde_json::from_value(self.resolved(value)?).map_err(read_error)
     }
 
-    /// The expression `value` stands for, its variables by number or by name
-    /// (only theirs: the names of functions and operators are texts too).
+    /// The expression `value` stands for, its variables by number or by name.
     fn expression_from(&self, value: Value) -> Result<gcs::Expr> {
-        fn variables(sk: &Sketch, value: Value) -> Result<Value> {
-            Ok(match value {
-                Value::Object(map) => {
-                    let entries = map.into_iter().map(|(k, v)| {
-                        let v = match (k.as_str(), v) {
-                            ("Variable", Value::String(name)) => {
-                                sk.entity_of(&Ref::Name(name))?.into()
-                            }
-                            (_, v) => variables(sk, v)?,
-                        };
-                        Ok((k, v))
-                    });
-                    Value::Object(entries.collect::<Result<_>>()?)
-                }
-                Value::Array(items) => {
-                    let items = items.into_iter().map(|v| variables(sk, v));
-                    Value::Array(items.collect::<Result<_>>()?)
-                }
-                other => other,
-            })
-        }
-        serde_json::from_value(variables(self, value)?).map_err(read_error)
+        super::expression_from(value, &|name| self.entity_of(&Ref::Name(name)))
     }
 
     /// Expression `e` written out, each variable in it called as an answer
     /// calls it.
     fn expression_named(&self, e: &gcs::Expr) -> Value {
-        fn call(sk: &Sketch, value: Value) -> Value {
-            match value {
-                Value::Object(map) => Value::Object(
-                    map.into_iter()
-                        .map(|(k, v)| match (k.as_str(), v) {
-                            ("Variable", Value::Number(n)) if n.as_u64().is_some() => {
-                                let id = n.as_u64().unwrap() as usize;
-                                (k, sk.entity_ref(id))
-                            }
-                            (_, v) => (k, call(sk, v)),
-                        })
-                        .collect(),
-                ),
-                Value::Array(items) => {
-                    Value::Array(items.into_iter().map(|v| call(sk, v)).collect())
-                }
-                other => other,
-            }
-        }
-        call(
-            self,
-            serde_json::to_value(e).expect("an expression is JSON"),
-        )
+        super::expression_named(e, &|id| self.entity_ref(id))
     }
 
     /// Constraint `c` written out, each entity in it called as an answer

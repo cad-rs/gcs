@@ -117,13 +117,6 @@ pub(crate) fn sensitivities<E: Equations + ?Sized, G: Gauge>(
     Some(out)
 }
 
-/// The derivative of a residual with respect to the value it is driven
-/// to, by central differences of `residual(value)`.
-pub(crate) fn value_slope(value: f64, residual: &dyn Fn(f64) -> f64) -> f64 {
-    let h = 1.0e-6 * value.abs().max(1.0);
-    (residual(value + h) - residual(value - h)) / (2.0 * h)
-}
-
 /// How every free parameter of `eqs` follows the active driving dimensions at
 /// `params` (the solution's derivatives, by the implicit function theorem):
 /// per parameter, `None` where it is not determined — it can move with no

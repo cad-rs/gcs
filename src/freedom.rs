@@ -804,6 +804,14 @@ pub(crate) fn frame_3d(kind: crate::space3d::SpaceEntityKind, p: &[f64]) -> Fram
                 gauge: Vec::new(),
             }
         }
+        // A number: what it is worth is its one freedom, as a 2D one's.
+        Variable => Frame {
+            reference: DVec3::ZERO,
+            translations: Vec::new(),
+            rotations: Vec::new(),
+            measures: vec![(Measure::Value, unit(n, 0))],
+            gauge: Vec::new(),
+        },
     }
 }
 

@@ -5,6 +5,7 @@
 //! cylinders, circles, arcs and Bezier splines.
 
 use crate::edit::{ConstraintState, SketchError};
+use crate::expression::Expr;
 use crate::limits::Range;
 use crate::names::{NameError, Names};
 use crate::numerics::{SolveOptions, SolveResult};
@@ -87,6 +88,13 @@ pub struct SpaceSketch {
         serde(default, skip_serializing_if = "Vec::is_empty")
     )]
     pub(crate) ranges: Vec<Option<Range>>,
+    /// Per constraint slot: the expression that is its dimension's value, if
+    /// it has one (see [`SpaceSketch::set_constraint_expression`]).
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Vec::is_empty")
+    )]
+    pub(crate) expressions: Vec<Option<Expr>>,
     /// Per entity: removed (a missing entry means present).
     #[cfg_attr(feature = "serde", serde(default))]
     removed: Vec<bool>,
@@ -193,6 +201,7 @@ impl SpaceSketch {
             states: Vec::new(),
             priorities: Vec::new(),
             ranges: Vec::new(),
+            expressions: Vec::new(),
             removed: Vec::new(),
             revision: 0,
             pending: Vec::new(),
@@ -385,6 +394,46 @@ impl SpaceSketch {
         )
     }
 
+    /// Add a variable: a number, `value` for now, that 3D dimensions can be
+    /// worked out from, as [`crate::Sketch::add_variable`] adds one to a 2D
+    /// sketch. Returns its id.
+    ///
+    /// A variable is no geometry. It gets its value from a dimension of its
+    /// own, [`SpaceConstraint::VariableValue`], and dimensions get theirs from
+    /// it by [`SpaceSketch::set_constraint_expression`]. Without the first it
+    /// is whatever the geometry makes it; what it is worth is the one
+    /// parameter of the entity. One that nothing depends on is a degree of
+    /// freedom.
+    ///
+    /// ```
+    /// use gcs::space3d::{SpaceConstraint, SpacePointRef, SpaceSketch};
+    /// use gcs::Expr;
+    ///
+    /// // A box a third as high as it is wide, its width a variable.
+    /// let mut sk = SpaceSketch::new();
+    /// let corner = sk.add_point(0.0, 0.0, 0.0);
+    /// sk.fix_entity(corner);
+    /// let across = sk.add_line(0.0, 0.0, 0.0, 5.0, 0.0, 0.0);
+    /// let up = sk.add_line(0.0, 0.0, 0.0, 0.0, 0.0, 2.0);
+    /// for (line, dx, dz) in [(across, 1.0, 0.0), (up, 0.0, 1.0)] {
+    ///     sk.add_constraint(SpaceConstraint::coincident(SpacePointRef::LineStart(line), corner));
+    ///     sk.add_constraint(SpaceConstraint::LineParallelToDir { line, dx, dy: 0.0, dz });
+    /// }
+    /// let width = sk.add_variable(6.0);
+    /// let given = sk.add_constraint(SpaceConstraint::VariableValue { variable: width, value: 6.0 });
+    /// for (line, length) in [(across, Expr::var(width)), (up, Expr::var(width) / 3.0)] {
+    ///     let c = sk.add_constraint(SpaceConstraint::LineLength { line, length: 0.0 });
+    ///     assert!(sk.set_constraint_expression(c, Some(length)));
+    /// }
+    /// sk.set_constraint_value(given, 9.0);
+    /// assert!(sk.solve().converged);
+    /// let (x, _, z) = sk.point_position(SpacePointRef::LineEnd(up)).unwrap();
+    /// assert!(x.abs() < 1e-9 && (z - 3.0).abs() < 1e-9);
+    /// ```
+    pub fn add_variable(&mut self, value: f64) -> SpaceEntityId {
+        self.push_entity(SpaceEntityKind::Variable, &[value])
+    }
+
     fn push_entity(&mut self, kind: SpaceEntityKind, init: &[f64]) -> SpaceEntityId {
         let id = self.entities.len();
         let param_start = self.params.len();
@@ -528,7 +577,7 @@ impl SpaceSketch {
         constraint: &SpaceConstraint,
     ) -> Result<(), Vec<SpaceSketchError>> {
         let mut errors = Vec::new();
-        self.constraint_defects(self.constraints.len(), constraint, &mut errors);
+        self.constraint_defects(self.constraints.len(), constraint, None, &mut errors);
         if errors.is_empty() {
             Ok(())
         } else {
@@ -572,7 +621,7 @@ impl SpaceSketch {
     }
 
     /// Put a different constraint in slot `index` and make it active, an
-    /// equation: the limits of the old one go with it.
+    /// equation: the limits or the expression of the old one go with it.
     ///
     /// # Panics
     ///
@@ -600,13 +649,16 @@ impl SpaceSketch {
             }]);
         }
         let mut errors = Vec::new();
-        self.constraint_defects(index, &constraint, &mut errors);
+        self.constraint_defects(index, &constraint, None, &mut errors);
         if !errors.is_empty() {
             return Err(errors);
         }
         self.constraints[index] = constraint;
         if let Some(range) = self.ranges.get_mut(index) {
             *range = None;
+        }
+        if let Some(expression) = self.expressions.get_mut(index) {
+            *expression = None;
         }
         self.states
             .resize(self.constraints.len(), ConstraintState::Active);
@@ -616,16 +668,22 @@ impl SpaceSketch {
     }
 
     /// The driving value of dimensional constraint `index` (see
-    /// [`SpaceConstraint::value`]); `None` also for one that is not there.
+    /// [`SpaceConstraint::value`]); `None` also for one that is not there. Of
+    /// one with an expression it is what that comes to: with the values the
+    /// variables are given, and as they stand where they are not.
     pub fn constraint_value(&self, index: usize) -> Option<f64> {
-        self.constraints.get(index)?.value()
+        match self.constraint_expression(index) {
+            Some(_) => self.equations().value(index, &self.params),
+            None => self.constraints.get(index)?.value(),
+        }
     }
 
     /// Change the driving value of dimensional constraint `index` in place.
     /// The geometry is not touched until the next solve, which starts from
     /// where the sketch stands. Returns `false` for a constraint without a
-    /// scalar value, for one that is not there, and for a value that is not
-    /// finite.
+    /// scalar value, for one whose value is an expression
+    /// ([`SpaceSketch::set_constraint_expression`]), for one that is not
+    /// there, and for a value that is not finite.
     ///
     /// This does not change which parameters any constraint touches, so
     /// [`SpaceSketch::topology_revision`] stays the same.
@@ -636,7 +694,9 @@ impl SpaceSketch {
     /// the public [`SpaceSketch::constraints`] list is not remembered, and
     /// such a jump is not walked.
     pub fn set_constraint_value(&mut self, index: usize, value: f64) -> bool {
-        value.is_finite() && crate::jump::set_value(self, index, value)
+        value.is_finite()
+            && self.constraint_expression(index).is_none()
+            && crate::jump::set_value(self, index, value)
     }
 
     /// What dimensional constraint `index` measures in the current
@@ -745,15 +805,18 @@ impl SpaceSketch {
     /// ```
     ///
     /// `false`, changing nothing, for a constraint without a value
-    /// ([`SpaceConstraint::value`]) or that is not there, and for a range with
-    /// nothing in it or an end that is not a number.
+    /// ([`SpaceConstraint::value`]), with an expression for it
+    /// ([`SpaceSketch::set_constraint_expression`]) or that is not there, and
+    /// for a range with nothing in it or an end that is not a number.
     pub fn set_constraint_limits(&mut self, index: usize, limits: Option<(f64, f64)>) -> bool {
         let Some(range) = limits.map_or(Some(None), |(min, max)| Range::new(min, max).map(Some))
         else {
             return false;
         };
         let one = |c: &SpaceConstraint| c.value().is_some() && c.equation_count() == 1;
-        if !self.constraints.get(index).is_some_and(one) {
+        if !self.constraints.get(index).is_some_and(one)
+            || self.constraint_expression(index).is_some()
+        {
             return false;
         }
         if self.ranges.len() <= index {
@@ -768,6 +831,73 @@ impl SpaceSketch {
     /// [`SpaceSketch::set_constraint_limits`]); infinite where it has no end.
     pub fn constraint_limits(&self, index: usize) -> Option<(f64, f64)> {
         Some(self.ranges.get(index)?.as_ref()?.ends())
+    }
+
+    /// Make the value of 3D dimension `index` what `expression` comes to, or,
+    /// with `None`, a number again, the one it has come to: as
+    /// [`crate::Sketch::set_constraint_expression`] does a 2D one's. Its
+    /// variables are those of this sketch ([`SpaceSketch::add_variable`]).
+    ///
+    /// Where the variables in it are given a value
+    /// ([`SpaceConstraint::VariableValue`]) this is the same as typing the
+    /// result in, and follows them when they change. Where one is not, the
+    /// solve finds it, together with the geometry, having first set it to what
+    /// the geometry measures as nearly as it can (on a sketch with workplanes,
+    /// whose 3D constraints are solved with the planes they name points of, it
+    /// is not first set). The value of a variable can be an expression too, and
+    /// they may depend on each other in a ring. An angle is in radians, as its
+    /// value is.
+    ///
+    /// ```
+    /// use gcs::space3d::{SpaceConstraint, SpaceSketch};
+    /// use gcs::Expr;
+    ///
+    /// // Three points, the second 2 from the first, the third from the second
+    /// // as far again and half as much, however far that is.
+    /// let mut sk = SpaceSketch::new();
+    /// let a = sk.add_point(0.0, 0.0, 0.0);
+    /// sk.fix_entity(a);
+    /// let (b, c) = (sk.add_point(1.0, 1.0, 0.0), sk.add_point(2.0, 1.0, 1.0));
+    /// let step = sk.add_variable(0.0);
+    /// let first = sk.add_constraint(SpaceConstraint::point_distance(a, b, 0.0));
+    /// let second = sk.add_constraint(SpaceConstraint::point_distance(b, c, 0.0));
+    /// assert!(sk.set_constraint_expression(first, Some(Expr::var(step))));
+    /// assert!(sk.set_constraint_expression(second, Some(1.5 * Expr::var(step))));
+    /// sk.add_constraint(SpaceConstraint::VariableValue { variable: step, value: 2.0 });
+    /// assert!(sk.solve().converged);
+    /// assert!((sk.measure(second).unwrap() - 3.0).abs() < 1e-9);
+    /// assert_eq!(sk.constraint_value(second), Some(3.0));
+    /// ```
+    ///
+    /// `false`, changing nothing, for a constraint without a value, one that
+    /// is a limit ([`SpaceSketch::set_constraint_limits`]) or that is not
+    /// there, and for an expression of what is no variable of the sketch or
+    /// with a number in it that is not finite.
+    pub fn set_constraint_expression(&mut self, index: usize, expression: Option<Expr>) -> bool {
+        let value = (self.constraints.get(index)).and_then(|_| self.constraint_value(index));
+        let Some(value) = value.filter(|_| self.constraint_limits(index).is_none()) else {
+            return false;
+        };
+        let mut errors = Vec::new();
+        let c = &self.constraints[index];
+        self.constraint_defects(index, c, expression.as_ref(), &mut errors);
+        if !errors.is_empty() || !value.is_finite() {
+            return false;
+        }
+        self.constraints[index].set_value(value);
+        if self.expressions.len() <= index {
+            self.expressions.resize(index + 1, None);
+        }
+        self.expressions[index] = expression;
+        self.pending.retain(|&(slot, _)| slot != index);
+        self.revision += 1;
+        true
+    }
+
+    /// The expression that is the value of 3D dimension `index`, if it has
+    /// one (see [`SpaceSketch::set_constraint_expression`]).
+    pub fn constraint_expression(&self, index: usize) -> Option<&Expr> {
+        self.expressions.get(index)?.as_ref()
     }
 
     /// The states of the 3D constraints with those of a priority above
@@ -797,13 +927,14 @@ impl SpaceSketch {
     }
 
     /// The dimensions a drag lets go: active, of priority above zero, with a
-    /// value, and not a limit.
+    /// value of their own (not one an expression gives), and not a limit.
     fn weak_dimensions(&self) -> Vec<usize> {
         (0..self.constraints.len())
             .filter(|&c| {
                 self.constraint_state(c) == ConstraintState::Active
                     && self.constraint_priority(c) > 0
                     && self.constraints[c].value().is_some()
+                    && self.constraint_expression(c).is_none()
                     && self.constraint_limits(c).is_none()
             })
             .collect()
@@ -872,16 +1003,23 @@ impl SpaceSketch {
             |(w, p): (WorkplaneId, PointRef)| workplanes.get(w).and_then(|n| n.entity(p.entity()));
         let mut constraint_of: Vec<Option<usize>> = vec![None; self.constraints.len()];
         let (mut constraints, mut states) = (Vec::new(), Vec::new());
-        let (mut priorities, mut ranges) = (Vec::new(), Vec::new());
+        let (mut priorities, mut ranges, mut expressions) = (Vec::new(), Vec::new(), Vec::new());
         for (index, c) in self.constraints.iter().enumerate() {
             let removed = self.constraint_state(index) == ConstraintState::Removed;
             let on_planes = c.points().into_iter().filter_map(|p| p.workplane());
+            let expression = self.constraint_expression(index);
+            let of_expression = expression.map_or(Vec::new(), Expr::variables);
             if removed
                 || c.references().iter().any(|&(e, _)| there(e).is_none())
+                || of_expression.iter().any(|&v| there(v).is_none())
                 || on_planes.clone().any(|at| on_plane(at).is_none())
             {
                 continue;
             }
+            let expression = expression.cloned().map(|mut e| {
+                e.renumber(&mut |v| there(v).expect("every variable it has is there"));
+                e
+            });
             let mut kept = c.clone();
             kept.renumber(
                 &mut |e| there(e).expect("every entity it refers to is there"),
@@ -895,6 +1033,7 @@ impl SpaceSketch {
             states.push(self.constraint_state(index));
             priorities.push(self.constraint_priority(index));
             ranges.push(self.ranges.get(index).copied().flatten());
+            expressions.push(expression);
         }
         let pending = self.pending.iter().filter_map(|&(slot, value)| {
             Some((constraint_of.get(slot).copied().flatten()?, value))
@@ -907,6 +1046,12 @@ impl SpaceSketch {
         self.priorities = if any_priority { priorities } else { Vec::new() };
         let any_range = ranges.iter().any(Option::is_some);
         self.ranges = if any_range { ranges } else { Vec::new() };
+        let any_expression = expressions.iter().any(Option::is_some);
+        self.expressions = if any_expression {
+            expressions
+        } else {
+            Vec::new()
+        };
         self.removed.clear();
         self.drag = None;
         self.revision += 1;
@@ -918,9 +1063,10 @@ impl SpaceSketch {
         SpaceRenumbering { sketch, workplanes }
     }
 
-    /// Delete an entity together with every constraint that refers to it.
-    /// Returns the indices of the constraints removed with it (none for an
-    /// entity that is not there or was removed already).
+    /// Delete an entity together with every constraint that refers to it (a
+    /// variable, with every one whose expression has it). Returns the indices
+    /// of the constraints removed with it (none for an entity that is not
+    /// there or was removed already).
     ///
     /// The slot and the parameters of the entity stay in place (so other
     /// ids and parameter indices do not shift); the parameters are held and
@@ -938,10 +1084,9 @@ impl SpaceSketch {
         let dependents: Vec<usize> = (0..self.constraints.len())
             .filter(|&index| self.constraint_state(index) != ConstraintState::Removed)
             .filter(|&index| {
-                self.constraints[index]
-                    .references()
-                    .iter()
-                    .any(|&(entity, _)| entity == id)
+                let of_expression = self.constraint_expression(index).map(Expr::variables);
+                (self.constraints[index].references().iter()).any(|&(entity, _)| entity == id)
+                    || of_expression.is_some_and(|variables| variables.contains(&id))
             })
             .collect();
         for &index in &dependents {
@@ -1069,6 +1214,12 @@ impl SpaceSketch {
                     constraints,
                 ),
                 longer("ranges", self.ranges.len(), "constraints", constraints),
+                longer(
+                    "expressions",
+                    self.expressions.len(),
+                    "constraints",
+                    constraints,
+                ),
                 longer("removals", self.removed.len(), "entities", entities),
             ]
             .into_iter()
@@ -1111,7 +1262,8 @@ impl SpaceSketch {
             if self.constraint_state(constraint) == ConstraintState::Removed {
                 continue;
             }
-            self.constraint_defects(constraint, c, &mut errors);
+            let expression = self.constraint_expression(constraint);
+            self.constraint_defects(constraint, c, expression, &mut errors);
         }
         if errors.is_empty() {
             Ok(())
@@ -1120,15 +1272,20 @@ impl SpaceSketch {
         }
     }
 
-    /// What is wrong with `c` as constraint `constraint`, onto `errors` (see
-    /// [`SpaceSketch::validate`]).
+    /// What is wrong with `c` as constraint `constraint` with the expression
+    /// `expression`, onto `errors` (see [`SpaceSketch::validate`]).
     fn constraint_defects(
         &self,
         constraint: usize,
         c: &SpaceConstraint,
+        expression: Option<&Expr>,
         errors: &mut Vec<SpaceSketchError>,
     ) {
-        for (entity, expected) in c.references() {
+        let variables = expression.map_or(Vec::new(), Expr::variables);
+        let of_expression = variables
+            .into_iter()
+            .map(|v| (v, crate::space3d::constraint::VARIABLE));
+        for (entity, expected) in c.references().into_iter().chain(of_expression) {
             match self.entities.get(entity) {
                 None => errors.push(SketchError::EntityOutOfRange { constraint, entity }),
                 Some(_) if self.is_entity_removed(entity) => {
@@ -1163,7 +1320,7 @@ impl SpaceSketch {
                 }
             }
         }
-        if !c.has_finite_values() {
+        if !c.has_finite_values() || !expression.is_none_or(Expr::has_finite_values) {
             errors.push(SketchError::NonFiniteValue { constraint });
         }
         self.workplane_point_defects(constraint, c, errors);
@@ -1182,7 +1339,13 @@ impl SpaceSketch {
     /// The constraints of this sketch in the states `states`, as the pipeline
     /// sees them.
     fn equations_with<'a>(&'a self, states: &'a [ConstraintState]) -> SpaceEquations<'a> {
-        SpaceEquations::with_states(&self.entities, &self.constraints, states, &self.ranges)
+        SpaceEquations::with_states(
+            &self.entities,
+            &self.constraints,
+            states,
+            &self.ranges,
+            &self.expressions,
+        )
     }
 
     fn active_equation_count(&self) -> usize {
@@ -1436,30 +1599,18 @@ impl SpaceSketch {
         if !self.workplanes.is_empty() {
             return self.sensitivities_with_planes(driven);
         }
-        let residual = |c: &SpaceConstraint, value: f64| {
-            crate::space3d::solver::residual_with(&self.entities, &self.params, c, value)
-        };
         let mut at = driven.clone();
         let value = self.measure_constraint(&at)?;
         at.set_value(value);
-        let slope = crate::sensitivity::value_slope(value, &|v| residual(&at, v));
+        let slope = at.value_slope();
         let rows = [crate::space3d::solver::row_of(
             &self.entities,
             &self.params,
             &at,
         )];
-        let slope_of = |j: usize, _: usize| {
-            if self.constraint_state(j) != ConstraintState::Active
-                || self.constraints[j].equation_count() != 1
-            {
-                return None;
-            }
-            let c = &self.constraints[j];
-            let v = c.value()?;
-            Some(crate::sensitivity::value_slope(v, &|x| residual(c, x)))
-        };
         let eqs = self.equations();
-        crate::sensitivity::sensitivities(
+        let slope_of = |j: usize, _: usize| eqs.driven_slope(j, &self.params);
+        let by = crate::sensitivity::sensitivities(
             &eqs,
             &self.params,
             &self.fixed,
@@ -1467,7 +1618,32 @@ impl SpaceSketch {
             &rows[0],
             slope,
             &slope_of,
-        )
+        )?;
+        Some(self.driving(eqs.given(), by))
+    }
+
+    /// The derivatives `by`, over the 3D dimensions, as those over what drives
+    /// them: what has an expression for its value is driven by what gives its
+    /// variables theirs (as a 2D sketch's are).
+    pub(crate) fn driving(
+        &self,
+        given: &crate::variables::Given,
+        mut by: Vec<(usize, f64)>,
+    ) -> Vec<(usize, f64)> {
+        let mut driving: std::collections::BTreeMap<usize, f64> = Default::default();
+        while let Some((c, d)) = by.pop() {
+            let Some(e) = self.constraint_expression(c) else {
+                *driving.entry(c).or_default() += d;
+                continue;
+            };
+            // An unknown variable in it follows, it does not drive.
+            let stored = |v: SpaceEntityId| self.params[self.entities[v].param(0)];
+            let worth = |v: SpaceEntityId| given.get(&v).map_or(stored(v), |&(value, _)| value);
+            e.gradient(&worth, d, &mut |v, d| {
+                by.extend(given.get(&v).map(|&(_, giver)| (giver, d)));
+            });
+        }
+        driving.into_iter().collect()
     }
 
     /// How every parameter follows the dimensions where the sketch stands,
@@ -1485,33 +1661,23 @@ impl SpaceSketch {
         if !self.workplanes.is_empty() {
             return self.derivatives_with_planes();
         }
-        let residual = |c: &SpaceConstraint, value: f64| {
-            crate::space3d::solver::residual_with(&self.entities, &self.params, c, value)
-        };
-        let slope_of = |j: usize, _: usize| {
-            if self.constraint_state(j) != ConstraintState::Active
-                || self.constraints[j].equation_count() != 1
-            {
-                return None;
-            }
-            let c = &self.constraints[j];
-            let v = c.value()?;
-            Some(crate::sensitivity::value_slope(v, &|x| residual(c, x)))
-        };
         let eqs = self.equations();
-        crate::sensitivity::parameter_derivatives(
+        let slope_of = |j: usize, _: usize| eqs.driven_slope(j, &self.params);
+        let all = crate::sensitivity::parameter_derivatives(
             &eqs,
             &self.params,
             &self.fixed,
             &eqs.gauge(),
             &slope_of,
-        )
+        );
+        let into = |d: Option<Vec<(usize, f64)>>| d.map(|by| self.driving(eqs.given(), by));
+        all.into_iter().map(into).collect()
     }
 
     /// Dimensions that would define the sketch fully, as it stands (see
-    /// [`crate::Sketch::auto_dimensions`]): a datum (the first point that
-    /// cannot move, else the first point, `Fixed` first if it can move);
-    /// then entity by entity a line's length, a sphere's, cylinder's,
+    /// [`crate::Sketch::auto_dimensions`]): what unknown variables are worth;
+    /// a datum (the first point that cannot move, else the first point, `Fixed`
+    /// first if it can move); then entity by entity a line's length, a sphere's, cylinder's,
     /// circle's or arc's radius, the angle of a cone, the radii of a torus, a
     /// plane's normal and its distance from the datum, and the x, y and z
     /// distances of its points (an apex and a centre among them) from the datum.
@@ -1571,13 +1737,6 @@ impl SpaceSketch {
         let held = |p: SpacePointRef, space: &crate::autodim::NullBasis| {
             stored(p).iter().all(|&q| !space.moves(q))
         };
-        let all: Vec<SpacePointRef> = live.iter().flat_map(|&e| points_of(e)).collect();
-        let Some(datum) = datum
-            .or_else(|| all.iter().copied().find(|&p| held(p, &space)))
-            .or_else(|| all.first().copied())
-        else {
-            return out;
-        };
         let mut offer = |c: SpaceConstraint, space: &mut crate::autodim::NullBasis| {
             let one = [c];
             let rows = crate::autodim::rows_of(
@@ -1595,6 +1754,23 @@ impl SpaceSketch {
                 c.set_value(m);
             }
             c
+        };
+        // What unknown variables are worth comes first.
+        for &e in &live {
+            if self.entities[e].kind == SpaceEntityKind::Variable {
+                let value = SpaceConstraint::VariableValue {
+                    variable: e,
+                    value: 0.0,
+                };
+                offer(measured(value), &mut space);
+            }
+        }
+        let all: Vec<SpacePointRef> = live.iter().flat_map(|&e| points_of(e)).collect();
+        let Some(datum) = datum
+            .or_else(|| all.iter().copied().find(|&p| held(p, &space)))
+            .or_else(|| all.first().copied())
+        else {
+            return out;
         };
         if !held(datum, &space) {
             let (x, y, z) = datum.point_coords(&self.params, &self.entities);
@@ -1834,14 +2010,39 @@ impl SpaceSketch {
         } else {
             self.diagnose_planes_here()
         };
-        let groups = crate::conflict::conflicting_groups(&here);
+        let mut groups = crate::conflict::conflicting_groups(&here);
         // A limit joins what it is between: it can be what does not go.
-        let components = if self.workplanes.is_empty() {
+        let mut components = if self.workplanes.is_empty() {
             system::components(&self.equations().with_limits(), &self.params)
         } else {
             self.components_with_planes_limited()
         };
+        // So can what gives a dimension its value, and without it there would
+        // be none to disagree with.
+        let eqs = self.equations();
+        for slots in groups.iter_mut().chain(&mut components) {
+            self.add_givers(slots, eqs.given());
+        }
         crate::conflict::find_conflicts(&components, &groups, &fails)
+    }
+
+    /// Adds to the constraints `slots` (of the numbering of reports) those
+    /// that give the variables of the 3D dimensions among them their values,
+    /// and what those are worked out from in turn; ascending.
+    fn add_givers(&self, slots: &mut Vec<usize>, given: &crate::variables::Given) {
+        let mut next = 0;
+        while next < slots.len() {
+            let variables = self.constraint_expression(slots[next]).map(Expr::variables);
+            for v in variables.into_iter().flatten() {
+                if let Some(&(_, giver)) = given.get(&v) {
+                    if !slots.contains(&giver) {
+                        slots.push(giver);
+                    }
+                }
+            }
+            next += 1;
+        }
+        slots.sort_unstable();
     }
 
     /// What is wrong with the sketch, and what would mend it, as
@@ -2056,8 +2257,10 @@ impl SpaceSketch {
     /// sake). Of a sketch without workplanes.
     fn witness(&self) -> Option<SpaceSketch> {
         let mut w = self.clone();
+        // (What dimensions with expressions say of each other is kept.)
         let dimensions: Vec<usize> = (0..w.constraints.len())
             .filter(|&c| w.constraint_state(c) == ConstraintState::Active)
+            .filter(|&c| self.constraint_expression(c).is_none())
             .filter(|&c| {
                 w.constraints[c].value().is_some()
                     || matches!(w.constraints[c], SpaceConstraint::Fixed { .. })
@@ -2311,8 +2514,13 @@ impl SpaceSketch {
     fn solve_up_to(&mut self, level: u16, options: &SolveOptions) -> SolveResult {
         let states = self.states_up_to(level);
         // (Of the fields, so that the parameters can be lent apart.)
-        let eqs =
-            SpaceEquations::with_states(&self.entities, &self.constraints, &states, &self.ranges);
+        let eqs = SpaceEquations::with_states(
+            &self.entities,
+            &self.constraints,
+            &states,
+            &self.ranges,
+            &self.expressions,
+        );
         let components = system::components(&eqs, &self.params);
         crate::space3d::solver::solve_within(
             &eqs,
@@ -2374,6 +2582,7 @@ impl SpaceSketch {
             let states = self.drag_states();
             let eqs = self.equations_with(&states);
             let plans = system::Plans::new(&eqs, &self.params);
+            let weights = self.param_weights(&eqs);
             self.drag = Some(crate::drag::Session::new(
                 id,
                 &crate::drag::Spatial(&pulled),
@@ -2382,7 +2591,7 @@ impl SpaceSketch {
                 &self.params,
                 &self.fixed,
                 &plans,
-                &|_| 1.0,
+                &|p| weights[p],
             ));
         }
         SpaceDrag {
@@ -2390,6 +2599,20 @@ impl SpaceSketch {
             handles: handles.to_vec(),
             budget: None,
         }
+    }
+
+    /// The weight of each parameter to a drag of `eqs`: of an unknown variable
+    /// next to nothing (see [`crate::variables`]), of the rest one.
+    fn param_weights(&self, eqs: &SpaceEquations<'_>) -> Vec<f64> {
+        use crate::system::Equations as _;
+        let mut weights = vec![1.0_f64; self.params.len()];
+        if eqs.has_expressions() {
+            let slots = (0..self.constraints.len()).filter(|&c| eqs.equation_count(c) > 0);
+            for (param, cost) in eqs.variable_costs(slots, &self.params) {
+                weights[param] *= cost;
+            }
+        }
+        weights
     }
 
     /// The parameters that `handles` are, x, y and z of each in turn.
@@ -2464,9 +2687,16 @@ impl SpaceSketch {
         let pulled = self.pulled(&drag.handles);
         let states = self.drag_states();
         let options = crate::numerics::CoreOptions::from(options);
-        let eqs =
-            SpaceEquations::with_states(&self.entities, &self.constraints, &states, &self.ranges);
+        let eqs = SpaceEquations::with_states(
+            &self.entities,
+            &self.constraints,
+            &states,
+            &self.ranges,
+            &self.expressions,
+        );
         let plans = system::Plans::new(&eqs, &self.params);
+        let weights = self.param_weights(&eqs);
+        let weight_of = |p: usize| weights[p];
         let session = self.drag.as_mut().expect("the session was just checked");
         let limited = eqs.limits().next().is_some();
         let before = limited.then(|| (self.params.clone(), session.clone()));
@@ -2479,13 +2709,14 @@ impl SpaceSketch {
             self.revision,
             &crate::drag::Spatial(&pulled),
             &aim,
-            &|_| 1.0,
+            &weight_of,
             &options,
             drag.budget,
         );
         let frame = match before {
             Some((start, session)) => {
-                self.stop_at_limits(frame, start, session, &states, &pulled, &aim, &options)
+                let frame = (frame, start, session);
+                self.stop_at_limits(frame, &states, &pulled, &aim, &weight_of, &options)
             }
             None => frame,
         };
@@ -2495,19 +2726,17 @@ impl SpaceSketch {
     }
 
     /// Takes a frame of a drag back to where no limit is passed, as a 2D
-    /// sketch's is (see [`crate::drag`]): `frame` is what it did with no
-    /// regard for them, `start` and `session` the geometry and the drag
-    /// before it. The limit passed the furthest is held at its end and the
-    /// frame is done again from the start, until none is.
-    #[allow(clippy::too_many_arguments)]
+    /// sketch's is (see [`crate::drag`]): of `(frame, start, session)`, the
+    /// first is what it did with no regard for them, the others the geometry
+    /// and the drag before it. The limit passed the furthest is held at its
+    /// end and the frame is done again from the start, until none is.
     fn stop_at_limits(
         &mut self,
-        mut frame: DragFrame,
-        start: Vec<f64>,
-        session: crate::drag::Session,
+        (mut frame, start, session): (DragFrame, Vec<f64>, crate::drag::Session),
         states: &[ConstraintState],
         pulled: &[usize],
         aim: &crate::drag::Aim,
+        weight_of: &dyn Fn(usize) -> f64,
         options: &crate::numerics::CoreOptions,
     ) -> DragFrame {
         let handles = crate::drag::Spatial(pulled);
@@ -2515,7 +2744,13 @@ impl SpaceSketch {
         let mut ranges = self.ranges.clone();
         let mut iterations = frame.iterations;
         for _ in 0..crate::drag::STOPS {
-            let eqs = SpaceEquations::with_states(&self.entities, &constraints, states, &ranges);
+            let eqs = SpaceEquations::with_states(
+                &self.entities,
+                &constraints,
+                states,
+                &ranges,
+                &self.expressions,
+            );
             let passed = |limit: usize| {
                 let (was, is) = (
                     eqs.passed_by(limit, &start),
@@ -2534,7 +2769,13 @@ impl SpaceSketch {
             }
             self.params.copy_from_slice(&start);
             self.drag = Some(session.clone());
-            let eqs = SpaceEquations::with_states(&self.entities, &constraints, states, &ranges);
+            let eqs = SpaceEquations::with_states(
+                &self.entities,
+                &constraints,
+                states,
+                &ranges,
+                &self.expressions,
+            );
             let plans = system::Plans::new(&eqs, &self.params);
             frame = crate::drag::frame_held(
                 &eqs,
@@ -2543,7 +2784,7 @@ impl SpaceSketch {
                 &plans,
                 &handles,
                 aim,
-                &|_| 1.0,
+                weight_of,
                 options,
             );
             iterations += frame.iterations;
@@ -2634,6 +2875,7 @@ impl SpaceSketch {
             &self.constraints,
             &self.states,
             &self.ranges,
+            &self.expressions,
         );
         let components = system::components(&eqs, &self.params);
         crate::space3d::solver::solve_equations(
@@ -2674,6 +2916,7 @@ impl SpaceSketch {
             &self.constraints,
             &self.states,
             &self.ranges,
+            &self.expressions,
         );
         let components = system::components(&eqs, &self.params);
         let selected: Vec<usize> = components
@@ -2787,7 +3030,13 @@ impl SpaceWhatIf<'_> {
         };
         let mut constraints = sk.constraints.clone();
         constraints.push(constraint.clone());
-        let with = SpaceEquations::with_states(&sk.entities, &constraints, &sk.states, &sk.ranges);
+        let with = SpaceEquations::with_states(
+            &sk.entities,
+            &constraints,
+            &sk.states,
+            &sk.ranges,
+            &sk.expressions,
+        );
         let settle = |d: &crate::Diagnosis| sk.settled(d).map(|t| t.params);
         let settle_with = |d: &crate::Diagnosis| {
             let mut t = sk.clone();
@@ -2835,7 +3084,7 @@ fn translated(e: &SpaceEntity) -> usize {
         | SpaceEntityKind::Torus => 1,
         SpaceEntityKind::SpaceLine => 2,
         SpaceEntityKind::SpaceSpline => e.control_point_count,
-        SpaceEntityKind::Plane => 0,
+        SpaceEntityKind::Plane | SpaceEntityKind::Variable => 0,
     }
 }
 

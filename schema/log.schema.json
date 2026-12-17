@@ -5486,6 +5486,34 @@
             "SplineControlPointSymmetric"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A variable ([`SpaceEntityKind::Variable`]) is worth `value`: its\ndimension, which an expression can give too (see\n[`crate::space3d::SpaceSketch::set_constraint_expression`]).\n(1 equation)",
+          "properties": {
+            "VariableValue": {
+              "properties": {
+                "value": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "variable": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "variable",
+                "value"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "VariableValue"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -5579,6 +5607,11 @@
         {
           "const": "Torus",
           "description": "A torus: its centre, the direction of its axis, the radius of the circle\nthe middle of its tube goes round and the radius of the tube.",
+          "type": "string"
+        },
+        {
+          "const": "Variable",
+          "description": "A number the dimensions can be worked out from (see\n[`crate::space3d::SpaceSketch::set_constraint_expression`]): one\nparameter, the number. No geometry.",
           "type": "string"
         }
       ]
@@ -5793,6 +5826,20 @@
           "description": "Entity metadata.",
           "items": {
             "$ref": "#/$defs/SpaceEntity"
+          },
+          "type": "array"
+        },
+        "expressions": {
+          "description": "Per constraint slot: the expression that is its dimension's value, if\nit has one (see [`SpaceSketch::set_constraint_expression`]).",
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Expr"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "type": "array"
         },

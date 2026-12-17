@@ -736,11 +736,13 @@ tells which of each body's six coordinates can still move.
   variable. Copy keeps an entity the mirrored, moved or turned image of
   another, Rigid a group of them one body. Offset keeps a curve at a distance
   from another.
-- **3D geometric** (52): point / line / plane / sphere / cylinder / cone /
+- **3D geometric** (53): point / line / plane / sphere / cylinder / cone /
   torus / circle / arc / spline incidence, distances (point to point, line or
   plane, line to line, plane to plane), length / angle / radius families,
   tangency, symmetry about a line or a plane, midpoint. Any dimension can be a
-  range instead of a value (`SpaceSketch::set_constraint_limits`).
+  range instead of a value (`SpaceSketch::set_constraint_limits`), or have an
+  expression of variables for it (`SpaceSketch::set_constraint_expression`);
+  VariableValue is the dimension of a variable.
 - **3D rigid pose** (16): Fixed (± orientation), Coincident, Distance,
   Angle, Parallel, Perpendicular, Concentric, PointOnPlane, Lock; Joint
   (revolute, prismatic, cylindrical, ball, planar, universal, screw), Drive, the
@@ -946,7 +948,7 @@ there and of its kind) reading the document checks.
 
 ### A benchmark, and a judge for it
 
-The three corpora are a benchmark: 514 2D sketches, 96 3D sketches and 373
+The three corpora are a benchmark: 514 2D sketches, 108 3D sketches and 373
 assemblies, each drawn off its solution and labelled (solves, can still move,
 conflicts, repeats itself), written out as documents with
 

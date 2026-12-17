@@ -12,6 +12,7 @@
 //! | Cylinder    | `[0..3]`=axis point, `[3..6]`=axis direction, `[6]`=radius  |
 //! | Cone        | `[0..3]`=apex, `[3..6]`=axis direction, `[6]`=half-angle     |
 //! | Torus       | `[0..3]`=centre, `[3..6]`=axis direction, `[6]`=major radius, `[7]`=minor radius |
+//! | Variable    | `[0]`=the number                                        |
 //! | SpaceCircle | `[0]`=cx, `[1]`=cy, `[2]`=cz, `[3]`=r, plus a fixed frame      |
 //! | SpaceArc    | `[0]`=cx, `[1]`=cy, `[2]`=cz, `[3]`=r, plus a fixed frame      |
 //!
@@ -61,6 +62,10 @@ pub enum SpaceEntityKind {
     /// A torus: its centre, the direction of its axis, the radius of the circle
     /// the middle of its tube goes round and the radius of the tube.
     Torus,
+    /// A number the dimensions can be worked out from (see
+    /// [`crate::space3d::SpaceSketch::set_constraint_expression`]): one
+    /// parameter, the number. No geometry.
+    Variable,
 }
 
 impl SpaceEntityKind {
@@ -82,6 +87,7 @@ impl SpaceEntityKind {
             SpaceEntityKind::SpaceSpline => 0,
             SpaceEntityKind::Cone => 7,
             SpaceEntityKind::Torus => 8,
+            SpaceEntityKind::Variable => 1,
         }
     }
 
@@ -316,7 +322,9 @@ pub(crate) fn has_collapsed(kind: SpaceEntityKind, p: &[f64], tiny: f64) -> bool
         SpaceEntityKind::Cylinder => norm(&p[3..6]) < tiny || p[6].abs() < tiny,
         SpaceEntityKind::Cone => norm(&p[3..6]) < tiny,
         SpaceEntityKind::Torus => norm(&p[3..6]) < tiny || p[7].abs() < tiny,
-        SpaceEntityKind::SpacePoint | SpaceEntityKind::SpaceSpline => false,
+        SpaceEntityKind::SpacePoint | SpaceEntityKind::SpaceSpline | SpaceEntityKind::Variable => {
+            false
+        }
     }
 }
 /// A reference to a specific 3D point within an entity.

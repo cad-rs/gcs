@@ -71,14 +71,23 @@ pub(crate) fn given(
     expressions: &[Option<Expr>],
     holds: impl Fn(usize) -> bool,
 ) -> Given {
+    let values = (constraints.iter().enumerate()).filter_map(|(slot, c)| match c {
+        Constraint::VariableValue { variable, value } => Some((slot, *variable, *value)),
+        _ => None,
+    });
+    given_by(values, expressions, holds)
+}
+
+/// [`given`] of a family's constraints that give a variable a value: of each,
+/// its slot, the variable and the number it has (what an expression in
+/// `expressions` at that slot is worked out to instead, where there is one).
+pub(crate) fn given_by(
+    values: impl Iterator<Item = (usize, EntityId, f64)>,
+    expressions: &[Option<Expr>],
+    holds: impl Fn(usize) -> bool,
+) -> Given {
     let mut given = Given::new();
-    let mut left: Vec<(usize, EntityId, f64)> = (constraints.iter().enumerate())
-        .filter(|(slot, _)| holds(*slot))
-        .filter_map(|(slot, c)| match c {
-            Constraint::VariableValue { variable, value } => Some((slot, *variable, *value)),
-            _ => None,
-        })
-        .collect();
+    let mut left: Vec<(usize, EntityId, f64)> = values.filter(|&(slot, ..)| holds(slot)).collect();
     // Each pass gives those that follow from the last.
     loop {
         let before = given.len();
@@ -106,7 +115,8 @@ pub(crate) fn given(
 /// what its dimension measures, and where that is of a variable, to whatever
 /// the variable does.
 struct Settling<'a> {
-    entities: &'a [Entity],
+    /// The parameter a variable is.
+    param_of: &'a (dyn Fn(EntityId) -> usize + Sync),
     /// What is to come to nothing.
     differences: Vec<Expr>,
 }
@@ -121,13 +131,13 @@ impl Equations for Settling<'_> {
     }
 
     fn residuals(&self, index: usize, params: &[f64], out: &mut [f64]) {
-        out[0] = self.differences[index].value(&|v| stored(v, params, self.entities));
+        out[0] = self.differences[index].value(&|v| params[(self.param_of)(v)]);
     }
 
     fn jacobian(&self, index: usize, params: &[f64], out: &mut [SparseRow]) {
-        let of = |v: EntityId| stored(v, params, self.entities);
+        let of = |v: EntityId| params[(self.param_of)(v)];
         self.differences[index].gradient(&of, 1.0, &mut |v, by| {
-            out[0].push((self.entities[v].param(0), by));
+            out[0].push(((self.param_of)(v), by));
         });
     }
 }
@@ -142,7 +152,7 @@ pub(crate) fn settle(
     entities: &[Entity],
     options: &CoreOptions,
 ) -> Vec<(usize, f64)> {
-    let differences = (open.iter())
+    let differences: Vec<Expr> = (open.iter())
         .filter_map(|&(c, e)| {
             if let Constraint::VariableValue { variable, .. } = c {
                 return Some(e.clone() - Expr::var(*variable));
@@ -157,8 +167,22 @@ pub(crate) fn settle(
             Some(e.clone() - measured)
         })
         .collect();
+    let param_of = |v: EntityId| entities[v].param(0);
+    settle_differences(differences, params, fixed, &param_of, options)
+}
+
+/// [`settle`] of any family: the variables (each the parameter `param_of`
+/// says) set so that each of `differences` comes to nothing, as nearly as it
+/// can; what they were. Those that `fixed` holds stay.
+pub(crate) fn settle_differences(
+    differences: Vec<Expr>,
+    params: &mut [f64],
+    fixed: &[bool],
+    param_of: &(dyn Fn(EntityId) -> usize + Sync),
+    options: &CoreOptions,
+) -> Vec<(usize, f64)> {
     let eqs = Settling {
-        entities,
+        param_of,
         differences,
     };
     let components = system::components(&eqs, params);

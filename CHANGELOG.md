@@ -109,6 +109,10 @@ are allowed with an entry here).
   drags what it is worked out from in a debug build too, as it did in a
   release build; `begin_drag` and `auto_dimensions` panic on a point that is
   not one of the sketch.
+- `SpaceSketch::sensitivities` and `derivatives` take the slope of a 3D
+  dimension's equation over its value as it is (minus one for a length, minus
+  the sine of an angle for one whose equation compares cosines), where they
+  took a difference of residuals: the same numbers to about `1e-10`.
 - `derivatives` of every family reads what is the same for every parameter
   once per component: the slope of each row's value and the relations of the
   rows. The same numbers to the last bit; an assembly chain of 500 bodies in
@@ -131,7 +135,24 @@ are allowed with an entry here).
   stores neither). In the agent requests, the 3D edits `set_priority` and
   `set_limits`, and `describe` gives a constraint's priority and limits in
   both families. The 3D corpus has a family with a range and one with soft
-  constraints (96 cases), every limit kept and every level met that can be.
+  constraints, every limit kept and every level met that can be.
+- Variables and expressions of a 3D sketch, by the rules of a 2D one:
+  `SpaceSketch::add_variable` (a `SpaceEntityKind::Variable`, one number),
+  `SpaceConstraint::VariableValue` (its dimension) and
+  `set_constraint_expression` / `constraint_expression` (a 3D dimension's
+  value an `Expr` of the sketch's variables, an angle in radians). What is
+  given is put in as if typed; an unknown variable is found with the geometry,
+  first set to what its dimensions measure (not yet on a sketch with
+  workplanes), and costs next to nothing to move in a solve or a drag. A
+  dimension with an expression drives nothing in `derivatives` and
+  `sensitivities` (what gives its variables does), is kept by the witness of
+  `status`, and `conflicts` takes in what gives its variables their values.
+  `auto_dimensions` offers what an unknown variable is worth first; removing a
+  variable removes what uses it, and `compact` renumbers expressions. In the
+  agent requests, the 3D edits `add_variable` and `set_expression` (variables
+  by name), and `describe` gives a 3D dimension's expression. The 3D corpus
+  has a family whose distances are expressions (108 cases), given ones as good
+  as typed (3/3) and unknown ones found (3/3).
 - Dragging a 3D sketch: `SpaceSketch::begin_drag`, `drag_to` and `end_drag`,
   as a 2D sketch's (the constraints kept, the handles as near their cursors as
   they go, no frame turning it over onto another branch, `SpaceDrag::within`

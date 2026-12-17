@@ -118,6 +118,72 @@ fn a_space_dimension_is_kept_in_a_range_and_a_wish_made_soft_by_name() {
     assert!(height.get("limits").is_none(), "{height}");
 }
 
+/// A 3D dimension worked out from a variable, by name: the post as tall as
+/// a variable given 6 says, and `describe` gives the expression with the
+/// variable's name in it.
+#[test]
+fn a_space_dimension_is_worked_out_from_a_variable_by_name() {
+    let built = edit("space", None, post());
+    let edited = edit(
+        "space",
+        Some(&built["model"]),
+        json!([
+            { "edit": "add_variable", "name": "h", "value": 5 },
+            { "edit": "constrain", "name": "given",
+              "constraint": { "VariableValue": { "variable": "h", "value": 3 } } },
+            { "edit": "set_expression", "constraint": "height",
+              "expression": { "Combine": ["Multiply", { "Number": 2 }, { "Variable": "h" }] } },
+            { "edit": "solve" },
+        ]),
+    );
+    assert_eq!(edited["answer"], "edited", "{edited}");
+    assert_eq!(
+        edited["results"][3]["outcome"]["converged"], true,
+        "{edited}"
+    );
+    let model = &edited["model"];
+    let answers = query(
+        model,
+        json!([{ "query": "measure", "constraint": "height" }, { "query": "describe" }]),
+    );
+    assert!(
+        (answers[0].as_f64().unwrap() - 6.0).abs() < 1e-9,
+        "{answers:?}"
+    );
+    let height = (answers[1]["constraints"].as_array().unwrap().iter())
+        .find(|c| c["constraint"] == "height")
+        .unwrap();
+    assert_eq!(
+        height["expression"],
+        json!({ "Combine": ["Multiply", { "Number": 2.0 }, { "Variable": "h" }] }),
+        "{height}"
+    );
+    assert_eq!(height["value"], 6.0);
+    // A value of its own is refused while it has one; and what is no
+    // variable is none to have in one.
+    for (bad, said) in [
+        (
+            json!({ "edit": "set_value", "constraint": "height", "value": 2 }),
+            "no value to set",
+        ),
+        (
+            json!({ "edit": "set_expression", "constraint": "height",
+                    "expression": { "Variable": "spot" } }),
+            "no variable",
+        ),
+        (
+            json!({ "edit": "set_expression", "constraint": "height",
+                    "expression": { "Variable": "nothing" } }),
+            "nothing",
+        ),
+    ] {
+        let answer = edit("space", Some(model), json!([bad]));
+        assert_eq!(answer["answer"], "error", "{bad}: {answer}");
+        let message = answer["message"].as_str().unwrap();
+        assert!(message.contains(said), "{bad}: {message}");
+    }
+}
+
 /// Built by name in one call and solved, the post stands up; asked about,
 /// the answers call its entities and constraints by name; a repeated and a
 /// conflicting constraint are called by name too.

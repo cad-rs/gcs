@@ -63,7 +63,7 @@ use crate::solver::SketchEquations;
 use crate::space3d::constraint::SpaceConstraint;
 use crate::space3d::diagnosis::SpaceGauge;
 use crate::space3d::entity::{SpaceEntity, SpaceEntityKind, SpacePointRef};
-use crate::space3d::solver::SpaceEquations;
+use crate::space3d::solver::{Put, SpaceEquations};
 use crate::space3d::SpaceSketch;
 use crate::system::{self, Alias, Equations, SparseRow};
 use crate::Sketch;
@@ -209,7 +209,6 @@ pub(crate) struct Whole<'a> {
     /// were given.
     constraints: Vec<SpaceConstraint>,
     named: Vec<SpaceConstraint>,
-    states: Vec<ConstraintState>,
     /// The sketch it is of, and its workplanes.
     sketch: &'a SpaceSketch,
     workplanes: &'a [Workplane],
@@ -224,6 +223,8 @@ pub(crate) struct Whole<'a> {
     /// Whether the limits of the 3D constraints are in (see
     /// [`SpaceEquations::with_limits`]).
     limited: bool,
+    /// What each 3D constraint slot is to a solve, worked out once.
+    put: Put,
 }
 
 impl<'a> Whole<'a> {
@@ -327,11 +328,11 @@ impl<'a> Whole<'a> {
             plane.first = first;
             first += plane.count;
         }
+        let put = Put::of(&constraints, &states, &sketch.ranges, &sketch.expressions);
         Self {
             entities,
             constraints,
             named,
-            states,
             sketch,
             workplanes: &sketch.workplanes,
             planes,
@@ -341,6 +342,7 @@ impl<'a> Whole<'a> {
             count: first,
             limits: OnceLock::new(),
             limited: false,
+            put,
         }
     }
 
@@ -380,8 +382,7 @@ impl<'a> Whole<'a> {
 
     fn space(&self) -> SpaceEquations<'_> {
         let ranges = &self.sketch.ranges;
-        let eqs =
-            SpaceEquations::with_states(&self.entities, &self.constraints, &self.states, ranges);
+        let eqs = SpaceEquations::with_put(&self.entities, &self.constraints, &self.put, ranges);
         if self.limited {
             eqs.with_limits()
         } else {
@@ -675,6 +676,24 @@ impl Equations for Whole<'_> {
 
     fn step_scales(&self, group: &[usize], columns: &[usize], params: &[f64]) -> Option<Vec<f64>> {
         let mut scales: Option<Vec<f64>> = None;
+        // The unknown variables of the 3D constraints, which are the 3D
+        // sketch's own parameters, numbered so in the whole.
+        let space = self.space();
+        if space.has_expressions() {
+            let own = group.iter().filter_map(|&c| match self.part(c) {
+                Part::Space(c) => Some(c),
+                _ => None,
+            });
+            let costs = space.variable_costs(own, params);
+            if !costs.is_empty() {
+                let all = scales.get_or_insert_with(|| vec![1.0; columns.len()]);
+                for (scale, column) in all.iter_mut().zip(columns) {
+                    if let Some(cost) = costs.get(column) {
+                        *scale = 1.0 / cost;
+                    }
+                }
+            }
+        }
         for (k, plane) in self.planes.iter().enumerate() {
             let range = plane.offset..plane.offset + plane.len;
             let own: Vec<usize> = (group.iter())
@@ -920,6 +939,7 @@ impl SpaceSketch {
     /// for a constraint without one, or one whose value an expression gives.
     pub(crate) fn slot_value(&self, slot: usize) -> Option<f64> {
         match self.constraint_slot(slot)? {
+            Slot::Space(c) if self.constraint_expression(c).is_some() => None,
             Slot::Space(c) => self.constraint_value(c),
             Slot::Workplane { workplane, index } => {
                 let plane = &self.workplanes[workplane].sketch;
@@ -1429,20 +1449,13 @@ impl SpaceSketch {
         at.set_value(value);
         let whole = Whole::of(self, std::slice::from_ref(&at), false);
         let (params, fixed) = (whole.params(), whole.fixed());
-        let residual = |c: &SpaceConstraint, value: f64| {
-            crate::space3d::solver::residual_with(&whole.entities, &params, c, value)
-        };
         let lowered = &whole.constraints[self.constraints.len()];
-        let slope = crate::sensitivity::value_slope(value, &|v| residual(lowered, v));
+        let slope = lowered.value_slope();
         let driven_row = crate::space3d::solver::row_of(&whole.entities, &params, lowered);
         let row = whole.substituted(&driven_row, &params);
+        let space = whole.space();
         let slope_of = |j: usize, row: usize| match whole.part(j) {
-            Part::Space(c) => {
-                let active = whole.states[c] == ConstraintState::Active;
-                let c = &whole.constraints[c];
-                let v = c.value().filter(|_| active && c.equation_count() == 1)?;
-                Some(crate::sensitivity::value_slope(v, &|x| residual(c, x)))
-            }
+            Part::Space(c) => space.driven_slope(c, &params),
             Part::Plane(k, i) => {
                 let at = whole.of_plane(k, &params);
                 whole.planes[k].eqs.driven_slope(i, row, at)
@@ -1461,7 +1474,7 @@ impl SpaceSketch {
         let reported = by
             .into_iter()
             .filter_map(|(c, d)| Some((whole.report(c)?, d)));
-        Some(reported.collect())
+        Some(self.driving(space.given(), reported.collect()))
     }
 
     /// [`SpaceSketch::derivatives`] of a sketch with workplanes: of the
@@ -1470,16 +1483,9 @@ impl SpaceSketch {
     pub(crate) fn derivatives_with_planes(&self) -> crate::Derivatives {
         let whole = Whole::of(self, &[], true);
         let (params, fixed) = (whole.params(), whole.fixed());
-        let residual = |c: &SpaceConstraint, value: f64| {
-            crate::space3d::solver::residual_with(&whole.entities, &params, c, value)
-        };
+        let space = whole.space();
         let slope_of = |j: usize, row: usize| match whole.part(j) {
-            Part::Space(c) => {
-                let active = whole.states[c] == ConstraintState::Active;
-                let c = &whole.constraints[c];
-                let v = c.value().filter(|_| active && c.equation_count() == 1)?;
-                Some(crate::sensitivity::value_slope(v, &|x| residual(c, x)))
-            }
+            Part::Space(c) => space.driven_slope(c, &params),
             Part::Plane(k, i) => {
                 let at = whole.of_plane(k, &params);
                 whole.planes[k].eqs.driven_slope(i, row, at)
@@ -1499,8 +1505,8 @@ impl SpaceSketch {
         // bindings, which are no dimension.)
         let reported = |by: Vec<(usize, f64)>| {
             let by = by.into_iter();
-            by.filter_map(|(c, d)| Some((whole.report(c)?, d)))
-                .collect()
+            let by = by.filter_map(|(c, d)| Some((whole.report(c)?, d)));
+            self.driving(space.given(), by.collect())
         };
         all.into_iter()
             .take(plain)

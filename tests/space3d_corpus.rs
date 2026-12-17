@@ -15,7 +15,7 @@ mod schema;
 use gcs::space3d::constraint::SpaceConstraint;
 use gcs::space3d::entity::SpacePointRef;
 use gcs::space3d::SpaceSketch;
-use gcs::{EntityStatus, SolveStatus};
+use gcs::{EntityStatus, Expr, SolveStatus};
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -1663,6 +1663,53 @@ fn generate() -> Vec<Case> {
                 sk
             }),
         );
+
+        // The tetrahedron with its distances worked out from two variables:
+        // the first given, the second given as a multiple of the first.
+        let worked = move |ties: usize| {
+            let (mut sk, ..) = tetra(ties);
+            let d: Vec<f64> = base.iter().map(|&at| dist(apex, at)).collect();
+            let (a, b) = (sk.add_variable(1.0), sk.add_variable(1.0));
+            let value = |variable, value| SpaceConstraint::VariableValue { variable, value };
+            sk.add_constraint(value(a, d[0]));
+            let of_b = sk.add_constraint(value(b, 0.0));
+            let ratio = (d[2] / d[0]) * Expr::var(a);
+            assert!(sk.set_constraint_expression(of_b, Some(ratio)));
+            let lengths = [Expr::var(a), Expr::var(a) + (d[1] - d[0]), Expr::var(b)];
+            for (c, length) in lengths.into_iter().enumerate().take(ties) {
+                assert!(sk.set_constraint_expression(c, Some(length)));
+            }
+            (sk, a, d[0])
+        };
+        push("expression", Solve, k, Box::new(move || worked(3).0));
+        push("expression", Under, k, Box::new(move || worked(2).0));
+        // The first variable given twice, another value the second time.
+        push(
+            "expression",
+            Conflict,
+            k,
+            Box::new(move || {
+                let (mut sk, a, d) = worked(3);
+                sk.add_constraint(SpaceConstraint::VariableValue {
+                    variable: a,
+                    value: d + 0.5,
+                });
+                sk
+            }),
+        );
+        push(
+            "expression",
+            Redundant,
+            k,
+            Box::new(move || {
+                let (mut sk, a, d) = worked(3);
+                sk.add_constraint(SpaceConstraint::VariableValue {
+                    variable: a,
+                    value: d,
+                });
+                sk
+            }),
+        );
     }
     cases
 }
@@ -1880,6 +1927,45 @@ fn limits_that_cannot_be_kept_are_named_and_soft_ones_give_way() {
     assert_eq!(levels_met, soft, "a level below a conflict was not met");
 }
 
+/// The "expression" family next to the "tetra" one it is worked out from, at
+/// each size: given, its variables put the apex where typing the numbers in
+/// does; with what gives the first variable taken out, the variables are found
+/// with the geometry, and the apex can move one way more. Rates exact.
+#[test]
+fn what_is_given_is_as_good_as_typed_and_what_is_not_is_found() {
+    let cases = generate();
+    let build = |family: &str, k: usize| {
+        let id = format!("solve-{family}-{k}");
+        let case = cases.iter().find(|c| c.id == id).expect("the case");
+        (case.build)()
+    };
+    let (mut same, mut found) = (0, 0);
+    for k in 0..3 {
+        let (mut typed, mut worked) = (build("tetra", k), build("expression", k));
+        assert!(typed.solve().converged && worked.solve().converged);
+        // The apex is the fourth point of both.
+        let off = dist(point3(&typed, 3), point3(&worked, 3));
+        if off < 1e-9 {
+            same += 1;
+        } else {
+            println!("NOT AS TYPED {k}: {off:e}");
+        }
+        let mut open = build("expression", k);
+        let giver = (0..open.constraints.len())
+            .find(|&c| matches!(open.constraints[c], SpaceConstraint::VariableValue { .. }))
+            .expect("what gives the first variable");
+        open.remove_constraint(giver);
+        let r = open.solve();
+        if r.converged && open.dof() == 1 {
+            found += 1;
+        } else {
+            println!("NOT FOUND {k}: {r:?}, {} free", open.dof());
+        }
+    }
+    assert_eq!(same, 3, "what is given is not as good as typed");
+    assert_eq!(found, 3, "what is not given is not found with the geometry");
+}
+
 /// Every case, written out as a document, meets the schema of one.
 #[cfg(feature = "schema")]
 #[test]
@@ -1995,7 +2081,7 @@ fn advice_mends_every_case() {
         "space advice: {conflicts} conflicts mended; {values} values for the \
          {dimensions} dimensions in them; {defined} of {free} free cases defined"
     );
-    assert_eq!((conflicts, given_way, free), (21, 3, 24));
+    assert_eq!((conflicts, given_way, free), (24, 3, 27));
     assert_eq!(
         values, dimensions,
         "every dimension of a conflict has a value that mends it"
@@ -2022,9 +2108,14 @@ fn derivatives_match_differences_of_solves() {
         assert_eq!(d.len(), sk.params.len(), "{}", case.id);
         undetermined += d.iter().filter(|p| p.is_none()).count();
         for c in 0..sk.constraints.len() {
+            // (A dimension with an expression drives nothing: what gives its
+            // variables does.)
             let Some(value) = sk.constraint_value(c) else {
                 continue;
             };
+            if sk.constraint_expression(c).is_some() {
+                continue;
+            }
             let h = 1e-6 * value.abs().max(1.0);
             let at = |v: f64| {
                 let mut moved = sk.clone();
@@ -2085,8 +2176,9 @@ fn alternatives_are_other_solutions() {
         assert_eq!(found, sk.alternatives(8, 16), "{}: the same again", case.id);
     }
     eprintln!("space alternatives: {cases} defined cases, {with_some} with some, {offered} in all");
-    // (The mirror image of a "range" case's apex is out of its range.)
-    assert_eq!((cases, with_some, offered), (24, 8, 8));
+    // (The mirror image of a "range" case's apex is out of its range; an
+    // "expression" case's is as much a solution as a "tetra" one's.)
+    assert_eq!((cases, with_some, offered), (27, 11, 11));
 }
 
 /// Every case that solves, moved far by its holds (each `Fixed` held 1000,

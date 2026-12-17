@@ -327,8 +327,9 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
 - **Workplanes, beyond what there is:** a plane that moves (with freedoms of its
   own, or on a plane entity of the 3D sketch); a drag on a plane's sketch that
   follows the 3D constraints on its points; on a plane solved with the 3D sketch,
-  variables without a value set from the geometry before the solve, and a witness
-  that tells `Singular` from `Redundant` in `status()`.
+  variables without a value (of the plane's sketch or of the 3D sketch) set from
+  the geometry before the solve, and a witness that tells `Singular` from
+  `Redundant` in `status()`.
 - **Which constraint is named.** Of constraints that repeat each other,
   `redundant` and `conflicting` name the one that was added last where it takes
   enough part in the relation to be a pivot: 96% of the time in the test suite.
@@ -353,10 +354,13 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
 - **Copies and groups, beyond what there is:** a group that can be scaled; a
   copy of a contact; the 3D sketch. Testing one more constraint against a large
   group (`what_if`) still factors all of it once.
-- **Variables and expressions, beyond the 2D sketch:** the 3D sketch and the
-  assemblies (an `Expr` knows nothing of dimensions; the angles of the 3D
-  sketch compare cosines, so what a value changes is another slope there). The
-  target of a `Fixed` cannot be an expression; two axis distances can.
+- **Variables and expressions, beyond what there is:** the assemblies. The 3D
+  sketch has them as the 2D one does (`SpaceSketch::add_variable`,
+  `set_constraint_expression`; what a value changes is the slope of what its
+  equation compares, a cosine of an angle); a 3D expression has the 3D
+  sketch's variables, not those of a workplane's sketch, nor the other way
+  round. The target of a `Fixed` cannot be an expression; two axis distances
+  can (in 3D, three distances along directions).
 - **A held point moved far, with the drawing held otherwise too.** A
   drawing moved by its holds is moved with them before a solve when it was
   solved, or is off its other constraints by much less than its holds moved
@@ -494,10 +498,11 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   splines yet. A failing case is stored (`tests/properties.proptest-regressions`)
   and replayed first by every run after, so one found exploring stays a test
   once the file is committed.
-- **The 3D sketch corpus** is 96 generated cases in eight families with gates
-  on rates (`tests/space3d_corpus.rs`; a family with a range and one with soft
-  constraints among them, every limit kept and every level met that can be),
-  beside the handwritten tests there. Left: it is small next to the 2D corpus
+- **The 3D sketch corpus** is 108 generated cases in nine families with gates
+  on rates (`tests/space3d_corpus.rs`; a family with a range, one with soft
+  constraints and one whose distances are expressions of variables among them,
+  every limit kept and every level met that can be), beside the handwritten
+  tests there. Left: it is small next to the 2D corpus
   (514) and the assembly one (373); no cylinders, cones, tori, splines or
   workplanes in it.
 - **A gate on performance.** `tests/work.rs` fails when a benchmark fixture

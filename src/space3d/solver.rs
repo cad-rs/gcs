@@ -13,33 +13,22 @@
 //! iterates only the components an edit landed in — untouched components
 //! keep their parameters bitwise.
 
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+
 use glam::DVec3;
 
 use crate::edit::ConstraintState;
+use crate::expression::Expr;
 use crate::limits::Range;
 use crate::numerics::{CoreOptions, FailurePolicy, SolveOptions, SolveResult, SolveStatus};
 use crate::space3d::constraint::SpaceConstraint;
 use crate::space3d::diagnosis::SpaceGauge;
 use crate::space3d::entity::{SpaceEntity, SpaceEntityId, SpaceEntityKind};
 use crate::system::{self, Equations, SparseRow};
+use crate::variables::{self, Given};
 
 pub use crate::numerics::{FD_H, MAX_ITER, PIVOT_TOL, RESIDUAL_TOL, SOLVER_NORM_TOL};
-
-/// The residual of the one-equation constraint `c` with the value `value`, at
-/// `params`.
-pub(crate) fn residual_with(
-    entities: &[SpaceEntity],
-    params: &[f64],
-    c: &SpaceConstraint,
-    value: f64,
-) -> f64 {
-    let mut c = c.clone();
-    c.set_value(value);
-    let one = [c];
-    let mut out = [0.0];
-    SpaceEquations::new(entities, &one).residuals(0, params, &mut out);
-    out[0]
-}
 
 /// The row of the Jacobian of the one-equation constraint `c` at `params`.
 pub(crate) fn row_of(entities: &[SpaceEntity], params: &[f64], c: &SpaceConstraint) -> SparseRow {
@@ -49,14 +38,86 @@ pub(crate) fn row_of(entities: &[SpaceEntity], params: &[f64], c: &SpaceConstrai
     rows.pop().expect("one row")
 }
 
+/// What a constraint slot is to a solve, as a 2D one's is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Role {
+    /// Suppressed or removed.
+    Off,
+    Equation,
+    /// An equation with an expression for its value, all of it given.
+    Given,
+    /// One with an unknown variable in it.
+    Open,
+    /// See [`crate::limits`].
+    Limit,
+}
+
+/// What the slots of a list of 3D constraints are to a solve, worked out once
+/// from their states, ranges and expressions (see [`crate::variables`]).
+#[derive(Clone, Default)]
+pub(crate) struct Put {
+    /// The role of each slot; a slot beyond the end of this list is an
+    /// equation.
+    roles: Vec<Role>,
+    /// The expression of each dimension slot that has one, with what is given
+    /// put in: a number, when that is all of it. None for a slot beyond the
+    /// end.
+    expressions: Vec<Option<Expr>>,
+    /// The variables that are given a value.
+    pub(crate) given: Given,
+}
+
+impl Put {
+    /// Of `constraints` in the states `states` (a slot beyond the end active),
+    /// those with a range in `ranges` limits, those with an expression in
+    /// `expressions` the value that comes to.
+    pub(crate) fn of(
+        constraints: &[SpaceConstraint],
+        states: &[ConstraintState],
+        ranges: &[Option<Range>],
+        expressions: &[Option<Expr>],
+    ) -> Self {
+        let role = |index: usize| match states.get(index) {
+            Some(ConstraintState::Suppressed | ConstraintState::Removed) => Role::Off,
+            _ if matches!(ranges.get(index), Some(Some(_))) => Role::Limit,
+            _ => Role::Equation,
+        };
+        let mut put = Self {
+            roles: (0..constraints.len()).map(role).collect(),
+            ..Self::default()
+        };
+        if expressions.iter().any(Option::is_some) {
+            let values = (constraints.iter().enumerate()).filter_map(|(slot, c)| match c {
+                SpaceConstraint::VariableValue { variable, value } => {
+                    Some((slot, *variable, *value))
+                }
+                _ => None,
+            });
+            let equation = |slot: usize| put.roles[slot] == Role::Equation;
+            put.given = variables::given_by(values, expressions, equation);
+            let worth = |v: SpaceEntityId| put.given.get(&v).map(|&(value, _)| value);
+            put.expressions = (expressions.iter())
+                .map(|e| e.as_ref().map(|e| e.with(&worth)))
+                .collect();
+            for (role, e) in put.roles.iter_mut().zip(&put.expressions) {
+                *role = match (*role, e) {
+                    (Role::Equation, Some(Expr::Number(_))) => Role::Given,
+                    (Role::Equation, Some(_)) => Role::Open,
+                    (role, _) => role,
+                };
+            }
+        }
+        put
+    }
+}
+
 /// The 3D constraint list as the pipeline's [`Equations`].
 #[derive(Clone)]
 pub(crate) struct SpaceEquations<'a> {
     pub(crate) entities: &'a [SpaceEntity],
     constraints: &'a [SpaceConstraint],
-    /// The state of each constraint slot; a slot beyond the end of this
-    /// list counts as active.
-    states: &'a [ConstraintState],
+    /// What each slot is to a solve.
+    put: Cow<'a, Put>,
     /// The range of each dimension slot that is to stay in one; none for a
     /// slot beyond the end of this list.
     ranges: &'a [Option<Range>],
@@ -68,23 +129,43 @@ pub(crate) struct SpaceEquations<'a> {
 impl<'a> SpaceEquations<'a> {
     /// Every constraint in the list is enforced.
     pub(crate) fn new(entities: &'a [SpaceEntity], constraints: &'a [SpaceConstraint]) -> Self {
-        Self::with_states(entities, constraints, &[], &[])
+        Self::with_states(entities, constraints, &[], &[], &[])
     }
 
     /// Only the constraints whose slot is [`ConstraintState::Active`] are
     /// enforced. A suppressed or removed one contributes no equation and
     /// keeps its index. A dimension that has a range in `ranges` is a limit
-    /// rather than an equation.
+    /// rather than an equation, and one that has an expression in
+    /// `expressions` has the value that comes to (see [`crate::variables`]).
     pub(crate) fn with_states(
         entities: &'a [SpaceEntity],
         constraints: &'a [SpaceConstraint],
-        states: &'a [ConstraintState],
+        states: &[ConstraintState],
+        ranges: &'a [Option<Range>],
+        expressions: &[Option<Expr>],
+    ) -> Self {
+        let put = Put::of(constraints, states, ranges, expressions);
+        Self {
+            entities,
+            constraints,
+            put: Cow::Owned(put),
+            ranges,
+            limited: false,
+        }
+    }
+
+    /// The same as [`SpaceEquations::with_states`] with what the slots are
+    /// worked out already (`put`, of these constraints and `ranges`).
+    pub(crate) fn with_put(
+        entities: &'a [SpaceEntity],
+        constraints: &'a [SpaceConstraint],
+        put: &'a Put,
         ranges: &'a [Option<Range>],
     ) -> Self {
         Self {
             entities,
             constraints,
-            states,
+            put: Cow::Borrowed(put),
             ranges,
             limited: false,
         }
@@ -107,20 +188,119 @@ impl<'a> SpaceEquations<'a> {
         self.ranges.get(index)?.as_ref()
     }
 
-    fn is_on(&self, index: usize) -> bool {
-        self.states
-            .get(index)
-            .is_none_or(|state| *state == ConstraintState::Active)
+    fn role(&self, index: usize) -> Role {
+        self.put.roles.get(index).copied().unwrap_or(Role::Equation)
     }
 
     fn is_active(&self, index: usize) -> bool {
-        self.is_on(index) && (self.limited || self.range(index).is_none())
+        match self.role(index) {
+            Role::Off => false,
+            Role::Equation | Role::Given | Role::Open => true,
+            Role::Limit => self.limited,
+        }
+    }
+
+    /// Whether slot `index` has an unknown variable in its value.
+    pub(crate) fn is_open(&self, index: usize) -> bool {
+        self.role(index) == Role::Open
+    }
+
+    /// Whether some slot has an expression for its value.
+    pub(crate) fn has_expressions(&self) -> bool {
+        !self.put.expressions.is_empty()
+    }
+
+    /// The variables that are given a value: that, and the slot that gives
+    /// it.
+    pub(crate) fn given(&self) -> &Given {
+        &self.put.given
     }
 
     /// The limits, kept or not, that are to be.
     pub(crate) fn limits(&self) -> impl Iterator<Item = usize> + '_ {
-        let ranged = (0..self.constraints.len()).filter(|&i| self.range(i).is_some());
-        ranged.filter(|&i| self.is_on(i))
+        (0..self.constraints.len()).filter(|&i| self.role(i) == Role::Limit)
+    }
+
+    /// The expression of constraint `index`, with what is given put in.
+    fn expression(&self, index: usize) -> Option<&Expr> {
+        self.put.expressions.get(index)?.as_ref()
+    }
+
+    /// What the variable `v` is worth in `params`.
+    fn stored(&self, v: SpaceEntityId, params: &[f64]) -> f64 {
+        params[self.entities[v].param(0)]
+    }
+
+    /// The value of dimension `index`, with the variables that are not given
+    /// as they are in `params`.
+    pub(crate) fn value(&self, index: usize, params: &[f64]) -> Option<f64> {
+        match self.expression(index) {
+            Some(e) => Some(e.value(&|v| self.stored(v, params))),
+            None => self.constraints[index].value(),
+        }
+    }
+
+    /// Constraint `index` with its value at `params` (see
+    /// [`SpaceEquations::value`]).
+    fn at(&self, index: usize, params: &[f64]) -> Cow<'_, SpaceConstraint> {
+        let mut c = Cow::Borrowed(&self.constraints[index]);
+        if self.expression(index).is_some() {
+            let value = self.value(index, params);
+            c.to_mut().set_value(value.unwrap_or(f64::NAN));
+        }
+        c
+    }
+
+    /// The derivative of the residual of constraint `index` over its value,
+    /// when it is an equation that has one.
+    pub(crate) fn driven_slope(&self, index: usize, params: &[f64]) -> Option<f64> {
+        let c = self.at(index, params);
+        (!matches!(self.role(index), Role::Off | Role::Limit) && c.value().is_some())
+            .then(|| c.value_slope())
+    }
+
+    /// The derivatives of the equation of constraint `index` over the unknown
+    /// variables its value depends on: over which parameter.
+    fn by_variables(&self, index: usize, params: &[f64], out: &mut dyn FnMut(usize, f64)) {
+        let Some(e) = self.expression(index) else {
+            return;
+        };
+        let slope = self.at(index, params).value_slope();
+        let of = |v: SpaceEntityId| self.stored(v, params);
+        e.gradient(&of, slope, &mut |v, by| out(self.entities[v].param(0), by));
+    }
+
+    /// The parameters of the unknown variables in the constraints `group`,
+    /// and what each costs to move ([`variables::cost`]).
+    pub(crate) fn variable_costs(
+        &self,
+        group: impl Iterator<Item = usize>,
+        params: &[f64],
+    ) -> BTreeMap<usize, f64> {
+        let mut slopes = BTreeMap::new();
+        for index in group.filter(|&c| self.is_active(c)) {
+            self.by_variables(index, params, &mut |param, by| {
+                let slope: &mut f64 = slopes.entry(param).or_default();
+                *slope = slope.max(by.abs());
+            });
+        }
+        slopes
+            .values_mut()
+            .for_each(|slope| *slope = variables::cost(*slope));
+        slopes
+    }
+
+    /// What unknown variables in the value of open constraint `index` are set
+    /// by before a solve (see [`variables::settle_differences`]): its
+    /// expression less what the dimension measures, or less the variable a
+    /// [`SpaceConstraint::VariableValue`] is of.
+    fn settling(&self, index: usize, params: &[f64]) -> Option<Expr> {
+        let e = self.expression(index)?.clone();
+        let c = &self.constraints[index];
+        if let SpaceConstraint::VariableValue { variable, .. } = c {
+            return Some(e - Expr::var(*variable));
+        }
+        Some(e - c.measure(params, self.entities)?)
     }
 
     /// The equation that holds limit `index` to the end it has passed, if it
@@ -195,7 +375,8 @@ impl Equations for SpaceEquations<'_> {
                             add(at(3 * k), 0.0);
                         }
                     }
-                    SpaceEntityKind::Plane => {}
+                    // (A number is no place either.)
+                    SpaceEntityKind::Plane | SpaceEntityKind::Variable => {}
                 }
             }
             size = (hi - lo).max_element();
@@ -218,11 +399,22 @@ impl Equations for SpaceEquations<'_> {
         if !self.is_active(index) {
             return;
         }
-        if self.range(index).is_some() {
-            out[0] = self.passed_by(index, params);
-        } else {
-            self.constraints[index].residuals(params, self.entities, out);
+        match self.role(index) {
+            Role::Limit => out[0] = self.passed_by(index, params),
+            Role::Given | Role::Open => {
+                self.at(index, params).residuals(params, self.entities, out);
+            }
+            _ => self.constraints[index].residuals(params, self.entities, out),
         }
+    }
+
+    fn step_scales(&self, group: &[usize], columns: &[usize], params: &[f64]) -> Option<Vec<f64>> {
+        if !self.has_expressions() {
+            return None;
+        }
+        let costs = self.variable_costs(group.iter().copied(), params);
+        let scale = |column| costs.get(column).map_or(1.0, |cost| 1.0 / cost);
+        (!costs.is_empty()).then(|| columns.iter().map(scale).collect())
     }
 
     fn branch_witnesses(&self, index: usize, params: &[f64], out: &mut Vec<f64>) {
@@ -343,9 +535,17 @@ impl Equations for SpaceEquations<'_> {
             return;
         }
         let c = &self.constraints[index];
-        if self.range(index).is_none() {
-            c.jacobian(params, self.entities, out);
-            return;
+        match self.role(index) {
+            Role::Given | Role::Open => {
+                self.at(index, params).jacobian(params, self.entities, out);
+                self.by_variables(index, params, &mut |param, by| out[0].push((param, by)));
+                return;
+            }
+            Role::Limit => {}
+            _ => {
+                c.jacobian(params, self.entities, out);
+                return;
+            }
         }
         // A limit lists every parameter it could depend on, whether it is
         // passed or not (see `crate::limits::jacobian`).
@@ -553,6 +753,63 @@ pub(crate) fn solve_equations(
     result
 }
 
+/// Solves the components `components` (those `only` names, or all) of `eqs`.
+/// Where one has unknown variables they start from what the geometry has
+/// (see [`crate::variables`]), and go back to what they were with it if that
+/// solve fails, as a 2D sketch's do.
+fn solve_settled(
+    eqs: &SpaceEquations<'_>,
+    params: &mut [f64],
+    fixed: &[bool],
+    components: &[Vec<usize>],
+    only: Option<&[usize]>,
+    options: &SolveOptions,
+) -> SolveResult {
+    let entities = eqs.entities;
+    let selected = || (0..components.len()).filter(|o| only.is_none_or(|s| s.contains(o)));
+    let is_open = |o: &usize| components[*o].iter().any(|&c| eqs.is_open(c));
+    let open: Vec<usize> = if eqs.has_expressions() {
+        selected().filter(is_open).collect()
+    } else {
+        Vec::new()
+    };
+    if open.is_empty() {
+        return solve_space_components(eqs, entities, params, fixed, components, only, options);
+    }
+    let rest: Vec<usize> = selected().filter(|o| !open.contains(o)).collect();
+    let mut result = solve_space_components(
+        eqs,
+        entities,
+        params,
+        fixed,
+        components,
+        Some(&rest),
+        options,
+    );
+    let param_of = |v: SpaceEntityId| entities[v].param(0);
+    for ordinal in open {
+        let slots = components[ordinal].iter().filter(|&&c| eqs.is_open(c));
+        let differences = slots.filter_map(|&c| eqs.settling(c, params)).collect();
+        let core = CoreOptions::from(options);
+        let were = variables::settle_differences(differences, params, fixed, &param_of, &core);
+        let one = solve_space_components(
+            eqs,
+            entities,
+            params,
+            fixed,
+            components,
+            Some(&[ordinal]),
+            options,
+        );
+        if !one.converged && options.on_failure == FailurePolicy::Restore {
+            were.iter().for_each(|&(p, was)| params[p] = was);
+        }
+        result.absorb(&one);
+    }
+    result.residual = system::residual_rms(eqs, params);
+    result
+}
+
 /// Solves the components `components` of `eqs`, in which the limits are not,
 /// and goes on from there with the limits in where one has been passed (see
 /// [`crate::limits`]); if that fails, once more from the start, as a 2D
@@ -566,13 +823,11 @@ pub(crate) fn solve_within(
     only: Option<&[usize]>,
     options: &SolveOptions,
 ) -> SolveResult {
-    let entities = eqs.entities;
     if eqs.limits().next().is_none() {
-        return solve_space_components(eqs, entities, params, fixed, components, only, options);
+        return solve_settled(eqs, params, fixed, components, only, options);
     }
     let start = params.to_vec();
-    let mut result =
-        solve_space_components(eqs, entities, params, fixed, components, only, options);
+    let mut result = solve_settled(eqs, params, fixed, components, only, options);
     let limited = eqs.clone().with_limits();
     let solved = only.map(|only| {
         let groups = only.iter().filter_map(|&o| components.get(o));
@@ -598,15 +853,7 @@ pub(crate) fn solve_within(
             continue;
         }
         let solve = |params: &mut [f64]| {
-            solve_space_components(
-                &limited,
-                entities,
-                params,
-                fixed,
-                &groups,
-                Some(&[ordinal]),
-                options,
-            )
+            solve_settled(&limited, params, fixed, &groups, Some(&[ordinal]), options)
         };
         let mut one = solve(params);
         if !one.converged {

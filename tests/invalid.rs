@@ -410,6 +410,7 @@ fn space_sketch() -> SpaceSketch {
         (2.0, 0.0, 5.0),
         (3.0, 1.0, 5.0),
     ]);
+    sk.add_variable(2.0);
     let w = sk.add_workplane([0.0, 0.0, 2.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
     let on = sk.workplane_mut(w).add_line(0.0, 0.0, 1.0, 1.0);
     sk.fix_entity(p);
@@ -454,7 +455,12 @@ fn ask_space(sk: &SpaceSketch, defs: &Value, rng: &mut Rng, panicked: &mut Vec<S
     calm(panicked, "alternatives", || sk.alternatives(1, 1));
     calm(panicked, "constraint_value", || sk.constraint_value(index));
     calm(panicked, "constraint_limits", || {
-        (sk.constraint_limits(index), sk.constraint_priority(index))
+        let expression = sk.constraint_expression(index).cloned();
+        (
+            sk.constraint_limits(index),
+            sk.constraint_priority(index),
+            expression,
+        )
     });
     calm(panicked, "measure", || sk.measure(index));
     calm(panicked, "solve", || sk.clone().solve_with(&short()));
@@ -496,7 +502,13 @@ fn edit_space(sk: &mut SpaceSketch, defs: &Value, rng: &mut Rng, panicked: &mut 
     let index = rng.below(sk.constraints.len() + 3);
     let id = rng.below(bound);
     let param = rng.below(sk.params_snapshot().len() + 3);
-    match rng.below(12) {
+    match rng.below(13) {
+        12 => {
+            let expression = one::<Expr>(defs, "Expr", rng, bound);
+            calm(panicked, "set_constraint_expression", || {
+                sk.set_constraint_expression(index, expression)
+            });
+        }
         10 => {
             let (a, b) = (rng.number(), rng.number());
             calm(panicked, "set_constraint_limits", || {
