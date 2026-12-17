@@ -105,10 +105,12 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   cross-check of the Jacobian would have to know about it; decided
   against (2026-11-13): the host separates the points first. Relations on a
   line of zero length (parallel, angle, point on line, symmetric) are met
-  vacuously. Two wrong answers seen: two concentric circles held
-  externally tangent "converge" by making a radius negative (−1; nothing
-  keeps radii positive), and diagnosing an arc of zero radius at its start
-  reports its end constraint as conflicting although the sketch solves.
+  vacuously. Nothing keeps a radius positive: two concentric circles held
+  tangent from outside are met by a radius of −1, a circle turned inside
+  out, touching from inside; the solve says so (`BranchFlip`, as a sphere, a
+  cylinder or a circle driven inside out in 3D does), and the solution is
+  kept, as one on another branch is (`tests/degenerate.rs`). Not yet: telling
+  a host that a radius went through nothing, beyond the flip.
 - **Near-tangent geometry (a needle triangle).** `tests/hard_cases.rs`
   `report_needle_triangle`: `C` 2 from `A` and `1 + δ` from `B`, with `A`
   and `B` 1 apart. Three separate defects show. (1) At the default

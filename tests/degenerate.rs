@@ -10,7 +10,7 @@
 
 use gcs::constraint::Constraint;
 use gcs::entity::PointRef;
-use gcs::Sketch;
+use gcs::{Sketch, SolveStatus};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 /// A named way to build a degenerate sketch.
@@ -325,4 +325,42 @@ fn the_3d_and_rigid_families_survive_degenerate_input() {
     );
     assert!(!result.converged);
     assert_eq!(result.status, SolveStatus::Diverged, "{:?}", result.status);
+}
+
+/// Two concentric circles held tangent from outside: no circle that is drawn
+/// meets that, and the solve that meets the equations makes a radius
+/// negative (−1): a circle turned inside out, touching from inside, another
+/// branch than the one drawn. It says so (`BranchFlip`, not `Converged`), as
+/// a sphere, a cylinder or a circle driven inside out in 3D does
+/// (`tests/branch.rs`). An arc drawn with no radius, its end held away from
+/// its held centre, is no conflict and solves (it was once diagnosed
+/// conflicting).
+#[test]
+fn a_radius_turned_negative_says_so_and_an_arc_of_no_radius_solves() {
+    for centre_held in [false, true] {
+        let mut sk = Sketch::new();
+        let a = sk.add_circle(0.0, 0.0, 1.0);
+        sk.fix_entity(a);
+        let b = sk.add_circle(0.0, 0.0, 0.5);
+        if centre_held {
+            sk.add_constraint(Constraint::fix_point(PointRef::Center(b), 0.0, 0.0));
+        }
+        sk.add_constraint(Constraint::CircleCircleTangent {
+            c1: a,
+            c2: b,
+            external: true,
+        });
+        let r = sk.solve();
+        assert_eq!(r.status, SolveStatus::BranchFlip, "{centre_held}: {r:?}");
+        assert!(sk.entity_params(b)[2] < 0.0, "inside out");
+    }
+
+    let mut sk = Sketch::new();
+    let arc = sk.add_arc(0.0, 0.0, 0.0, 0.0, 1.0);
+    sk.add_constraint(Constraint::fix_point(PointRef::Center(arc), 0.0, 0.0));
+    sk.add_constraint(Constraint::fix_point(PointRef::ArcEnd(arc), 0.0, 2.0));
+    assert!(sk.diagnose().conflicting.is_empty());
+    assert!(sk.conflicts().is_empty());
+    assert!(sk.solve().converged);
+    assert!((sk.entity_params(arc)[2] - 2.0).abs() < 1e-9);
 }
