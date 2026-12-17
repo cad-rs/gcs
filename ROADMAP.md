@@ -46,9 +46,21 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
 - **Elimination of trivial equations, beyond what 2D solving does.** A 2D
   solve groups its parameters into classes by the equations that only
   alias one parameter to another or to a value, and iterates on the rest
-  (`src/alias.rs`). Not yet: the 3D-geometric family (its coincidences,
-  fixed points and axis-aligned relations are the same kind of equation);
-  equations with other unit coefficients — a midpoint, a point symmetric
+  (`src/alias.rs`). Not yet: the 3D-geometric family. Tried (2026-12-17,
+  C-05): its coincidences, held points, concentric centres, radii, equal
+  radii and variable values as aliases (its axis-aligned relations are
+  divided by the line's length, so they are not). A 3D sketch of lines
+  meeting at their ends then solves 20–55% faster: a row of boxes of 2952
+  parameters from a rough start in 4.3–4.8 ms rather than 7.2–7.4, a
+  polyline of 960 in 1.0–1.25 ms rather than 1.3–1.5. But a solve lands
+  elsewhere, and less exactly: a box solved with its inferred relations ends
+  at 4e-11 rather than 1e-12, its reduced system small enough for the dense
+  step. The 3D inference then takes a corner of 2 of the 9 rough turned
+  boxes of `tests/infer.rs` (release) for redundant when it is not, and
+  leaves it out. Neither checking that taking a relation out adds no
+  freedom, nor polishing a singular 3D system, mends that; what has to be
+  firmer first is the diagnosis's rank at such a geometry. Not taken.
+  Also not yet: equations with other unit coefficients — a midpoint, a point symmetric
   about another (`p1 + p2 = 2·about`) — and points derived from an arc's
   angle, which a general linear elimination would cover; the diagnosis,
   which still factors the full system (the same reduction would shrink its
