@@ -307,8 +307,11 @@ impl Sketch {
         if group.is_empty() {
             return Err(Error::new("a rigid group of nothing"));
         }
-        for &id in group {
+        for (k, &id) in group.iter().enumerate() {
             self.shape(id)?;
+            if group[..k].contains(&id) {
+                return Err(Error::new(format!("entity {id} is in the group twice")));
+            }
         }
         Ok(self.sketch.add_rigid(group))
     }

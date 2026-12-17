@@ -13,6 +13,13 @@ use gcs::space3d::{
 use gcs::{ConstraintState, SketchError};
 use glam::DVec3;
 
+/// `c` put in as one read from a file can have it: `add_constraint` refuses
+/// what `validate` names.
+fn pushed(sk: &mut SpaceSketch, c: SpaceConstraint) -> usize {
+    sk.constraints.push(c);
+    sk.constraints.len() - 1
+}
+
 /// A fully constrained bracket: a base line from the origin along X and an
 /// upright from the end of the base along Z. Returns the sketch, the two
 /// lines and the indices of the width (base length) and height (upright
@@ -462,45 +469,61 @@ fn validate_reports_what_is_wrong_with_the_model() {
     assert_eq!(sk.validate(), Ok(()));
 
     // A sphere radius on a line, and the start point of a sphere.
-    let on_line = sk.add_constraint(SpaceConstraint::SphereRadius {
-        sphere: line,
-        radius: 1.0,
-    });
-    let bad_ref = sk.add_constraint(SpaceConstraint::fix_point(
-        SpacePointRef::LineStart(sphere),
-        0.0,
-        0.0,
-        0.0,
-    ));
+    let on_line = pushed(
+        &mut sk,
+        SpaceConstraint::SphereRadius {
+            sphere: line,
+            radius: 1.0,
+        },
+    );
+    let bad_ref = pushed(
+        &mut sk,
+        SpaceConstraint::fix_point(SpacePointRef::LineStart(sphere), 0.0, 0.0, 0.0),
+    );
     // A full circle has no endpoint.
-    let no_endpoint = sk.add_constraint(SpaceConstraint::PointAtArcEndpoint {
-        point: point.into(),
-        arc: circle,
-        at_start: false,
-    });
+    let no_endpoint = pushed(
+        &mut sk,
+        SpaceConstraint::PointAtArcEndpoint {
+            point: point.into(),
+            arc: circle,
+            at_start: false,
+        },
+    );
     // An entity that was never added.
-    let missing = sk.add_constraint(SpaceConstraint::LineLength {
-        line: 42,
-        length: 1.0,
-    });
+    let missing = pushed(
+        &mut sk,
+        SpaceConstraint::LineLength {
+            line: 42,
+            length: 1.0,
+        },
+    );
     // Numbers that are not numbers: a value, and a direction.
-    let nan_value = sk.add_constraint(SpaceConstraint::LineLength {
-        line,
-        length: f64::NAN,
-    });
-    let nan_direction = sk.add_constraint(SpaceConstraint::LineParallelToDir {
-        line,
-        dx: 1.0,
-        dy: f64::INFINITY,
-        dz: 0.0,
-    });
+    let nan_value = pushed(
+        &mut sk,
+        SpaceConstraint::LineLength {
+            line,
+            length: f64::NAN,
+        },
+    );
+    let nan_direction = pushed(
+        &mut sk,
+        SpaceConstraint::LineParallelToDir {
+            line,
+            dx: 1.0,
+            dy: f64::INFINITY,
+            dz: 0.0,
+        },
+    );
     // A control point the spline does not have.
-    let no_such_control_point = sk.add_constraint(SpaceConstraint::SplineControlPointMidpoint {
-        spline,
-        midpoint_index: 1,
-        first_index: 0,
-        second_index: 7,
-    });
+    let no_such_control_point = pushed(
+        &mut sk,
+        SpaceConstraint::SplineControlPointMidpoint {
+            spline,
+            midpoint_index: 1,
+            first_index: 0,
+            second_index: 7,
+        },
+    );
 
     let errors = sk.validate().expect_err("seven defects");
     let expected: Vec<SpaceSketchError> = vec![
@@ -561,7 +584,7 @@ fn validate_reports_what_is_wrong_with_the_model() {
     // parameter that is not a number.
     let gone = sk.remove_entity(point);
     assert_eq!(gone.len(), 1, "the arc endpoint constraint used the point");
-    let stale = sk.add_constraint(SpaceConstraint::fix_point(point, 0.0, 0.0, 0.0));
+    let stale = pushed(&mut sk, SpaceConstraint::fix_point(point, 0.0, 0.0, 0.0));
     let mut params = sk.params_snapshot();
     let poisoned = sk.entities[line].param_start + 4;
     params[poisoned] = f64::NAN;

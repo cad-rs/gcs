@@ -283,7 +283,9 @@ fn a_mate_of_a_body_to_itself_takes_no_freedom() {
     ];
     for (name, mate) in mates {
         let mut system = ConstraintSystem::with_components(1);
-        system.add_constraint(mate);
+        // (`add_constraint` refuses it, `validate` names it: one read from a
+        // file, which takes no freedom.)
+        system.constraints.push(mate);
         let rotation = DQuat::from_rotation_x(0.6) * DQuat::from_rotation_z(-1.1);
         let d = diagnose_assembly(&system, &[DVec3::new(1.0, 2.0, 3.0)], &[rotation]);
         assert_eq!((d.rank, d.dof), (0, 6), "{name}: {d:?}");

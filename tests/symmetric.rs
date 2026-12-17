@@ -103,7 +103,10 @@ fn system(faces: [Face; 3], bodies: [usize; 3], held: (DVec3, DQuat)) -> Constra
     s.add_constraint(Constraint::fixed_with_orientation(0, O, DQuat::IDENTITY));
     s.add_constraint(Constraint::fixed_with_orientation(1, held.0, held.1));
     let [a, b, c] = bodies;
-    s.add_constraint(Constraint::symmetric(a, faces[0], b, faces[1], c, faces[2]));
+    // As asked, whether it is a mate or not: what is none `validate` names
+    // (and `add_constraint` refuses).
+    let mate = Constraint::symmetric(a, faces[0], b, faces[1], c, faces[2]);
+    s.constraints.push(mate);
     s
 }
 

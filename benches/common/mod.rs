@@ -254,6 +254,8 @@ pub fn assembly_tower(
     let mut system = ground();
     let (mut positions, mut rotations) = (vec![DVec3::ZERO], vec![DQuat::IDENTITY]);
     let hinge = |a, p, b, q| Mate::joint(a, at(p), b, at(q), Joint::Revolute);
+    // (Its bodies first: a constraint is only of bodies that are there.)
+    system.num_components += 3 * storeys;
     let first = system.add_constraint(hinge(0, DVec3::ZERO, 1, DVec3::ZERO));
     for storey in 0..storeys {
         let (left, right, rung) = (3 * storey + 1, 3 * storey + 2, 3 * storey + 3);
@@ -261,7 +263,6 @@ pub fn assembly_tower(
         let base = turned * x * storey as f64;
         positions.extend([base, base + y, base + turned * x]);
         rotations.extend([turned, turned, DQuat::IDENTITY]);
-        system.num_components += 3;
         if storey > 0 {
             system.add_constraint(hinge(below, DVec3::ZERO, left, DVec3::ZERO));
             system.add_constraint(Mate::parallel(left - 3, x, left, x));

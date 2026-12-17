@@ -5,8 +5,16 @@
 //! an entity or constraint that is still there.
 
 use gcs::constraint::Constraint;
-use gcs::entity::{EntityKind, PointRef};
+#[cfg(feature = "serde")]
+use gcs::entity::EntityKind;
+use gcs::entity::PointRef;
 use gcs::{ConstraintState, Sketch, SketchError};
+
+#[cfg(feature = "serde")]
+#[path = "support/unchecked.rs"]
+mod unchecked;
+#[cfg(feature = "serde")]
+use unchecked::*;
 
 /// A fully constrained rectangle with its lower-left corner pinned at the
 /// origin. Returns the sketch, its four lines (bottom, right, top, left) and
@@ -293,6 +301,7 @@ fn structural_edits_bump_the_topology_revision() {
     assert_eq!(sk.topology_revision(), before);
 }
 
+#[cfg(feature = "serde")]
 #[test]
 fn validate_reports_what_is_wrong_with_the_model() {
     let mut sk = Sketch::new();
@@ -301,19 +310,26 @@ fn validate_reports_what_is_wrong_with_the_model() {
     let circle = sk.add_circle(0.0, 0.0, 1.0);
     assert!(sk.validate().is_ok());
 
-    // A radius on a line, and the start point of a circle.
-    let on_line = sk.add_constraint(Constraint::Radius {
-        circle: line,
-        radius: 1.0,
-    });
-    let bad_ref = sk.add_constraint(Constraint::fix_point(PointRef::LineStart(circle), 0.0, 0.0));
+    // What `add_constraint` refuses, a file can hold: a radius on a line,
+    // and the start point of a circle.
+    let on_line = unchecked(
+        &mut sk,
+        Constraint::Radius {
+            circle: line,
+            radius: 1.0,
+        },
+    );
+    let bad_ref = unchecked(
+        &mut sk,
+        Constraint::fix_point(PointRef::LineStart(circle), 0.0, 0.0),
+    );
     // An entity that was never added.
-    let missing = sk.add_constraint(Constraint::Horizontal(42));
-    // A value that is not a number.
-    let nan = sk.add_constraint(Constraint::LineLength {
-        line,
-        length: f64::NAN,
-    });
+    let missing = unchecked(&mut sk, Constraint::Horizontal(42));
+    // A held entity that is no point.
+    let held = unchecked(
+        &mut sk,
+        Constraint::fix_point(PointRef::Point(line), 0.0, 0.0),
+    );
 
     let errors = sk.validate().expect_err("four defects");
     assert!(errors.contains(&SketchError::WrongEntityKind {
@@ -332,19 +348,24 @@ fn validate_reports_what_is_wrong_with_the_model() {
         constraint: missing,
         entity: 42,
     }));
-    assert!(errors.contains(&SketchError::NonFiniteValue { constraint: nan }));
+    assert!(errors.contains(&SketchError::WrongEntityKind {
+        constraint: held,
+        entity: line,
+        found: EntityKind::Line,
+        expected: &[EntityKind::Point],
+    }));
     assert_eq!(errors.len(), 4, "{errors:?}");
     assert!(errors[0].to_string().contains("constraint"));
 
     // Removing the offenders clears the report.
-    for index in [on_line, bad_ref, missing, nan] {
+    for index in [on_line, bad_ref, missing, held] {
         sk.remove_constraint(index);
     }
     assert!(sk.validate().is_ok());
 
     // A constraint added against an entity that is already gone.
     sk.remove_entity(point);
-    let stale = sk.add_constraint(Constraint::fix_point(point, 0.0, 0.0));
+    let stale = unchecked(&mut sk, Constraint::fix_point(point, 0.0, 0.0));
     assert_eq!(
         sk.validate(),
         Err(vec![SketchError::EntityRemoved {
@@ -355,7 +376,8 @@ fn validate_reports_what_is_wrong_with_the_model() {
 }
 
 /// A constraint is checked before it is added as `validate` checks it after,
-/// under the index it would have; nothing is added.
+/// under the index it would have; nothing is added. `try_add_constraint`
+/// refuses what the check finds, and `add_constraint` panics with it.
 #[test]
 fn check_constraint_says_what_validate_would() {
     let mut sk = Sketch::new();
@@ -381,10 +403,30 @@ fn check_constraint_says_what_validate_would() {
     ];
     for c in cases {
         let checked = sk.check_constraint(&c);
-        let mut added = sk.clone();
-        added.add_constraint(c.clone());
-        assert_eq!(checked, added.validate(), "{c:?}");
-        if let Err(errors) = checked {
+        let tried = sk.clone().try_add_constraint(c.clone());
+        assert_eq!(tried.as_ref().map(|_| ()), checked.as_ref().map(|_| ()));
+        // What a file can hold (a value that is not finite it cannot).
+        #[cfg(feature = "serde")]
+        if c.has_finite_values() {
+            let mut added = sk.clone();
+            unchecked(&mut added, c.clone());
+            assert_eq!(checked, added.validate(), "{c:?}");
+        }
+        if let Err(errors) = &checked {
+            let added = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                sk.clone().add_constraint(c.clone())
+            }));
+            let said = added.unwrap_err();
+            let said = said.downcast_ref::<String>().expect("what is wrong");
+            let all: Vec<String> = errors.iter().map(|e| e.to_string()).collect();
+            assert_eq!(
+                said,
+                &all.join(
+                    "
+"
+                ),
+                "{c:?}"
+            );
             assert!(errors[0]
                 .to_string()
                 .contains(&format!("constraint {next}")));
@@ -401,12 +443,13 @@ fn validate_reports_a_fixed_target_that_is_not_finite() {
     let mut sk = Sketch::new();
     let point = sk.add_point(0.0, 0.0);
     let good = sk.add_constraint(Constraint::fix_point(point, 1.0, 2.0));
-    let bad = sk.add_constraint(Constraint::fix_point(point, 1.0, f64::NAN));
+    let bad = sk.constraints_len();
     assert!(sk.constraints()[good].has_finite_values());
     assert_eq!(
-        sk.validate(),
+        sk.try_add_constraint(Constraint::fix_point(point, 1.0, f64::NAN)),
         Err(vec![SketchError::NonFiniteValue { constraint: bad }])
     );
+    assert_eq!(sk.validate(), Ok(()));
 }
 
 #[cfg(feature = "serde")]

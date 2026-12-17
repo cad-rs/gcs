@@ -9,6 +9,48 @@ are allowed with an entry here).
 
 ### Fixed
 
+- A constraint that refers to what is not there no longer gets into a model
+  through its methods, nor makes a later solve or query panic. Added to a
+  sketch of any family with `add_constraint`, one naming an entity, a body or
+  a joint that is not there, was removed or is of another kind, or with a
+  value that is not finite, used to be taken in silently: half to seven
+  tenths of the queries asked of the model after it then panicked (measured
+  on constraints of the three corpora with their references drawn at random).
+  Such a constraint is refused where it is added now (see Changed). And the
+  calls that have a way to say no say it to an id, an index or a point that
+  is not there, where they panicked: `remove_constraint`,
+  `set_constraint_enabled`, `constraint_value`, `set_constraint_value`,
+  `measure`, `flip`, `flip_all`, `solve_near`, `flip_turn`,
+  `is_contact_between_ends`, `unfix_entity`, `unfix_param`,
+  `is_param_fixed`, `remove_entity`, `remove_workplane_entity`,
+  `remove_component`, `is_active`, `bodies_of`, `measure_constraint` and
+  `sensitivities` of one that does not fit, a localized solve of components
+  that are not there. A value that is not finite is refused by
+  `set_constraint_value` (`false`), and an expression of what is no variable
+  by `set_constraint_expression`.
+- An assembly's `validate` named a symmetric mate of two faces of one body
+  in a plane of another (`SameComponent`), which its docs give as the way to
+  centre a body on a plane; only one of a body with itself all three ways
+  is named now.
+- What the library makes of what the geometry measures is checked before it
+  goes in: a flip whose stand-in or helper constraint would be no number is
+  refused (`None`), inference proposes nothing such, and
+  `Spline::through_handled` (so `add_spline_handles`, and the host's check
+  before it) refuses points so far apart, for how near together two are,
+  that a handle's length is no number. `add_offset` panics on a distance of
+  what is no variable, which it dropped silently.
+- Dragging a 3D sketch with workplanes, where a 3D constraint is on a point
+  of a workplane, panicked: the drag, which a sketch with workplanes does not
+  take yet, read that constraint without its workplane.
+- Dragging an assembly with a mate that holds within a range (`TouchWithin`,
+  `AngleWithin`) could panic: what was worked out for the mate without its
+  range was taken for it with the range, which has a row more.
+- Driving an assembly further than it can go in a while did not come back:
+  a motor told to go from 10¹² radians to 0.5 went every step of the way. A
+  drive stops after 4096 steps (a motor 256 turns round), not there yet; a
+  host that wants more calls again. It stops too when it is told to
+  (`Stop`), `Interrupted`.
+
 - Advice took out a constraint that is dependent only where the geometry
   stands: a point on a circle at the one place where a dimension across from
   the centre meets it, a point on a floor and on a ball that touches it.
@@ -38,6 +80,30 @@ are allowed with an entry here).
 
 ### Changed
 
+- `add_constraint` and `replace_constraint` of every family check the
+  constraint (`check_constraint`, which the 3D sketch and the assembly have
+  now too) and panic, saying what is wrong, with one that does not fit;
+  `try_add_constraint` and `try_replace_constraint` say it instead
+  (`SketchError::ConstraintOutOfRange` and
+  `AssemblyError::ConstraintOutOfRange` for a slot that is not there), and
+  an assembly's refuses a constraint in a joint's slot that leaves a drive
+  of it without its coordinate. `would_add` panics as `add_constraint` does.
+  A model read with `serde` directly or changed through its public fields is
+  still checked by `validate`. The crate docs list what still panics
+  ("What is not there").
+- `fix_param` and `fix_entity` of a 2D and a 3D sketch say whether they held
+  anything (`false` for what is not there, removed, or held already), as the
+  `unfix_` calls do.
+- Every assembly call given poses checks that there is a position and a
+  rotation for each component slot, and panics saying so; `measure` and
+  `joint_coordinate` give `None`. (They panicked deep inside, or not at
+  all.)
+- `Sketch::point`, `line_start`, `line_end` and `center` only name the
+  point, in every build: what takes it checks it (`Sketch::has_point`, new).
+  A drag of a point that is worked out rather than stored (an arc's end)
+  drags what it is worked out from in a debug build too, as it did in a
+  release build; `begin_drag` and `auto_dimensions` panic on a point that is
+  not one of the sketch.
 - `derivatives` of every family reads what is the same for every parameter
   once per component: the slope of each row's value and the relations of the
   rows. The same numbers to the last bit; an assembly chain of 500 bodies in

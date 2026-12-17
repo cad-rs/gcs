@@ -761,6 +761,16 @@ The solver knows nothing about a host's element ids, features, BRep or
 documents: a host translates its own model into `Constraint`s (and the 3D and
 assembly equivalents), solves, and reads the geometry and the reports back.
 
+A constraint is checked as it is added: one that refers to what is not there
+(or was removed, or is of another kind) or has a value that is not finite is
+refused, so a model built through its methods is always one to solve and no
+solve or query of it panics. `add_constraint` panics with such a constraint,
+as indexing a slice past its end does; a host that adds what a user gave it
+calls `try_add_constraint`, which says what is wrong (`check_constraint` asks
+without adding). Calls that can say no — `false`, `None` — say it to an id or
+an index that is not there. The crate docs ("What is not there") list what
+still panics.
+
 ### Other languages
 
 `gcs::interchange::request` answers a request with JSON in and JSON out (a

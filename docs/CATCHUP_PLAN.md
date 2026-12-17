@@ -3121,3 +3121,17 @@ ROADMAP 记着两个错误结果：同心的两圆被要求外切，求解靠把
 
 试过把负半径算作塌缩（2D 的 `collapsed` 和 3D 的 `has_collapsed` 里半径用 `< tiny` 而非绝对值）：2D 同心外切变成求解失败、参数还原、冲突里有那条相切；但 3D 那条有意的约定随之失败（期望 `BranchFlip` 得到 `Stalled`）。两种语义里选保留现有的：负半径解是另一支上的解，已经报了，宿主可以翻回或拒绝；改成失败会丢掉这一支，也和 3D 的约定冲突。源码撤回，只加回归测试 `a_radius_turned_negative_says_so_and_an_arc_of_no_radius_solves`（`tests/degenerate.rs`，旧代码上同样通过：它固定的是现有行为），ROADMAP 的那句改成如实的描述，跟踪文档 C-04 记完成并写明理由。
 
+### 18.40 无效引用不再进模型，也不再让查询 panic（C-08，2026-12-17）
+
+先量（探针在 scratchpad 的 `fuzzref`）：把三套语料导出成 JSON，从中取出各类约束，把其中的整数（实体、体、关节、控制点编号）随机改掉，再用 `add_constraint` 加到语料模型上，然后调用全部查询。2D 1028 例里，`solve`、`diagnose`、`status`、`advise` 等整体查询各有 708 例 panic（69%），3D 1008 例里 601 例（60%），装配 746 例里 372 例（50%）；`measure`、`measure_constraint`、`sensitivities` 这类返回 `Option` 的也有 13–33% panic。按 id 的调用给不存在的 id：`remove_constraint`、`set_constraint_enabled`、`constraint_value`、`set_constraint_value`、`measure`、`flip`、`remove_entity`、`unfix_entity`、`is_param_fixed`、`is_active`、`bodies_of`、`remove_component` 等全部 panic，虽然它们本来就能返回 `false`/`None`。只经由方法改动、加的都是能通过检查的约束时，整体查询 1176 次 0 panic——问题全在“无效约束能进模型”和“能说不的调用没说不”。
+
+设计：（1）三族的 `add_constraint` 和 `replace_constraint` 当场检查（2D 原有 `check_constraint`，3D 和装配从 `validate` 里拆出每条约束的检查，新增 `check_constraint`），不合格就 panic 并列出原因——像切片越界一样是调用方的错，就地报出，而不是在之后的求解里 panic 或给出无意义的结果；`try_add_constraint`/`try_replace_constraint` 返回原因（新增 `ConstraintOutOfRange` 两个变体），给加入用户输入的宿主用。不改 `add_constraint` 的返回类型：仓库里 2354 处调用，可信的构建代码用 panic 版更顺手。装配的 `try_replace_constraint` 还检查指向该关节槽位的驱动、齿轮是否仍有其坐标。`would_add` 同样先检查。（2）凡是能说“不”的调用对不存在的 id、索引、点说“不”；`constraint_state` 对不存在的槽位答 `Removed`；`fix_param`/`fix_entity` 改为返回 `bool`；`set_constraint_value` 拒绝非有限值，`set_constraint_expression` 拒绝不是变量的引用；新增 `Sketch::has_point`。（3）仍会 panic 的写进各自的 `# Panics` 和 crate 文档新的一节“What is not there”：`try_` 之外的加约束、没有“无”可答的读取（点坐标、实体参数、工作面）、由其他实体构造的构建器、个数不对的参数和位姿（装配所有带位姿的调用在入口统一检查并说清楚，原来在深处越界）。经 serde 直接读入或改了公开字段的模型照旧由 `validate` 把关，`interchange` 读入时已检查。
+
+宿主绑定：3D 和装配的 `fits` 原来把约束加到整个模型的副本上再检查整个模型，改为 `check_constraint`（措辞不变，也不再复制模型）；2D 的 `add_rigid` 对同一实体出现两次先报错。原来故意构造无效模型的 15 个测试改写：能用 `try_add_constraint` 的就用它（原因列表与 `validate` 相同，编号为将要得到的那个）；要“从文件读入的无效模型”的经 serde 构造（`tests/support/unchecked.rs`，只在 `serde` 特性下），非有限值 JSON 存不下，改为断言被拒绝。语料测试的候选约束跳过已删除的实体。
+
+性质测试 `tests/invalid.rs`（`schema` 特性）：约束、点引用和表达式都从 JSON Schema 按定义随机生成，三族每一种约束都覆盖到，整数随机落在实体数加三以内；在含每种实体的小模型上随机编辑 1–6 步（加、换、删实体、删约束、开关、改值含 NaN/∞/10¹²、范围、优先级、表达式、固定与解除），每步后断言模型通过 `validate`、`check_constraint` 与 `try_add_constraint` 一致，并调用全部查询，任何 panic 都算失败。门禁里每族 150 例；`GCS_INVALID_CASES`、`GCS_INVALID_SEED` 探索更多，`GCS_INVALID_TRACE` 报出慢调用。5 个种子各 600 例 0 panic。
+
+它还找出三个与无效输入无关的真缺陷，都修了：带工作面且有 3D 约束挂在工作面点上的 3D 草图，`drag_to`（拖拽不生效的那条分支）计算残差时没带工作面而 panic；装配拖拽遇到带范围的配合（`TouchWithin`/`AngleWithin`）时，评估缓存只按位姿识别，把不带范围时算出的行数当成带范围的用，`copy_from_slice` 长度不符而 panic（缓存现在也记是否带范围）；装配 `Motion::drive_to` 把驱动值从 10¹² 弧度走到 0.5，按每步至多 π/8 走下去永不返回——一次调用至多 4096 步（电机 256 圈）就停，未到达，宿主再调；也响应 `Stop`，报 `Interrupted`。2D 拖拽派生点（弧的端点）原来只在 debug 构建里断言，现在两种构建一样：拖它所由的点。
+
+库自己由测量值生成约束的地方也先检查：`flip_all` 的替身和辅助约束、`infer` 的候选（2D、3D）不合格就不用（翻转答 `None`），`Spline::through_handled` 拒绝弦长之和溢出、把手长度不成数的点列（宿主正是靠它预检 `add_spline_handles`；宿主的随机请求测试碰到过 10³⁰⁸ 量级的坐标），`add_offset` 对引用了非变量或非有限的距离当场 panic（原来悄悄丢掉表达式）。门禁里还暴露一个 `validate` 的错：装配的对称配合文档明说“三个体中两个可以是同一个”（一个体的两个面关于另一体的平面对称，即居中），`validate` 却报 `SameComponent`；现在只有三者同体才报。语料测试的候选里有跨两条曲线的 `CurveLength`（确实不成立），在生成处滤掉。基准夹具 `assembly_tower` 先加约束后加体，改为先数体。
+

@@ -1130,6 +1130,11 @@ pub enum AssemblyError {
         /// The component both sides are on.
         component: ComponentId,
     },
+    /// A constraint is to be replaced in a slot that is not there.
+    ConstraintOutOfRange {
+        /// The slot.
+        constraint: usize,
+    },
 }
 
 impl std::fmt::Display for AssemblyError {
@@ -1158,6 +1163,9 @@ impl std::fmt::Display for AssemblyError {
             }
             AssemblyError::NoRange { constraint } => {
                 write!(f, "constraint {constraint} is a limit without a range")
+            }
+            AssemblyError::ConstraintOutOfRange { constraint } => {
+                write!(f, "there is no constraint {constraint}")
             }
             AssemblyError::NoSuchMate { constraint } => {
                 write!(f, "constraint {constraint} is no mate of two such faces")
@@ -1240,17 +1248,66 @@ impl ConstraintSystem {
 
     /// Add a constraint. Returns its index, which stays valid for the life
     /// of the system: removing other constraints does not shift it.
+    ///
+    /// # Panics
+    ///
+    /// If `constraint` does not fit the system
+    /// ([`ConstraintSystem::check_constraint`]), which would make a solve or
+    /// a query panic later or answer nonsense;
+    /// [`ConstraintSystem::try_add_constraint`] says what is wrong instead.
     pub fn add_constraint(&mut self, constraint: Constraint) -> usize {
+        match self.try_add_constraint(constraint) {
+            Ok(index) => index,
+            Err(errors) => panic!("{}", crate::edit::listed(&errors)),
+        }
+    }
+
+    /// [`ConstraintSystem::add_constraint`], or what is wrong with
+    /// `constraint` ([`ConstraintSystem::check_constraint`]), adding nothing.
+    pub fn try_add_constraint(
+        &mut self,
+        constraint: Constraint,
+    ) -> Result<usize, Vec<AssemblyError>> {
+        self.check_constraint(&constraint)?;
         self.constraints.push(constraint);
         self.states
             .resize(self.constraints.len(), ConstraintState::Active);
         self.revision += 1;
-        self.constraints.len() - 1
+        Ok(self.constraints.len() - 1)
     }
 
-    /// Whether constraint `index` is enforced, suppressed or removed.
+    /// Checks `constraint` as [`ConstraintSystem::validate`] would once it
+    /// were added, and adds nothing: the components it names are there and not
+    /// removed, the joints it names are there with the coordinates it is
+    /// about, and its numbers are finite and its directions of some length.
+    /// The errors name it by the index it would have.
+    pub fn check_constraint(&self, constraint: &Constraint) -> Result<(), Vec<AssemblyError>> {
+        let mut errors = Vec::new();
+        self.constraint_defects(self.constraints.len(), constraint, &mut errors);
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
+    }
+
+    /// Whether constraint `index` is enforced, suppressed or removed; one
+    /// that is not there is as good as removed.
     pub fn constraint_state(&self, index: usize) -> ConstraintState {
+        if index >= self.constraints.len() {
+            return ConstraintState::Removed;
+        }
         self.states.get(index).copied().unwrap_or_default()
+    }
+
+    /// Panics unless there are `positions` and `rotations` for every
+    /// component slot (see the `# Panics` of what takes poses).
+    pub(crate) fn assert_poses(&self, positions: usize, rotations: usize) {
+        let count = self.num_components;
+        assert!(
+            positions == count && rotations == count,
+            "{positions} positions and {rotations} rotations for {count} components"
+        );
     }
 
     /// Whether constraint `index` is enforced: active itself, and so is every
@@ -1265,13 +1322,14 @@ impl ConstraintSystem {
     }
 
     /// The components constraint `index` acts on: those it names, and those
-    /// that the joints it names are between. One can be there twice.
+    /// that the joints it names are between. One can be there twice. None
+    /// for a constraint that is not there.
     pub fn bodies_of(&self, index: usize) -> impl Iterator<Item = ComponentId> + '_ {
-        let own = &self.constraints[index].kind;
-        let joints = own
-            .joints()
+        let own = self.constraints.get(index).map(|c| &c.kind);
+        let joints = (own.into_iter())
+            .flat_map(|own| own.joints())
             .filter_map(|(joint, _)| self.constraints.get(joint));
-        own.bodies()
+        (own.into_iter().flat_map(|own| own.bodies()))
             .chain(joints.flat_map(|joint| joint.kind.bodies()))
     }
 
@@ -1305,6 +1363,10 @@ impl ConstraintSystem {
         rotations: &[DQuat],
     ) -> Option<f64> {
         let between = self.joint_with(index, coordinate)?;
+        let count = self.num_components;
+        if positions.len() != count || rotations.len() != count {
+            return None;
+        }
         Some(between.coordinate(coordinate, positions, rotations))
     }
 
@@ -1350,37 +1412,94 @@ impl ConstraintSystem {
     }
 
     /// Put a different constraint in slot `index` and make it active.
+    ///
+    /// # Panics
+    ///
+    /// If there is no slot `index`, `constraint` does not fit the system (as
+    /// [`ConstraintSystem::add_constraint`] panics), or a drive, a gear or a
+    /// limit on the joint there would no longer fit;
+    /// [`ConstraintSystem::try_replace_constraint`] says what is wrong
+    /// instead.
     pub fn replace_constraint(&mut self, index: usize, constraint: Constraint) {
-        self.constraints[index] = constraint;
+        if let Err(errors) = self.try_replace_constraint(index, constraint) {
+            panic!("{}", crate::edit::listed(&errors));
+        }
+    }
+
+    /// [`ConstraintSystem::replace_constraint`], or what is wrong, changing
+    /// nothing: [`AssemblyError::ConstraintOutOfRange`] for a slot that is
+    /// not there, what [`ConstraintSystem::check_constraint`] finds in
+    /// `constraint` (named by `index`), or in what names the joint there and
+    /// would no longer find its coordinate.
+    pub fn try_replace_constraint(
+        &mut self,
+        index: usize,
+        constraint: Constraint,
+    ) -> Result<(), Vec<AssemblyError>> {
+        if index >= self.constraints.len() {
+            return Err(vec![AssemblyError::ConstraintOutOfRange {
+                constraint: index,
+            }]);
+        }
+        let mut errors = Vec::new();
+        self.constraint_defects(index, &constraint, &mut errors);
+        if !errors.is_empty() {
+            return Err(errors);
+        }
+        let was = std::mem::replace(&mut self.constraints[index], constraint);
+        let naming = (0..self.constraints.len()).filter(|&other| {
+            self.constraint_state(other) != ConstraintState::Removed
+                && self.constraints[other]
+                    .kind
+                    .joints()
+                    .any(|(joint, _)| joint == index)
+        });
+        for other in naming.collect::<Vec<_>>() {
+            self.constraint_defects(other, &self.constraints[other], &mut errors);
+        }
+        if !errors.is_empty() {
+            self.constraints[index] = was;
+            return Err(errors);
+        }
         self.states
             .resize(self.constraints.len(), ConstraintState::Active);
         self.states[index] = ConstraintState::Active;
         self.revision += 1;
+        Ok(())
     }
 
     /// The driving value of dimensional constraint `index` (see
-    /// [`ConstraintKind::value`]).
+    /// [`ConstraintKind::value`]); `None` also for one that is not there.
     pub fn constraint_value(&self, index: usize) -> Option<f64> {
-        self.constraints[index].kind.value()
+        self.constraints.get(index)?.kind.value()
     }
 
     /// Change the driving value of dimensional constraint `index` in place.
     /// Nothing moves until the next solve; solving from the poses of the
     /// last one ([`ConstraintSolver::solve_from`][crate::rigid3d::ConstraintSolver::solve_from])
     /// continues from where the assembly stands. Returns `false` for a
-    /// constraint without a scalar value.
+    /// constraint without a scalar value, for one that is not there, and for
+    /// a value that is not finite.
     ///
     /// This does not change which bodies any constraint joins, so
     /// [`ConstraintSystem::topology_revision`] stays the same.
     pub fn set_constraint_value(&mut self, index: usize, value: f64) -> bool {
-        self.constraints[index].kind.set_value(value)
+        let there = self.constraints.get_mut(index);
+        value.is_finite() && there.is_some_and(|c| c.kind.set_value(value))
     }
 
     /// What dimensional constraint `index` measures at the given poses,
     /// whatever its state (see [`ConstraintKind::measure`]); of a drive or a
-    /// limit, the coordinate of its joint.
+    /// limit, the coordinate of its joint. `None` also for one that is not
+    /// there.
+    ///
+    /// # Panics
+    ///
+    /// Unless there is one position and one rotation per component slot (the
+    /// removed ones included: [`ConstraintSystem::num_components`]).
     pub fn measure(&self, index: usize, positions: &[Point3], rotations: &[DQuat]) -> Option<f64> {
-        match self.constraints[index].kind {
+        self.assert_poses(positions.len(), rotations.len());
+        match self.constraints.get(index)?.kind {
             ConstraintKind::Drive {
                 joint, coordinate, ..
             }
@@ -1392,10 +1511,9 @@ impl ConstraintSystem {
     }
 
     fn set_state(&mut self, index: usize, state: ConstraintState) -> bool {
-        assert!(
-            index < self.constraints.len(),
-            "constraint index {index} out of range"
-        );
+        if index >= self.constraints.len() {
+            return false;
+        }
         self.states
             .resize(self.constraints.len(), ConstraintState::Active);
         if self.states[index] == state {
@@ -1410,15 +1528,15 @@ impl ConstraintSystem {
     }
 
     /// Delete a component together with every constraint that refers to
-    /// it. Returns the indices of the constraints removed with it.
+    /// it. Returns the indices of the constraints removed with it (none for
+    /// a component that is not there or was removed already).
     ///
     /// The component's slot stays (so other ids do not shift, and the pose
     /// arrays keep their length); it is no longer solved for and no longer
     /// counts as six freedoms.
     pub fn remove_component(&mut self, id: ComponentId) -> Vec<usize> {
-        assert!(id < self.num_components, "component {id} out of range");
         self.removed.resize(self.num_components, false);
-        if self.removed[id] {
+        if self.removed.get(id) != Some(&false) {
             return Vec::new();
         }
         self.removed[id] = true;
@@ -1581,67 +1699,79 @@ impl ConstraintSystem {
             if self.constraint_state(constraint) == ConstraintState::Removed {
                 continue;
             }
-            for component in c.kind.bodies() {
-                if component >= self.num_components {
-                    errors.push(AssemblyError::ComponentOutOfRange {
-                        constraint,
-                        component,
-                    });
-                } else if self.is_component_removed(component) {
-                    errors.push(AssemblyError::ComponentRemoved {
-                        constraint,
-                        component,
-                    });
-                }
-            }
-            let mut bodies = c.kind.bodies();
-            if let (Some(first), Some(second)) = (bodies.next(), bodies.next()) {
-                if first == second {
-                    errors.push(AssemblyError::SameComponent {
-                        constraint,
-                        component: first,
-                    });
-                }
-            }
-            for (joint, coordinate) in c.kind.joints() {
-                let gone = self.constraint_state(joint) == ConstraintState::Removed;
-                if gone || self.joint_with(joint, coordinate).is_none() {
-                    errors.push(AssemblyError::NoSuchCoordinate { constraint, joint });
-                }
-            }
-            if matches!(c.kind, ConstraintKind::Gear { teeth, .. } if teeth.contains(&0)) {
-                errors.push(AssemblyError::NoTeeth { constraint });
-            }
-            let ranged = matches!(
-                c.kind,
-                ConstraintKind::Limit { .. }
-                    | ConstraintKind::Mate {
-                        relation: Relation::TouchWithin { .. } | Relation::AngleWithin { .. },
-                        ..
-                    }
-            );
-            let no_range = ranged && c.kind.range().is_none();
-            if no_range {
-                errors.push(AssemblyError::NoRange { constraint });
-            }
-            let finite = c.kind.has_finite_values();
-            let mate = matches!(c.kind, ConstraintKind::Mate { .. });
-            let mirror = matches!(c.kind, ConstraintKind::Symmetric { .. });
-            let unmade =
-                (mate && c.kind.mated().is_none()) || (mirror && c.kind.mirrored().is_none());
-            if finite && !no_range && unmade {
-                errors.push(AssemblyError::NoSuchMate { constraint });
-            }
-            if !finite {
-                errors.push(AssemblyError::NonFiniteValue { constraint });
-            } else if !c.kind.has_usable_directions() {
-                errors.push(AssemblyError::ZeroLength { constraint });
-            }
+            self.constraint_defects(constraint, c, &mut errors);
         }
         if errors.is_empty() {
             Ok(())
         } else {
             Err(errors)
+        }
+    }
+
+    /// What is wrong with `c` as constraint `constraint`, onto `errors` (see
+    /// [`ConstraintSystem::validate`]).
+    fn constraint_defects(
+        &self,
+        constraint: usize,
+        c: &Constraint,
+        errors: &mut Vec<AssemblyError>,
+    ) {
+        for component in c.kind.bodies() {
+            if component >= self.num_components {
+                errors.push(AssemblyError::ComponentOutOfRange {
+                    constraint,
+                    component,
+                });
+            } else if self.is_component_removed(component) {
+                errors.push(AssemblyError::ComponentRemoved {
+                    constraint,
+                    component,
+                });
+            }
+        }
+        // (Two of a symmetric mate's three may be one: a body's two faces
+        // mirrored in a plane of another centre it on that plane.)
+        let mut bodies = c.kind.bodies();
+        if let (Some(first), Some(second)) = (bodies.next(), bodies.next()) {
+            if first == second && bodies.all(|third| third == first) {
+                errors.push(AssemblyError::SameComponent {
+                    constraint,
+                    component: first,
+                });
+            }
+        }
+        for (joint, coordinate) in c.kind.joints() {
+            let gone = self.constraint_state(joint) == ConstraintState::Removed;
+            if gone || self.joint_with(joint, coordinate).is_none() {
+                errors.push(AssemblyError::NoSuchCoordinate { constraint, joint });
+            }
+        }
+        if matches!(c.kind, ConstraintKind::Gear { teeth, .. } if teeth.contains(&0)) {
+            errors.push(AssemblyError::NoTeeth { constraint });
+        }
+        let ranged = matches!(
+            c.kind,
+            ConstraintKind::Limit { .. }
+                | ConstraintKind::Mate {
+                    relation: Relation::TouchWithin { .. } | Relation::AngleWithin { .. },
+                    ..
+                }
+        );
+        let no_range = ranged && c.kind.range().is_none();
+        if no_range {
+            errors.push(AssemblyError::NoRange { constraint });
+        }
+        let finite = c.kind.has_finite_values();
+        let mate = matches!(c.kind, ConstraintKind::Mate { .. });
+        let mirror = matches!(c.kind, ConstraintKind::Symmetric { .. });
+        let unmade = (mate && c.kind.mated().is_none()) || (mirror && c.kind.mirrored().is_none());
+        if finite && !no_range && unmade {
+            errors.push(AssemblyError::NoSuchMate { constraint });
+        }
+        if !finite {
+            errors.push(AssemblyError::NonFiniteValue { constraint });
+        } else if !c.kind.has_usable_directions() {
+            errors.push(AssemblyError::ZeroLength { constraint });
         }
     }
 
@@ -1702,7 +1832,7 @@ mod tests {
 
     #[test]
     fn test_constraint_system() {
-        let mut system = ConstraintSystem::with_components(2);
+        let mut system = ConstraintSystem::with_components(3);
         system.add_constraint(Constraint::fixed(1, DVec3::ZERO));
         system.add_constraint(Constraint::coincident(
             1,
@@ -1712,7 +1842,17 @@ mod tests {
         ));
 
         assert_eq!(system.constraints.len(), 2);
-        assert_eq!(system.max_dof(), 12);
+        assert_eq!(system.max_dof(), 18);
+        // A body that is not there is refused, and nothing is added.
+        let past = Constraint::coincident(1, DVec3::ZERO, 3, DVec3::ZERO);
+        assert_eq!(
+            system.try_add_constraint(past),
+            Err(vec![AssemblyError::ComponentOutOfRange {
+                constraint: 2,
+                component: 3
+            }])
+        );
+        assert_eq!(system.constraints.len(), 2);
     }
 
     /// Every kind names its bodies, and renumbering reaches all of them.

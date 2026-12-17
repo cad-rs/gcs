@@ -2464,7 +2464,9 @@ fn push_offset_families(cases: &mut Vec<Case>) {
             let top = sk.add_spline(3, &controls);
             let back = sk.add_line(-4.0, 5.0, -4.0, 0.0);
             let outline = [line, bend, top, back];
-            outline.iter().for_each(|&e| sk.fix_entity(e));
+            outline.iter().for_each(|&e| {
+                sk.fix_entity(e);
+            });
             let by = sk.add_variable(0.3);
             sk.add_offset(&outline, Expr::var(by));
             sk.add_constraint(VariableValue {
@@ -3527,7 +3529,7 @@ fn what_if_candidates(sk: &Sketch) -> Vec<Constraint> {
     let (mut ellipses, mut variables) = (Vec::new(), Vec::new());
     // Points with a direction, where there is more than lines to have one.
     let mut directed = Vec::new();
-    for e in 0..sk.entities.len() {
+    for e in (0..sk.entities.len()).filter(|&e| !sk.is_entity_removed(e)) {
         match sk.entities[e].kind {
             EntityKind::Point => points.push(PointRef::Point(e)),
             EntityKind::Line => {
@@ -3807,6 +3809,8 @@ fn what_if_candidates(sk: &Sketch) -> Vec<Constraint> {
             }
         }
     }
+    // (Only what fits: a length along a curve is of two points of one.)
+    out.retain(|c| sk.check_constraint(c).is_ok());
     out
 }
 

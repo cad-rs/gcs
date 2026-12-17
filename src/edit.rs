@@ -164,6 +164,11 @@ pub enum SketchError<K: 'static = EntityKind> {
         /// How many control points the spline has.
         count: usize,
     },
+    /// A constraint is to be replaced in a slot that is not there.
+    ConstraintOutOfRange {
+        /// The slot.
+        constraint: usize,
+    },
 }
 
 impl<K: std::fmt::Debug> std::fmt::Display for SketchError<K> {
@@ -230,8 +235,20 @@ impl<K: std::fmt::Debug> std::fmt::Display for SketchError<K> {
                 f,
                 "constraint {constraint} addresses control point {index} of spline {entity}, which has {count}"
             ),
+            SketchError::ConstraintOutOfRange { constraint } => {
+                write!(f, "there is no constraint {constraint}")
+            }
         }
     }
+}
+
+/// `errors` on one line each, for a panic that says what was wrong.
+pub(crate) fn listed<E: std::fmt::Display>(errors: &[E]) -> String {
+    let lines: Vec<String> = errors.iter().map(E::to_string).collect();
+    lines.join(
+        "
+",
+    )
 }
 
 impl<K: std::fmt::Debug> std::error::Error for SketchError<K> {}

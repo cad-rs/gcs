@@ -228,6 +228,8 @@ impl SpaceSketch {
         &self,
         mut kept: Vec<Inference<SpaceConstraint>>,
     ) -> Vec<Inference<SpaceConstraint>> {
+        // (What geometry that is no number measures is nothing to propose.)
+        kept.retain(|k| self.check_constraint(&k.constraint).is_ok());
         let own = self.constraints.len();
         let with = |kept: &[Inference<SpaceConstraint>]| {
             let mut sk = self.clone();

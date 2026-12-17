@@ -852,6 +852,16 @@ fn merge(result: &mut Option<SolveResult>, one: SolveResult) {
 }
 
 impl SpaceSketch {
+    /// How far the sketch is from meeting its constraints, those of its
+    /// workplanes and those on their points among them (the RMS residual).
+    pub(crate) fn whole_residual(&self) -> f64 {
+        if self.workplanes.is_empty() {
+            return crate::jump::Jumping::jump_residual(self);
+        }
+        let whole = Whole::of(self, &[], true);
+        system::residual_rms(&whole, &whole.params_of(&self.plain_params()))
+    }
+
     /// The parameters of the 3D sketch and of each workplane in turn.
     pub(crate) fn plain_params(&self) -> Vec<f64> {
         let mut params = self.params.clone();
@@ -1518,21 +1528,18 @@ impl SpaceSketch {
     }
 
     /// The defects of the points of workplanes that the constraints name.
-    pub(crate) fn workplane_point_errors(
+    pub(crate) fn workplane_point_defects(
         &self,
+        constraint: usize,
+        c: &SpaceConstraint,
         errors: &mut Vec<crate::space3d::SpaceSketchError>,
     ) {
-        for (constraint, c) in self.constraints.iter().enumerate() {
-            if self.constraint_state(constraint) == ConstraintState::Removed {
-                continue;
-            }
-            for (workplane, point) in c.points().into_iter().filter_map(|p| p.workplane()) {
-                if !self.workplanes.get(workplane).is_some_and(|w| w.has(point)) {
-                    errors.push(crate::edit::SketchError::Misfit {
-                        constraint,
-                        defect: "a point of a workplane that the workplane does not have",
-                    });
-                }
+        for (workplane, point) in c.points().into_iter().filter_map(|p| p.workplane()) {
+            if !self.workplanes.get(workplane).is_some_and(|w| w.has(point)) {
+                errors.push(crate::edit::SketchError::Misfit {
+                    constraint,
+                    defect: "a point of a workplane that the workplane does not have",
+                });
             }
         }
     }

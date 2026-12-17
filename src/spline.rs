@@ -332,7 +332,9 @@ impl Spline {
     ///
     /// # Errors
     ///
-    /// What [`Spline::through`] says of either, to follow "the spline …".
+    /// What [`Spline::through`] says of either, to follow "the spline …";
+    /// and points so far apart, for how near together two are, that a
+    /// handle's length is no number.
     pub fn through_handled(
         degree: usize,
         points: &[DVec2],
@@ -340,6 +342,13 @@ impl Spline {
         // (Of a degree the points alone carry: below their count.)
         let alone = degree.min(points.len().saturating_sub(1)).max(1);
         let plain = Spline::through(alone, points, &[])?;
+        // A handle's length is all the chords over a third of those beside
+        // it: a number, however far apart and near together the points are.
+        let chords: Vec<f64> = points.windows(2).map(|w| w[0].distance(w[1])).collect();
+        let shortest = chords.iter().copied().fold(f64::INFINITY, f64::min);
+        if !(3.0 * chords.iter().sum::<f64>() / shortest).is_finite() {
+            return Err("has its points too far apart for how near together some are");
+        }
         let natural: Vec<DVec2> = (plain.parameters.iter())
             .map(|&t| {
                 let (first, shares) = plain.spline.shares(t);

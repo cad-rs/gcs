@@ -519,9 +519,9 @@ fn what_is_no_range_is_not_taken() {
     assert!(sk.solve().converged);
     assert_eq!(sk.measure(length), Some(5.0));
     // Only a contact is between the ends of something.
-    let wrong = sk.add_constraint(BetweenEnds(line));
+    let wrong = sk.constraints_len();
     assert!(matches!(
-        sk.validate().unwrap_err()[..],
+        sk.try_add_constraint(BetweenEnds(line)).unwrap_err()[..],
         [SketchError::WrongEntityKind { constraint, .. }] if constraint == wrong
     ));
     assert!(sk.solve().converged);

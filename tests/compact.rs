@@ -4,7 +4,15 @@
 
 use gcs::constraint::Constraint;
 use gcs::entity::PointRef;
-use gcs::{By, ConstraintState, Expr, Renumbering, Sketch, SolveStatus};
+#[cfg(feature = "serde")]
+use gcs::SolveStatus;
+use gcs::{By, ConstraintState, Expr, Renumbering, Sketch};
+
+#[cfg(feature = "serde")]
+#[path = "support/unchecked.rs"]
+mod unchecked;
+#[cfg(feature = "serde")]
+use unchecked::*;
 
 /// A sketch with a bit of everything that refers to entities — a rectangle,
 /// a circle tangent to it at a contact, a variable that gives a dimension, a
@@ -214,6 +222,7 @@ fn a_change_waiting_for_a_solve_keeps_its_place() {
 
 /// A constraint added on an entity after it was removed goes with it, and a
 /// drag that is running is over.
+#[cfg(feature = "serde")]
 #[test]
 fn what_refers_to_nothing_goes_and_a_drag_is_over() {
     let mut sk = Sketch::new();
@@ -221,11 +230,11 @@ fn what_refers_to_nothing_goes_and_a_drag_is_over() {
     let b = sk.add_point(1.0, 0.0);
     let line = sk.add_line(0.0, 1.0, 2.0, 1.0);
     sk.remove_entity(b);
-    let stale = sk.add_constraint(Constraint::point_distance(
-        PointRef::Point(a),
-        PointRef::Point(b),
-        1.0,
-    ));
+    // (What `add_constraint` refuses, a file can hold.)
+    let stale = unchecked(
+        &mut sk,
+        Constraint::point_distance(PointRef::Point(a), PointRef::Point(b), 1.0),
+    );
     let kept = sk.add_constraint(Constraint::Horizontal(line));
     assert!(sk.validate().is_err());
     let drag = sk.begin_drag(&[PointRef::LineEnd(line)]);

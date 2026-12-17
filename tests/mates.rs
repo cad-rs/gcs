@@ -119,7 +119,9 @@ fn mated(mates: &[(Face, Face, Relation, bool)]) -> ConstraintSystem {
             relation,
             flipped,
         };
-        s.add_constraint(Constraint::new(kind));
+        // As asked, whether it is a mate or not: what is none `validate`
+        // names (and `add_constraint` refuses).
+        s.constraints.push(Constraint::new(kind));
     }
     s
 }
@@ -510,7 +512,10 @@ fn a_body_is_not_mated_with_itself() {
         for k in 1..3 {
             let mut s = mated(&[]);
             let (a, b) = (g.faces(0.5)[k], g.faces(0.7)[k]);
-            let mate = s.add_constraint(Constraint::mate(1, a, 1, b, relation));
+            // (A mate of a body with itself `add_constraint` refuses; one
+            // read from a file `validate` names, and it takes no freedom.)
+            s.constraints.push(Constraint::mate(1, a, 1, b, relation));
+            let mate = s.constraints.len() - 1;
             let component = 1;
             let own = AssemblyError::SameComponent {
                 constraint: mate,

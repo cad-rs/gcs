@@ -8,8 +8,16 @@ use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 use gcs::constraint::Constraint::*;
 use gcs::entity::{EntityId, PointRef};
-use gcs::{Constraint, Motion2, Sketch, SketchError, SolveStatus};
+#[cfg(feature = "serde")]
+use gcs::SketchError;
+use gcs::{Constraint, Motion2, Sketch, SolveStatus};
 use glam::DVec2;
+
+#[cfg(feature = "serde")]
+#[path = "support/unchecked.rs"]
+mod unchecked;
+#[cfg(feature = "serde")]
+use unchecked::*;
 
 fn length_of(arc: EntityId, length: f64) -> Constraint {
     CurveLength {
@@ -265,6 +273,7 @@ fn a_length_there_is_not_room_for_is_a_conflict() {
     assert_eq!(conflicts[0].constraints, [long, radius]);
 }
 
+#[cfg(feature = "serde")]
 #[test]
 fn the_two_points_are_on_one_curve() {
     let mut sk = Sketch::new();
@@ -273,11 +282,22 @@ fn the_two_points_are_on_one_curve() {
     let a = PointRef::OnCurve(sk.add_contact(one, (1.0, 0.0)));
     let b = PointRef::OnCurve(sk.add_contact(other, (5.0, 1.0)));
     let p = sk.add_point(0.0, 0.0);
-    let apart = sk.add_constraint(CurveLength {
-        from: a,
-        to: b,
-        length: 1.0,
-    });
+    assert!(sk
+        .check_constraint(&CurveLength {
+            from: a,
+            to: b,
+            length: 1.0
+        })
+        .is_err());
+    // (What `add_constraint` refuses, a file can hold.)
+    let apart = unchecked(
+        &mut sk,
+        CurveLength {
+            from: a,
+            to: b,
+            length: 1.0,
+        },
+    );
     let errors = sk.validate().unwrap_err();
     assert_eq!(
         errors,
@@ -290,11 +310,14 @@ fn the_two_points_are_on_one_curve() {
     // It is not quietly met either.
     assert!(!sk.solve().converged);
     sk.remove_constraint(apart);
-    let nowhere = sk.add_constraint(CurveLength {
-        from: a,
-        to: PointRef::Point(p),
-        length: 1.0,
-    });
+    let nowhere = unchecked(
+        &mut sk,
+        CurveLength {
+            from: a,
+            to: PointRef::Point(p),
+            length: 1.0,
+        },
+    );
     let errors = sk.validate().unwrap_err();
     assert!(
         matches!(errors[..], [SketchError::WrongEntityKind { constraint, entity, .. }]
@@ -303,11 +326,14 @@ fn the_two_points_are_on_one_curve() {
     );
     // Nor does naming what is not there fall over.
     sk.remove_constraint(nowhere);
-    sk.add_constraint(CurveLength {
-        from: PointRef::ArcStart(99),
-        to: a,
-        length: 1.0,
-    });
+    unchecked(
+        &mut sk,
+        CurveLength {
+            from: PointRef::ArcStart(99),
+            to: a,
+            length: 1.0,
+        },
+    );
     assert!(matches!(
         sk.validate().unwrap_err()[..],
         [SketchError::EntityOutOfRange { entity: 99, .. }]

@@ -607,8 +607,8 @@ fn the_model_check_knows_what_is_an_ellipse() {
         (Constraint::coincident(PointRef::ArcStart(e), p), e),
     ];
     for (c, named) in wrong {
-        let at = sk.add_constraint(c.clone());
-        let errors = sk.validate().unwrap_err();
+        let at = sk.constraints_len();
+        let errors = sk.try_add_constraint(c.clone()).unwrap_err();
         assert_eq!(errors.len(), 1, "{c:?}: {errors:?}");
         assert!(
             matches!(errors[0], SketchError::WrongEntityKind { constraint, entity, .. }

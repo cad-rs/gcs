@@ -157,13 +157,19 @@ fn cases() -> Vec<Case> {
             sk.add_constraint(Constraint::fix_point(PointRef::Point(p), 1.0, 1.0));
             sk
         }),
-        ("a dimension that is NaN", || {
+        ("a dimension that is NaN, refused", || {
             let mut sk = Sketch::new();
             let l = line_from_origin(&mut sk, 1.0, 0.0);
-            sk.add_constraint(Constraint::LineLength {
+            let nan = Constraint::LineLength {
                 line: l,
                 length: f64::NAN,
+            };
+            assert!(sk.try_add_constraint(nan).is_err());
+            let length = sk.add_constraint(Constraint::LineLength {
+                line: l,
+                length: 2.0,
             });
+            assert!(!sk.set_constraint_value(length, f64::NAN));
             sk
         }),
         ("a held coordinate that is NaN", || {

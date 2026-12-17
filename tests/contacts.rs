@@ -13,8 +13,16 @@ use std::f64::consts::{FRAC_PI_2, PI};
 use gcs::constraint::Constraint::*;
 use gcs::entity::{EntityId, EntityKind, PointRef};
 use gcs::whatif::Verdict;
-use gcs::{EntityStatus, Motion2, Sketch, SketchError, SolveStatus};
+#[cfg(feature = "serde")]
+use gcs::SketchError;
+use gcs::{EntityStatus, Motion2, Sketch, SolveStatus};
 use glam::DVec2;
+
+#[cfg(feature = "serde")]
+#[path = "support/unchecked.rs"]
+mod unchecked;
+#[cfg(feature = "serde")]
+use unchecked::*;
 
 /// The solve converges within `steps` iterations, and the diagnosis calls
 /// every entity defined.
@@ -761,26 +769,37 @@ fn removing_a_curve_takes_its_contacts_and_what_holds_them() {
     assert_eq!(sk.remove_entity(line), vec![level]);
 }
 
+#[cfg(feature = "serde")]
 #[test]
 fn the_model_check_names_a_contact_without_a_curve_and_a_point_without_a_direction() {
     let mut sk = Sketch::new();
     let circle = sk.add_circle(0.0, 0.0, 2.0);
     let p = sk.add_point(1.0, 1.0);
     let c = sk.add_contact(circle, (1.0, 1.0));
-    let at_point = sk.add_constraint(TangentAt {
-        a: PointRef::OnCurve(c),
-        b: PointRef::Point(p),
-    });
-    let at_centre = sk.add_constraint(NormalAt {
-        a: PointRef::Center(circle),
-        b: PointRef::OnCurve(c),
-    });
+    // (What `add_constraint` refuses, a file can hold.)
+    let at_point = unchecked(
+        &mut sk,
+        TangentAt {
+            a: PointRef::OnCurve(c),
+            b: PointRef::Point(p),
+        },
+    );
+    let at_centre = unchecked(
+        &mut sk,
+        NormalAt {
+            a: PointRef::Center(circle),
+            b: PointRef::OnCurve(c),
+        },
+    );
     // The contact, but not by the reference that says it is on its curve
     // (what `c.into()` gives): it would be met whatever the curves do.
-    let by_index = sk.add_constraint(TangentAt {
-        a: PointRef::Point(c),
-        b: PointRef::OnCurve(c),
-    });
+    let by_index = unchecked(
+        &mut sk,
+        TangentAt {
+            a: PointRef::Point(c),
+            b: PointRef::OnCurve(c),
+        },
+    );
     let errors = sk.validate().unwrap_err();
     let wrong = |constraint, entity, found| SketchError::WrongEntityKind {
         constraint,

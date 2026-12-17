@@ -427,7 +427,13 @@ fn the_model_check_knows_what_is_no_joint() {
     let joint = s.add_constraint(Constraint::joint(0, at(O), 1, at(O), Joint::Revolute));
     let error = |c: Constraint| {
         let mut s = s.clone();
-        s.add_constraint(c);
+        assert_eq!(
+            s.check_constraint(&c).err(),
+            s.clone().try_add_constraint(c).err()
+        );
+        // As one read from a file can have it: `add_constraint` refuses
+        // what `validate` names.
+        s.constraints.push(c);
         // It is no reason to panic.
         solve(&s, &[O, X], &[DQuat::IDENTITY; 2]);
         s.validate().err()

@@ -329,6 +329,7 @@ impl ConstraintSolver {
         positions: Vec<DVec3>,
         rots: Vec<DQuat>,
     ) -> PoseSolveResult {
+        system.assert_poses(positions.len(), rots.len());
         // Grounded bodies are known, not unknowns: place them, and let the
         // clusters that hang off them come apart.
         let eqs = RigidEquations::grounded(system);
@@ -1362,8 +1363,11 @@ mod gate_tests {
             DVec3::new(0.2, -0.5, 0.4),
             DVec3::new(1.0, 1.0, 0.2),
         ));
-        // Both directions on one body: the residual cannot change.
-        system.add_constraint(Constraint::parallel(
+        // Both directions on one body: the residual cannot change. (A mate
+        // of a body with itself is refused by `add_constraint`, as `validate`
+        // names it; its rows are what is under test, so it is put in the
+        // public list directly.)
+        system.constraints.push(Constraint::parallel(
             1,
             DVec3::new(0.2, 0.9, -0.4),
             1,
@@ -1373,12 +1377,18 @@ mod gate_tests {
         // So with every other mate between a body and itself, but for the
         // vector between two of its points.
         let (p, q) = (DVec3::new(0.4, -0.3, 0.2), DVec3::new(-0.1, 0.5, 0.7));
-        system.add_constraint(Constraint::coincident(1, p, 1, q));
-        system.add_constraint(Constraint::distance(1, p, 1, q, 0.9));
-        system.add_constraint(Constraint::angle(1, p, 1, q, 0.8));
-        system.add_constraint(Constraint::perpendicular(1, p, 1, q));
-        system.add_constraint(Constraint::point_on_plane(1, p, q, 1, q));
-        system.add_constraint(Constraint::lock(
+        system.constraints.push(Constraint::coincident(1, p, 1, q));
+        system
+            .constraints
+            .push(Constraint::distance(1, p, 1, q, 0.9));
+        system.constraints.push(Constraint::angle(1, p, 1, q, 0.8));
+        system
+            .constraints
+            .push(Constraint::perpendicular(1, p, 1, q));
+        system
+            .constraints
+            .push(Constraint::point_on_plane(1, p, q, 1, q));
+        system.constraints.push(Constraint::lock(
             1,
             1,
             DVec3::new(0.1, 0.2, 0.3),

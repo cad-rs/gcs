@@ -14,6 +14,12 @@ use gcs::{
 };
 use glam::DVec2;
 
+#[cfg(feature = "serde")]
+#[path = "support/unchecked.rs"]
+mod unchecked;
+#[cfg(feature = "serde")]
+use unchecked::*;
+
 fn var(id: EntityId) -> Expr {
     Expr::var(id)
 }
@@ -930,9 +936,13 @@ fn the_model_check_reads_expressions() {
         given,
     } = half_as_high();
     assert_eq!(sk.validate(), Ok(()));
+    // Refused; read from a file, what the check says of it.
+    let refused = |e: &Expr| !sk.clone().set_constraint_expression(w, Some(e.clone()));
+    #[cfg(feature = "serde")]
     let with = |e: Expr| {
+        assert!(refused(&e));
         let mut sk = sk.clone();
-        assert!(sk.set_constraint_expression(w, Some(e)));
+        unchecked_expression(&mut sk, w, e);
         sk.validate().unwrap_err()
     };
     let wrong = |constraint, entity, found, expected| SketchError::WrongEntityKind {
@@ -943,19 +953,26 @@ fn the_model_check_reads_expressions() {
     };
     let variable: &[EntityKind] = &[EntityKind::Variable];
     let line = wrong(w, lines[0], EntityKind::Line, variable);
-    assert_eq!(with(var(lines[0]) + 1.0), [line]);
-    let nowhere = SketchError::EntityOutOfRange {
+    let nowhere: SketchError = SketchError::EntityOutOfRange {
         constraint: w,
         entity: 99,
     };
-    assert_eq!(with(var(width) - var(99)), [nowhere]);
-    let infinite = SketchError::NonFiniteValue { constraint: w };
-    assert_eq!(with(var(width) * f64::INFINITY), [infinite]);
+    #[cfg(feature = "serde")]
+    {
+        assert_eq!(with(var(lines[0]) + 1.0), [line]);
+        assert_eq!(with(var(width) - var(99)), [nowhere]);
+    }
+    #[cfg(not(feature = "serde"))]
+    let _ = (line, nowhere);
+    assert!(refused(&(var(width) * f64::INFINITY)));
+    assert!(refused(&(var(lines[0]) + 1.0)));
     // A variable is no point.
     let mut sketch = sk.clone();
-    let c = sketch.add_constraint(Constraint::fix_point(PointRef::Point(width), 0.0, 0.0));
+    let c = sketch.constraints_len();
+    let held = Constraint::fix_point(PointRef::Point(width), 0.0, 0.0);
     let no_point = wrong(c, width, EntityKind::Variable, &[EntityKind::Point]);
-    assert_eq!(sketch.validate(), Err(vec![no_point]));
+    assert_eq!(sketch.try_add_constraint(held), Err(vec![no_point]));
+    assert_eq!(sketch.validate(), Ok(()));
     // What depends on a variable goes with it, as with any entity.
     let mut without = sk.clone();
     assert_eq!(without.remove_entity(width), [w, given[0], given[1]]);

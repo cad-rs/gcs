@@ -305,7 +305,9 @@ fn the_model_check_knows_what_is_no_gear() {
     let constraint = slide + 1;
     let error = |c: Constraint| {
         let mut s = t.s.clone();
-        s.add_constraint(c);
+        // As one read from a file can have it: `add_constraint` refuses
+        // what `validate` names.
+        s.constraints.push(c);
         // It is no reason to panic.
         ConstraintSolver::new().solve_from(&s, t.pos.clone(), t.rot.clone());
         s.validate().err()

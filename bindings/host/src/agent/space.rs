@@ -9,7 +9,7 @@ use gcs::space3d::{Slot, SpaceConstraint, SpaceEntityKind, SpacePointRef, SpaceS
 use gcs::{ConstraintState, SolveOptions};
 
 use super::plane::Edit as PlaneEdit;
-use super::{other_family, read_error, standing, unstanding, Agent, Calls, Ref};
+use super::{other_family, read_error, standing, unfit, unstanding, Agent, Calls, Ref};
 use crate::{finite, Error, Result, Sketch};
 
 /// A 3D sketch, edited and asked about by name.
@@ -426,9 +426,7 @@ impl Space {
 
     /// That `c` fits the sketch: added, the model would pass its check.
     fn fits(&self, c: &SpaceConstraint) -> Result<()> {
-        let mut probe = self.sketch.clone();
-        probe.add_constraint(c.clone());
-        checked(&probe)
+        self.sketch.check_constraint(c).map_err(unfit)
     }
 
     /// Constraint `c` written out, each entity in it called as an answer
@@ -932,14 +930,6 @@ impl Space {
         }
         Ok(p)
     }
-}
-
-/// That `sketch` is a model to solve.
-fn checked(sketch: &SpaceSketch) -> Result<()> {
-    let model = Model::Space {
-        sketch: Box::new(sketch.clone()),
-    };
-    model.check().map_err(|e| Error::new(e.to_string()))
 }
 
 impl Agent for Space {

@@ -297,9 +297,7 @@ impl Assembly {
 
     /// That `c` fits the assembly: added, the model would pass its check.
     fn fits(&self, c: &Constraint) -> Result<()> {
-        let mut probe = self.clone();
-        probe.system.add_constraint(*c);
-        checked(&probe.model())
+        self.system.check_constraint(c).map_err(super::unfit)
     }
 
     /// Adds `c`, named `name` if given; what it is called.
@@ -525,11 +523,6 @@ fn poses(params: &[f64]) -> (Vec<DVec3>, Vec<DQuat>) {
     let positions = bodies.clone().map(|b| DVec3::new(b[0], b[1], b[2]));
     let rotations = bodies.map(|b| DQuat::from_xyzw(b[3], b[4], b[5], b[6]));
     (positions.collect(), rotations.collect())
-}
-
-/// That `model` is one to solve.
-fn checked(model: &Model) -> Result<()> {
-    model.check().map_err(|e| Error::new(e.to_string()))
 }
 
 impl Agent for Assembly {

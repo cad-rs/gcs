@@ -1077,7 +1077,10 @@ impl Plans {
 
     /// The constraints of the components `ordinals`, in one list.
     pub(crate) fn merged(&self, ordinals: &[usize]) -> Vec<usize> {
-        let groups = ordinals.iter().map(|&ordinal| &self.components[ordinal]);
+        // (An ordinal past the last component selects nothing.)
+        let groups = ordinals
+            .iter()
+            .filter_map(|&ordinal| self.components.get(ordinal));
         groups.flatten().copied().collect()
     }
 

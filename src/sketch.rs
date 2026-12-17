@@ -10,7 +10,7 @@ use crate::copies::By;
 use crate::curve::{self, Curve};
 use crate::drag::{self, Aim, Drag, DragFrame};
 use crate::edit::{ConstraintState, SketchError};
-use crate::entity::{carried, Entity, EntityId, EntityKind, PointRef, CENTRED};
+use crate::entity::{carried, Entity, EntityId, EntityKind, PointRef};
 use crate::expression::Expr;
 use crate::limits::Range;
 use crate::names::{NameError, Names};
@@ -699,7 +699,9 @@ impl Sketch {
     ///
     /// # Panics
     ///
-    /// If `of` is no entity of this sketch, or a contact or a variable.
+    /// If `of` is no entity of this sketch, or a contact or a variable, or
+    /// the copy does not fit as [`Sketch::add_constraint`] has it (`by` of
+    /// what is not there or not finite).
     pub fn add_copy(&mut self, of: EntityId, by: By) -> (EntityId, usize) {
         let e = &self.entities[of];
         assert!(SHAPES.contains(&e.kind), "a {:?} has no copies", e.kind);
@@ -721,7 +723,9 @@ impl Sketch {
     ///
     /// # Panics
     ///
-    /// If one of them is no entity of this sketch, or a contact or a variable.
+    /// If one of them is no entity of this sketch, or a contact or a
+    /// variable, or is in the group twice, or the group does not fit as
+    /// [`Sketch::add_constraint`] has it (its parameters not finite).
     pub fn add_rigid(&mut self, group: &[EntityId]) -> usize {
         let mut shape = Vec::new();
         for &id in group {
@@ -831,7 +835,9 @@ impl Sketch {
     ///     let (p, q) = (at[k], at[(k + 1) % 4]);
     ///     sk.add_line(p.0, p.1, q.0, q.1)
     /// });
-    /// sides.iter().for_each(|&side| sk.fix_entity(side));
+    /// for side in sides {
+    ///     sk.fix_entity(side);
+    /// }
     /// let wall = sk.add_variable(1.0);
     /// let given = sk.add_constraint(VariableValue { variable: wall, value: 1.0 });
     /// let outside = sk.add_offset(&sides, -Expr::var(wall));
@@ -844,7 +850,8 @@ impl Sketch {
     ///
     /// # Panics
     ///
-    /// If one of them is no entity of this sketch, or not a curve.
+    /// If one of them is no entity of this sketch, or not a curve; or
+    /// `distance` names what is no variable of the sketch, or is not finite.
     pub fn add_offset(
         &mut self,
         outline: &[EntityId],
@@ -855,6 +862,14 @@ impl Sketch {
             assert!(curve::CURVES.contains(&kind), "a {kind:?} has no offset");
         }
         let left = distance.into();
+        for v in left.variables() {
+            let variable = self.entities.get(v).map(|e| e.kind) == Some(EntityKind::Variable);
+            assert!(
+                variable && !self.is_entity_removed(v),
+                "an offset of entity {v}, which is no variable"
+            );
+        }
+        assert!(left.has_finite_values(), "an offset that is not finite");
         // The variables that are given a value may not have it yet.
         let on = |c| self.constraint_state(c) == ConstraintState::Active;
         let given = variables::given(&self.constraints, &self.expressions, on);
@@ -910,7 +925,9 @@ impl Sketch {
     /// included (always, on a circle or an ellipse). `false` for an entity
     /// that is not a contact.
     pub fn is_contact_between_ends(&self, id: EntityId) -> bool {
-        let e = &self.entities[id];
+        let Some(e) = self.entities.get(id) else {
+            return false;
+        };
         let within = |on| {
             let curve = Curve::new(on, &self.entities);
             curve::contains(curve, &self.params, self.params[e.param(0)])
@@ -931,17 +948,48 @@ impl Sketch {
     // ── Parameter access ──────────────────────────────────────────────────────
 
     /// Read the current (x, y) of a point-like entity or point reference.
+    ///
+    /// # Panics
+    ///
+    /// If `p` is no point of an entity of this sketch (see
+    /// [`Sketch::has_point`]).
     pub fn point_coords(&self, p: PointRef) -> DVec2 {
         let (x, y) = p.point_coords(&self.params, &self.entities);
         DVec2::new(x, y)
     }
 
+    /// Whether `p` is a point of an entity of this sketch that has not been
+    /// removed: the entity is there, of a kind that has such a point, and a
+    /// control point is one its spline has. What [`Sketch::point_coords`]
+    /// and the other calls that read a point take; [`Sketch::check_constraint`]
+    /// asks the same of every point of a constraint.
+    pub fn has_point(&self, p: PointRef) -> bool {
+        let id = p.entity();
+        let Some(e) = self.entities.get(id) else {
+            return false;
+        };
+        let control = match p {
+            PointRef::Control { index, .. } => e.spline.as_ref().is_some_and(|s| index < s.count()),
+            _ => true,
+        };
+        !self.is_entity_removed(id) && p.expected_kinds().contains(&e.kind) && control
+    }
+
     /// Read all parameters of an entity as a slice.
+    ///
+    /// # Panics
+    ///
+    /// If `id` is no entity of this sketch (one removed is still there:
+    /// its parameters are where it left them).
     pub fn entity_params(&self, id: EntityId) -> &[f64] {
         &self.params[self.entities[id].params()]
     }
 
     /// Parameter index range owned by an entity.
+    ///
+    /// # Panics
+    ///
+    /// If `id` is no entity of this sketch.
     pub fn entity_param_range(&self, id: EntityId) -> std::ops::Range<usize> {
         self.entities[id].params()
     }
@@ -961,6 +1009,11 @@ impl Sketch {
 
     /// Overwrite the full flat parameter vector (corpus drift probes and
     /// warm-start experiments). Length must match.
+    ///
+    /// # Panics
+    ///
+    /// If `params` is not as long as the sketch's
+    /// ([`Sketch::params_snapshot`]).
     pub fn set_params(&mut self, params: Vec<f64>) {
         assert_eq!(
             params.len(),
@@ -1002,18 +1055,34 @@ impl Sketch {
         }
     }
 
-    /// Fix a single parameter (by absolute index) so the solver won't move it.
-    pub fn fix_param(&mut self, param_idx: usize) {
+    /// Fix a single parameter (by absolute index) so the solver won't move
+    /// it. `false`, changing nothing, for one that is not there or is held
+    /// already.
+    pub fn fix_param(&mut self, param_idx: usize) -> bool {
+        if self.fixed.get(param_idx) != Some(&false) {
+            return false;
+        }
         self.fixed[param_idx] = true;
         self.mark_held();
         self.revision += 1;
+        true
     }
 
-    /// Fix all parameters of an entity (equivalent to a rigid body constraint).
-    pub fn fix_entity(&mut self, id: EntityId) {
-        self.fixed[self.entities[id].params()].fill(true);
+    /// Fix all parameters of an entity (equivalent to a rigid body
+    /// constraint). `false`, changing nothing, for one that is not there,
+    /// has been removed, or has all its parameters held already.
+    pub fn fix_entity(&mut self, id: EntityId) -> bool {
+        let Some(e) = self.entities.get(id) else {
+            return false;
+        };
+        let params = e.params();
+        if self.is_entity_removed(id) || !self.fixed[params.clone()].contains(&false) {
+            return false;
+        }
+        self.fixed[params].fill(true);
         self.mark_held();
         self.revision += 1;
+        true
     }
 
     /// Marks each contact whose place is held as such ([`Entity::held`]),
@@ -1028,15 +1097,16 @@ impl Sketch {
     }
 
     /// Whether parameter `param_idx` is held (see [`Sketch::fix_param`]).
+    /// `false` for one that is not there.
     pub fn is_param_fixed(&self, param_idx: usize) -> bool {
-        self.fixed[param_idx]
+        self.fixed.get(param_idx).copied().unwrap_or(false)
     }
 
     /// Lets parameter `param_idx` move again, held by [`Sketch::fix_param`]
     /// or [`Sketch::fix_entity`]. `false`, changing nothing, for one that is
     /// not held, or is of a removed entity: that stays held.
     pub fn unfix_param(&mut self, param_idx: usize) -> bool {
-        if !self.fixed[param_idx] || self.is_param_of_removed_entity(param_idx) {
+        if !self.is_param_fixed(param_idx) || self.is_param_of_removed_entity(param_idx) {
             return false;
         }
         self.fixed[param_idx] = false;
@@ -1047,9 +1117,11 @@ impl Sketch {
 
     /// Lets every parameter of entity `id` move again (see
     /// [`Sketch::unfix_param`]). `false`, changing nothing, for one that has
-    /// none held, or has been removed.
+    /// none held, has been removed, or is not there.
     pub fn unfix_entity(&mut self, id: EntityId) -> bool {
-        let params = self.entities[id].params();
+        let Some(params) = self.entities.get(id).map(Entity::params) else {
+            return false;
+        };
         if self.is_entity_removed(id) || !self.fixed[params.clone()].contains(&true) {
             return false;
         }
@@ -1063,12 +1135,32 @@ impl Sketch {
 
     /// Add a constraint. Returns its index, which stays valid for the life
     /// of the sketch: removing other constraints does not shift it.
+    ///
+    /// # Panics
+    ///
+    /// If `c` does not fit the sketch ([`Sketch::check_constraint`]): it
+    /// refers to an entity that is not there, was removed or is of another
+    /// kind, to a control point its spline does not have, or has a value
+    /// that is not finite. Such a constraint would make a solve or a query
+    /// panic later, or answer nonsense; [`Sketch::try_add_constraint`] says
+    /// what is wrong instead.
     pub fn add_constraint(&mut self, c: Constraint) -> usize {
+        match self.try_add_constraint(c) {
+            Ok(index) => index,
+            Err(errors) => panic!("{}", crate::edit::listed(&errors)),
+        }
+    }
+
+    /// [`Sketch::add_constraint`], or what is wrong with `c`
+    /// ([`Sketch::check_constraint`]), adding nothing: for a host that adds
+    /// what a user gave it.
+    pub fn try_add_constraint(&mut self, c: Constraint) -> Result<usize, Vec<SketchError>> {
+        self.check_constraint(&c)?;
         self.constraints.push(c);
         self.states
             .resize(self.constraints.len(), ConstraintState::Active);
         self.revision += 1;
-        self.constraints.len() - 1
+        Ok(self.constraints.len() - 1)
     }
 
     /// Every constraint slot, in index order — including suppressed and
@@ -1083,8 +1175,12 @@ impl Sketch {
         self.constraints.len()
     }
 
-    /// Whether constraint `index` is enforced, suppressed or removed.
+    /// Whether constraint `index` is enforced, suppressed or removed; one
+    /// that is not there is as good as removed.
     pub fn constraint_state(&self, index: usize) -> ConstraintState {
+        if index >= self.constraints.len() {
+            return ConstraintState::Removed;
+        }
         self.states.get(index).copied().unwrap_or_default()
     }
 
@@ -1116,7 +1212,36 @@ impl Sketch {
 
     /// Put a different constraint in slot `index` and make it active, an
     /// equation: the limits or the expression of the old one go with it.
+    ///
+    /// # Panics
+    ///
+    /// If there is no slot `index`, or `c` does not fit the sketch (as
+    /// [`Sketch::add_constraint`] panics); [`Sketch::try_replace_constraint`]
+    /// says what is wrong instead.
     pub fn replace_constraint(&mut self, index: usize, c: Constraint) {
+        if let Err(errors) = self.try_replace_constraint(index, c) {
+            panic!("{}", crate::edit::listed(&errors));
+        }
+    }
+
+    /// [`Sketch::replace_constraint`], or what is wrong, changing nothing:
+    /// [`SketchError::ConstraintOutOfRange`] for a slot that is not there,
+    /// what [`Sketch::check_constraint`] finds in `c` (named by `index`).
+    pub fn try_replace_constraint(
+        &mut self,
+        index: usize,
+        c: Constraint,
+    ) -> Result<(), Vec<SketchError>> {
+        if index >= self.constraints.len() {
+            return Err(vec![SketchError::ConstraintOutOfRange {
+                constraint: index,
+            }]);
+        }
+        let mut errors = Vec::new();
+        self.constraint_defects(index, &c, None, &mut errors);
+        if !errors.is_empty() {
+            return Err(errors);
+        }
         self.constraints[index] = c;
         if let Some(range) = self.ranges.get_mut(index) {
             *range = None;
@@ -1128,6 +1253,7 @@ impl Sketch {
             .resize(self.constraints.len(), ConstraintState::Active);
         self.states[index] = ConstraintState::Active;
         self.revision += 1;
+        Ok(())
     }
 
     /// The driving value of dimensional constraint `index` (see
@@ -1137,15 +1263,16 @@ impl Sketch {
     pub fn constraint_value(&self, index: usize) -> Option<f64> {
         match self.constraint_expression(index) {
             Some(_) => self.equations().value(index, &self.params),
-            None => self.constraints[index].value(),
+            None => self.constraints.get(index)?.value(),
         }
     }
 
     /// Change the driving value of dimensional constraint `index` in place.
     /// The geometry is not touched until the next solve, which starts from
     /// where the sketch stands. Returns `false` for a constraint without a
-    /// scalar value, and for one whose value is an expression
-    /// ([`Sketch::set_constraint_expression`]).
+    /// scalar value, for one whose value is an expression
+    /// ([`Sketch::set_constraint_expression`]), for one that is not there,
+    /// and for a value that is not finite.
     ///
     /// This does not change which parameters any constraint touches, so
     /// [`Sketch::topology_revision`] stays the same.
@@ -1154,16 +1281,24 @@ impl Sketch {
     /// new one: a jump too big to solve in one go is walked there instead
     /// (see [`Sketch::solve_with`]).
     pub fn set_constraint_value(&mut self, index: usize, value: f64) -> bool {
-        self.constraint_expression(index).is_none() && crate::jump::set_value(self, index, value)
+        value.is_finite()
+            && self.constraint_expression(index).is_none()
+            && crate::jump::set_value(self, index, value)
     }
 
     /// What dimensional constraint `index` measures in the current
-    /// geometry, whatever its state (see [`Constraint::measure`]).
+    /// geometry, whatever its state (see [`Constraint::measure`]). `None`
+    /// also for one that is not there.
     pub fn measure(&self, index: usize) -> Option<f64> {
-        self.constraints[index].measure(&self.params, &self.entities)
+        self.constraints
+            .get(index)?
+            .measure(&self.params, &self.entities)
     }
 
     fn set_state(&mut self, index: usize, state: ConstraintState) -> bool {
+        if index >= self.constraints.len() {
+            return false;
+        }
         self.states
             .resize(self.constraints.len(), ConstraintState::Active);
         if self.states[index] == state {
@@ -1180,7 +1315,8 @@ impl Sketch {
     // ── Entity removal ───────────────────────────────────────────────────────
 
     /// Delete an entity together with every constraint that refers to it.
-    /// Returns the indices of the constraints removed with it. A rigid group
+    /// Returns the indices of the constraints removed with it (none for an
+    /// entity that is not there or was removed already). A rigid group
     /// ([`Constraint::Rigid`]) goes on without it, as long as any is left.
     ///
     /// The slot and the parameters of the entity stay in place (so other
@@ -1188,7 +1324,7 @@ impl Sketch {
     /// no longer count as freedoms.
     pub fn remove_entity(&mut self, id: EntityId) -> Vec<usize> {
         self.removed.resize(self.entities.len(), false);
-        if self.removed[id] {
+        if self.removed.get(id) != Some(&false) {
             return Vec::new();
         }
         // A contact goes with the curve it is on, and an offset with the one
@@ -2144,6 +2280,15 @@ impl Sketch {
             }
             transits.push((index, self.transit(index)?));
         }
+        // What a flip puts in is made of what the geometry measures: of
+        // geometry that is no number, nothing to put in.
+        let fits = |c: &Constraint| self.check_constraint(c).is_ok();
+        let made = |transit: &Transit| {
+            fits(&transit.instead) && transit.extra.iter().all(|(c, _)| fits(c))
+        };
+        if !transits.iter().all(|(_, transit)| made(transit)) {
+            return None;
+        }
         if transits.is_empty() {
             return Some(SolveResult {
                 converged: true,
@@ -2239,6 +2384,9 @@ impl Sketch {
         at: DVec2,
         options: &SolveOptions,
     ) -> Option<SolveResult> {
+        if !self.has_point(point) {
+            return None;
+        }
         let (x, y) = point.stored(&self.entities)?;
         let owner = self
             .entities
@@ -2319,7 +2467,8 @@ impl Sketch {
     /// It gets there as [`Sketch::flip`] does, on a copy with a line through
     /// `a` and `b` and the distance of `c` from it taken to minus itself.
     /// `None` when `c` is on that line, or `a` and `b` are one point: the
-    /// points run neither way round.
+    /// points run neither way round; and when one of them is no point of the
+    /// sketch ([`Sketch::has_point`]).
     pub fn flip_turn(&mut self, a: PointRef, b: PointRef, c: PointRef) -> Option<SolveResult> {
         self.flip_turn_with(a, b, c, &SolveOptions::default())
     }
@@ -2332,6 +2481,9 @@ impl Sketch {
         c: PointRef,
         options: &SolveOptions,
     ) -> Option<SolveResult> {
+        if ![a, b, c].iter().all(|&p| self.has_point(p)) {
+            return None;
+        }
         let (from, to) = (self.point_coords(a), self.point_coords(b));
         let height = (to - from).perp_dot(self.point_coords(c) - from);
         if height == 0.0 || !height.is_finite() {
@@ -2947,7 +3099,8 @@ impl Sketch {
     }
 
     /// Localized solve: run Newton only on the selected components
-    /// (ordinals into [`Sketch::components`]); `None` selects all.
+    /// (ordinals into [`Sketch::components`]; one past the last selects
+    /// nothing); `None` selects all.
     /// Unselected components are not iterated and their parameters stay
     /// untouched (solver roadmap M3.2).
     pub fn solve_selected(&mut self, only: Option<&[usize]>) -> SolveResult {
@@ -3265,6 +3418,12 @@ impl Sketch {
         let Some(value) = value.filter(|_| self.constraint_limits(index).is_none()) else {
             return false;
         };
+        let mut errors = Vec::new();
+        let c = &self.constraints[index];
+        self.constraint_defects(index, c, expression.as_ref(), &mut errors);
+        if !errors.is_empty() {
+            return false;
+        }
         self.constraints[index].set_value(value);
         if self.expressions.len() <= index {
             self.expressions.resize(index + 1, None);
@@ -3317,16 +3476,19 @@ impl Sketch {
     ///
     /// An arc's endpoint is derived from its centre, radius and angles
     /// rather than stored, and is not a handle; nor is the minor end of an
-    /// ellipse, or a contact, which is derived from its curve. In a debug
-    /// build this asserts, and in a release build such a handle drags the
-    /// centre, or the first point of the contact's curve (what
+    /// ellipse, or a contact, which is derived from its curve. Such a handle
+    /// drags the centre, or the first point of the contact's curve (what
     /// [`PointRef::param_indices`] gives for it). To drag one of them, drag
     /// a point that is coincident with it.
+    ///
+    /// # Panics
+    ///
+    /// If a handle is no point of the sketch ([`Sketch::has_point`]).
     pub fn begin_drag(&mut self, handles: &[PointRef]) -> Drag {
         for handle in handles {
-            debug_assert!(
-                handle.stored(&self.entities).is_some(),
-                "{handle:?} is derived, not stored: drag a point coincident with it"
+            assert!(
+                self.has_point(*handle),
+                "{handle:?} is no point of the sketch"
             );
         }
         let pulled = self.pulled(handles);
@@ -3581,28 +3743,27 @@ impl Sketch {
 
     // ── Convenience point-ref helpers ─────────────────────────────────────────
 
+    // (Each of these only names the point: what takes it checks that it is
+    // one of the sketch, as `Sketch::has_point` does.)
+
     /// Return a [`PointRef`] for a `Point` entity.
     pub fn point(&self, id: EntityId) -> PointRef {
-        debug_assert_eq!(self.entities[id].kind, EntityKind::Point);
         PointRef::Point(id)
     }
 
     /// Return a [`PointRef`] for the start of a `Line` entity.
     pub fn line_start(&self, id: EntityId) -> PointRef {
-        debug_assert_eq!(self.entities[id].kind, EntityKind::Line);
         PointRef::LineStart(id)
     }
 
     /// Return a [`PointRef`] for the end of a `Line` entity.
     pub fn line_end(&self, id: EntityId) -> PointRef {
-        debug_assert_eq!(self.entities[id].kind, EntityKind::Line);
         PointRef::LineEnd(id)
     }
 
     /// Return a [`PointRef`] for the center of a circle, an ellipse or an
     /// arc of either.
     pub fn center(&self, id: EntityId) -> PointRef {
-        debug_assert!(CENTRED.contains(&self.entities[id].kind));
         PointRef::Center(id)
     }
 }
@@ -3698,8 +3859,16 @@ impl WhatIf<'_> {
     /// is in, or of the several it joins (the first question about one, two),
     /// and, when it disagrees with them, a solve of them with it added, on a
     /// copy, to tell whether they still meet (see [`crate::whatif`]).
+    ///
+    /// # Panics
+    ///
+    /// If `constraint` does not fit the sketch, as [`Sketch::add_constraint`]
+    /// panics: ask [`Sketch::check_constraint`] first.
     pub fn would_add(&self, constraint: &Constraint) -> crate::whatif::Addition {
         let sk = self.sketch;
+        if let Err(errors) = sk.check_constraint(constraint) {
+            panic!("{}", crate::edit::listed(&errors));
+        }
         let mut constraints = sk.constraints.clone();
         constraints.push(constraint.clone());
         let with = sk.equations_of(&constraints);
@@ -3719,8 +3888,10 @@ impl Sketch {
     /// What `constraint` (a dimension, not necessarily in the sketch)
     /// measures in the current geometry (see [`Constraint::measure`]): a
     /// driven, or reference, dimension. `None` for a constraint without a
-    /// scalar value.
+    /// scalar value, and for one that does not fit the sketch
+    /// ([`Sketch::check_constraint`]).
     pub fn measure_constraint(&self, constraint: &Constraint) -> Option<f64> {
+        self.check_constraint(constraint).ok()?;
         constraint.measure(&self.params, &self.entities)
     }
 
@@ -3734,9 +3905,11 @@ impl Sketch {
     /// no driving dimension changing) or has no single value. A dimension
     /// with an expression for its value drives nothing; the variables in it
     /// do, by the constraints that give them theirs. Read it at
-    /// a solved sketch; each call factors the components it reaches.
+    /// a solved sketch; each call factors the components it reaches. `None`
+    /// also for a dimension that does not fit the sketch
+    /// ([`Sketch::check_constraint`]).
     pub fn sensitivities(&self, driven: &Constraint) -> Option<Vec<(usize, f64)>> {
-        if driven.equation_count(&self.entities) != 1 {
+        if self.check_constraint(driven).is_err() || driven.equation_count(&self.entities) != 1 {
             return None;
         }
         // Linearized where the driven dimension holds.
@@ -3859,7 +4032,14 @@ impl Sketch {
     /// holds where the geometry stands and adds nothing redundant. A datum
     /// already held in one coordinate is not fixed: the distances of the
     /// points that cannot move from it measure it.
+    ///
+    /// # Panics
+    ///
+    /// If `datum` is no point of the sketch ([`Sketch::has_point`]).
     pub fn auto_dimensions(&self, datum: Option<PointRef>) -> Vec<Constraint> {
+        if let Some(datum) = datum {
+            assert!(self.has_point(datum), "{datum:?} is no point of the sketch");
+        }
         let mut space =
             crate::autodim::NullBasis::of(&self.equations(), &self.params, &self.fixed, &NoGauge);
         let mut out = Vec::new();
@@ -4052,7 +4232,7 @@ impl crate::jump::Jumping for Sketch {
     }
 
     fn jump_value(&self, slot: usize) -> Option<f64> {
-        self.constraints[slot].value()
+        self.constraints.get(slot)?.value()
     }
 
     fn jump_set_value(&mut self, slot: usize, value: f64) -> bool {

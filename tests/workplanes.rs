@@ -9,6 +9,13 @@ use gcs::space3d::{Slot, SpaceSketch};
 use gcs::{ConstraintStatus, Motion3, Sketch, SketchError, SolveStatus, Verdict};
 use glam::DVec3;
 
+/// `c` put in as one read from a file can have it: `add_constraint` refuses
+/// what `validate` names.
+fn pushed(sk: &mut SpaceSketch, c: SpaceConstraint) -> usize {
+    sk.constraints.push(c);
+    sk.constraints.len() - 1
+}
+
 fn at(s: &SpaceSketch, p: SpacePointRef) -> DVec3 {
     let (x, y, z) = s.point_position(p).unwrap();
     DVec3::new(x, y, z)
@@ -557,15 +564,18 @@ fn points_of_planes_that_are_not_there() {
         Point(p),
         SpacePointRef::on(wp, PointRef::Point(q)),
     ));
-    let far = s.add_constraint(SpaceConstraint::Coincident(
-        Point(p),
-        SpacePointRef::on(wp + 1, PointRef::Point(q)),
-    ));
-    let wrong = s.add_constraint(SpaceConstraint::PointDistance {
-        p1: Point(p),
-        p2: SpacePointRef::on(wp, PointRef::LineEnd(q)),
-        distance: 1.0,
-    });
+    let far = pushed(
+        &mut s,
+        SpaceConstraint::Coincident(Point(p), SpacePointRef::on(wp + 1, PointRef::Point(q))),
+    );
+    let wrong = pushed(
+        &mut s,
+        SpaceConstraint::PointDistance {
+            p1: Point(p),
+            p2: SpacePointRef::on(wp, PointRef::LineEnd(q)),
+            distance: 1.0,
+        },
+    );
     let errors = s.validate().unwrap_err();
     let named: Vec<usize> = (errors.iter())
         .map(|e| match e {

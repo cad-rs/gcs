@@ -148,7 +148,7 @@ impl crate::jump::Jumping for SpaceSketch {
     }
 
     fn jump_value(&self, slot: usize) -> Option<f64> {
-        self.constraints[slot].value()
+        self.constraints.get(slot)?.value()
     }
 
     fn jump_set_value(&mut self, slot: usize, value: f64) -> bool {
@@ -402,6 +402,10 @@ impl SpaceSketch {
     }
 
     /// The 2D sketch on workplane `id`.
+    ///
+    /// # Panics
+    ///
+    /// If there is no workplane `id`.
     pub fn workplane(&self, id: WorkplaneId) -> &Sketch {
         &self.workplanes[id].sketch
     }
@@ -411,6 +415,10 @@ impl SpaceSketch {
     /// removed here is still named by the 3D constraints on its points, which
     /// [`SpaceSketch::validate`] then reports
     /// ([`SpaceSketch::remove_workplane_entity`] removes them too).
+    ///
+    /// # Panics
+    ///
+    /// If there is no workplane `id`.
     pub fn workplane_mut(&mut self, id: WorkplaneId) -> &mut Sketch {
         &mut self.workplanes[id].sketch
     }
@@ -418,8 +426,13 @@ impl SpaceSketch {
     /// Delete entity `id` of the sketch on workplane `workplane`, together with
     /// every constraint that refers to it, of that sketch and of this one.
     /// Returns the indices of the constraints removed with it in the numbering
-    /// of reports (see [`SpaceSketch::constraint_slot`]), ascending.
+    /// of reports (see [`SpaceSketch::constraint_slot`]), ascending; none
+    /// when there is no such workplane, or no such entity on it.
     pub fn remove_workplane_entity(&mut self, workplane: WorkplaneId, id: EntityId) -> Vec<usize> {
+        let there = self.workplanes.get(workplane).map(|w| &w.sketch);
+        if !there.is_some_and(|plane| id < plane.entities.len() && !plane.is_entity_removed(id)) {
+            return Vec::new();
+        }
         let before = self.constraints.len()
             + (self.workplanes[..workplane].iter())
                 .map(|w| w.sketch.constraints.len())
@@ -440,8 +453,8 @@ impl SpaceSketch {
     }
 
     /// Where `point` is: a point of an entity of this sketch, or of the sketch
-    /// on one of its workplanes, in space. `None` for a point there is not (of
-    /// a workplane: nor of an entity removed from it).
+    /// on one of its workplanes, in space. `None` for a point there is not,
+    /// nor of an entity removed.
     pub fn point_position(&self, point: SpacePointRef) -> Option<(f64, f64, f64)> {
         if let Some((workplane, at)) = point.workplane() {
             let w = self.workplanes.get(workplane).filter(|w| w.has(at))?;
@@ -449,7 +462,7 @@ impl SpaceSketch {
             return Some(w.to_space(glam::DVec2::new(x, y)).into());
         }
         let e = self.entities.get(point.entity())?;
-        if !point.expected_kinds().contains(&e.kind) {
+        if !point.expected_kinds().contains(&e.kind) || self.is_entity_removed(point.entity()) {
             return None;
         }
         Some(point.point_coords(&self.params, &self.entities))
@@ -459,16 +472,58 @@ impl SpaceSketch {
 
     /// Add a constraint. Returns its index, which stays valid for the life
     /// of the sketch: removing other constraints does not shift it.
+    ///
+    /// # Panics
+    ///
+    /// If `constraint` does not fit the sketch
+    /// ([`SpaceSketch::check_constraint`]), which would make a solve or a
+    /// query panic later or answer nonsense;
+    /// [`SpaceSketch::try_add_constraint`] says what is wrong instead.
     pub fn add_constraint(&mut self, constraint: SpaceConstraint) -> usize {
+        match self.try_add_constraint(constraint) {
+            Ok(index) => index,
+            Err(errors) => panic!("{}", crate::edit::listed(&errors)),
+        }
+    }
+
+    /// [`SpaceSketch::add_constraint`], or what is wrong with `constraint`
+    /// ([`SpaceSketch::check_constraint`]), adding nothing.
+    pub fn try_add_constraint(
+        &mut self,
+        constraint: SpaceConstraint,
+    ) -> Result<usize, Vec<SpaceSketchError>> {
+        self.check_constraint(&constraint)?;
         self.constraints.push(constraint);
         self.states
             .resize(self.constraints.len(), ConstraintState::Active);
         self.revision += 1;
-        self.constraints.len() - 1
+        Ok(self.constraints.len() - 1)
     }
 
-    /// Whether constraint `index` is enforced, suppressed or removed.
+    /// Checks `constraint` as [`SpaceSketch::validate`] would once it were
+    /// added, and adds nothing: what it refers to is there, not removed and of
+    /// a kind it takes (a point of a workplane, one the workplane has), the
+    /// control points it names are the spline's, and its values are finite.
+    /// The errors name it by the index it would have.
+    pub fn check_constraint(
+        &self,
+        constraint: &SpaceConstraint,
+    ) -> Result<(), Vec<SpaceSketchError>> {
+        let mut errors = Vec::new();
+        self.constraint_defects(self.constraints.len(), constraint, &mut errors);
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
+    }
+
+    /// Whether constraint `index` is enforced, suppressed or removed; one
+    /// that is not there is as good as removed.
     pub fn constraint_state(&self, index: usize) -> ConstraintState {
+        if index >= self.constraints.len() {
+            return ConstraintState::Removed;
+        }
         self.states.get(index).copied().unwrap_or_default()
     }
 
@@ -499,24 +554,56 @@ impl SpaceSketch {
     }
 
     /// Put a different constraint in slot `index` and make it active.
+    ///
+    /// # Panics
+    ///
+    /// If there is no slot `index`, or `constraint` does not fit the sketch
+    /// (as [`SpaceSketch::add_constraint`] panics);
+    /// [`SpaceSketch::try_replace_constraint`] says what is wrong instead.
     pub fn replace_constraint(&mut self, index: usize, constraint: SpaceConstraint) {
+        if let Err(errors) = self.try_replace_constraint(index, constraint) {
+            panic!("{}", crate::edit::listed(&errors));
+        }
+    }
+
+    /// [`SpaceSketch::replace_constraint`], or what is wrong, changing
+    /// nothing: [`SketchError::ConstraintOutOfRange`] for a slot that is not
+    /// there, what [`SpaceSketch::check_constraint`] finds in `constraint`
+    /// (named by `index`).
+    pub fn try_replace_constraint(
+        &mut self,
+        index: usize,
+        constraint: SpaceConstraint,
+    ) -> Result<(), Vec<SpaceSketchError>> {
+        if index >= self.constraints.len() {
+            return Err(vec![SketchError::ConstraintOutOfRange {
+                constraint: index,
+            }]);
+        }
+        let mut errors = Vec::new();
+        self.constraint_defects(index, &constraint, &mut errors);
+        if !errors.is_empty() {
+            return Err(errors);
+        }
         self.constraints[index] = constraint;
         self.states
             .resize(self.constraints.len(), ConstraintState::Active);
         self.states[index] = ConstraintState::Active;
         self.revision += 1;
+        Ok(())
     }
 
     /// The driving value of dimensional constraint `index` (see
-    /// [`SpaceConstraint::value`]).
+    /// [`SpaceConstraint::value`]); `None` also for one that is not there.
     pub fn constraint_value(&self, index: usize) -> Option<f64> {
-        self.constraints[index].value()
+        self.constraints.get(index)?.value()
     }
 
     /// Change the driving value of dimensional constraint `index` in place.
     /// The geometry is not touched until the next solve, which starts from
     /// where the sketch stands. Returns `false` for a constraint without a
-    /// scalar value.
+    /// scalar value, for one that is not there, and for a value that is not
+    /// finite.
     ///
     /// This does not change which parameters any constraint touches, so
     /// [`SpaceSketch::topology_revision`] stays the same.
@@ -527,23 +614,24 @@ impl SpaceSketch {
     /// the public [`SpaceSketch::constraints`] list is not remembered, and
     /// such a jump is not walked.
     pub fn set_constraint_value(&mut self, index: usize, value: f64) -> bool {
-        crate::jump::set_value(self, index, value)
+        value.is_finite() && crate::jump::set_value(self, index, value)
     }
 
     /// What dimensional constraint `index` measures in the current
-    /// geometry, whatever its state (see [`SpaceConstraint::measure`]).
+    /// geometry, whatever its state (see [`SpaceConstraint::measure`]);
+    /// `None` also for one that is not there.
     pub fn measure(&self, index: usize) -> Option<f64> {
-        if on_workplanes(&self.constraints[index]) {
-            return self.measure_with_planes(&self.constraints[index]);
+        let c = self.constraints.get(index)?;
+        if on_workplanes(c) {
+            return self.measure_with_planes(c);
         }
-        self.constraints[index].measure(&self.params, &self.entities)
+        c.measure(&self.params, &self.entities)
     }
 
     fn set_state(&mut self, index: usize, state: ConstraintState) -> bool {
-        assert!(
-            index < self.constraints.len(),
-            "constraint index {index} out of range"
-        );
+        if index >= self.constraints.len() {
+            return false;
+        }
         self.states
             .resize(self.constraints.len(), ConstraintState::Active);
         if self.states[index] == state {
@@ -630,14 +718,15 @@ impl SpaceSketch {
     }
 
     /// Delete an entity together with every constraint that refers to it.
-    /// Returns the indices of the constraints removed with it.
+    /// Returns the indices of the constraints removed with it (none for an
+    /// entity that is not there or was removed already).
     ///
     /// The slot and the parameters of the entity stay in place (so other
     /// ids and parameter indices do not shift); the parameters are held and
     /// no longer count as freedoms.
     pub fn remove_entity(&mut self, id: SpaceEntityId) -> Vec<usize> {
         self.removed.resize(self.entities.len(), false);
-        if self.removed[id] {
+        if self.removed.get(id) != Some(&false) {
             return Vec::new();
         }
         self.removed[id] = true;
@@ -814,51 +903,62 @@ impl SpaceSketch {
             if self.constraint_state(constraint) == ConstraintState::Removed {
                 continue;
             }
-            for (entity, expected) in c.references() {
-                match self.entities.get(entity) {
-                    None => errors.push(SketchError::EntityOutOfRange { constraint, entity }),
-                    Some(_) if self.is_entity_removed(entity) => {
-                        errors.push(SketchError::EntityRemoved { constraint, entity })
-                    }
-                    Some(found) if !expected.contains(&found.kind) => {
-                        errors.push(SketchError::WrongEntityKind {
-                            constraint,
-                            entity,
-                            found: found.kind,
-                            expected,
-                        })
-                    }
-                    Some(_) => {}
-                }
-            }
-            if let Some((entity, indices)) = c.control_point_indices() {
-                // A reference that is not a spline was reported above.
-                let spline = self
-                    .entities
-                    .get(entity)
-                    .filter(|e| e.kind == SpaceEntityKind::SpaceSpline);
-                if let Some(spline) = spline {
-                    let count = spline.control_point_count;
-                    for index in indices.into_iter().filter(|&index| index >= count) {
-                        errors.push(SketchError::ControlPointOutOfRange {
-                            constraint,
-                            entity,
-                            index,
-                            count,
-                        });
-                    }
-                }
-            }
-            if !c.has_finite_values() {
-                errors.push(SketchError::NonFiniteValue { constraint });
-            }
+            self.constraint_defects(constraint, c, &mut errors);
         }
-        self.workplane_point_errors(&mut errors);
         if errors.is_empty() {
             Ok(())
         } else {
             Err(errors)
         }
+    }
+
+    /// What is wrong with `c` as constraint `constraint`, onto `errors` (see
+    /// [`SpaceSketch::validate`]).
+    fn constraint_defects(
+        &self,
+        constraint: usize,
+        c: &SpaceConstraint,
+        errors: &mut Vec<SpaceSketchError>,
+    ) {
+        for (entity, expected) in c.references() {
+            match self.entities.get(entity) {
+                None => errors.push(SketchError::EntityOutOfRange { constraint, entity }),
+                Some(_) if self.is_entity_removed(entity) => {
+                    errors.push(SketchError::EntityRemoved { constraint, entity })
+                }
+                Some(found) if !expected.contains(&found.kind) => {
+                    errors.push(SketchError::WrongEntityKind {
+                        constraint,
+                        entity,
+                        found: found.kind,
+                        expected,
+                    })
+                }
+                Some(_) => {}
+            }
+        }
+        if let Some((entity, indices)) = c.control_point_indices() {
+            // A reference that is not a spline was reported above.
+            let spline = self
+                .entities
+                .get(entity)
+                .filter(|e| e.kind == SpaceEntityKind::SpaceSpline);
+            if let Some(spline) = spline {
+                let count = spline.control_point_count;
+                for index in indices.into_iter().filter(|&index| index >= count) {
+                    errors.push(SketchError::ControlPointOutOfRange {
+                        constraint,
+                        entity,
+                        index,
+                        count,
+                    });
+                }
+            }
+        }
+        if !c.has_finite_values() {
+            errors.push(SketchError::NonFiniteValue { constraint });
+        }
+        self.workplane_point_defects(constraint, c, errors);
     }
 
     fn is_param_of_removed_entity(&self, index: usize) -> bool {
@@ -878,24 +978,33 @@ impl SpaceSketch {
 
     // ── Fixing ────────────────────────────────────────────────────────────────
 
-    /// Fix a specific parameter so the solver won't change it.
-    pub fn fix_param(&mut self, param_idx: usize) {
-        if param_idx < self.fixed.len() {
-            self.fixed[param_idx] = true;
-            self.revision += 1;
+    /// Fix a specific parameter so the solver won't change it. `false`,
+    /// changing nothing, for one that is not there or is held already.
+    pub fn fix_param(&mut self, param_idx: usize) -> bool {
+        if self.fixed.get(param_idx) != Some(&false) {
+            return false;
         }
+        self.fixed[param_idx] = true;
+        self.revision += 1;
+        true
     }
 
-    /// Fix all parameters of an entity.
-    pub fn fix_entity(&mut self, entity_id: SpaceEntityId) {
-        if let Some(entity) = self.entities.get(entity_id) {
-            for idx in entity.params() {
-                if idx < self.fixed.len() {
-                    self.fixed[idx] = true;
-                }
-            }
-            self.revision += 1;
+    /// Fix all parameters of an entity. `false`, changing nothing, for one
+    /// that is not there, has been removed, or has all its parameters held
+    /// already.
+    pub fn fix_entity(&mut self, entity_id: SpaceEntityId) -> bool {
+        let Some(params) = self.entities.get(entity_id).map(|e| e.params()) else {
+            return false;
+        };
+        let free = params.clone().any(|p| self.fixed.get(p) == Some(&false));
+        if self.is_entity_removed(entity_id) || !free {
+            return false;
         }
+        for p in params {
+            self.fixed[p] = true;
+        }
+        self.revision += 1;
+        true
     }
 
     /// Whether parameter `param_idx` is held (see [`SpaceSketch::fix_param`]);
@@ -976,6 +1085,11 @@ impl SpaceSketch {
 
     /// Overwrite the full flat parameter vector (corpus drift probes and
     /// warm-start experiments). Length must match.
+    ///
+    /// # Panics
+    ///
+    /// If `params` is not as long as the sketch's
+    /// ([`SpaceSketch::params_snapshot`]).
     pub fn set_params(&mut self, params: Vec<f64>) {
         assert_eq!(
             params.len(),
@@ -1083,7 +1197,10 @@ impl SpaceSketch {
 
     /// What `constraint` (a dimension, not necessarily in the sketch)
     /// measures in the current geometry (see [`SpaceConstraint::measure`]).
+    /// `None` also for one that does not fit the sketch
+    /// ([`SpaceSketch::check_constraint`]).
     pub fn measure_constraint(&self, constraint: &SpaceConstraint) -> Option<f64> {
+        self.check_constraint(constraint).ok()?;
         if on_workplanes(constraint) {
             return self.measure_with_planes(constraint);
         }
@@ -1096,9 +1213,10 @@ impl SpaceSketch {
     ///
     /// With workplanes, the driving dimensions are those of the numbering of
     /// reports (see [`crate::space3d::workplane`]), those of the planes among
-    /// them.
+    /// them. `None` also for a dimension that does not fit the sketch
+    /// ([`SpaceSketch::check_constraint`]).
     pub fn sensitivities(&self, driven: &SpaceConstraint) -> Option<Vec<(usize, f64)>> {
-        if driven.equation_count() != 1 {
+        if self.check_constraint(driven).is_err() || driven.equation_count() != 1 {
             return None;
         }
         if !self.workplanes.is_empty() {
@@ -1190,7 +1308,16 @@ impl SpaceSketch {
     /// them (one of a workplane is not taken): what a workplane's sketch still
     /// needs, its own [`crate::Sketch::auto_dimensions`] says. What the 3D
     /// constraints on the points of workplanes hold is held here.
+    ///
+    /// # Panics
+    ///
+    /// If `datum` is no point of the sketch or of one of its workplanes
+    /// ([`SpaceSketch::point_position`] has none for it).
     pub fn auto_dimensions(&self, datum: Option<SpacePointRef>) -> Vec<SpaceConstraint> {
+        if let Some(datum) = datum {
+            let there = self.point_position(datum).is_some();
+            assert!(there, "{datum:?} is no point of the sketch");
+        }
         let mut space = if self.workplanes.is_empty() {
             let eqs = self.equations();
             crate::autodim::NullBasis::of(&eqs, &self.params, &self.fixed, &eqs.gauge())
@@ -2028,10 +2155,9 @@ impl SpaceSketch {
             && cursors.len() == drag.handles.len()
             && cursors.iter().all(finite);
         if !live {
-            let eqs = SpaceEquations::with_states(&self.entities, &self.constraints, &self.states);
             return DragFrame {
                 status: crate::numerics::SolveStatus::Stalled,
-                residual: system::residual_rms(&eqs, &self.params),
+                residual: self.whole_residual(),
                 iterations: 0,
                 tracking_error: f64::INFINITY,
                 reached: false,
@@ -2276,8 +2402,17 @@ impl SpaceWhatIf<'_> {
     /// [`crate::WhatIf::would_add`]). Representation freedoms count as in
     /// [`SpaceSketch::diagnose`]: a constraint that only pins a cylinder's
     /// axis slide takes a rank but no freedom.
+    ///
+    /// # Panics
+    ///
+    /// If `constraint` does not fit the sketch, as
+    /// [`SpaceSketch::add_constraint`] panics: ask
+    /// [`SpaceSketch::check_constraint`] first.
     pub fn would_add(&self, constraint: &SpaceConstraint) -> crate::whatif::Addition {
         let sk = self.sketch;
+        if let Err(errors) = sk.check_constraint(constraint) {
+            panic!("{}", crate::edit::listed(&errors));
+        }
         let Some(probe) = &self.probe else {
             return sk.would_add_with_planes(constraint);
         };

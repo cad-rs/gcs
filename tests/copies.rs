@@ -499,13 +499,8 @@ fn the_model_check_knows_what_does_not_fit() {
         sk.add_nurbs(spline, &[(0.0, 5.0), (1.0, 6.0), (2.0, 5.0), (3.0, 6.0)])
     });
     let contact = sk.add_contact(a, (0.5, 0.0));
-    let error = |c: Constraint| {
-        let mut sk = sk.clone();
-        sk.add_constraint(c);
-        // It is no reason to panic.
-        sk.solve();
-        sk.validate().err()
-    };
+    // What adding it would be refused for (what `validate` would say of it).
+    let error = |c: Constraint| sk.clone().try_add_constraint(c).err();
     let copy = |of, is| Copy {
         of,
         is,

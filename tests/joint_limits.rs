@@ -319,7 +319,9 @@ fn a_limit_goes_with_its_joint() {
     // What is no range, and what is not limited by one.
     let error = |c: Constraint| {
         let mut s = s.clone();
-        s.add_constraint(c);
+        // As one read from a file can have it: `add_constraint` refuses
+        // what `validate` names.
+        s.constraints.push(c);
         solve(&s, &pos, &rot);
         s.validate().err()
     };

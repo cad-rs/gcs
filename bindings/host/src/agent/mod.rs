@@ -368,6 +368,13 @@ fn strip(mut asked: Value) -> Value {
     asked
 }
 
+/// What the check of a constraint found, as the check of a model words it:
+/// the constraint would make the model one not to solve.
+fn unfit<E: std::fmt::Display>(errors: Vec<E>) -> Error {
+    let what: Vec<String> = errors.iter().map(E::to_string).collect();
+    Error::new(gcs::interchange::Error::Invalid(what).to_string())
+}
+
 fn read_error(e: serde_json::Error) -> Error {
     Error::new(e.to_string())
 }

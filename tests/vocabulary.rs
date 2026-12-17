@@ -586,8 +586,8 @@ fn the_model_check_knows_what_they_are_between() {
         ),
     ];
     for (c, named) in wrong {
-        let at = sk.add_constraint(c.clone());
-        let errors = sk.validate().unwrap_err();
+        let at = sk.constraints_len();
+        let errors = sk.try_add_constraint(c.clone()).unwrap_err();
         assert!(
             matches!(errors[..], [SketchError::WrongEntityKind { constraint, entity, .. }]
                 if constraint == at && entity == named),
@@ -595,13 +595,14 @@ fn the_model_check_knows_what_they_are_between() {
         );
         sk.remove_constraint(at);
     }
-    let at = sk.add_constraint(LengthRatio {
+    let at = sk.constraints_len();
+    let nan = LengthRatio {
         l1: line,
         l2: line,
         ratio: f64::NAN,
-    });
+    };
     assert_eq!(
-        sk.validate().unwrap_err(),
+        sk.try_add_constraint(nan).unwrap_err(),
         vec![SketchError::NonFiniteValue { constraint: at }]
     );
 }

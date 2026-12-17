@@ -29,6 +29,41 @@
 //! The crate depends only on `glam`; serialization of the constraint data
 //! model is available behind the optional `serde` feature.
 //!
+//! # What is not there
+//!
+//! A model built through its methods stays one to solve: a constraint is
+//! checked as it is added or put in another's slot, and one that refers to an
+//! entity (or body, or joint) that is not there, was removed or is of another
+//! kind, or has a value that is not finite, is refused. `try_add_constraint`
+//! and `try_replace_constraint` say why ([`SketchError`],
+//! [`rigid3d::AssemblyError`]); `check_constraint` asks without adding. On such
+//! a model no solve or query panics.
+//!
+//! A call that can say no says no to an id, an index or a point that is not
+//! there: `false`, `None`, nothing removed, nothing selected
+//! ([`Sketch::remove_constraint`], [`Sketch::constraint_value`],
+//! [`Sketch::flip`], [`Sketch::solve_near`], [`Sketch::fix_entity`] and the
+//! like). What still panics says so under its `# Panics`, and is a mistake
+//! of the program that calls it rather than of what it was given:
+//!
+//! - `add_constraint`, `replace_constraint` and `would_add` of a constraint
+//!   that does not fit (their `try_` forms, or `check_constraint` first, are
+//!   for what a user gave);
+//! - reading what is not there where the answer has no "none": a point's
+//!   coordinates ([`Sketch::point_coords`]; [`Sketch::has_point`] asks
+//!   first), an entity's parameters, a workplane, a drag or dimensions from a
+//!   point that is not one;
+//! - the builders of entities made of others, of what cannot be made of
+//!   (`add_contact` on what is no curve, `add_copy`, `add_rigid`,
+//!   `add_offset`, a spline of too few points);
+//! - parameters or poses of another count than the model's
+//!   (`set_params`, the assembly calls given positions and rotations).
+//!
+//! A model read with `serde` directly, or changed through its public fields,
+//! has had no check: [`Sketch::validate`] (and the 3D and assembly
+//! `validate`) tells what is wrong with it, and `interchange` reads only
+//! models that pass it.
+//!
 //! # Quick start (2D)
 //!
 //! ```

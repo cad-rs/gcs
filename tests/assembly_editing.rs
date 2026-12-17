@@ -12,6 +12,13 @@ use gcs::rigid3d::{
 use gcs::ConstraintState;
 use glam::{DQuat, DVec3};
 
+/// `c` put in as one read from a file can have it: `add_constraint` refuses
+/// what `validate` names.
+fn pushed(s: &mut ConstraintSystem, c: Constraint) -> usize {
+    s.constraints.push(c);
+    s.constraints.len() - 1
+}
+
 const GROUND: usize = 0;
 const DOOR: usize = 1;
 const SLIDER: usize = 2;
@@ -327,25 +334,25 @@ fn validate_reports_what_is_wrong_with_the_model() {
     assert_eq!(s.validate(), Ok(()));
 
     // A component that was never added.
-    let missing = s.add_constraint(Constraint::distance(
-        GROUND,
-        DVec3::ZERO,
-        7,
-        DVec3::ZERO,
-        1.0,
-    ));
+    let missing = pushed(
+        &mut s,
+        Constraint::distance(GROUND, DVec3::ZERO, 7, DVec3::ZERO, 1.0),
+    );
     // A value that is not a number.
-    let nan = s.add_constraint(Constraint::distance(
-        GROUND,
-        DVec3::ZERO,
-        DOOR,
-        DVec3::ZERO,
-        f64::NAN,
-    ));
+    let nan = pushed(
+        &mut s,
+        Constraint::distance(GROUND, DVec3::ZERO, DOOR, DVec3::ZERO, f64::NAN),
+    );
     // A direction that points nowhere.
-    let no_direction = s.add_constraint(Constraint::parallel(GROUND, DVec3::Z, DOOR, DVec3::ZERO));
+    let no_direction = pushed(
+        &mut s,
+        Constraint::parallel(GROUND, DVec3::Z, DOOR, DVec3::ZERO),
+    );
     // The same part on both sides.
-    let both_sides = s.add_constraint(Constraint::coincident(DOOR, DVec3::X, DOOR, DVec3::Y));
+    let both_sides = pushed(
+        &mut s,
+        Constraint::coincident(DOOR, DVec3::X, DOOR, DVec3::Y),
+    );
 
     let errors = s.validate().expect_err("four defects");
     assert_eq!(
@@ -375,12 +382,10 @@ fn validate_reports_what_is_wrong_with_the_model() {
 
     // A constraint added against a component that is already gone.
     s.remove_component(SLIDER);
-    let stale = s.add_constraint(Constraint::coincident(
-        GROUND,
-        DVec3::ZERO,
-        SLIDER,
-        DVec3::ZERO,
-    ));
+    let stale = pushed(
+        &mut s,
+        Constraint::coincident(GROUND, DVec3::ZERO, SLIDER, DVec3::ZERO),
+    );
     assert_eq!(
         s.validate(),
         Err(vec![AssemblyError::ComponentRemoved {

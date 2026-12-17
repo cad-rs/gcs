@@ -36,6 +36,11 @@ const ELSEWHERE: f64 = 0.1;
 /// How many iterations a step may take: one that needs more is too long.
 const ITERATIONS: usize = 12;
 
+/// How many steps one call may take: a motor driven [`TURN`] a step goes 256 turns
+/// round in that many, and one asked for more stops there (see
+/// [`Motion::drive_to`]).
+const MOST_STEPS: usize = 4096;
+
 /// What the constraints are met to, if the options ask for no more. Near a fold
 /// what is left is worth its root.
 const TOLERANCE: f64 = 1.0e-10;
@@ -225,6 +230,7 @@ impl Motion {
         rotations: Vec<DQuat>,
         options: &PoseSolveOptions,
     ) -> Self {
+        system.assert_poses(positions.len(), rotations.len());
         let system = system.clone();
         let mut params = pack(&positions, &rotations);
         let eqs = RigidEquations::grounded(&system).with_limits();
@@ -270,6 +276,9 @@ impl Motion {
     ///
     /// Where the assembly goes no further, it stops, to within `1e-7` of a radian or
     /// of its own size; and so it does at a limit that its joints cannot all keep.
+    /// It stops too after 4096 steps (a motor 256 turns round), not there yet: a host
+    /// that asks for more calls again; and when it is told to stop
+    /// ([`crate::Stop`]), as [`SolveStatus::Interrupted`].
     ///
     /// Nothing moves when one of them has no value, or is not enforced, or is to go
     /// to what is no number.
@@ -353,7 +362,16 @@ impl Motion {
         // Whether a place where branches cross has been looked for from here, and
         // whether to leap over one.
         let (mut looked, mut leapt) = (false, false);
+        let mut steps = 0;
         while done < until {
+            steps += 1;
+            if steps > MOST_STEPS {
+                break;
+            }
+            if numerics::interrupted() {
+                frame.status = SolveStatus::Interrupted;
+                break;
+            }
             let goal = if done + step < until - 1.0e-12 {
                 done + step
             } else {

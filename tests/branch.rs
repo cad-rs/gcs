@@ -314,7 +314,9 @@ fn a_sphere_a_cylinder_and_a_circle_driven_inside_out_say_so() {
                 // where it is put.
                 let first = sk.entities[other].param(0);
                 let radius = first + sk.entities[other].param_count() - 1;
-                (first..radius).for_each(|param| sk.fix_param(param));
+                (first..radius).for_each(|param| {
+                    sk.fix_param(param);
+                });
                 let mut params = sk.params_snapshot();
                 params[first] = to;
                 sk.set_params(params);

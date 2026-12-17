@@ -285,6 +285,8 @@ impl Sketch {
     /// first that it solves with is kept (and what the diagnosis names there
     /// goes too).
     fn settled_inferences(&self, mut kept: Vec<Inference>) -> Vec<Inference> {
+        // (What geometry that is no number measures is nothing to propose.)
+        kept.retain(|k| self.check_constraint(&k.constraint).is_ok());
         let own = self.constraints.len();
         let with = |kept: &[Inference]| {
             let mut sk = self.clone();

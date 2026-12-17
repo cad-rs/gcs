@@ -220,7 +220,9 @@ fn an_outline_has_an_offset_at_any_distance() {
                 let of = draw(&mut sk);
                 let ids: Vec<EntityId> = of.iter().map(|&(id, _)| id).collect();
                 if held {
-                    ids.iter().for_each(|&id| sk.fix_entity(id));
+                    ids.iter().for_each(|&id| {
+                        sk.fix_entity(id);
+                    });
                 }
                 let own = sk.dof();
                 let by = sk.add_variable(distances[0] * s);
@@ -449,7 +451,9 @@ fn a_piece_that_is_gone_is_told() {
         let mut sk = Sketch::new();
         let of = draw(&mut sk);
         let ids: Vec<EntityId> = of.iter().map(|&(id, _)| id).collect();
-        ids.iter().for_each(|&id| sk.fix_entity(id));
+        ids.iter().for_each(|&id| {
+            sk.fix_entity(id);
+        });
         let by = sk.add_variable(from);
         let given = sk.add_constraint(VariableValue {
             variable: by,
@@ -699,7 +703,9 @@ fn what_is_no_outline_is_offset_one_by_one() {
             sk.add_arc(0.0, 0.0, 5.0, PI, TAU)
         };
         let of = vec![(half, true), (other, !chord)];
-        of.iter().for_each(|&(id, _)| sk.fix_entity(id));
+        of.iter().for_each(|&(id, _)| {
+            sk.fix_entity(id);
+        });
         let is = sk.add_offset(&[half, other], 1.0);
         assert_eq!(sk.solve().iterations, 0);
         check(&sk, &of, &is, 1.0, true, 1.0);
@@ -815,7 +821,9 @@ fn an_offset_is_smooth_where_its_curve_is() {
     let mut sk = Sketch::new();
     let of = mixed(&mut sk, 1.0);
     let ids: Vec<EntityId> = of.iter().map(|&(id, _)| id).collect();
-    ids.iter().for_each(|&id| sk.fix_entity(id));
+    ids.iter().for_each(|&id| {
+        sk.fix_entity(id);
+    });
     let is = sk.add_offset(&ids, 0.5);
     // The line goes on into the offset of the bend: the same way, and from no
     // curvature to what that has there, one over 25/3 less the distance.
@@ -939,17 +947,15 @@ fn the_model_check_knows_what_is_no_offset() {
     let circle = sk.add_circle(0.0, 2.0, 1.0);
     let arc = sk.add_arc(3.0, 2.0, 1.0, 0.0, 1.0);
     let ellipse = sk.add_ellipse((5.0, 5.0), (7.0, 5.0), 1.0);
+    // What adding it would be refused for (what `validate` would say of it).
     let error = |of, is, distance| {
-        let mut sk = sk.clone();
-        sk.add_constraint(Offset {
+        let c = Offset {
             of,
             is,
             distance,
             opposite: [true; 2],
-        });
-        // It is no reason to panic.
-        sk.solve();
-        sk.validate().err()
+        };
+        sk.clone().try_add_constraint(c).err()
     };
     assert_eq!(error(circle, arc, 1.0), None);
     let misfit = |defect| {
@@ -972,15 +978,13 @@ fn the_model_check_knows_what_is_no_offset() {
     let [a, b] = [ellipse, circle].map(|of| sk.add_offset_curve(of, 0.5));
     let further = sk.add_offset_curve(a, 0.5);
     let error = |of, is| {
-        let mut sk = sk.clone();
-        sk.add_constraint(Offset {
+        let c = Offset {
             of,
             is,
             distance: 1.0,
             opposite: [true; 2],
-        });
-        sk.solve();
-        sk.validate().err()
+        };
+        sk.clone().try_add_constraint(c).err()
     };
     for (of, is) in [(ellipse, a), (circle, b), (a, further), (further, a)] {
         assert_eq!(error(of, is), None);

@@ -46,11 +46,17 @@ pub use crate::diagnosis::{CONSIST_TOL, PARTIAL_TOL, RANK_REL_TOL};
 /// over the rigid-pose equations: six columns per body. Suppressed and
 /// removed constraints take no part, and a removed component counts no
 /// freedom.
+///
+/// # Panics
+///
+/// Unless there is one position and one rotation per component slot (the
+/// removed ones included: [`ConstraintSystem::num_components`](crate::rigid3d::ConstraintSystem::num_components)).
 pub fn diagnose(
     system: &ConstraintSystem,
     positions: &[Point3],
     rots: &[DQuat],
 ) -> crate::Diagnosis {
+    system.assert_poses(positions.len(), rots.len());
     let params = pack(positions, rots);
     let fixed = system.held_columns();
     let settle = |d: &crate::Diagnosis| settled(system, positions, rots, d);
@@ -71,11 +77,17 @@ pub fn diagnose(
 /// held by their rows. As with [`diagnose`], read it at a solved pose: a
 /// cluster that reads as conflicting at the given pose is read where a solve
 /// of it leaves it, and whether a constraint is met where the pose stands.
+///
+/// # Panics
+///
+/// Unless there is one position and one rotation per component slot (the
+/// removed ones included: [`ConstraintSystem::num_components`](crate::rigid3d::ConstraintSystem::num_components)).
 pub fn status(
     system: &ConstraintSystem,
     positions: &[Point3],
     rots: &[DQuat],
 ) -> crate::status::Status {
+    system.assert_poses(positions.len(), rots.len());
     let params = pack(positions, rots);
     let fixed = system.held_columns();
     let eqs = RigidEquations::new(system);
@@ -131,11 +143,17 @@ pub fn status(
 /// other body held: the joint its mates leave it relative to its
 /// neighbours (a turn about an axis, a slide, a ball joint's three turns
 /// about a point). As with [`diagnose`], read it at a solved pose.
+///
+/// # Panics
+///
+/// Unless there is one position and one rotation per component slot (the
+/// removed ones included: [`ConstraintSystem::num_components`](crate::rigid3d::ConstraintSystem::num_components)).
 pub fn freedoms(
     system: &ConstraintSystem,
     positions: &[Point3],
     rots: &[DQuat],
 ) -> Vec<Option<crate::freedom::EntityFreedom<crate::freedom::Motion3>>> {
+    system.assert_poses(positions.len(), rots.len());
     let params = pack(positions, rots);
     let fixed = system.held_columns();
     let spaces = crate::status::motion_spaces(
@@ -160,11 +178,17 @@ pub fn freedoms(
 /// pose nudged off it, sets of constraints that cannot all hold while any
 /// one of them could go, newest first. Each test is a solve of a copy of
 /// the system (two when it stalls).
+///
+/// # Panics
+///
+/// Unless there is one position and one rotation per component slot (the
+/// removed ones included: [`ConstraintSystem::num_components`](crate::rigid3d::ConstraintSystem::num_components)).
 pub fn conflicts(
     system: &ConstraintSystem,
     positions: &[Point3],
     rots: &[DQuat],
 ) -> Vec<crate::conflict::Conflict> {
+    system.assert_poses(positions.len(), rots.len());
     let params = pack(positions, rots);
     let fixed = system.held_columns();
     let eqs = RigidEquations::new(system);
@@ -203,11 +227,17 @@ pub fn conflicts(
 /// to take out; and, for an assembly that can still move, the bodies that can
 /// ([`freedoms`]). No dimension is offered to take a freedom away: there is
 /// no way yet of choosing the points and directions of a body to measure.
+///
+/// # Panics
+///
+/// Unless there is one position and one rotation per component slot (the
+/// removed ones included: [`ConstraintSystem::num_components`](crate::rigid3d::ConstraintSystem::num_components)).
 pub fn advise(
     system: &ConstraintSystem,
     positions: &[Point3],
     rots: &[DQuat],
 ) -> Vec<crate::advice::Advice<crate::rigid3d::Constraint>> {
+    system.assert_poses(positions.len(), rots.len());
     use crate::advice::{Advice, Fix, Problem};
     let mut out = Vec::new();
     let found = conflicts(system, positions, rots);
@@ -408,13 +438,21 @@ fn nudged(
 /// the gap or the angle of a `Mate`, not necessarily in the system) follows the driving ones at the given pose
 /// (see [`crate::sensitivity`] and [`crate::Sketch::sensitivities`]): for
 /// every active one of those that it depends on, its slot and `∂m/∂v`,
-/// ascending. `None` when it is not determined or has no value.
+/// ascending. `None` when it is not determined or has no value, and
+/// when it does not fit the system ([`ConstraintSystem::check_constraint`]).
+///
+/// # Panics
+///
+/// Unless there is one position and one rotation per component slot (the
+/// removed ones included: [`ConstraintSystem::num_components`](crate::rigid3d::ConstraintSystem::num_components)).
 pub fn sensitivities(
     system: &ConstraintSystem,
     positions: &[Point3],
     rots: &[DQuat],
     driven: &crate::rigid3d::Constraint,
 ) -> Option<Vec<(usize, f64)>> {
+    system.assert_poses(positions.len(), rots.len());
+    system.check_constraint(driven).ok()?;
     let params = pack(positions, rots);
     let fixed = system.held_columns();
     // The diagnosis's view: a full `Fixed` is six equations on its body,
@@ -443,11 +481,17 @@ pub fn sensitivities(
 /// rate)` for every active dimension and drive it depends on, or `None` where
 /// it is not determined (the body can move so with nothing changing); nothing
 /// for a body that is held. Read it at a solved pose.
+///
+/// # Panics
+///
+/// Unless there is one position and one rotation per component slot (the
+/// removed ones included: [`ConstraintSystem::num_components`](crate::rigid3d::ConstraintSystem::num_components)).
 pub fn derivatives(
     system: &ConstraintSystem,
     positions: &[Point3],
     rots: &[DQuat],
 ) -> crate::Derivatives {
+    system.assert_poses(positions.len(), rots.len());
     let params = pack(positions, rots);
     let fixed = system.held_columns();
     let eqs = RigidEquations::new(system);
@@ -462,11 +506,17 @@ pub fn derivatives(
 /// A what-if probe of an assembly at the given pose (see
 /// [`crate::whatif`]): [`AssemblyWhatIf::would_add`] tells what one more
 /// mate would do without diagnosing the assembly again.
+///
+/// # Panics
+///
+/// Unless there is one position and one rotation per component slot (the
+/// removed ones included: [`ConstraintSystem::num_components`](crate::rigid3d::ConstraintSystem::num_components)).
 pub fn what_if<'a>(
     system: &'a ConstraintSystem,
     positions: &[Point3],
     rots: &[DQuat],
 ) -> AssemblyWhatIf<'a> {
+    system.assert_poses(positions.len(), rots.len());
     AssemblyWhatIf {
         system,
         positions: positions.to_vec(),
@@ -493,7 +543,16 @@ impl AssemblyWhatIf<'_> {
     /// with the constraint added (see [`crate::WhatIf::would_add`]). As in
     /// the diagnosis, a full `Fixed` (with orientation) is six equations on
     /// its body: on a free body it is independent and takes six freedoms.
+    ///
+    /// # Panics
+    ///
+    /// If `constraint` does not fit the system, as
+    /// [`ConstraintSystem::add_constraint`] panics: ask
+    /// [`ConstraintSystem::check_constraint`] first.
     pub fn would_add(&self, constraint: &crate::rigid3d::Constraint) -> crate::whatif::Addition {
+        if let Err(errors) = self.system.check_constraint(constraint) {
+            panic!("{}", crate::edit::listed(&errors));
+        }
         let mut with = self.system.clone();
         let slot = with.add_constraint(*constraint);
         let eqs = RigidEquations::new(&with);
@@ -519,7 +578,13 @@ impl AssemblyWhatIf<'_> {
 /// diagonal has two movable translations and one degree of freedom (the
 /// count is the `dof` of [`diagnose`]). Like the diagnosis, the answer
 /// depends on the pose and is meant to be read at a solved one.
+///
+/// # Panics
+///
+/// Unless there is one position and one rotation per component slot (the
+/// removed ones included: [`ConstraintSystem::num_components`](crate::rigid3d::ConstraintSystem::num_components)).
 pub fn mobility(system: &ConstraintSystem, positions: &[Point3], rots: &[DQuat]) -> Vec<[bool; 6]> {
+    system.assert_poses(positions.len(), rots.len());
     let params = pack(positions, rots);
     let fixed = system.held_columns();
     let movable = crate::mobility::mobility_of(&RigidEquations::new(system), &params, &fixed);

@@ -166,6 +166,10 @@ struct Alone {
 struct Evaluation {
     /// Whether anything has been evaluated yet.
     filled: bool,
+    /// Whether it was evaluated with the limits in: a mate with a range has
+    /// a row more then ([`RigidEquations::with_limits`], which a clone of the
+    /// same cache takes).
+    limited: bool,
     /// The stored parameters of the constraint's bodies it was evaluated at.
     inputs: [[f64; STORED_PER_BODY]; MOST_BODIES],
     /// Of a gear or a rack.
@@ -209,6 +213,7 @@ impl<'a> RigidEquations<'a> {
             .map(|_| {
                 Slot::new(Evaluation {
                     filled: false,
+                    limited: false,
                     inputs: [[0.0; STORED_PER_BODY]; MOST_BODIES],
                     meshed: Meshed {
                         last: None,
@@ -482,7 +487,7 @@ impl<'a> RigidEquations<'a> {
         let mut seen = open(&self.last[index]);
         let seen = &mut *seen;
         // Bitwise comparison: the same poses give the same numbers.
-        let mut same = seen.filled;
+        let mut same = seen.filled && seen.limited == self.limited;
         for (was, &body) in seen.inputs.iter_mut().zip(&alone.bodies[..count]) {
             let is = stored(body);
             same &= was.iter().zip(is).all(|(a, b)| a.to_bits() == b.to_bits());
@@ -528,6 +533,7 @@ impl<'a> RigidEquations<'a> {
                 }
             }
             seen.filled = true;
+            seen.limited = self.limited;
         }
         read(&seen.rj, alone)
     }

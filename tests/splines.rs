@@ -563,9 +563,10 @@ fn the_model_check_knows_what_is_a_spline() {
     let s = sk.add_spline(3, &WAVE);
     let line = sk.add_line(0.0, 0.0, 1.0, 1.0);
     let p = sk.add_point(0.0, 0.0);
-    let missing = sk.add_constraint(Constraint::coincident(control(s, 8), p));
+    let missing = sk.constraints_len();
     assert_eq!(
-        sk.validate().unwrap_err(),
+        sk.try_add_constraint(Constraint::coincident(control(s, 8), p))
+            .unwrap_err(),
         vec![SketchError::ControlPointOutOfRange {
             constraint: missing,
             entity: s,
@@ -594,8 +595,8 @@ fn the_model_check_knows_what_is_a_spline() {
         ),
     ];
     for (c, named) in wrong {
-        let at = sk.add_constraint(c.clone());
-        let errors = sk.validate().unwrap_err();
+        let at = sk.constraints_len();
+        let errors = sk.try_add_constraint(c.clone()).unwrap_err();
         assert!(
             matches!(errors[..], [SketchError::WrongEntityKind { constraint, entity, .. }]
                 if constraint == at && entity == named),
