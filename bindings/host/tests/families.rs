@@ -561,6 +561,142 @@ fn what_cannot_be_made_in_space_makes_nothing() {
     );
 }
 
+/// The post's top dragged up, its height weak: it follows to 8, and the
+/// height comes to that; the same request answers the same, to the bit; what
+/// is no drag is refused.
+#[test]
+fn a_space_sketch_is_dragged_by_name() {
+    let built = edit("space", None, post());
+    let frames: Vec<Value> = (1..=10)
+        .map(|k| json!([{ "At": [1.0, 2.0, 5.0 + 0.3 * f64::from(k)] }]))
+        .collect();
+    let edits = json!([
+        { "edit": "set_priority", "constraint": "height", "level": 1 },
+        { "edit": "drag", "handles": [{ "LineEnd": "post" }], "frames": frames },
+    ]);
+    let dragged = edit("space", Some(&built["model"]), edits.clone());
+    assert_eq!(dragged["answer"], "edited", "{dragged}");
+    let done = &dragged["results"][1];
+    let made = done["frames"].as_array().unwrap();
+    assert_eq!(made.len(), 10);
+    assert!(made.iter().all(|f| f["reached"] == true), "{done}");
+    assert_eq!(done["outcome"]["converged"], true, "{done}");
+    let height = &query(
+        &dragged["model"],
+        json!([{ "query": "measure", "constraint": "height" }]),
+    )[0];
+    assert!((height.as_f64().unwrap() - 8.0).abs() < 1e-6, "{height}");
+    // Again: the same, to the bit.
+    assert_eq!(edit("space", Some(&built["model"]), edits), dragged);
+    for (bad, said) in [
+        (
+            json!({ "edit": "drag", "handles": [], "frames": [] }),
+            "no point",
+        ),
+        (
+            json!({ "edit": "drag", "handles": [{ "LineEnd": "post" }], "frames": [[]] }),
+            "0 cursors for 1 handles",
+        ),
+        (
+            json!({ "edit": "drag", "handles": [{ "LineEnd": "post" }],
+                    "frames": [[{ "On": { "origin": [0, 0, 0], "direction": [0, 0, 0] } }]] }),
+            "no direction",
+        ),
+    ] {
+        let answer = edit("space", Some(&built["model"]), json!([bad]));
+        assert_eq!(answer["answer"], "error", "{bad}: {answer}");
+        let message = answer["message"].as_str().unwrap();
+        assert!(message.contains(said), "{bad}: {message}");
+    }
+}
+
+/// The hinged arm driven a turn and a half by its motor, by name; and, the
+/// motor off, dragged round by its tip. Each the same again, to the bit.
+#[test]
+fn an_assembly_is_driven_and_dragged_by_name() {
+    let built = edit("assembly", None, hinge());
+    // A quarter turn on, then all the way: where the arm is after each.
+    let pi = std::f64::consts::PI;
+    let drive = json!([{ "edit": "drive", "poses": true, "frames": [
+        [{ "constraint": "turn", "value": 0.5 + pi / 2.0 }],
+        [{ "constraint": "turn", "value": 3.0 * pi }],
+    ] }]);
+    let driven = edit("assembly", Some(&built["model"]), drive.clone());
+    assert_eq!(driven["answer"], "edited", "{driven}");
+    let made = driven["results"][0]["frames"].as_array().unwrap();
+    assert!(made.iter().all(|f| f["reached"] == true), "{driven}");
+    assert!((made[1]["values"][0].as_f64().unwrap() - 3.0 * pi).abs() < 1e-9);
+    // The arm's x axis, turned by the quaternion, is a quarter on from half a
+    // radian after the first.
+    let arm = (made[0]["poses"].as_array().unwrap().iter())
+        .find(|b| b["body"] == "arm")
+        .unwrap();
+    let q: Vec<f64> = arm["rotation"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_f64().unwrap())
+        .collect();
+    let x_axis = glam::DQuat::from_xyzw(q[0], q[1], q[2], q[3]) * glam::DVec3::X;
+    let at = 0.5 + pi / 2.0;
+    assert!(
+        (x_axis - glam::DVec3::new(at.cos(), at.sin(), 0.0)).length() < 1e-9,
+        "{arm}"
+    );
+    let described = &query(&driven["model"], json!([{ "query": "describe" }]))[0];
+    let turn = (described["constraints"].as_array().unwrap().iter())
+        .find(|c| c["constraint"] == "turn")
+        .unwrap();
+    assert!((turn["value"].as_f64().unwrap() - 3.0 * std::f64::consts::PI).abs() < 1e-9);
+    assert_eq!(edit("assembly", Some(&built["model"]), drive), driven);
+
+    // The motor off, the tip taken round a quarter turn from where it is.
+    let frames: Vec<Value> = (1..=12)
+        .map(|k| {
+            let a = 0.5 + f64::from(k) * std::f64::consts::FRAC_PI_2 / 12.0;
+            json!([{ "At": [2.0 * a.cos(), 2.0 * a.sin(), 0.0] }])
+        })
+        .collect();
+    let drag = json!([
+        { "edit": "enable", "constraint": "turn", "enabled": false },
+        { "edit": "drag", "grips": [{ "body": "arm", "point": [2, 0, 0] }], "frames": frames },
+    ]);
+    let dragged = edit("assembly", Some(&built["model"]), drag.clone());
+    assert_eq!(dragged["answer"], "edited", "{dragged}");
+    let made = dragged["results"][1]["frames"].as_array().unwrap();
+    assert!(made.iter().all(|f| f["reached"] == true), "{dragged}");
+    let hinge_angle = &query(
+        &dragged["model"],
+        json!([{ "query": "measure", "constraint": "turn" }]),
+    )[0];
+    let expected = 0.5 + std::f64::consts::FRAC_PI_2;
+    assert!(
+        (hinge_angle.as_f64().unwrap() - expected).abs() < 1e-6,
+        "{hinge_angle}"
+    );
+    assert_eq!(edit("assembly", Some(&built["model"]), drag), dragged);
+    // What drives nothing, or twice.
+    for (bad, said) in [
+        (
+            json!({ "edit": "drive", "frames": [[{ "constraint": "hinge", "value": 1 }]] }),
+            "no enforced",
+        ),
+        (
+            json!({ "edit": "drive", "frames": [[{ "constraint": "turn", "value": 1 }, { "constraint": "turn", "value": 2 }]] }),
+            "twice",
+        ),
+        (
+            json!({ "edit": "drag", "grips": [], "frames": [] }),
+            "no grip",
+        ),
+    ] {
+        let answer = edit("assembly", Some(&built["model"]), json!([bad]));
+        assert_eq!(answer["answer"], "error", "{bad}: {answer}");
+        let message = answer["message"].as_str().unwrap();
+        assert!(message.contains(said), "{bad}: {message}");
+    }
+}
+
 /// A base held still and an arm on a hinge driven to half a radian: built,
 /// solved and asked about by name.
 fn hinge() -> Value {
@@ -744,6 +880,12 @@ fn no_request_of_space_or_assembly_panics() {
                     json!({ "OnWorkplane": { "workplane": pick(3), "point": { "LineStart": r } } }),
                 ][pick(4) as usize]
                     .clone();
+                let by = [
+                    json!({ "Mirror": r }),
+                    json!({ "Move": { "from": point, "to": { "Point": r }, "times": x } }),
+                    json!({ "Turn": { "axis": r, "angle_rad": x } }),
+                ][pick(3) as usize]
+                    .clone();
                 let edits = vec![
                     json!({ "edit": "add_point", "at": v3, "name": name }),
                     json!({ "edit": "add_line", "from": [0, 0, 0], "to": v3, "name": name }),
@@ -770,6 +912,15 @@ fn no_request_of_space_or_assembly_panics() {
                     json!({ "edit": "infer" }),
                     json!({ "edit": "flip", "constraint": r }),
                     json!({ "edit": "compact" }),
+                    json!({ "edit": "set_priority", "constraint": r, "level": pick(3) }),
+                    json!({ "edit": "set_limits", "constraint": r, "min": x, "max": 9 }),
+                    json!({ "edit": "add_variable", "value": x, "name": name }),
+                    json!({ "edit": "set_expression", "constraint": r, "expression": { "Variable": r } }),
+                    json!({ "edit": "add_copy", "of": r, "by": by }),
+                    json!({ "edit": "drag", "handles": [point], "budget": pick(3), "frames": [
+                        [{ "At": v3 }],
+                        [{ "On": { "origin": v3, "direction": [0, x, 1] } }],
+                    ] }),
                 ];
                 let queries = vec![
                     json!({ "query": "describe" }),
@@ -807,6 +958,11 @@ fn no_request_of_space_or_assembly_panics() {
                     json!({ "edit": "solve" }),
                     json!({ "edit": "take_alternative", "index": 0, "tries": 4 }),
                     json!({ "edit": "compact" }),
+                    json!({ "edit": "drive", "poses": true, "frames": [[{ "constraint": r, "value": x }], []] }),
+                    json!({ "edit": "drag", "grips": [{ "body": r, "point": v3 }], "frames": [
+                        [{ "At": v3 }],
+                        [{ "On": { "origin": v3, "direction": [x, 0, 1] } }],
+                    ] }),
                 ];
                 let queries = vec![
                     json!({ "query": "describe" }),

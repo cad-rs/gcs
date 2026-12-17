@@ -156,6 +156,16 @@ are allowed with an entry here).
   by name), and `describe` gives a 3D dimension's expression. The 3D corpus
   has a family whose distances are expressions, given ones as good as typed
   (3/3) and unknown ones found (3/3).
+- Drags and motions as requests (`gcs_host::agent`, and so the MCP server).
+  The edit `drag` of a 2D sketch and of a 3D sketch takes the handles and,
+  frame after frame, a cursor for each (`[x, y]`; in 3D a point or the line
+  under a pixel), drags, and ends with a solve: the answer has what each frame
+  did and the solve's outcome. An assembly's `drive` takes values frame after
+  frame in one `rigid3d::Motion`, so that it goes straight on where two ways
+  meet, and its `drag` takes bodies by points of them; each frame can give the
+  poses (`"poses": true`). A request holds no session, so every frame of a
+  drag is in the one edit, and the same request answers the same to the bit.
+  Not of a workplane's sketch, nor of a 3D sketch with workplanes, yet.
 - Copies in a 3D sketch: `SpaceSketch::add_copy(of, by)` and
   `try_add_copy` draw the image of an entity and keep it so
   (`SpaceConstraint::Copy`), `SpaceBy::Mirror` in a plane, `Move` by times the

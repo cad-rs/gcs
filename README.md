@@ -810,7 +810,9 @@ all:
 
 The edits of a 2D sketch add points, lines, circles, arcs, ellipses, contacts
 and variables, constrain, remove, set values, limits, priorities, weights and
-names, fix and unfix, solve, flip, solve near a point and compact; the queries
+names, fix and unfix, solve, flip, solve near a point, drag (handles and a
+cursor for each, frame after frame, in one edit: a request holds no session,
+and the same one comes out the same to the bit) and compact; the queries
 describe the sketch and ask its freedoms, diagnosis, status, conflicts, what a
 constraint would add, what one measures, sensitivities and dimensions that
 would define it, and advice: each problem with its fixes, as edits
@@ -833,7 +835,10 @@ sketches on workplanes are edited inside it:
 
 and `"family": "assembly"` an assembly: bodies added with a position and a
 rotation, grounded, related by joints and mates whose bodies (and the joint a
-drive works on) are called by name, driven and solved. The bindings:
+drive works on) are called by name, driven and solved; moved the way it moves
+(`rigid3d::Motion`) by the edits `drive` (values taken frame after frame, one
+motion for all of them) and `drag` (bodies taken by points of them), each frame
+with the poses if asked for. A 3D sketch is dragged the same way. The bindings:
 
 - **C** (`bindings/c`, `gcs.h`): `char *gcs_request(const char *)` and
   `void gcs_free(char *)`; `cargo build -p gcs-c --release` makes a shared and a

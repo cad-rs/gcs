@@ -94,6 +94,38 @@ pub(super) enum AssemblyEdit {
         /// what it had not solved put back. No limit if none.
         seconds: Option<f64>,
     },
+    /// Drive the assembly the way it moves, frame after frame: take the values
+    /// of drives (or of any constraint with a value: a distance, an angle, a
+    /// joint's coordinate) to others, together and evenly, the bodies
+    /// following by steps short enough to keep to the way it is put together,
+    /// and straight on where two ways meet (one motion for all the frames: how
+    /// it came there says how to go on). Where it goes no further, or a limit of
+    /// a joint stops it, it stops there (`reached` false) and the values are
+    /// where it got. The answer has, of each frame, the values, how it ended,
+    /// the iterations, and the poses if asked for; the same request comes out
+    /// the same every time.
+    Drive {
+        /// What to take where, frame after frame: `[[{"constraint": "motor",
+        /// "value": 1.57}], [{"constraint": "motor", "value": 3.14}]]`.
+        frames: Vec<Vec<DriveTo>>,
+        /// Whether each frame's answer has where each body is then.
+        poses: Option<bool>,
+    },
+    /// Drag bodies by points of them, frame by frame, the way the assembly
+    /// moves: each grip as near its cursor as the constraints let it. The
+    /// answer has what each frame did (`reached`, `tracking_error`, …), and
+    /// the poses if asked for.
+    Drag {
+        /// The points taken hold of: `{"body": "arm", "point": [x, y, z]}`,
+        /// in the body's own coordinates.
+        grips: Vec<GripAt>,
+        /// Where each grip is to go, frame after frame, one cursor for each in
+        /// turn: `{"At": [x, y, z]}`, or `{"On": {"origin": [x, y, z],
+        /// "direction": [x, y, z]}}`, the line under a pixel of a view.
+        frames: Vec<Vec<gcs::rigid3d::Cursor>>,
+        /// Whether each frame's answer has where each body is then.
+        poses: Option<bool>,
+    },
     /// Move the bodies to another pose the constraints allow: the one
     /// numbered `index` (from 0) of those the query `alternatives` gives with
     /// the same `count` and `tries` (the same every time).
@@ -104,6 +136,28 @@ pub(super) enum AssemblyEdit {
     },
     /// Take out what was removed and number the rest anew (names stay).
     Compact,
+}
+
+/// Where a drive is to take a value.
+#[derive(Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub(super) struct DriveTo {
+    /// The drive, or another constraint with a value: its name or number.
+    constraint: Ref,
+    /// What it is to come to.
+    value: f64,
+}
+
+/// A point of a body taken hold of.
+#[derive(Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub(super) struct GripAt {
+    /// The body: its name or number.
+    body: Ref,
+    /// The point, in the body's own coordinates.
+    point: [f64; 3],
 }
 
 /// A question about an assembly.
@@ -313,6 +367,27 @@ impl Assembly {
         Ok(json!({ "constraint": self.constraint_ref(index) }))
     }
 
+    /// The assembly on the move, from where its bodies are.
+    fn motion(&self) -> gcs::rigid3d::Motion {
+        let (positions, rotations) = (self.positions.clone(), self.rotations.clone());
+        gcs::rigid3d::Motion::new(&self.system, positions, rotations)
+    }
+
+    /// Where each body that is there is as `motion` has it, by name.
+    fn poses_of(&self, motion: &gcs::rigid3d::Motion) -> Value {
+        let (positions, rotations) = motion.poses();
+        let bodies = (0..self.system.num_components)
+            .filter(|&b| !self.system.is_component_removed(b))
+            .map(|b| {
+                json!({
+                    "body": self.entity_ref(b),
+                    "position": positions[b].to_array(),
+                    "rotation": rotations[b].to_array(),
+                })
+            });
+        Value::Array(bodies.collect())
+    }
+
     /// What `c` measures where the bodies are: added to a copy, if it is not
     /// of the assembly.
     fn measured(&self, c: &Constraint) -> Result<Option<f64>> {
@@ -438,6 +513,98 @@ impl Assembly {
                     "iterations": r.iterations,
                     "residual": r.residual,
                 } })
+            }
+            AssemblyEdit::Drive { frames, poses } => {
+                // Every frame is checked before any is made.
+                let mut asked: Vec<Vec<(usize, f64)>> = Vec::with_capacity(frames.len());
+                for frame in &frames {
+                    let mut one: Vec<(usize, f64)> = Vec::with_capacity(frame.len());
+                    for d in frame {
+                        let c = self.constraint_of(&d.constraint)?;
+                        finite("a value", &[d.value])?;
+                        let has =
+                            self.system.is_active(c) && self.system.constraint_value(c).is_some();
+                        if !has {
+                            return Err(Error::new(format!(
+                                "constraint {c} is no enforced constraint with a value to drive"
+                            )));
+                        }
+                        if one.iter().any(|&(other, _)| other == c) {
+                            return Err(Error::new(format!(
+                                "constraint {c} is driven twice in a frame"
+                            )));
+                        }
+                        one.push((c, d.value));
+                    }
+                    asked.push(one);
+                }
+                let mut motion = self.motion();
+                let mut made = Vec::with_capacity(asked.len());
+                for one in &asked {
+                    let frame = motion.drive_to(one);
+                    let mut answer = json!({
+                        "reached": frame.reached,
+                        "values": frame.values,
+                        "status": frame.status,
+                        "residual": frame.residual,
+                        "iterations": frame.iterations,
+                    });
+                    if poses == Some(true) {
+                        answer["poses"] = self.poses_of(&motion);
+                    }
+                    made.push(answer);
+                }
+                (self.positions, self.rotations) = motion.poses();
+                // What is driven keeps what it came to.
+                for one in &asked {
+                    for &(c, _) in one {
+                        if let Some(value) = motion.system().constraint_value(c) {
+                            self.system.set_constraint_value(c, value);
+                        }
+                    }
+                }
+                json!({ "frames": made })
+            }
+            AssemblyEdit::Drag {
+                grips,
+                frames,
+                poses,
+            } => {
+                if grips.is_empty() {
+                    return Err(Error::new("a drag of no grip"));
+                }
+                let mut held = Vec::with_capacity(grips.len());
+                for g in &grips {
+                    finite("a grip", &g.point)?;
+                    let body = self.body_of(&g.body)?;
+                    held.push(gcs::rigid3d::Grip {
+                        body,
+                        point: g.point.into(),
+                    });
+                }
+                // Every frame is checked before any is made.
+                for (k, frame) in frames.iter().enumerate() {
+                    if frame.len() != held.len() {
+                        return Err(Error::new(format!(
+                            "frame {k} has {} cursors for {} grips: one each",
+                            frame.len(),
+                            held.len()
+                        )));
+                    }
+                    frame.iter().try_for_each(super::cursor_fits)?;
+                }
+                let mut motion = self.motion();
+                let mut made = Vec::with_capacity(frames.len());
+                for frame in &frames {
+                    let drags: Vec<_> = held.iter().copied().zip(frame.iter().copied()).collect();
+                    let mut answer = json!(motion.drag_to(&drags));
+                    if poses == Some(true) {
+                        answer["poses"] = self.poses_of(&motion);
+                    }
+                    made.push(answer);
+                }
+                (self.positions, self.rotations) = motion.poses();
+                json!({ "frames": made })
             }
             AssemblyEdit::TakeAlternative {
                 index,

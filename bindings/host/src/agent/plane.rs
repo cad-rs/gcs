@@ -7,7 +7,7 @@ use gcs::interchange::Model;
 use gcs::{Constraint, ConstraintState, EntityId, PointRef, SolveOptions};
 
 use super::{other_family, read_error, resolved, standing, unstanding, Agent, Calls, Ref};
-use crate::{Error, Result, Sketch};
+use crate::{finite, Error, Result, Sketch};
 
 /// An edit of a 2D sketch. Where it takes an entity or a constraint, its
 /// number or its name will do; in a constraint or a point every text is the
@@ -232,6 +232,23 @@ pub(super) enum Edit {
     /// Flip back every constraint that is on another side than in `sides`
     /// (what the query `sides` gave), and solve.
     RestoreSides { sides: gcs::Sides },
+    /// Drag points of the sketch the way a user drags them, frame by frame:
+    /// the constraints kept, each handle as near its cursor as they let it, no
+    /// frame turning the sketch over onto another branch; then a solve of the
+    /// whole sketch, a weak dimension (one of a priority above zero) taking
+    /// what it measures. The answer has what each frame did (`reached`,
+    /// `tracking_error`, `status`, …) and the solve's `outcome`; the same
+    /// request comes out the same every time.
+    Drag {
+        /// The points: `{"Point": "p"}`, `{"LineEnd": "base"}`, `{"Center":
+        /// "c"}` (stored ones: an arc's end is worked out from its centre).
+        handles: Vec<Value>,
+        /// Where each handle is to be, frame after frame: a list of `[x, y]`
+        /// per frame, one for each handle in turn.
+        frames: Vec<Vec<[f64; 2]>>,
+        /// How many iterations a frame may take; no limit if none.
+        budget: Option<usize>,
+    },
     /// Solve for the solution nearest to `point` put at (x, y).
     SolveNear {
         /// A point: `{"Point": "p"}`, `{"LineEnd": "base"}`, `{"Center": "c"}`.
@@ -705,6 +722,32 @@ impl Agent for Sketch {
             Edit::SolveNear { point, x, y } => {
                 let point = self.point_from(point)?;
                 json!({ "outcome": self.solve_near(point, x, y)? })
+            }
+            Edit::Drag {
+                handles,
+                frames,
+                budget,
+            } => {
+                let handles = (handles.into_iter().map(|h| self.point_from(h)))
+                    .collect::<Result<Vec<_>>>()?;
+                // Every frame is checked before any is made.
+                for (k, frame) in frames.iter().enumerate() {
+                    if frame.len() != handles.len() {
+                        return Err(Error::new(format!(
+                            "frame {k} has {} cursors for {} handles: one each",
+                            frame.len(),
+                            handles.len()
+                        )));
+                    }
+                    finite("a cursor", frame.as_flattened())?;
+                }
+                let drag = self.begin_drag(&handles, budget)?;
+                let mut made = Vec::with_capacity(frames.len());
+                for frame in &frames {
+                    let cursors: Vec<(f64, f64)> = frame.iter().map(|&[x, y]| (x, y)).collect();
+                    made.push(self.drag_to(&drag, &cursors)?);
+                }
+                json!({ "frames": made, "outcome": self.end_drag(drag)? })
             }
             Edit::Compact => json!({ "renumbering": self.compact() }),
             Edit::TakeAlternative {

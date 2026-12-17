@@ -431,6 +431,20 @@ fn expression_named(e: &gcs::Expr, entity_ref: &dyn Fn(usize) -> Value) -> Value
     call(written, entity_ref)
 }
 
+/// That the cursor of a 3D drag is one: of numbers, along a direction.
+fn cursor_fits(cursor: &gcs::rigid3d::Cursor) -> Result<()> {
+    let numbers = match *cursor {
+        gcs::rigid3d::Cursor::At(at) => at.to_array().to_vec(),
+        gcs::rigid3d::Cursor::On { origin, direction } => {
+            if direction == glam::DVec3::ZERO {
+                return Err(Error::new("a cursor along no direction"));
+            }
+            [origin.to_array(), direction.to_array()].concat()
+        }
+    };
+    crate::finite("a cursor", &numbers)
+}
+
 /// Puts what `describe` says of a constraint's priority (when it is above
 /// zero) and limits (when it is one: `{"min", "max"}`, none for no end) into
 /// `d`.

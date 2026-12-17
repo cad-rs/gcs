@@ -218,6 +218,24 @@ pub(super) enum SpaceEdit {
     /// Make a line that is parallel to another, to a direction or along a
     /// plane's normal run the other way, and solve.
     Flip { constraint: Ref },
+    /// Drag points of the 3D sketch the way a user drags them, frame by
+    /// frame: the constraints kept, each handle as near its cursor as they let
+    /// it, no frame turning the sketch over onto another branch; then a solve
+    /// of the whole sketch, a weak dimension taking what it measures. Not of a
+    /// sketch with workplanes yet. The answer has what each frame did and the
+    /// solve's `outcome`; the same request comes out the same every time.
+    Drag {
+        /// The points: `{"Point": "p"}`, `{"LineEnd": "post"}`,
+        /// `{"SphereCenter": "ball"}`.
+        handles: Vec<Value>,
+        /// Where each handle is to go, frame after frame, one cursor for each
+        /// handle in turn: `{"At": [x, y, z]}`, or `{"On": {"origin": [x, y,
+        /// z], "direction": [x, y, z]}}`, the line under a pixel of a view
+        /// (how far along it is then up to the sketch).
+        frames: Vec<Vec<gcs::rigid3d::Cursor>>,
+        /// How many iterations a frame may take; no limit if none.
+        budget: Option<usize>,
+    },
     /// Move the sketch to another of its solutions: the one numbered `index`
     /// (from 0) of those the query `alternatives` gives with the same `count`
     /// and `tries` (the same every time).
@@ -557,6 +575,12 @@ impl Space {
                 "a {kind} is of a 2D sketch on its own: a 3D sketch flips one constraint (flip)"
             )));
         }
+        if let PlaneEdit::Drag { .. } = &edit {
+            return Err(Error::new(
+                "a drag of the sketch on a workplane is not made yet: the 3D constraints on its \
+                 points would not be followed",
+            ));
+        }
         if let PlaneEdit::RemoveEntity { entity } = &edit {
             // The 3D constraints on its points go with it.
             let plane = Sketch {
@@ -869,6 +893,39 @@ impl Space {
                 let c = self.constraint_of(&constraint)?;
                 json!({ "outcome": self.sketch.flip(c) })
             }
+            SpaceEdit::Drag {
+                handles,
+                frames,
+                budget,
+            } => {
+                if !self.sketch.workplanes().is_empty() {
+                    return Err(Error::new("a 3D sketch with workplanes is not dragged yet"));
+                }
+                if handles.is_empty() {
+                    return Err(Error::new("a drag of no point"));
+                }
+                let handles = (handles.into_iter().map(|h| self.own_point(h, "a handle")))
+                    .collect::<Result<Vec<_>>>()?;
+                // Every frame is checked before any is made.
+                for (k, frame) in frames.iter().enumerate() {
+                    if frame.len() != handles.len() {
+                        return Err(Error::new(format!(
+                            "frame {k} has {} cursors for {} handles: one each",
+                            frame.len(),
+                            handles.len()
+                        )));
+                    }
+                    frame.iter().try_for_each(super::cursor_fits)?;
+                }
+                let mut drag = self.sketch.begin_drag(&handles);
+                if let Some(budget) = budget {
+                    drag = drag.within(budget);
+                }
+                let made: Vec<_> = (frames.iter())
+                    .map(|frame| self.sketch.drag_to(&drag, frame))
+                    .collect();
+                json!({ "frames": made, "outcome": self.sketch.end_drag(drag) })
+            }
             SpaceEdit::TakeAlternative {
                 index,
                 count,
@@ -1041,9 +1098,17 @@ impl Space {
 
     /// Point `value`, of an entity of the 3D sketch that is there.
     fn datum(&self, value: Value) -> Result<SpacePointRef> {
+        self.own_point(value, "a datum")
+    }
+
+    /// Point `value`, of an entity of the 3D sketch that is there: `what` is
+    /// to be one, and none of a workplane.
+    fn own_point(&self, value: Value, what: &str) -> Result<SpacePointRef> {
         let p: SpacePointRef = serde_json::from_value(self.resolved(value)?).map_err(read_error)?;
         if p.workplane().is_some() {
-            return Err(Error::new("a datum of a workplane: one of the 3D sketch"));
+            return Err(Error::new(format!(
+                "{what} of a workplane: one of the 3D sketch"
+            )));
         }
         let kind = self.entity(p.entity())?;
         if !p.expected_kinds().contains(&kind) {

@@ -36,6 +36,66 @@ fn rectangle() -> Value {
     ])
 }
 
+/// The rectangle's far corner dragged out, its width and height weak: it
+/// follows the cursor, and the dimensions come to what the drag made of them;
+/// the same request answers the same, to the bit; what is no drag is refused.
+#[test]
+fn a_rectangle_is_dragged_by_name() {
+    let built = ask(json!({ "request": "edit", "edits": rectangle() }));
+    let frames: Vec<Value> = (1..=10)
+        .map(|k| {
+            let t = f64::from(k) / 10.0;
+            json!([[4.0 + 2.0 * t, 3.0 + 2.0 * t]])
+        })
+        .collect();
+    let asked = json!({ "request": "edit", "model": built["model"], "edits": [
+        { "edit": "set_priority", "constraint": "width", "level": 1 },
+        { "edit": "set_priority", "constraint": "height", "level": 1 },
+        { "edit": "drag", "handles": [{ "LineEnd": "right" }], "frames": frames },
+    ] });
+    let dragged = ask(asked.clone());
+    assert_eq!(dragged["answer"], "edited", "{dragged}");
+    let done = &dragged["results"][2];
+    let made = done["frames"].as_array().unwrap();
+    assert!(made.iter().all(|f| f["reached"] == true), "{done}");
+    assert_eq!(done["outcome"]["converged"], true, "{done}");
+    let measured = ask(
+        json!({ "request": "query", "model": dragged["model"], "queries": [
+        { "query": "measure", "constraint": "width" },
+        { "query": "measure", "constraint": "height" },
+    ] }),
+    );
+    let results = &measured["results"];
+    assert!(
+        (results[0].as_f64().unwrap() - 6.0).abs() < 1e-6,
+        "{measured}"
+    );
+    assert!(
+        (results[1].as_f64().unwrap() - 5.0).abs() < 1e-6,
+        "{measured}"
+    );
+    assert_eq!(ask(asked), dragged);
+    for (bad, said) in [
+        (
+            json!({ "edit": "drag", "handles": [{ "LineEnd": "right" }], "frames": [[[1, 1], [2, 2]]] }),
+            "2 cursors for 1 handles",
+        ),
+        (
+            json!({ "edit": "drag", "handles": [{ "Point": "nowhere" }], "frames": [] }),
+            "nowhere",
+        ),
+        (
+            json!({ "edit": "drag", "handles": [], "frames": [] }),
+            "no point",
+        ),
+    ] {
+        let answer = ask(json!({ "request": "edit", "model": built["model"], "edits": [bad] }));
+        assert_eq!(answer["answer"], "error", "{bad}: {answer}");
+        let message = answer["message"].as_str().unwrap();
+        assert!(message.contains(said), "{bad}: {message}");
+    }
+}
+
 /// Built by name in one call and solved, a rectangle is fully defined; asked
 /// about, the answers call its lines and dimensions by name; driven to
 /// another width in a second call, it follows.
@@ -344,6 +404,7 @@ fn no_request_panics() {
                 json!({ "edit": "flip_all", "constraints": [r, other] }),
                 json!({ "edit": "flip_turn", "a": point, "b": { "Point": r }, "c": { "Center": r } }),
                 json!({ "edit": "restore_sides", "sides": { "signs": [[1], [-1, 0], []] } }),
+                json!({ "edit": "drag", "handles": [point], "frames": [[[x, 1]], [[0, x]]], "budget": pick(3) }),
             ];
             let queries = [
                 json!({ "query": "describe" }),
