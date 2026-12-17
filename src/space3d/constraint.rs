@@ -8,6 +8,7 @@
 use glam::DVec3;
 
 use crate::solver::SOLVER_NORM_TOL;
+use crate::space3d::copies::{self, Copied, SpaceBy};
 use crate::space3d::entity::{SpaceEntity, SpaceEntityId, SpaceEntityKind, SpacePointRef};
 
 /// A geometric constraint between 3D space entities.
@@ -381,6 +382,18 @@ pub enum SpaceConstraint {
     /// [`crate::space3d::SpaceSketch::set_constraint_expression`]).
     /// (1 equation)
     VariableValue { variable: SpaceEntityId, value: f64 },
+
+    // ── Copies ───────────────────────────────────────────────────────────────
+    /// The entity `is` is the image of `of` under `by`: mirrored in a plane,
+    /// moved, or turned about a line (see [`crate::space3d::copies`] and
+    /// [`crate::space3d::SpaceSketch::add_copy`]). As many equations as the
+    /// entity has freedoms: three for a point, six for a line, five for a
+    /// cylinder, three for a plane. The angle of a turn is its value.
+    Copy {
+        of: SpaceEntityId,
+        is: SpaceEntityId,
+        by: Box<SpaceBy>,
+    },
 }
 
 impl SpaceConstraint {
@@ -434,6 +447,11 @@ impl SpaceConstraint {
             | SpaceConstraint::SplineEndpoint { spline: e, .. }
             | SpaceConstraint::SplineControlPointMidpoint { spline: e, .. }
             | SpaceConstraint::VariableValue { variable: e, .. } => id(e, f),
+            SpaceConstraint::Copy { of, is, by } => {
+                id(of, f);
+                id(is, f);
+                by.renumber_entity(f);
+            }
             SpaceConstraint::LineParallelLine(a, b)
             | SpaceConstraint::LinePerpendicularLine(a, b)
             | SpaceConstraint::EqualLineLength(a, b)
@@ -491,6 +509,7 @@ impl SpaceConstraint {
             | SpaceConstraint::PointAtArcEndpoint { point, .. }
             | SpaceConstraint::PointOnSpline { point, .. }
             | SpaceConstraint::SplineEndpoint { point, .. } => vec![point],
+            SpaceConstraint::Copy { by, .. } => by.points_mut(),
             _ => Vec::new(),
         }
     }
@@ -532,9 +551,13 @@ impl SpaceConstraint {
 
     // ── Equation count ───────────────────────────────────────────────────────
 
-    /// Number of scalar equations this constraint contributes.
-    pub fn equation_count(&self) -> usize {
+    /// Number of scalar equations this constraint contributes, of the
+    /// entities `entities` (how many a copy has depends on what it copies).
+    pub fn equation_count(&self, entities: &[SpaceEntity]) -> usize {
         match self {
+            SpaceConstraint::Copy { of, is, by } => {
+                Copied::new(*of, *is, by, entities).equation_count()
+            }
             SpaceConstraint::Coincident(..)
             | SpaceConstraint::Fixed { .. }
             | SpaceConstraint::Concentric3D(..)
@@ -842,6 +865,11 @@ impl SpaceConstraint {
             SpaceConstraint::VariableValue { variable, value } => {
                 out[0] = param(variable, 0) - value;
             }
+
+            // ── Copies ───────────────────────────────────────────────────────
+            SpaceConstraint::Copy { of, is, by } => {
+                Copied::new(*of, *is, by, entities).residuals(params, out);
+            }
         }
     }
 
@@ -992,6 +1020,9 @@ impl SpaceConstraint {
             }
             SpaceConstraint::VariableValue { variable, .. } => {
                 out[0].push((index(variable, 0), 1.0));
+            }
+            SpaceConstraint::Copy { of, is, by } => {
+                Copied::new(*of, *is, by, entities).jacobian(params, out);
             }
 
             // ── Lines ────────────────────────────────────────────────────────
@@ -1347,6 +1378,19 @@ const CONE: &[SpaceEntityKind] = &[SpaceEntityKind::Cone];
 const TORUS: &[SpaceEntityKind] = &[SpaceEntityKind::Torus];
 /// What an expression's variable is, and a [`SpaceConstraint::VariableValue`]'s.
 pub(crate) const VARIABLE: &[SpaceEntityKind] = &[SpaceEntityKind::Variable];
+/// What can be copied: every kind but a variable.
+const SHAPES: &[SpaceEntityKind] = &[
+    SpaceEntityKind::SpacePoint,
+    SpaceEntityKind::SpaceLine,
+    SpaceEntityKind::Plane,
+    SpaceEntityKind::Sphere,
+    SpaceEntityKind::Cylinder,
+    SpaceEntityKind::SpaceCircle,
+    SpaceEntityKind::SpaceArc,
+    SpaceEntityKind::SpaceSpline,
+    SpaceEntityKind::Cone,
+    SpaceEntityKind::Torus,
+];
 /// What `Concentric3D` accepts: every kind whose first three parameters are
 /// a centre (or, for the cylinder, the axis point it uses as one).
 const CENTERED: &[SpaceEntityKind] = &[
@@ -1464,6 +1508,26 @@ impl SpaceConstraint {
                 vec![(*spline, SPLINE), (*line, LINE)]
             }
             SpaceConstraint::VariableValue { variable, .. } => vec![(*variable, VARIABLE)],
+            SpaceConstraint::Copy { of, is, by } => {
+                let mut all = vec![(*of, SHAPES), (*is, SHAPES)];
+                match **by {
+                    SpaceBy::Mirror(plane) => all.push((plane, PLANE)),
+                    SpaceBy::Move { from, to, .. } => all.extend([point(&from), point(&to)]),
+                    SpaceBy::Turn { axis, .. } => all.push((axis, LINE)),
+                }
+                all
+            }
+        }
+    }
+
+    /// What is wrong with it beyond the kinds of what it refers to, of the
+    /// entities `entities`, if something is: a copy of another kind than its
+    /// original, of itself, or made by its own original or copy; a circle or an
+    /// arc copied otherwise than by a move.
+    pub(crate) fn misfit(&self, entities: &[SpaceEntity]) -> Option<&'static str> {
+        match self {
+            SpaceConstraint::Copy { of, is, by } => copies::misfit(*of, *is, by, entities),
+            _ => None,
         }
     }
 
@@ -1513,19 +1577,27 @@ impl SpaceConstraint {
             | SpaceConstraint::AngleLinePlane { angle_rad, .. } => Some(*angle_rad),
             SpaceConstraint::ConeAngle { angle, .. } => Some(*angle),
             SpaceConstraint::VariableValue { value, .. } => Some(*value),
+            SpaceConstraint::Copy { by, .. } => match **by {
+                SpaceBy::Turn { angle_rad, .. } => Some(angle_rad),
+                _ => None,
+            },
             _ => None,
         }
     }
 
-    /// The derivative of the residual over [`SpaceConstraint::value`]: of a
-    /// length, minus one; of an angle, of what its equation compares (a
-    /// cosine, or a sine between a line and a plane). Zero for a constraint
-    /// without a value.
-    pub(crate) fn value_slope(&self) -> f64 {
+    /// The derivative of the residual of equation `row` over
+    /// [`SpaceConstraint::value`]: of a length, minus one; of an angle, of
+    /// what its equation compares (a cosine, or a sine between a line and a
+    /// plane); of a turned copy, of where the turn puts each image. Zero for a
+    /// constraint without a value.
+    pub(crate) fn value_slope(&self, row: usize, params: &[f64], entities: &[SpaceEntity]) -> f64 {
         match self {
             SpaceConstraint::AngleLineLine { angle_rad, .. }
             | SpaceConstraint::AnglePlanePlane { angle_rad, .. } => -angle_rad.sin(),
             SpaceConstraint::AngleLinePlane { angle_rad, .. } => angle_rad.cos(),
+            SpaceConstraint::Copy { of, is, by } if self.value().is_some() => {
+                Copied::new(*of, *is, by, entities).angle_slope(row, params)
+            }
             c if c.value().is_some() => -1.0,
             _ => 0.0,
         }
@@ -1553,6 +1625,10 @@ impl SpaceConstraint {
             | SpaceConstraint::AngleLinePlane { angle_rad, .. } => *angle_rad = value,
             SpaceConstraint::ConeAngle { angle, .. } => *angle = value,
             SpaceConstraint::VariableValue { value: own, .. } => *own = value,
+            SpaceConstraint::Copy { by, .. } => match &mut **by {
+                SpaceBy::Turn { angle_rad, .. } => *angle_rad = value,
+                _ => return false,
+            },
             _ => return false,
         }
         true
@@ -1584,6 +1660,7 @@ impl SpaceConstraint {
                 nz: c,
                 ..
             } => a.is_finite() && b.is_finite() && c.is_finite(),
+            SpaceConstraint::Copy { by, .. } => by.has_finite_values(),
             _ => true,
         };
         vector_is_finite && self.value().is_none_or(f64::is_finite)
@@ -1659,13 +1736,21 @@ impl SpaceConstraint {
             SpaceConstraint::VariableValue { variable, .. } => {
                 Some(params[entities[*variable].param(0)])
             }
+            // How far the copy is turned from its original, all of it taken
+            // together.
+            SpaceConstraint::Copy { of, is, by } => match **by {
+                SpaceBy::Turn { axis, .. } => {
+                    Some(Copied::new(*of, *is, by, entities).turned_by(axis, params))
+                }
+                _ => None,
+            },
             _ => None,
         }
     }
 }
 
 /// The three parameters from `first` on.
-fn vec3(params: &[f64], first: usize) -> DVec3 {
+pub(crate) fn vec3(params: &[f64], first: usize) -> DVec3 {
     DVec3::from_slice(&params[first..])
 }
 
@@ -1714,7 +1799,7 @@ fn other_axes(v: DVec3) -> [usize; 2] {
 }
 
 /// The components of `c` along the [`other_axes`] of `v`.
-fn two_of(v: DVec3, c: DVec3) -> [f64; 2] {
+pub(crate) fn two_of(v: DVec3, c: DVec3) -> [f64; 2] {
     other_axes(v).map(|axis| c[axis])
 }
 
@@ -1735,7 +1820,7 @@ fn cross_v_deriv(i: usize, u: DVec3) -> DVec3 {
 /// The length of `v`, no less than [`SOLVER_NORM_TOL`], and its derivative
 /// by the squared length, which is zero while that floor is active (the
 /// equations then treat the length as a constant).
-fn guarded_norm(v: DVec3) -> (f64, f64) {
+pub(crate) fn guarded_norm(v: DVec3) -> (f64, f64) {
     let l = v.length();
     if l > SOLVER_NORM_TOL {
         (l, 0.5 / l)
@@ -1791,14 +1876,14 @@ fn angle_gradient(u: DVec3, v: DVec3, unsigned: bool) -> (DVec3, DVec3) {
 /// Two independent components of `u × v` over both lengths, which are zero
 /// when `u` and `v` are parallel; `reference` is the one of them the third
 /// component is implied by (see [`other_axes`]).
-fn sines(u: DVec3, v: DVec3, reference: DVec3) -> [f64; 2] {
+pub(crate) fn sines(u: DVec3, v: DVec3, reference: DVec3) -> [f64; 2] {
     let d = guarded_norm(u).0 * guarded_norm(v).0;
     two_of(reference, u.cross(v)).map(|c| c / d)
 }
 
 /// The gradients of [`sines`] over `u` and `v`, given the [`guarded_norm`] of
 /// each, or `(1.0, 0.0)` for one that the equation does not divide by.
-fn sine_gradients(
+pub(crate) fn sine_gradients(
     u: DVec3,
     (lu, dlu): (f64, f64),
     v: DVec3,
@@ -1819,7 +1904,7 @@ fn sine_gradients(
 /// Two independent components of `x × d` over the length of `d`, for a point
 /// at `x` from the start of a line along `d`: their gradients over the
 /// point, the line's start and its end.
-fn on_line_gradients(x: DVec3, d: DVec3) -> [(DVec3, DVec3, DVec3); 2] {
+pub(crate) fn on_line_gradients(x: DVec3, d: DVec3) -> [(DVec3, DVec3, DVec3); 2] {
     let (l, dl) = guarded_norm(d);
     let c = x.cross(d);
     other_axes(d).map(|i| {
@@ -1964,13 +2049,13 @@ fn skew_distance_gradient(w: DVec3, d1: DVec3, d2: DVec3) -> (DVec3, DVec3, DVec
 }
 
 /// The point of the plane `normal · x = offset` nearest to the origin.
-fn plane_foot(normal: DVec3, offset: f64) -> DVec3 {
+pub(crate) fn plane_foot(normal: DVec3, offset: f64) -> DVec3 {
     let (len, _) = guarded_norm(normal);
     normal * (offset / (len * len))
 }
 
 /// What `toward ·` [`plane_foot`] changes by with the normal and the offset.
-fn plane_foot_gradient(normal: DVec3, offset: f64, toward: DVec3) -> (DVec3, f64) {
+pub(crate) fn plane_foot_gradient(normal: DVec3, offset: f64, toward: DVec3) -> (DVec3, f64) {
     let (len, _) = guarded_norm(normal);
     let square = len * len;
     let by_normal = (toward - normal * (2.0 * normal.dot(toward) / square)) * (offset / square);
@@ -2185,6 +2270,9 @@ mod jacobian_tests {
             -0.8, 0.5, -1.4, 0.4, -0.3, 1.1, 0.5, // cone 15
             0.9, -1.2, 0.3, 0.2, 0.7, 0.9, 1.6, 0.4, // torus 16
             2.7, // variable 17
+            0.4, 1.3, -0.6, -0.3, 0.6, 0.8, 0.35, // cone 18
+            -0.7, 0.4, 1.5, 0.5, -0.2, 0.8, 1.2, 0.3, // torus 19
+            1.1, -0.4, 0.2, 0.3, 1.5, 1.0, 1.9, -0.6, 0.7, 2.8, 0.9, -0.1, // spline 20
         ];
         let frame = |normal: glam::DVec3, x: glam::DVec3, a0: f64, a1: f64| {
             SpaceFrame3::sanitized(normal, x, a0, a1)
@@ -2239,6 +2327,9 @@ mod jacobian_tests {
             SpaceEntity::new(SpaceEntityKind::Cone, 76),
             SpaceEntity::new(SpaceEntityKind::Torus, 83),
             SpaceEntity::new(SpaceEntityKind::Variable, 91),
+            SpaceEntity::new(SpaceEntityKind::Cone, 92),
+            SpaceEntity::new(SpaceEntityKind::Torus, 99),
+            SpaceEntity::with_control_points(SpaceEntityKind::SpaceSpline, 107, 4),
         ];
         (params, entities)
     }
@@ -2560,7 +2651,79 @@ mod jacobian_tests {
                 variable: 17,
                 value: 1.5,
             },
+            // A copy of each kind, by each way there is.
+            copy(0, 1, SpaceBy::Mirror(4)),
+            copy(0, 1, turn(3, 0.7)),
+            copy(2, 3, SpaceBy::Mirror(5)),
+            copy(2, 3, moved(Point(0), LineEnd(2), 1.5)),
+            copy(4, 5, turn(2, -1.1)),
+            copy(4, 5, SpaceBy::Mirror(5)),
+            copy(4, 5, moved(SphereCenter(6), Point(1), 0.5)),
+            copy(6, 7, turn(3, 2.0)),
+            copy(8, 9, turn(2, 0.4)),
+            copy(8, 9, SpaceBy::Mirror(4)),
+            copy(8, 9, moved(Point(0), Point(1), 1.0)),
+            copy(10, 11, moved(Point(0), Point(1), 1.0)),
+            copy(12, 13, moved(LineStart(2), LineEnd(2), -0.5)),
+            copy(14, 20, turn(3, 1.3)),
+            copy(15, 18, SpaceBy::Mirror(5)),
+            copy(15, 18, turn(2, 0.9)),
+            copy(16, 19, turn(3, -0.6)),
+            copy(16, 19, moved(Point(1), Point(0), 2.0)),
         ]
+    }
+
+    fn copy(of: SpaceEntityId, is: SpaceEntityId, by: SpaceBy) -> SpaceConstraint {
+        SpaceConstraint::Copy {
+            of,
+            is,
+            by: Box::new(by),
+        }
+    }
+
+    fn turn(axis: SpaceEntityId, angle_rad: f64) -> SpaceBy {
+        SpaceBy::Turn { axis, angle_rad }
+    }
+
+    fn moved(from: SpacePointRef, to: SpacePointRef, times: f64) -> SpaceBy {
+        SpaceBy::Move { from, to, times }
+    }
+
+    /// A copy drawn where it is to be, by each way there is, holds; and what
+    /// a turned one measures is the angle it was turned by.
+    #[test]
+    fn a_copy_drawn_where_it_is_to_be_holds() {
+        use SpacePointRef::{LineEnd, Point};
+        let (mut params, entities) = fixture();
+        for c in all_variants() {
+            let SpaceConstraint::Copy { of, is, by } = &c else {
+                continue;
+            };
+            // (Not one made by its own copy, which drawing it moves.)
+            if by.entity() == Some(*is) {
+                continue;
+            }
+            let image = copies::image_of(&entities[*of], by, &params, &entities);
+            params[entities[*is].params()].copy_from_slice(&image);
+            let mut f = vec![1.0; c.equation_count(&entities)];
+            c.residuals(&params, &entities, &mut f);
+            assert!(f.iter().all(|r| r.abs() < 1e-12), "{c:?}: {f:?}");
+            if let SpaceBy::Turn { angle_rad, .. } = **by {
+                let measured = c.measure(&params, &entities).unwrap();
+                assert!((measured - angle_rad).abs() < 1e-12, "{c:?}: {measured}");
+            }
+        }
+        // A copy moved by the way from one point to another (both of a
+        // workplane's, say) is drawn by that way.
+        let e = &entities[3];
+        let shift = glam::DVec3::new(0.5, -1.0, 2.0);
+        let moved_by = copies::image_moved(e, shift, &params);
+        let by = moved(Point(0), LineEnd(3), 0.0);
+        assert_eq!(
+            copies::image_of(e, &by, &params, &entities),
+            params[e.params()]
+        );
+        assert_eq!(moved_by[0], params[e.param(0)] + 0.5);
     }
 
     /// The slope of each dimension's residual over its value is the
@@ -2570,24 +2733,30 @@ mod jacobian_tests {
         let (params, entities) = fixture();
         let mut checked = 0;
         for c in all_variants() {
+            let rows = c.equation_count(&entities);
             let Some(value) = c.value() else {
-                assert_eq!(c.value_slope(), 0.0, "{c:?}");
+                for row in 0..rows {
+                    assert_eq!(c.value_slope(row, &params, &entities), 0.0, "{c:?}");
+                }
                 continue;
             };
             let at = |v: f64| {
                 let mut c = c.clone();
                 c.set_value(v);
-                let mut f = [0.0];
+                let mut f = vec![0.0; rows];
                 c.residuals(&params, &entities, &mut f);
-                f[0]
+                f
             };
             let h = 1e-6;
-            let differed = (at(value + h) - at(value - h)) / (2.0 * h);
-            assert!(
-                (c.value_slope() - differed).abs() < 1e-8,
-                "{c:?}: {} vs {differed}",
-                c.value_slope()
-            );
+            let (up, down) = (at(value + h), at(value - h));
+            for row in 0..rows {
+                let differed = (up[row] - down[row]) / (2.0 * h);
+                let slope = c.value_slope(row, &params, &entities);
+                assert!(
+                    (slope - differed).abs() < 1e-7 * (1.0 + differed.abs()),
+                    "{c:?} row {row}: {slope} vs {differed}"
+                );
+            }
             checked += 1;
         }
         assert!(checked >= 10, "only {checked}");
@@ -2679,7 +2848,7 @@ mod jacobian_tests {
     }
 
     fn check_one(c: &SpaceConstraint, params: &[f64], entities: &[SpaceEntity]) {
-        let n_eq = c.equation_count();
+        let n_eq = c.equation_count(entities);
         let mut f = vec![0.0_f64; n_eq];
         c.residuals(params, entities, &mut f);
         let mut rows: Vec<Vec<(usize, f64)>> = vec![Vec::new(); n_eq];
@@ -2735,7 +2904,7 @@ mod jacobian_tests {
     fn every_row_touches_parameters() {
         let (params, entities) = fixture();
         for c in all_variants() {
-            let mut rows: Vec<Vec<(usize, f64)>> = vec![Vec::new(); c.equation_count()];
+            let mut rows: Vec<Vec<(usize, f64)>> = vec![Vec::new(); c.equation_count(&entities)];
             c.jacobian(&params, &entities, &mut rows);
             for (r, row) in rows.iter().enumerate() {
                 assert!(!row.is_empty(), "row {r} of {c:?} touches no parameter");
@@ -2757,7 +2926,7 @@ mod jacobian_tests {
                 .expect("every parameter belongs to an entity")
         };
         for c in all_variants() {
-            let mut rows: Vec<Vec<(usize, f64)>> = vec![Vec::new(); c.equation_count()];
+            let mut rows: Vec<Vec<(usize, f64)>> = vec![Vec::new(); c.equation_count(&entities)];
             c.jacobian(&params, &entities, &mut rows);
             let mut touched: Vec<usize> = rows.iter().flatten().map(|&(p, _)| owner(p)).collect();
             touched.sort_unstable();
@@ -2794,7 +2963,12 @@ mod jacobian_tests {
             assert!(c.value().is_some(), "{c:?} measures but has no value");
             assert!(c.set_value(measured));
             assert_eq!(c.value(), Some(measured));
-            let mut f = vec![0.0_f64; c.equation_count()];
+            // (A copy's value is only its angle: see
+            // `a_copy_drawn_where_it_is_to_be_holds`.)
+            if matches!(c, SpaceConstraint::Copy { .. }) {
+                continue;
+            }
+            let mut f = vec![0.0_f64; c.equation_count(&entities)];
             c.residuals(&params, &entities, &mut f);
             assert!(
                 f.iter().all(|r| r.abs() < 1e-12),

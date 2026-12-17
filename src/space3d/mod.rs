@@ -30,6 +30,7 @@
 //! ```
 
 pub mod constraint;
+pub mod copies;
 pub mod diagnosis;
 pub mod entity;
 pub mod graph;
@@ -39,6 +40,7 @@ pub mod solver;
 pub mod workplane;
 
 pub use constraint::SpaceConstraint;
+pub use copies::SpaceBy;
 pub use diagnosis::{diagnose as diagnose_space, SpaceDiagnosis};
 pub use entity::{SpaceEntity, SpaceEntityId, SpaceEntityKind, SpaceFrame3, SpacePointRef};
 pub use graph::constraint_components;

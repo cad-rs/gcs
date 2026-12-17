@@ -1450,12 +1450,12 @@ impl SpaceSketch {
         let whole = Whole::of(self, std::slice::from_ref(&at), false);
         let (params, fixed) = (whole.params(), whole.fixed());
         let lowered = &whole.constraints[self.constraints.len()];
-        let slope = lowered.value_slope();
+        let slope = lowered.value_slope(0, &params, &whole.entities);
         let driven_row = crate::space3d::solver::row_of(&whole.entities, &params, lowered);
         let row = whole.substituted(&driven_row, &params);
         let space = whole.space();
         let slope_of = |j: usize, row: usize| match whole.part(j) {
-            Part::Space(c) => space.driven_slope(c, &params),
+            Part::Space(c) => space.driven_slope(c, row, &params),
             Part::Plane(k, i) => {
                 let at = whole.of_plane(k, &params);
                 whole.planes[k].eqs.driven_slope(i, row, at)
@@ -1485,7 +1485,7 @@ impl SpaceSketch {
         let (params, fixed) = (whole.params(), whole.fixed());
         let space = whole.space();
         let slope_of = |j: usize, row: usize| match whole.part(j) {
-            Part::Space(c) => space.driven_slope(c, &params),
+            Part::Space(c) => space.driven_slope(c, row, &params),
             Part::Plane(k, i) => {
                 let at = whole.of_plane(k, &params);
                 whole.planes[k].eqs.driven_slope(i, row, at)

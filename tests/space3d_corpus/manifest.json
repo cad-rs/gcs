@@ -182,6 +182,26 @@
     },
     {
       "expect": "solve",
+      "family": "copy",
+      "id": "solve-copy-0"
+    },
+    {
+      "expect": "under",
+      "family": "copy",
+      "id": "under-copy-0"
+    },
+    {
+      "expect": "conflict",
+      "family": "copy",
+      "id": "conflict-copy-0"
+    },
+    {
+      "expect": "redundant",
+      "family": "copy",
+      "id": "redundant-copy-0"
+    },
+    {
+      "expect": "solve",
       "family": "tetra",
       "id": "solve-tetra-1"
     },
@@ -362,6 +382,26 @@
     },
     {
       "expect": "solve",
+      "family": "copy",
+      "id": "solve-copy-1"
+    },
+    {
+      "expect": "under",
+      "family": "copy",
+      "id": "under-copy-1"
+    },
+    {
+      "expect": "conflict",
+      "family": "copy",
+      "id": "conflict-copy-1"
+    },
+    {
+      "expect": "redundant",
+      "family": "copy",
+      "id": "redundant-copy-1"
+    },
+    {
+      "expect": "solve",
       "family": "tetra",
       "id": "solve-tetra-2"
     },
@@ -539,6 +579,26 @@
       "expect": "redundant",
       "family": "expression",
       "id": "redundant-expression-2"
+    },
+    {
+      "expect": "solve",
+      "family": "copy",
+      "id": "solve-copy-2"
+    },
+    {
+      "expect": "under",
+      "family": "copy",
+      "id": "under-copy-2"
+    },
+    {
+      "expect": "conflict",
+      "family": "copy",
+      "id": "conflict-copy-2"
+    },
+    {
+      "expect": "redundant",
+      "family": "copy",
+      "id": "redundant-copy-2"
     }
   ]
 }

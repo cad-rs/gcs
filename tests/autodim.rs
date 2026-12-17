@@ -94,7 +94,9 @@ fn free_space_geometry_is_dimensioned_but_a_cylinder_axis_is_left() {
         matches!(suggestions[0], SpaceConstraint::Fixed { point: SpacePointRef::Point(x), .. } if x == p),
         "{suggestions:?}"
     );
-    let equations: usize = suggestions.iter().map(|c| c.equation_count()).sum();
+    let equations: usize = (suggestions.iter())
+        .map(|c| c.equation_count(&sk.entities))
+        .sum();
     assert_eq!(equations as i64, sk.diagnose().dof);
     let mut defined = sk.clone();
     for c in &suggestions {

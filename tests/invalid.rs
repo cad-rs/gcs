@@ -19,7 +19,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use gcs::entity::PointRef;
 use gcs::interchange::{schema, Schema};
 use gcs::rigid3d::{self, ConstraintSolver, ConstraintSystem};
-use gcs::space3d::{SpaceConstraint, SpaceFrame3, SpacePointRef, SpaceSketch};
+use gcs::space3d::{SpaceBy, SpaceConstraint, SpaceFrame3, SpacePointRef, SpaceSketch};
 use gcs::{Constraint, Expr, Sketch, SolveOptions};
 use glam::{DQuat, DVec2, DVec3};
 use serde::de::DeserializeOwned;
@@ -502,7 +502,12 @@ fn edit_space(sk: &mut SpaceSketch, defs: &Value, rng: &mut Rng, panicked: &mut 
     let index = rng.below(sk.constraints.len() + 3);
     let id = rng.below(bound);
     let param = rng.below(sk.params_snapshot().len() + 3);
-    match rng.below(13) {
+    match rng.below(14) {
+        13 => {
+            if let Some(by) = one::<SpaceBy>(defs, "SpaceBy", rng, bound) {
+                calm(panicked, "try_add_copy", || sk.try_add_copy(id, by));
+            }
+        }
         12 => {
             let expression = one::<Expr>(defs, "Expr", rng, bound);
             calm(panicked, "set_constraint_expression", || {

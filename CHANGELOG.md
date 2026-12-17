@@ -109,6 +109,9 @@ are allowed with an entry here).
   drags what it is worked out from in a debug build too, as it did in a
   release build; `begin_drag` and `auto_dimensions` panic on a point that is
   not one of the sketch.
+- `SpaceConstraint::equation_count` takes the entities, as
+  `Constraint::equation_count` does: how many equations a copy has depends on
+  what it copies.
 - `SpaceSketch::sensitivities` and `derivatives` take the slope of a 3D
   dimension's equation over its value as it is (minus one for a length, minus
   the sine of an angle for one whose equation compares cosines), where they
@@ -151,8 +154,22 @@ are allowed with an entry here).
   variable removes what uses it, and `compact` renumbers expressions. In the
   agent requests, the 3D edits `add_variable` and `set_expression` (variables
   by name), and `describe` gives a 3D dimension's expression. The 3D corpus
-  has a family whose distances are expressions (108 cases), given ones as good
-  as typed (3/3) and unknown ones found (3/3).
+  has a family whose distances are expressions, given ones as good as typed
+  (3/3) and unknown ones found (3/3).
+- Copies in a 3D sketch: `SpaceSketch::add_copy(of, by)` and
+  `try_add_copy` draw the image of an entity and keep it so
+  (`SpaceConstraint::Copy`), `SpaceBy::Mirror` in a plane, `Move` by times the
+  way between two points, or `Turn` about a line (the angle the constraint's
+  value: set, walked, given by an expression, with its derivatives). A copy
+  holds what its entity is rather than how it is stored, so it takes as many
+  freedoms as the entity has and repeats nothing: a point where the image of
+  the original's is, a direction (an axis, a normal) along the image of the
+  original's, a cylinder's axis through the image of its point, a plane
+  through the image of the original's foot, radii and angles equal. Every
+  kind but a variable; a circle or an arc only moved (its plane is its frame).
+  In the agent requests, the 3D edit `add_copy`, by name. The 3D corpus has a
+  family with a copy (120 cases): every copy follows its original (3/3) and
+  takes no freedom (3/3), a turned one turns with its angle (1/1).
 - Dragging a 3D sketch: `SpaceSketch::begin_drag`, `drag_to` and `end_drag`,
   as a 2D sketch's (the constraints kept, the handles as near their cursors as
   they go, no frame turning it over onto another branch, `SpaceDrag::within`

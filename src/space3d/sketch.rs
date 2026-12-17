@@ -10,6 +10,7 @@ use crate::limits::Range;
 use crate::names::{NameError, Names};
 use crate::numerics::{SolveOptions, SolveResult};
 use crate::space3d::constraint::SpaceConstraint;
+use crate::space3d::copies::SpaceBy;
 use crate::space3d::entity::{
     SpaceEntity, SpaceEntityId, SpaceEntityKind, SpaceFrame3, SpacePointRef,
 };
@@ -434,6 +435,108 @@ impl SpaceSketch {
         self.push_entity(SpaceEntityKind::Variable, &[value])
     }
 
+    /// Draw the image of the entity `of` under `by` — mirrored in a plane,
+    /// moved, or turned about a line — and keep it that
+    /// ([`SpaceConstraint::Copy`]), as [`crate::Sketch::add_copy`] does in 2D.
+    /// Returns the entity and the constraint. A copy takes as many freedoms
+    /// as its entity has (see [`crate::space3d::copies`]); one of these per
+    /// instance is a pattern. A circle or an arc, whose plane is its frame and
+    /// no parameter, is only moved.
+    ///
+    /// ```
+    /// use gcs::space3d::{SpaceBy, SpaceConstraint, SpacePointRef, SpaceSketch};
+    /// use std::f64::consts::TAU;
+    ///
+    /// // Five posts round an upright axis, each turned a fifth from the last.
+    /// let mut sk = SpaceSketch::new();
+    /// let axis = sk.add_line(0.0, 0.0, 0.0, 0.0, 0.0, 1.0);
+    /// sk.fix_entity(axis);
+    /// let post = sk.add_line(3.0, 0.0, 0.0, 3.0, 0.0, 2.0);
+    /// for k in 1..5 {
+    ///     let by = SpaceBy::Turn { axis, angle_rad: f64::from(k) * TAU / 5.0 };
+    ///     sk.add_copy(post, by);
+    /// }
+    /// // The first is all there is to place and to size.
+    /// assert_eq!(sk.dof(), 6);
+    /// let (foot, top) = (SpacePointRef::LineStart(post), SpacePointRef::LineEnd(post));
+    /// sk.add_constraint(SpaceConstraint::fix_point(foot, 4.0, 0.0, 0.0));
+    /// sk.add_constraint(SpaceConstraint::fix_point(top, 4.0, 0.0, 3.0));
+    /// assert!(sk.solve().converged);
+    /// // The third is two fifths round.
+    /// let (x, y, z) = sk.point_position(SpacePointRef::LineEnd(post + 2)).unwrap();
+    /// let at = 2.0 * TAU / 5.0;
+    /// assert!((x - 4.0 * at.cos()).abs() < 1e-9 && (y - 4.0 * at.sin()).abs() < 1e-9);
+    /// assert!((z - 3.0).abs() < 1e-9);
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// If `of` is no entity of this sketch, or a variable; if `by` is of what
+    /// is not there (a point of a workplane is a point of `by`, as of a
+    /// constraint) or not finite; for a circle or an arc turned or mirrored;
+    /// for a copy made by its own original. [`SpaceSketch::try_add_copy`] says
+    /// what is wrong instead.
+    pub fn add_copy(&mut self, of: SpaceEntityId, by: SpaceBy) -> (SpaceEntityId, usize) {
+        match self.try_add_copy(of, by) {
+            Ok(added) => added,
+            Err(errors) => panic!("{}", crate::edit::listed(&errors)),
+        }
+    }
+
+    /// [`SpaceSketch::add_copy`], or what is wrong, adding nothing: what the
+    /// copy's constraint would name that is not there or of another kind
+    /// (named by the index it would have), and a
+    /// [`SketchError::Misfit`] for what has no copies or none made so.
+    pub fn try_add_copy(
+        &mut self,
+        of: SpaceEntityId,
+        by: SpaceBy,
+    ) -> Result<(SpaceEntityId, usize), Vec<SpaceSketchError>> {
+        // What it names is there and of its kind: a copy of the original
+        // would be, as far as that goes (but for being of itself).
+        let slot = self.constraints.len();
+        let probe = SpaceConstraint::Copy {
+            of,
+            is: of,
+            by: Box::new(by),
+        };
+        let mut errors = Vec::new();
+        self.constraint_defects(slot, &probe, None, &mut errors);
+        let of_itself = crate::space3d::copies::OF_ITSELF;
+        errors.retain(|e| !matches!(e, SketchError::Misfit { defect, .. } if *defect == of_itself));
+        if errors.is_empty() {
+            let defect = crate::space3d::copies::uncopyable(of, &self.entities[of], &by);
+            if let Some(defect) = defect {
+                let constraint = slot;
+                errors.push(SketchError::Misfit { constraint, defect });
+            }
+        }
+        if !errors.is_empty() {
+            return Err(errors);
+        }
+        let e = self.entities[of].clone();
+        let image = match by {
+            // Its way, which a point of a workplane can give.
+            SpaceBy::Move { from, to, times } => {
+                let at = |p: SpacePointRef| {
+                    let (x, y, z) = self.point_position(p).expect("checked");
+                    glam::DVec3::new(x, y, z)
+                };
+                let shift = (at(to) - at(from)) * times;
+                crate::space3d::copies::image_moved(&e, shift, &self.params)
+            }
+            _ => crate::space3d::copies::image_of(&e, &by, &self.params, &self.entities),
+        };
+        let is = self.push_entity(e.kind, &image);
+        self.entities[is].control_point_count = e.control_point_count;
+        self.entities[is].frame = e.frame;
+        let by = Box::new(by);
+        Ok((
+            is,
+            self.add_constraint(SpaceConstraint::Copy { of, is, by }),
+        ))
+    }
+
     fn push_entity(&mut self, kind: SpaceEntityKind, init: &[f64]) -> SpaceEntityId {
         let id = self.entities.len();
         let param_start = self.params.len();
@@ -813,7 +916,8 @@ impl SpaceSketch {
         else {
             return false;
         };
-        let one = |c: &SpaceConstraint| c.value().is_some() && c.equation_count() == 1;
+        let one =
+            |c: &SpaceConstraint| c.value().is_some() && c.equation_count(&self.entities) == 1;
         if !self.constraints.get(index).is_some_and(one)
             || self.constraint_expression(index).is_some()
         {
@@ -1285,7 +1389,13 @@ impl SpaceSketch {
         let of_expression = variables
             .into_iter()
             .map(|v| (v, crate::space3d::constraint::VARIABLE));
-        for (entity, expected) in c.references().into_iter().chain(of_expression) {
+        let references = c.references();
+        if references.iter().all(|&(e, _)| e < self.entities.len()) {
+            if let Some(defect) = c.misfit(&self.entities) {
+                errors.push(SketchError::Misfit { constraint, defect });
+            }
+        }
+        for (entity, expected) in references.into_iter().chain(of_expression) {
             match self.entities.get(entity) {
                 None => errors.push(SketchError::EntityOutOfRange { constraint, entity }),
                 Some(_) if self.is_entity_removed(entity) => {
@@ -1593,7 +1703,7 @@ impl SpaceSketch {
     /// them. `None` also for a dimension that does not fit the sketch
     /// ([`SpaceSketch::check_constraint`]).
     pub fn sensitivities(&self, driven: &SpaceConstraint) -> Option<Vec<(usize, f64)>> {
-        if self.check_constraint(driven).is_err() || driven.equation_count() != 1 {
+        if self.check_constraint(driven).is_err() || driven.equation_count(&self.entities) != 1 {
             return None;
         }
         if !self.workplanes.is_empty() {
@@ -1602,14 +1712,14 @@ impl SpaceSketch {
         let mut at = driven.clone();
         let value = self.measure_constraint(&at)?;
         at.set_value(value);
-        let slope = at.value_slope();
+        let slope = at.value_slope(0, &self.params, &self.entities);
         let rows = [crate::space3d::solver::row_of(
             &self.entities,
             &self.params,
             &at,
         )];
         let eqs = self.equations();
-        let slope_of = |j: usize, _: usize| eqs.driven_slope(j, &self.params);
+        let slope_of = |j: usize, row: usize| eqs.driven_slope(j, row, &self.params);
         let by = crate::sensitivity::sensitivities(
             &eqs,
             &self.params,
@@ -1662,7 +1772,7 @@ impl SpaceSketch {
             return self.derivatives_with_planes();
         }
         let eqs = self.equations();
-        let slope_of = |j: usize, _: usize| eqs.driven_slope(j, &self.params);
+        let slope_of = |j: usize, row: usize| eqs.driven_slope(j, row, &self.params);
         let all = crate::sensitivity::parameter_derivatives(
             &eqs,
             &self.params,

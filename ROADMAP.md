@@ -352,8 +352,14 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   the host's to add, and so is leaving out a piece that has vanished; an offset
   cannot be copied (its original can, and that offset).
 - **Copies and groups, beyond what there is:** a group that can be scaled; a
-  copy of a contact; the 3D sketch. Testing one more constraint against a large
-  group (`what_if`) still factors all of it once.
+  copy of a contact; a rigid group of the 3D sketch. The 3D sketch has copies
+  (`SpaceSketch::add_copy`: mirrored in a plane, moved, turned about a line),
+  but a circle or an arc, whose plane is its frame and no parameter, is only
+  moved; what a turned copy measures is its angle at the turn nearest nothing,
+  and a copy whose direction came out against its image's (which the two
+  equations of a parallel allow) measures that part half a turn off. Testing
+  one more constraint against a large group (`what_if`) still factors all of it
+  once.
 - **Variables and expressions, beyond what there is:** the assemblies. The 3D
   sketch has them as the 2D one does (`SpaceSketch::add_variable`,
   `set_constraint_expression`; what a value changes is the slope of what its
@@ -498,11 +504,11 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   splines yet. A failing case is stored (`tests/properties.proptest-regressions`)
   and replayed first by every run after, so one found exploring stays a test
   once the file is committed.
-- **The 3D sketch corpus** is 108 generated cases in nine families with gates
+- **The 3D sketch corpus** is 120 generated cases in ten families with gates
   on rates (`tests/space3d_corpus.rs`; a family with a range, one with soft
-  constraints and one whose distances are expressions of variables among them,
-  every limit kept and every level met that can be), beside the handwritten
-  tests there. Left: it is small next to the 2D corpus
+  constraints, one whose distances are expressions of variables and one with a
+  copy among them, every limit kept and every level met that can be), beside
+  the handwritten tests there. Left: it is small next to the 2D corpus
   (514) and the assembly one (373); no cylinders, cones, tori, splines or
   workplanes in it.
 - **A gate on performance.** `tests/work.rs` fails when a benchmark fixture

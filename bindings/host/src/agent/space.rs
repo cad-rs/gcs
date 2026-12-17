@@ -34,6 +34,20 @@ pub(super) enum SpaceEdit {
         /// A name for it, its own in the sketch.
         name: Option<String>,
     },
+    /// Add a copy of the entity `of` that lies to it as `by` says, and the
+    /// constraint that keeps it so: `{"Mirror": "plane"}`, `{"Move": {"from":
+    /// {"Point": "a"}, "to": {"Point": "b"}, "times": 2}}`, `{"Turn": {"axis":
+    /// "line", "angle_rad": 1.0472}}` (about the line, the right hand's way
+    /// from its start to its end; the angle is the constraint's value). A
+    /// circle or an arc is only moved.
+    AddCopy {
+        of: Ref,
+        by: Value,
+        /// A name for the copy, its own in the sketch.
+        name: Option<String>,
+        /// A name for the constraint, its own among the constraints.
+        constraint_name: Option<String>,
+    },
     /// Add a variable, a number that 3D dimensions can be worked out from
     /// (`set_expression`); `{"VariableValue": {"variable": "w", "value": 5}}`
     /// gives it a value.
@@ -571,6 +585,26 @@ impl Space {
                 finite("a point", &at)?;
                 let id = self.sketch.add_point(at[0], at[1], at[2]);
                 self.added_entity(id, name)?
+            }
+            SpaceEdit::AddCopy {
+                of,
+                by,
+                name,
+                constraint_name,
+            } => {
+                let of = self.entity_of(&of)?;
+                let by: gcs::space3d::SpaceBy =
+                    serde_json::from_value(self.resolved(by)?).map_err(read_error)?;
+                let (id, index) = self.sketch.try_add_copy(of, by).map_err(unfit)?;
+                let mut added = self.added_entity(id, name)?;
+                if let Some(name) = constraint_name {
+                    let named = self.sketch.set_constraint_name(index, name.clone());
+                    named.map_err(|e| {
+                        Error::new(format!("constraint {index} cannot be named {name:?}: {e}"))
+                    })?;
+                }
+                added["constraint"] = self.constraint_ref(index);
+                added
             }
             SpaceEdit::AddVariable { value, name } => {
                 finite("a variable", &[value])?;

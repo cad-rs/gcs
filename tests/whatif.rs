@@ -41,7 +41,11 @@ fn diagnosed_2d(sk: &Sketch, c: &Constraint) -> Addition {
 fn diagnosed_3d(sk: &SpaceSketch, c: &SpaceConstraint) -> Addition {
     let mut with = sk.clone();
     with.add_constraint(c.clone());
-    diagnosed(&sk.diagnose(), &with.diagnose(), c.equation_count())
+    diagnosed(
+        &sk.diagnose(),
+        &with.diagnose(),
+        c.equation_count(&sk.entities),
+    )
 }
 
 // ── 2D paths ────────────────────────────────────────────────────────────────

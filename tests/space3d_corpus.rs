@@ -14,7 +14,7 @@ mod schema;
 
 use gcs::space3d::constraint::SpaceConstraint;
 use gcs::space3d::entity::SpacePointRef;
-use gcs::space3d::SpaceSketch;
+use gcs::space3d::{SpaceBy, SpaceSketch};
 use gcs::{EntityStatus, Expr, SolveStatus};
 
 // ── helpers ──────────────────────────────────────────────────────────────────
@@ -1710,6 +1710,104 @@ fn generate() -> Vec<Case> {
                 sk
             }),
         );
+
+        // A line held at its start, and at its end or by its length, and a
+        // copy of it: turned about a held axis, mirrored in a held plane, or
+        // moved by twice the way between two held points, by size.
+        let (start, end) = ((1.0 * s, 0.5, 0.0), (2.0 * s, 1.5, 1.0 * s));
+        let copied = move |held: bool| {
+            let mut sk = SpaceSketch::new();
+            let line = sk.add_line(
+                start.0 + 0.2,
+                start.1 - 0.1,
+                start.2 + 0.1,
+                end.0 - 0.3,
+                end.1 + 0.2,
+                end.2,
+            );
+            let by = match k {
+                0 => {
+                    let axis = sk.add_line(0.0, 0.0, 0.0, 0.3, 0.2, 1.0);
+                    sk.fix_entity(axis);
+                    SpaceBy::Turn {
+                        axis,
+                        angle_rad: 1.0,
+                    }
+                }
+                1 => {
+                    let plane = sk.add_plane(1.0, 0.2, 0.0, 3.0 * s);
+                    sk.fix_entity(plane);
+                    SpaceBy::Mirror(plane)
+                }
+                _ => {
+                    let (a, b) = (sk.add_point(0.0, 0.0, 0.0), sk.add_point(1.0, -0.5, 0.5));
+                    sk.fix_entity(a);
+                    sk.fix_entity(b);
+                    SpaceBy::Move {
+                        from: a.into(),
+                        to: b.into(),
+                        times: 2.0,
+                    }
+                }
+            };
+            let at = |p: (f64, f64, f64)| (p.0, p.1, p.2);
+            let (sx, sy, sz) = at(start);
+            sk.add_constraint(SpaceConstraint::fix_point(
+                SpacePointRef::LineStart(line),
+                sx,
+                sy,
+                sz,
+            ));
+            if held {
+                let (ex, ey, ez) = at(end);
+                sk.add_constraint(SpaceConstraint::fix_point(
+                    SpacePointRef::LineEnd(line),
+                    ex,
+                    ey,
+                    ez,
+                ));
+            } else {
+                sk.add_constraint(SpaceConstraint::LineLength {
+                    line,
+                    length: dist(start, end),
+                });
+            }
+            let (copy, _) = sk.add_copy(line, by);
+            (sk, line, copy)
+        };
+        push("copy", Solve, k, Box::new(move || copied(true).0));
+        push("copy", Under, k, Box::new(move || copied(false).0));
+        // The original's end held at two places.
+        push(
+            "copy",
+            Conflict,
+            k,
+            Box::new(move || {
+                let (mut sk, line, _) = copied(true);
+                sk.add_constraint(SpaceConstraint::fix_point(
+                    SpacePointRef::LineEnd(line),
+                    end.0 + 0.5,
+                    end.1,
+                    end.2,
+                ));
+                sk
+            }),
+        );
+        // The copy's end held where it is to be anyway.
+        push(
+            "copy",
+            Redundant,
+            k,
+            Box::new(move || {
+                let (mut sk, _, copy) = copied(true);
+                let mut solved = sk.clone();
+                assert!(solved.solve().converged);
+                let end = SpacePointRef::LineEnd(copy);
+                let (x, y, z) = solved.point_position(end).unwrap();
+                sk.add_constraint(SpaceConstraint::fix_point(end, x, y, z));
+                sk
+            }),
+        );
     }
     cases
 }
@@ -1966,6 +2064,61 @@ fn what_is_given_is_as_good_as_typed_and_what_is_not_is_found() {
     assert_eq!(found, 3, "what is not given is not found with the geometry");
 }
 
+/// The "copy" family at each size: the original put elsewhere, the copy
+/// follows it there; the free case without its copy has the freedoms it has
+/// with it; and the turned copy (the first size) turned further, as a
+/// dimension, is turned so. Rates exact.
+#[test]
+fn a_copy_follows_its_original_and_takes_no_freedom() {
+    let cases = generate();
+    let build = |label: &str, k: usize| {
+        let id = format!("{label}-copy-{k}");
+        let case = cases.iter().find(|c| c.id == id).expect("the case");
+        (case.build)()
+    };
+    let copy_of = |sk: &SpaceSketch| {
+        (0..sk.constraints.len())
+            .find(|&c| matches!(sk.constraints[c], SpaceConstraint::Copy { .. }))
+            .expect("a copy")
+    };
+    let holds = |sk: &SpaceSketch, c: usize| {
+        let mut f = vec![1.0; sk.constraints[c].equation_count(&sk.entities)];
+        sk.constraints[c].residuals(&sk.params, &sk.entities, &mut f);
+        f.iter().all(|r| r.abs() < 1e-9)
+    };
+    let (mut followed, mut free_alike, mut turned) = (0, 0, 0);
+    for k in 0..3 {
+        let mut sk = build("solve", k);
+        let c = copy_of(&sk);
+        // The original's start held elsewhere.
+        let SpaceConstraint::Fixed { point, x, y, z } = sk.constraints[0] else {
+            panic!("the hold of the start");
+        };
+        sk.replace_constraint(0, SpaceConstraint::fix_point(point, x - 1.0, y + 2.0, z));
+        if sk.solve().converged && holds(&sk, c) {
+            followed += 1;
+        }
+        let with = build("under", k);
+        let mut without = with.clone();
+        without.remove_constraint(copy_of(&with));
+        let copy = without.entities.len() - 1;
+        without.remove_entity(copy);
+        if with.dof() == without.dof() {
+            free_alike += 1;
+        }
+        if k == 0 {
+            assert!(sk.set_constraint_value(c, 2.5));
+            let r = sk.solve();
+            if r.converged && (sk.measure(c).unwrap() - 2.5).abs() < 1e-9 {
+                turned += 1;
+            }
+        }
+    }
+    assert_eq!(followed, 3, "a copy did not follow its original");
+    assert_eq!(free_alike, 3, "a copy took a freedom or gave one");
+    assert_eq!(turned, 1, "a turned copy did not turn with its angle");
+}
+
 /// Every case, written out as a document, meets the schema of one.
 #[cfg(feature = "schema")]
 #[test]
@@ -2081,7 +2234,7 @@ fn advice_mends_every_case() {
         "space advice: {conflicts} conflicts mended; {values} values for the \
          {dimensions} dimensions in them; {defined} of {free} free cases defined"
     );
-    assert_eq!((conflicts, given_way, free), (24, 3, 27));
+    assert_eq!((conflicts, given_way, free), (27, 3, 30));
     assert_eq!(
         values, dimensions,
         "every dimension of a conflict has a value that mends it"
@@ -2177,8 +2330,9 @@ fn alternatives_are_other_solutions() {
     }
     eprintln!("space alternatives: {cases} defined cases, {with_some} with some, {offered} in all");
     // (The mirror image of a "range" case's apex is out of its range; an
-    // "expression" case's is as much a solution as a "tetra" one's.)
-    assert_eq!((cases, with_some, offered), (27, 11, 11));
+    // "expression" case's is as much a solution as a "tetra" one's; a "copy"
+    // case's copy is where its original puts it.)
+    assert_eq!((cases, with_some, offered), (30, 11, 11));
 }
 
 /// Every case that solves, moved far by its holds (each `Fixed` held 1000,

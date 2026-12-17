@@ -184,6 +184,74 @@ fn a_space_dimension_is_worked_out_from_a_variable_by_name() {
     }
 }
 
+/// Copies of the post by name: turned about an axis, mirrored in a plane,
+/// moved; each copy and its constraint named, and solved with the post.
+/// What has no copies made so is refused, and makes nothing.
+#[test]
+fn a_space_entity_is_copied_by_name() {
+    let built = edit("space", None, post());
+    let edited = edit(
+        "space",
+        Some(&built["model"]),
+        json!([
+            { "edit": "add_line", "name": "axis", "from": [0, 0, 0], "to": [0, 0, 1] },
+            { "edit": "fix", "entity": "axis" },
+            { "edit": "add_copy", "of": "post", "name": "turned", "constraint_name": "turning",
+              "by": { "Turn": { "axis": "axis", "angle_rad": std::f64::consts::FRAC_PI_2 } } },
+            { "edit": "add_plane", "name": "wall", "through": [3, 0, 0], "normal": [1, 0, 0] },
+            { "edit": "fix", "entity": "wall" },
+            { "edit": "add_copy", "of": "post", "name": "mirrored", "by": { "Mirror": "wall" } },
+            { "edit": "add_copy", "of": "post", "name": "moved",
+              "by": { "Move": { "from": { "Point": "spot" }, "to": { "LineEnd": "post" }, "times": 1 } } },
+            { "edit": "solve" },
+        ]),
+    );
+    assert_eq!(edited["answer"], "edited", "{edited}");
+    assert_eq!(
+        edited["results"][2],
+        json!({ "entity": "turned", "constraint": "turning" })
+    );
+    assert_eq!(
+        edited["results"][7]["outcome"]["converged"], true,
+        "{edited}"
+    );
+    let described = &query(&edited["model"], json!([{ "query": "describe" }]))[0];
+    let params = |name: &str| {
+        let all = described["entities"].as_array().unwrap().iter();
+        all.clone().find(|e| e["entity"] == name).unwrap()["params"].clone()
+    };
+    // The post from (1, 2, 0) up 5: a quarter turn about z, in x = 3, and
+    // moved up by itself.
+    assert!(
+        close(&params("turned"), &[-2.0, 1.0, 0.0, -2.0, 1.0, 5.0]),
+        "{described}"
+    );
+    assert!(
+        close(&params("mirrored"), &[5.0, 2.0, 0.0, 5.0, 2.0, 5.0]),
+        "{described}"
+    );
+    assert!(
+        close(&params("moved"), &[1.0, 2.0, 5.0, 1.0, 2.0, 10.0]),
+        "{described}"
+    );
+    let turning = (described["constraints"].as_array().unwrap().iter())
+        .find(|c| c["constraint"] == "turning")
+        .unwrap();
+    assert!((turning["value"].as_f64().unwrap() - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
+    // A circle turned is refused, and nothing is made.
+    let refused = edit(
+        "space",
+        Some(&edited["model"]),
+        json!([
+            { "edit": "add_circle", "name": "ring", "center": [0, 0, 1], "normal": [0, 0, 1], "r": 1 },
+            { "edit": "add_copy", "of": "ring", "by": { "Turn": { "axis": "axis", "angle_rad": 1 } } },
+        ]),
+    );
+    assert_eq!(refused["answer"], "error", "{refused}");
+    let message = refused["message"].as_str().unwrap();
+    assert!(message.contains("circle or an arc"), "{message}");
+}
+
 /// Built by name in one call and solved, the post stands up; asked about,
 /// the answers call its entities and constraints by name; a repeated and a
 /// conflicting constraint are called by name too.

@@ -3615,6 +3615,89 @@
       ],
       "type": "object"
     },
+    "SpaceBy": {
+      "description": "How a copy lies to its original in space.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "On the other side of this plane.",
+          "properties": {
+            "Mirror": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "Mirror"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "As far from it as `times` the way from one point to another.",
+          "properties": {
+            "Move": {
+              "properties": {
+                "from": {
+                  "$ref": "#/$defs/SpacePointRef",
+                  "description": "Where the way starts."
+                },
+                "times": {
+                  "description": "How many times the way.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "to": {
+                  "$ref": "#/$defs/SpacePointRef",
+                  "description": "Where it ends."
+                }
+              },
+              "required": [
+                "from",
+                "to",
+                "times"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Move"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Turned about a line, the right hand's way about the direction from its\nstart to its end. The angle is the value of the constraint\n([`crate::space3d::SpaceConstraint::value`]).",
+          "properties": {
+            "Turn": {
+              "properties": {
+                "angle_rad": {
+                  "description": "By how much, in radians.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "axis": {
+                  "description": "The line it turns about.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "axis",
+                "angle_rad"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Turn"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "SpaceConstraint": {
       "description": "A geometric constraint between 3D space entities.",
       "oneOf": [
@@ -5219,6 +5302,39 @@
           },
           "required": [
             "VariableValue"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The entity `is` is the image of `of` under `by`: mirrored in a plane,\nmoved, or turned about a line (see [`crate::space3d::copies`] and\n[`crate::space3d::SpaceSketch::add_copy`]). As many equations as the\nentity has freedoms: three for a point, six for a line, five for a\ncylinder, three for a plane. The angle of a turn is its value.",
+          "properties": {
+            "Copy": {
+              "properties": {
+                "by": {
+                  "$ref": "#/$defs/SpaceBy"
+                },
+                "is": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "of": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "of",
+                "is",
+                "by"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Copy"
           ],
           "type": "object"
         }

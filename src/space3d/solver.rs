@@ -251,23 +251,29 @@ impl<'a> SpaceEquations<'a> {
         c
     }
 
-    /// The derivative of the residual of constraint `index` over its value,
-    /// when it is an equation that has one.
-    pub(crate) fn driven_slope(&self, index: usize, params: &[f64]) -> Option<f64> {
+    /// The derivative of the residual of equation `row` of constraint `index`
+    /// over its value, when it is an equation that has one.
+    pub(crate) fn driven_slope(&self, index: usize, row: usize, params: &[f64]) -> Option<f64> {
         let c = self.at(index, params);
         (!matches!(self.role(index), Role::Off | Role::Limit) && c.value().is_some())
-            .then(|| c.value_slope())
+            .then(|| c.value_slope(row, params, self.entities))
     }
 
-    /// The derivatives of the equation of constraint `index` over the unknown
-    /// variables its value depends on: over which parameter.
-    fn by_variables(&self, index: usize, params: &[f64], out: &mut dyn FnMut(usize, f64)) {
+    /// The derivatives of the equations of constraint `index` over the unknown
+    /// variables its value depends on: of which equation, over which
+    /// parameter.
+    fn by_variables(&self, index: usize, params: &[f64], out: &mut dyn FnMut(usize, usize, f64)) {
         let Some(e) = self.expression(index) else {
             return;
         };
-        let slope = self.at(index, params).value_slope();
+        let c = self.at(index, params);
         let of = |v: SpaceEntityId| self.stored(v, params);
-        e.gradient(&of, slope, &mut |v, by| out(self.entities[v].param(0), by));
+        for row in 0..c.equation_count(self.entities) {
+            let slope = c.value_slope(row, params, self.entities);
+            e.gradient(&of, slope, &mut |v, by| {
+                out(row, self.entities[v].param(0), by)
+            });
+        }
     }
 
     /// The parameters of the unknown variables in the constraints `group`,
@@ -279,7 +285,7 @@ impl<'a> SpaceEquations<'a> {
     ) -> BTreeMap<usize, f64> {
         let mut slopes = BTreeMap::new();
         for index in group.filter(|&c| self.is_active(c)) {
-            self.by_variables(index, params, &mut |param, by| {
+            self.by_variables(index, params, &mut |_, param, by| {
                 let slope: &mut f64 = slopes.entry(param).or_default();
                 *slope = slope.max(by.abs());
             });
@@ -389,7 +395,7 @@ impl Equations for SpaceEquations<'_> {
 
     fn equation_count(&self, index: usize) -> usize {
         if self.is_active(index) {
-            self.constraints[index].equation_count()
+            self.constraints[index].equation_count(self.entities)
         } else {
             0
         }
@@ -538,7 +544,9 @@ impl Equations for SpaceEquations<'_> {
         match self.role(index) {
             Role::Given | Role::Open => {
                 self.at(index, params).jacobian(params, self.entities, out);
-                self.by_variables(index, params, &mut |param, by| out[0].push((param, by)));
+                self.by_variables(index, params, &mut |row, param, by| {
+                    out[row].push((param, by))
+                });
                 return;
             }
             Role::Limit => {}
@@ -1236,7 +1244,7 @@ mod tests {
                 dz: 0.0,
             },
         ];
-        assert_eq!(constraints[1].equation_count(), 2);
+        assert_eq!(constraints[1].equation_count(&entities), 2);
         let mut params = vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
         let fixed = vec![true, true, true, false, false, false];
         let result = solve_space(&mut params, &fixed, &entities, &constraints);
