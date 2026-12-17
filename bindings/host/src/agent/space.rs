@@ -156,6 +156,17 @@ pub(super) enum SpaceEdit {
     SetValue { constraint: Ref, value: f64 },
     /// Enforce a constraint (true), or keep it only to measure (false).
     Enable { constraint: Ref, enabled: bool },
+    /// Make a 3D constraint soft: it gives way to those of a lower level (0,
+    /// the default, is hard). Its levels and those of the sketches on the
+    /// workplanes it names points of are one scale.
+    SetPriority { constraint: Ref, level: u16 },
+    /// Let a 3D dimension be anywhere from min to max (none for no end); both
+    /// none takes the limits away. An angle is from 0 to pi.
+    SetLimits {
+        constraint: Ref,
+        min: Option<f64>,
+        max: Option<f64>,
+    },
     /// Hold every parameter of an entity where it is.
     Fix { entity: Ref },
     /// Let every parameter of an entity move again.
@@ -721,6 +732,36 @@ impl Space {
                 self.sketch.set_constraint_enabled(c, enabled);
                 done
             }
+            SpaceEdit::SetPriority { constraint, level } => {
+                let c = self.constraint_of(&constraint)?;
+                self.sketch.set_constraint_priority(c, level);
+                done
+            }
+            SpaceEdit::SetLimits {
+                constraint,
+                min,
+                max,
+            } => {
+                let c = self.constraint_of(&constraint)?;
+                let limits = match (min, max) {
+                    (None, None) => None,
+                    (min, max) => Some((
+                        min.unwrap_or(f64::NEG_INFINITY),
+                        max.unwrap_or(f64::INFINITY),
+                    )),
+                };
+                if let Some((min, max)) = limits.filter(|(min, max)| min > max) {
+                    return Err(Error::new(format!(
+                        "limits from {min} to {max}: two numbers, the first not above the second"
+                    )));
+                }
+                if !self.sketch.set_constraint_limits(c, limits) {
+                    return Err(Error::new(format!(
+                        "constraint {c} is no dimension to limit"
+                    )));
+                }
+                done
+            }
             SpaceEdit::Fix { entity } => {
                 self.sketch.fix_entity(self.entity_of(&entity)?);
                 done
@@ -823,6 +864,11 @@ impl Space {
                 if let Some(value) = sk.constraint_value(c) {
                     d["value"] = value.into();
                 }
+                super::put_priority_and_limits(
+                    &mut d,
+                    sk.constraint_priority(c),
+                    sk.constraint_limits(c),
+                );
                 d
             });
         let workplanes = sk.workplanes().iter().enumerate().map(|(w, plane)| {

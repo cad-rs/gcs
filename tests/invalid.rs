@@ -453,6 +453,9 @@ fn ask_space(sk: &SpaceSketch, defs: &Value, rng: &mut Rng, panicked: &mut Vec<S
     calm(panicked, "auto_dimensions", || sk.auto_dimensions(None));
     calm(panicked, "alternatives", || sk.alternatives(1, 1));
     calm(panicked, "constraint_value", || sk.constraint_value(index));
+    calm(panicked, "constraint_limits", || {
+        (sk.constraint_limits(index), sk.constraint_priority(index))
+    });
     calm(panicked, "measure", || sk.measure(index));
     calm(panicked, "solve", || sk.clone().solve_with(&short()));
     calm(panicked, "solve_selected", || {
@@ -493,7 +496,19 @@ fn edit_space(sk: &mut SpaceSketch, defs: &Value, rng: &mut Rng, panicked: &mut 
     let index = rng.below(sk.constraints.len() + 3);
     let id = rng.below(bound);
     let param = rng.below(sk.params_snapshot().len() + 3);
-    match rng.below(10) {
+    match rng.below(12) {
+        10 => {
+            let (a, b) = (rng.number(), rng.number());
+            calm(panicked, "set_constraint_limits", || {
+                sk.set_constraint_limits(index, Some((a.min(b), a.max(b))))
+            });
+        }
+        11 => {
+            let level = rng.below(4) as u16;
+            calm(panicked, "set_constraint_priority", || {
+                sk.set_constraint_priority(index, level)
+            });
+        }
         0..=3 => {
             if let Some(c) = one::<SpaceConstraint>(defs, "SpaceConstraint", rng, bound) {
                 let fits = sk.check_constraint(&c).is_ok();

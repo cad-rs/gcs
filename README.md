@@ -522,6 +522,12 @@ weak, as an unlocked dimension is in a sketcher: it gives way to the cursor
 and, when the drag ends, takes the value it measures; everything else is
 kept while the drag runs.
 
+A 3D sketch has the same levels (`SpaceSketch::set_constraint_priority`), and
+its dimensions can be ranges as a 2D sketch's can
+(`SpaceSketch::set_constraint_limits`); with workplanes, the levels of the 3D
+constraints and of the sketches of the planes they name points of are one
+scale.
+
 ## Degrees of freedom and diagnosis
 
 `sk.diagnose()` runs a sparse, rank-revealing elimination per connected
@@ -733,7 +739,8 @@ tells which of each body's six coordinates can still move.
 - **3D geometric** (52): point / line / plane / sphere / cylinder / cone /
   torus / circle / arc / spline incidence, distances (point to point, line or
   plane, line to line, plane to plane), length / angle / radius families,
-  tangency, symmetry about a line or a plane, midpoint.
+  tangency, symmetry about a line or a plane, midpoint. Any dimension can be a
+  range instead of a value (`SpaceSketch::set_constraint_limits`).
 - **3D rigid pose** (16): Fixed (± orientation), Coincident, Distance,
   Angle, Parallel, Perpendicular, Concentric, PointOnPlane, Lock; Joint
   (revolute, prismatic, cylindrical, ball, planar, universal, screw), Drive, the
@@ -939,7 +946,7 @@ there and of its kind) reading the document checks.
 
 ### A benchmark, and a judge for it
 
-The three corpora are a benchmark: 514 2D sketches, 72 3D sketches and 373
+The three corpora are a benchmark: 514 2D sketches, 96 3D sketches and 373
 assemblies, each drawn off its solution and labelled (solves, can still move,
 conflicts, repeats itself), written out as documents with
 

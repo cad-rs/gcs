@@ -131,6 +131,16 @@ pub(crate) struct Entities<'a> {
     pub(crate) settle: system::Settle<'a>,
 }
 
+/// What a limit is in a [`Status`], passed by `passed` (see
+/// [`crate::limits`]): it is no equation of those, and is kept or not.
+pub(crate) fn kept(passed: f64) -> ConstraintStatus {
+    if passed.abs() <= RESIDUAL_TOL {
+        ConstraintStatus::Met
+    } else {
+        ConstraintStatus::Unmet
+    }
+}
+
 /// The [`Status`] of the system `eqs` at `params`. Whether a constraint is
 /// met is read there; the rest where `settle` leaves the components that
 /// read as conflicting there (see [`crate::diagnosis`]).

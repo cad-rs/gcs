@@ -295,11 +295,16 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   an ellipse as points (their distance from the centre is a square root that
   has no derivative where the ellipse is a circle). An arc of exactly one
   whole turn has a length of zero. A contact is no handle for a drag.
-- **Limits (2D), beyond what there is:** one between two dimensions (this no
+- **Limits, beyond what there is:** one between two dimensions (this no
   longer than that: a variable for the difference, with a range, says it); a
-  range whose ends are expressions; limits in the 3D-geometric family. Of 3200 random sets of ranges that can be kept 41 were not: a
-  solve from where the geometry stands can end between two limits that pull
-  against each other.
+  range whose ends are expressions. Of 3200 random sets of ranges that can be
+  kept 41 were not: a solve from where the geometry stands can end between two
+  limits that pull against each other. The 3D sketch's ranges and priorities
+  (`SpaceSketch::set_constraint_limits`, `set_constraint_priority`) go by the
+  2D rules; an angle in space is from nothing to a half turn and its range does
+  not go round, and an angle's equation compares cosines, whose slope is
+  nothing at nothing and at a half turn, so a range that ends there is held at
+  a double root.
 - **Splines (2D), beyond what there is:** a closed one that a contact can go
   round (now an open one with its ends held together), and with it a
   periodic spline through fit points (`Sketch::add_spline_through` makes an
@@ -400,7 +405,8 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   a drag runs makes the next frame work the structure out again (2.0 ms
   against 0.65 on forty rectangles), which is what a new constraint needs. A
   3D sketch is dragged by `SpaceSketch::begin_drag` (a cursor a point or the
-  line under a pixel): not yet with workplanes, nor with weights, and its
+  line under a pixel; weak dimensions let go and limits stopped at, as in 2D):
+  not yet with workplanes, nor with weights, and its
   handle map takes no gauge (a way a plane is stored moves no handle, so the
   shortest motion leaves it alone, and the planes are put back to unit
   normals after each frame). Assemblies are dragged by
@@ -488,10 +494,12 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   splines yet. A failing case is stored (`tests/properties.proptest-regressions`)
   and replayed first by every run after, so one found exploring stays a test
   once the file is committed.
-- **The 3D sketch corpus** is 72 generated cases in six families with gates
-  on rates (`tests/space3d_corpus.rs`), beside the handwritten tests there.
-  Left: it is small next to the 2D corpus (514) and the assembly one (373);
-  no cylinders, cones, tori, splines or workplanes in it, nor drags.
+- **The 3D sketch corpus** is 96 generated cases in eight families with gates
+  on rates (`tests/space3d_corpus.rs`; a family with a range and one with soft
+  constraints among them, every limit kept and every level met that can be),
+  beside the handwritten tests there. Left: it is small next to the 2D corpus
+  (514) and the assembly one (373); no cylinders, cones, tori, splines or
+  workplanes in it.
 - **A gate on performance.** `tests/work.rs` fails when a benchmark fixture
   takes more Newton iterations than `benches/work.json` records. Left: time
   itself is not gated (a slower iteration, a dearer factorisation, the

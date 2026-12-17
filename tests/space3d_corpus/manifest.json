@@ -122,6 +122,46 @@
     },
     {
       "expect": "solve",
+      "family": "range",
+      "id": "solve-range-0"
+    },
+    {
+      "expect": "under",
+      "family": "range",
+      "id": "under-range-0"
+    },
+    {
+      "expect": "conflict",
+      "family": "range",
+      "id": "conflict-range-0"
+    },
+    {
+      "expect": "redundant",
+      "family": "range",
+      "id": "redundant-range-0"
+    },
+    {
+      "expect": "solve",
+      "family": "soft",
+      "id": "solve-soft-0"
+    },
+    {
+      "expect": "under",
+      "family": "soft",
+      "id": "under-soft-0"
+    },
+    {
+      "expect": "conflict",
+      "family": "soft",
+      "id": "conflict-soft-0"
+    },
+    {
+      "expect": "redundant",
+      "family": "soft",
+      "id": "redundant-soft-0"
+    },
+    {
+      "expect": "solve",
       "family": "tetra",
       "id": "solve-tetra-1"
     },
@@ -242,6 +282,46 @@
     },
     {
       "expect": "solve",
+      "family": "range",
+      "id": "solve-range-1"
+    },
+    {
+      "expect": "under",
+      "family": "range",
+      "id": "under-range-1"
+    },
+    {
+      "expect": "conflict",
+      "family": "range",
+      "id": "conflict-range-1"
+    },
+    {
+      "expect": "redundant",
+      "family": "range",
+      "id": "redundant-range-1"
+    },
+    {
+      "expect": "solve",
+      "family": "soft",
+      "id": "solve-soft-1"
+    },
+    {
+      "expect": "under",
+      "family": "soft",
+      "id": "under-soft-1"
+    },
+    {
+      "expect": "conflict",
+      "family": "soft",
+      "id": "conflict-soft-1"
+    },
+    {
+      "expect": "redundant",
+      "family": "soft",
+      "id": "redundant-soft-1"
+    },
+    {
+      "expect": "solve",
       "family": "tetra",
       "id": "solve-tetra-2"
     },
@@ -359,6 +439,46 @@
       "expect": "redundant",
       "family": "mirror",
       "id": "redundant-mirror-2"
+    },
+    {
+      "expect": "solve",
+      "family": "range",
+      "id": "solve-range-2"
+    },
+    {
+      "expect": "under",
+      "family": "range",
+      "id": "under-range-2"
+    },
+    {
+      "expect": "conflict",
+      "family": "range",
+      "id": "conflict-range-2"
+    },
+    {
+      "expect": "redundant",
+      "family": "range",
+      "id": "redundant-range-2"
+    },
+    {
+      "expect": "solve",
+      "family": "soft",
+      "id": "solve-soft-2"
+    },
+    {
+      "expect": "under",
+      "family": "soft",
+      "id": "under-soft-2"
+    },
+    {
+      "expect": "conflict",
+      "family": "soft",
+      "id": "conflict-soft-2"
+    },
+    {
+      "expect": "redundant",
+      "family": "soft",
+      "id": "redundant-soft-2"
     }
   ]
 }

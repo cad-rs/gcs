@@ -2199,12 +2199,7 @@ impl Sketch {
         );
         // A limit is no equation of those. It is kept or it is not.
         for c in eqs.limits() {
-            let met = eqs.passed_by(c, &self.params).abs() <= crate::numerics::RESIDUAL_TOL;
-            status.constraints[c] = if met {
-                crate::ConstraintStatus::Met
-            } else {
-                crate::ConstraintStatus::Unmet
-            };
+            status.constraints[c] = crate::status::kept(eqs.passed_by(c, &self.params));
         }
         status
     }

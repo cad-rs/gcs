@@ -5741,6 +5741,30 @@
           },
           "type": "array"
         },
+        "priorities": {
+          "description": "Per constraint slot: its priority level (see\n[`SpaceSketch::set_constraint_priority`]). A missing entry is level 0,\na constraint that has to be satisfied.",
+          "items": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "ranges": {
+          "description": "Per constraint slot: the range its dimension is to stay in, if it is\na limit (see [`SpaceSketch::set_constraint_limits`]).",
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Range"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "array"
+        },
         "removed": {
           "default": [],
           "description": "Per entity: removed (a missing entry means present).",

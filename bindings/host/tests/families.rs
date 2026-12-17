@@ -55,6 +55,69 @@ fn close(a: &Value, b: &[f64]) -> bool {
             .all(|(a, b)| (a.as_f64().unwrap() - b).abs() < 1e-7)
 }
 
+/// A 3D dimension kept in a range and a wish made soft, by name: the post
+/// wished up to 7 gives way where its height may not go past 5.5, and comes as
+/// far as it may when the wish is a hard one no more; `describe` says both,
+/// and taking the range away makes the height an equation again.
+#[test]
+fn a_space_dimension_is_kept_in_a_range_and_a_wish_made_soft_by_name() {
+    let built = edit("space", None, post());
+    let edited = edit(
+        "space",
+        Some(&built["model"]),
+        json!([
+            { "edit": "set_limits", "constraint": "height", "min": 4, "max": 5.5 },
+            { "edit": "constrain", "name": "tall", "constraint":
+              { "PointDistanceAlongDir": { "p1": { "LineEnd": "post" }, "p2": { "Point": "spot" },
+                                           "dx": 0, "dy": 0, "dz": 1, "distance": 7 } } },
+            { "edit": "set_priority", "constraint": "tall", "level": 1 },
+            { "edit": "solve" },
+        ]),
+    );
+    assert_eq!(edited["answer"], "edited", "{edited}");
+    let outcome = &edited["results"][3]["outcome"];
+    assert_eq!(outcome["converged"], true, "{edited}");
+    assert_eq!(outcome["satisfied_level"], 0, "{edited}");
+    let model = &edited["model"];
+    let described = &query(model, json!([{ "query": "describe" }]))[0];
+    let of = |name: &str| {
+        let all = described["constraints"].as_array().unwrap().iter();
+        all.clone()
+            .find(|c| c["constraint"] == name)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(of("height")["limits"], json!({ "min": 4.0, "max": 5.5 }));
+    assert_eq!(of("tall")["priority"], 1);
+    assert!(of("foot").get("priority").is_none() && of("foot").get("limits").is_none());
+    // Without the range's top, the wish is met.
+    let open = edit(
+        "space",
+        Some(model),
+        json!([
+            { "edit": "set_limits", "constraint": "height", "min": 4 },
+            { "edit": "solve" },
+            { "edit": "set_limits", "constraint": "height" },
+        ]),
+    );
+    assert_eq!(
+        open["results"][1]["outcome"]["satisfied_level"], 1,
+        "{open}"
+    );
+    let answers = query(
+        &open["model"],
+        json!([{ "query": "measure", "constraint": "height" }, { "query": "describe" }]),
+    );
+    assert!(
+        (answers[0].as_f64().unwrap() - 7.0).abs() < 1e-9,
+        "{answers:?}"
+    );
+    let height = (answers[1]["constraints"].as_array().unwrap().iter())
+        .find(|c| c["constraint"] == "height")
+        .unwrap();
+    assert!(height.get("limits").is_none(), "{height}");
+}
+
 /// Built by name in one call and solved, the post stands up; asked about,
 /// the answers call its entities and constraints by name; a repeated and a
 /// conflicting constraint are called by name too.
@@ -275,6 +338,14 @@ fn what_cannot_be_made_in_space_makes_nothing() {
         (
             json!({ "edit": "set_value", "constraint": "foot", "value": 2 }),
             "no value to set",
+        ),
+        (
+            json!({ "edit": "set_limits", "constraint": "foot", "min": 1 }),
+            "no dimension to limit",
+        ),
+        (
+            json!({ "edit": "set_limits", "constraint": "height", "min": 2, "max": 1 }),
+            "the first not above the second",
         ),
         (
             json!({ "edit": "remove_entity", "entity": 17 }),

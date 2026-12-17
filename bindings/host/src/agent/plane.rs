@@ -898,6 +898,11 @@ impl Sketch {
                 if let Some(e) = sk.constraint_expression(c) {
                     d["expression"] = self.expression_named(e);
                 }
+                super::put_priority_and_limits(
+                    &mut d,
+                    sk.constraint_priority(c),
+                    sk.constraint_limits(c),
+                );
                 d
             });
         Ok(json!({

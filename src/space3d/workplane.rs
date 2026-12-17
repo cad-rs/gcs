@@ -221,26 +221,49 @@ pub(crate) struct Whole<'a> {
     standing: usize,
     count: usize,
     limits: OnceLock<Vec<(usize, f64)>>,
+    /// Whether the limits of the 3D constraints are in (see
+    /// [`SpaceEquations::with_limits`]).
+    limited: bool,
 }
 
 impl<'a> Whole<'a> {
     /// Of `sketch`, with the constraints `extra` after its own, enforced if `on`.
     pub(crate) fn of(sketch: &'a SpaceSketch, extra: &[SpaceConstraint], on: bool) -> Self {
         let eqs = sketch.workplanes.iter().map(|w| w.sketch.equations());
-        Self::with(sketch, extra, on, eqs.collect())
+        Self::with(sketch, extra, on, eqs.collect(), None)
     }
 
-    /// [`Whole::of`] with the equations `eqs` of each workplane.
+    /// [`Whole::of`] with the limits in, of the 3D sketch and of its
+    /// workplanes alike.
+    pub(crate) fn limited(sketch: &'a SpaceSketch) -> Self {
+        let eqs = sketch
+            .workplanes
+            .iter()
+            .map(|w| w.sketch.equations().with_limits());
+        Self::with(sketch, &[], true, eqs.collect(), None).with_limits()
+    }
+
+    /// The same with the limits of the 3D constraints in.
+    fn with_limits(mut self) -> Self {
+        self.limited = true;
+        self
+    }
+
+    /// [`Whole::of`] with the equations `eqs` of each workplane, and the 3D
+    /// constraints of a priority above `level` (if there is one) left out.
     fn with(
         sketch: &'a SpaceSketch,
         extra: &[SpaceConstraint],
         on: bool,
         eqs: Vec<SketchEquations<'a>>,
+        level: Option<u16>,
     ) -> Self {
         let own = sketch.constraints.len();
         let named: Vec<SpaceConstraint> = sketch.constraints.iter().chain(extra).cloned().collect();
-        let mut states: Vec<ConstraintState> =
-            (0..own).map(|c| sketch.constraint_state(c)).collect();
+        let mut states: Vec<ConstraintState> = match level {
+            Some(level) => sketch.states_up_to(level),
+            None => (0..own).map(|c| sketch.constraint_state(c)).collect(),
+        };
         let added = if on {
             ConstraintState::Active
         } else {
@@ -317,6 +340,7 @@ impl<'a> Whole<'a> {
             standing,
             count: first,
             limits: OnceLock::new(),
+            limited: false,
         }
     }
 
@@ -355,7 +379,14 @@ impl<'a> Whole<'a> {
     }
 
     fn space(&self) -> SpaceEquations<'_> {
-        SpaceEquations::with_states(&self.entities, &self.constraints, &self.states)
+        let ranges = &self.sketch.ranges;
+        let eqs =
+            SpaceEquations::with_states(&self.entities, &self.constraints, &self.states, ranges);
+        if self.limited {
+            eqs.with_limits()
+        } else {
+            eqs
+        }
     }
 
     /// The parameters of plane `k` among `params`.
@@ -487,10 +518,13 @@ impl<'a> Whole<'a> {
         }
     }
 
-    /// The limits of the workplanes that are passed, in the numbering of the
-    /// whole.
+    /// The limits of the 3D sketch and of the workplanes that are passed, in
+    /// the numbering of the whole.
     fn passed_limits(&self, params: &[f64]) -> Vec<usize> {
-        let mut out = Vec::new();
+        let space = self.space();
+        let bindings = self.proxies.len();
+        let own = (space.limits()).filter(|&l| l < self.own && space.passed_by(l, params) != 0.0);
+        let mut out: Vec<usize> = own.map(|l| bindings + l).collect();
         for (k, plane) in self.planes.iter().enumerate() {
             let at = self.of_plane(k, params);
             let passed = plane
@@ -1026,6 +1060,7 @@ impl SpaceSketch {
         let mut levels: Vec<u16> = (self.workplanes.iter().zip(joined))
             .filter(|(_, &joined)| joined)
             .flat_map(|(w, _)| w.sketch.soft_levels())
+            .chain(self.soft_levels())
             .collect();
         levels.sort_unstable();
         levels.dedup();
@@ -1071,10 +1106,11 @@ impl SpaceSketch {
     }
 
     /// Solves the components of the whole that have one of the constraints
-    /// `chosen`, with those of the workplanes up to priority `level` (all, if
-    /// none), and goes on from there with the limits of the workplanes in where
-    /// one has been passed (see [`crate::limits`]); if that fails, once more
-    /// from the start. The residual is that of the constraints solved.
+    /// `chosen`, with those of the 3D sketch and of the workplanes up to
+    /// priority `level` (all, if none), and goes on from there with the limits
+    /// of both in where one has been passed (see [`crate::limits`]); if that
+    /// fails, once more from the start. The residual is that of the
+    /// constraints solved.
     fn solve_pass(
         &mut self,
         chosen: &[usize],
@@ -1102,7 +1138,7 @@ impl SpaceSketch {
             each.collect()
         };
         let (result, plain) = {
-            let whole = Whole::with(self, &[], true, eqs(false));
+            let whole = Whole::with(self, &[], true, eqs(false), level);
             let (mut params, fixed) = (whole.params(), whole.fixed());
             let start = params.clone();
             let mut result = whole.solve(&mut params, &fixed, chosen, options);
@@ -1113,7 +1149,7 @@ impl SpaceSketch {
             result.residual = residual(&whole, &params);
             let passed = whole.passed_limits(&params);
             if !passed.is_empty() {
-                let limited = Whole::with(self, &[], true, eqs(true));
+                let limited = Whole::with(self, &[], true, eqs(true), level).with_limits();
                 let components = system::components(&limited, &params);
                 let solved = |g: &&Vec<usize>| g.iter().any(|c| chosen.binary_search(c).is_ok());
                 let touched = |g: &&Vec<usize>| g.iter().any(|c| passed.contains(c));
@@ -1223,6 +1259,14 @@ impl SpaceSketch {
         components.iter().map(|g| whole.reported(g)).collect()
     }
 
+    /// [`SpaceSketch::components_with_planes`] with the limits in, of the 3D
+    /// sketch and of its workplanes: each joins what it is between.
+    pub(crate) fn components_with_planes_limited(&self) -> Vec<Vec<usize>> {
+        let whole = Whole::limited(self);
+        let components = system::components(&whole, &whole.params());
+        components.iter().map(|g| whole.reported(g)).collect()
+    }
+
     /// [`SpaceSketch::diagnose`] of a sketch with workplanes.
     pub(crate) fn diagnose_with_planes(&self) -> crate::Diagnosis {
         let whole = Whole::of(self, &[], true);
@@ -1297,15 +1341,15 @@ impl SpaceSketch {
             }
         }
         // A limit is no equation of those: it is kept or it is not (as in 2D).
+        let space = whole.space();
+        for c in space.limits().filter(|&c| c < whole.own) {
+            constraints[c] = crate::status::kept(space.passed_by(c, &params));
+        }
         for (k, plane) in whole.planes.iter().enumerate() {
             let at = whole.of_plane(k, &params);
             for c in plane.eqs.limits() {
-                let met = plane.eqs.passed_by(c, at).abs() <= crate::numerics::RESIDUAL_TOL;
-                constraints[whole.own + plane.before + c] = if met {
-                    crate::ConstraintStatus::Met
-                } else {
-                    crate::ConstraintStatus::Unmet
-                };
+                let passed = plane.eqs.passed_by(c, at);
+                constraints[whole.own + plane.before + c] = crate::status::kept(passed);
             }
         }
         let groups = status.dependency_groups.iter().map(|g| whole.reported(g));

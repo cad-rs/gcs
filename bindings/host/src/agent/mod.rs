@@ -379,6 +379,19 @@ fn read_error(e: serde_json::Error) -> Error {
     Error::new(e.to_string())
 }
 
+/// Puts what `describe` says of a constraint's priority (when it is above
+/// zero) and limits (when it is one: `{"min", "max"}`, none for no end) into
+/// `d`.
+fn put_priority_and_limits(d: &mut Value, level: u16, limits: Option<(f64, f64)>) {
+    if level > 0 {
+        d["priority"] = level.into();
+    }
+    if let Some((min, max)) = limits {
+        let end = |v: f64| v.is_finite().then_some(v);
+        d["limits"] = json!({ "min": end(min), "max": end(max) });
+    }
+}
+
 /// The model of a document whose `model` is `model`, checked.
 fn model_of(model: Value) -> Result<Model> {
     let text = json!({ "format": FORMAT, "version": VERSION, "model": model }).to_string();

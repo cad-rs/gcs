@@ -28,6 +28,11 @@ are allowed with an entry here).
   that are not there. A value that is not finite is refused by
   `set_constraint_value` (`false`), and an expression of what is no variable
   by `set_constraint_expression`.
+- `SpaceSketch::compact` ends a drag that is running, as a 2D sketch's does:
+  its handles were numbered as they were before. And `SpaceSketch::conflicts`
+  of a sketch with workplanes looks for what conflicts among the constraints
+  with the limits of the workplanes' sketches joined to what they are between,
+  as a 2D sketch's does, so that a limit can be named.
 - An assembly's `validate` named a symmetric mate of two faces of one body
   in a plane of another (`SameComponent`), which its docs give as the way to
   centre a body on a plane; only one of a body with itself all three ways
@@ -112,6 +117,21 @@ are allowed with an entry here).
 
 ### Added
 
+- Priorities and limits of a 3D sketch, by the rules of a 2D one:
+  `SpaceSketch::set_constraint_priority` (a soft constraint gives way to every
+  lower level; `satisfied_level` is the highest met) and
+  `set_constraint_limits` (a 3D dimension kept between two ends instead of
+  being its value: no equation while it is kept, held at the end it would
+  pass, named by `conflicts` with what it is up against, `Met` or `Unmet` in
+  `status`). An angle's range is of what it measures, nothing to a half turn.
+  With workplanes the levels of the 3D constraints and of the sketches of the
+  workplanes they name points of are one scale. A drag lets a weak dimension
+  go (it takes what it measures when the drag ends) and stops where a limit
+  does. Stored with the sketch (`priorities`, `ranges`; a sketch with none
+  stores neither). In the agent requests, the 3D edits `set_priority` and
+  `set_limits`, and `describe` gives a constraint's priority and limits in
+  both families. The 3D corpus has a family with a range and one with soft
+  constraints (96 cases), every limit kept and every level met that can be.
 - Dragging a 3D sketch: `SpaceSketch::begin_drag`, `drag_to` and `end_drag`,
   as a 2D sketch's (the constraints kept, the handles as near their cursors as
   they go, no frame turning it over onto another branch, `SpaceDrag::within`

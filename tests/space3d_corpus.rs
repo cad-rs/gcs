@@ -1571,8 +1571,122 @@ fn generate() -> Vec<Case> {
                 sk
             }),
         );
+
+        // The tetrahedron with the apex's distance to a fixed point off the
+        // base kept in a range around what it is at the solution (a limit):
+        // narrow, so that the apex as drawn is out of it when it is free to
+        // go round.
+        let far = (2.0 * s, -1.5 * s, 1.0 * s);
+        let narrow = [0.05, 0.1, 0.2][k] * s;
+        let ranged = move |ties: usize, width: f64| {
+            let (mut sk, p, corners) = tetra(ties);
+            let q = sk.add_point(far.0, far.1, far.2);
+            sk.fix_entity(q);
+            let d = dist(apex, far);
+            let link = sk.add_constraint(SpaceConstraint::point_distance(p, q, d + 1.0));
+            assert!(sk.set_constraint_limits(link, Some((d - width, d + width))));
+            (sk, p, corners)
+        };
+        push("range", Solve, k, Box::new(move || ranged(3, narrow).0));
+        push("range", Under, k, Box::new(move || ranged(2, narrow).0));
+        // The limit about and kept, no part of the conflict: wide enough for
+        // the apex wherever taking out one of what conflicts puts it.
+        push(
+            "range",
+            Conflict,
+            k,
+            Box::new(move || {
+                let (mut sk, p, corners) = ranged(3, 2.0 * s);
+                sk.add_constraint(SpaceConstraint::point_distance(
+                    p,
+                    corners[1],
+                    dist(apex, base[1]) + 0.5,
+                ));
+                sk
+            }),
+        );
+        push(
+            "range",
+            Redundant,
+            k,
+            Box::new(move || {
+                let (mut sk, p, _) = ranged(3, narrow);
+                let other = (-s, 2.0 * s, 0.5 * s);
+                let q = sk.add_point(other.0, other.1, other.2);
+                sk.fix_entity(q);
+                sk.add_constraint(SpaceConstraint::point_distance(p, q, dist(apex, other)));
+                sk
+            }),
+        );
+
+        // A point on the fixed plane z = h, put by its offsets from a fixed
+        // point of the plane, those soft (priority above zero): what can be
+        // met is, level by level.
+        let soft = move |both: bool| {
+            let (mut sk, p, plane) = plane_point(both);
+            let count = sk.constraints.len();
+            for (level, c) in (1..).zip(1..count) {
+                sk.set_constraint_priority(c, level);
+            }
+            (sk, p, plane)
+        };
+        push("soft", Solve, k, Box::new(move || soft(true).0));
+        push("soft", Under, k, Box::new(move || soft(false).0));
+        // Soft or not, a conflict is one to the diagnosis (a solve meets the
+        // levels below it and leaves it out).
+        push(
+            "soft",
+            Conflict,
+            k,
+            Box::new(move || {
+                let (mut sk, p, plane) = soft(true);
+                let c = sk.add_constraint(SpaceConstraint::PointPlaneDistance {
+                    point: p.into(),
+                    plane,
+                    distance: 2.0,
+                });
+                sk.set_constraint_priority(c, 7);
+                sk
+            }),
+        );
+        push(
+            "soft",
+            Redundant,
+            k,
+            Box::new(move || {
+                let (mut sk, p, plane) = soft(true);
+                let c = sk.add_constraint(SpaceConstraint::PointOnPlane {
+                    point: p.into(),
+                    plane,
+                });
+                sk.set_constraint_priority(c, 2);
+                sk
+            }),
+        );
     }
     cases
+}
+
+/// The limits of `sk` that it is out of, as it stands.
+fn passed_limits(sk: &SpaceSketch) -> Vec<usize> {
+    (0..sk.constraints.len())
+        .filter(|&c| sk.constraint_state(c) == gcs::ConstraintState::Active)
+        .filter(|&c| {
+            sk.constraint_limits(c).is_some_and(|(min, max)| {
+                let m = sk.measure(c).expect("a dimension");
+                !(min - 1e-9..=max + 1e-9).contains(&m)
+            })
+        })
+        .collect()
+}
+
+/// The highest priority level an active constraint of `sk` has.
+fn top_level(sk: &SpaceSketch) -> u16 {
+    (0..sk.constraints.len())
+        .filter(|&c| sk.constraint_state(c) == gcs::ConstraintState::Active)
+        .map(|c| sk.constraint_priority(c))
+        .max()
+        .unwrap_or(0)
 }
 
 fn manifest() -> serde_json::Value {
@@ -1618,6 +1732,7 @@ fn space3d_corpus_metrics_within_thresholds() {
     let (mut n_conflict, mut flagged, mut false_conflicts) = (0, 0, 0);
     let (mut solvable, mut converged, mut wrong_dof, mut missed_redundant) = (0, 0, 0, 0);
     let (mut round_trips, mut drifted_away) = (0, 0);
+    let (mut limits_passed, mut levels_missed) = (0, 0);
     for case in &cases {
         let mut sk = (case.build)();
         let before = sk.diagnose();
@@ -1642,6 +1757,21 @@ fn space3d_corpus_metrics_within_thresholds() {
         } else {
             println!("NOT CONVERGED {}: {r:?}", case.id);
             continue;
+        }
+        // Every limit kept, and every level met (each family's can be).
+        let passed = passed_limits(&sk);
+        if !passed.is_empty() {
+            limits_passed += 1;
+            println!("LIMITS PASSED {}: {passed:?}", case.id);
+        }
+        if r.satisfied_level != top_level(&sk) {
+            levels_missed += 1;
+            println!(
+                "LEVEL {} of {} on {}",
+                r.satisfied_level,
+                top_level(&sk),
+                case.id
+            );
         }
         let after = sk.diagnose();
         let dof_right = match case.expect {
@@ -1671,15 +1801,83 @@ fn space3d_corpus_metrics_within_thresholds() {
         }
     }
     println!(
-        "space3d corpus: {} cases | conflicts named {flagged}/{n_conflict}, false {false_conflicts} | converged {converged}/{solvable} | wrong dof {wrong_dof} | redundant missed {missed_redundant} | round trips {round_trips}, drifted away {drifted_away}",
+        "space3d corpus: {} cases | conflicts named {flagged}/{n_conflict}, false {false_conflicts} | converged {converged}/{solvable} | wrong dof {wrong_dof} | redundant missed {missed_redundant} | round trips {round_trips}, drifted away {drifted_away} | limits passed {limits_passed}, levels missed {levels_missed}",
         cases.len()
     );
+    assert_eq!(limits_passed, 0, "a solve left a limit passed");
+    assert_eq!(levels_missed, 0, "a level that can be met was not");
     assert_eq!(flagged, n_conflict, "a conflict escaped the diagnosis");
     assert_eq!(false_conflicts, 0, "a conflict named where there is none");
     assert_eq!(converged, solvable, "a solvable case did not converge");
     assert_eq!(wrong_dof, 0, "freedoms not as built");
     assert_eq!(missed_redundant, 0, "a redundant constraint not named");
     assert_eq!(drifted_away, 0, "a held case did not come back");
+}
+
+/// The limits and levels of the corpus where they cannot be met. A "range"
+/// case held by all its distances, its range moved off what the apex can be:
+/// the solve fails, puts the geometry back, and the conflict named is the
+/// limit and the three distances; soft, the limit gives way and the solve
+/// meets level 0 where the plain tetrahedron is. A "soft" conflict case
+/// solved: every level is met but the one that cannot be. Rates exact.
+#[test]
+fn limits_that_cannot_be_kept_are_named_and_soft_ones_give_way() {
+    let cases = generate();
+    let (mut ranges, mut named, mut gave_way) = (0, 0, 0);
+    let (mut soft, mut levels_met) = (0, 0);
+    for case in &cases {
+        let mut sk = (case.build)();
+        match (case.family, case.expect) {
+            ("range", Expect::Solve) => {
+                ranges += 1;
+                let link = (0..sk.constraints.len())
+                    .find(|&c| sk.constraint_limits(c).is_some())
+                    .expect("the case has a limit");
+                let (_, max) = sk.constraint_limits(link).unwrap();
+                assert!(sk.set_constraint_limits(link, Some((max + 0.3, max + 0.6))));
+                let before = sk.params.clone();
+                let r = sk.solve();
+                let conflicts = sk.conflicts();
+                let all = |k: &gcs::conflict::Conflict| {
+                    let mut c = k.constraints.clone();
+                    c.sort_unstable();
+                    c == [0, 1, 2, link]
+                };
+                if !r.converged && sk.params == before && conflicts.iter().any(all) {
+                    named += 1;
+                } else {
+                    println!("NOT NAMED {}: {r:?} {conflicts:?}", case.id);
+                }
+                let mut plain = (case.build)();
+                plain.set_constraint_enabled(link, false);
+                assert!(plain.solve().converged);
+                sk.set_constraint_priority(link, 1);
+                let r = sk.solve();
+                let off = (sk.params.iter().zip(&plain.params))
+                    .map(|(a, b)| (a - b).abs())
+                    .fold(0.0, f64::max);
+                if r.converged && r.satisfied_level == 0 && off < 1e-9 {
+                    gave_way += 1;
+                } else {
+                    println!("NOT GIVEN WAY {}: {r:?}, {off:e} off", case.id);
+                }
+            }
+            ("soft", Expect::Conflict) => {
+                soft += 1;
+                let r = sk.solve();
+                if r.converged && r.satisfied_level == 2 {
+                    levels_met += 1;
+                } else {
+                    println!("LEVELS {}: {r:?}", case.id);
+                }
+            }
+            _ => {}
+        }
+    }
+    assert_eq!((ranges, soft), (3, 3));
+    assert_eq!(named, ranges, "a limit that cannot be kept was not named");
+    assert_eq!(gave_way, ranges, "a soft limit did not give way");
+    assert_eq!(levels_met, soft, "a level below a conflict was not met");
 }
 
 /// Every case, written out as a document, meets the schema of one.
@@ -1729,10 +1927,21 @@ fn export_benchmark() {
 fn advice_mends_every_case() {
     use gcs::{Fix, Problem, Verdict};
     let (mut conflicts, mut values, mut dimensions) = (0, 0, 0);
-    let (mut free, mut defined) = (0, 0);
+    let (mut free, mut defined, mut given_way) = (0, 0, 0);
     for case in generate() {
         let sk = (case.build)();
         match case.expect {
+            // A soft constraint in conflict gives way, and the sketch solves:
+            // nothing to mend (as in 2D).
+            Expect::Conflict if case.family == "soft" => {
+                let advice = sk.advise();
+                assert!(
+                    !(advice.iter()).any(|a| matches!(a.problem, Problem::Conflict { .. })),
+                    "{}: {advice:?}",
+                    case.id
+                );
+                given_way += 1;
+            }
             Expect::Conflict => {
                 let advice = sk.advise();
                 let conflict = (advice.iter())
@@ -1786,7 +1995,7 @@ fn advice_mends_every_case() {
         "space advice: {conflicts} conflicts mended; {values} values for the \
          {dimensions} dimensions in them; {defined} of {free} free cases defined"
     );
-    assert_eq!((conflicts, free), (18, 18));
+    assert_eq!((conflicts, given_way, free), (21, 3, 24));
     assert_eq!(
         values, dimensions,
         "every dimension of a conflict has a value that mends it"
@@ -1876,7 +2085,8 @@ fn alternatives_are_other_solutions() {
         assert_eq!(found, sk.alternatives(8, 16), "{}: the same again", case.id);
     }
     eprintln!("space alternatives: {cases} defined cases, {with_some} with some, {offered} in all");
-    assert_eq!((cases, with_some, offered), (18, 8, 8));
+    // (The mirror image of a "range" case's apex is out of its range.)
+    assert_eq!((cases, with_some, offered), (24, 8, 8));
 }
 
 /// Every case that solves, moved far by its holds (each `Fixed` held 1000,

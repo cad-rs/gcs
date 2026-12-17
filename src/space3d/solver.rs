@@ -16,6 +16,7 @@
 use glam::DVec3;
 
 use crate::edit::ConstraintState;
+use crate::limits::Range;
 use crate::numerics::{CoreOptions, FailurePolicy, SolveOptions, SolveResult, SolveStatus};
 use crate::space3d::constraint::SpaceConstraint;
 use crate::space3d::diagnosis::SpaceGauge;
@@ -49,33 +50,50 @@ pub(crate) fn row_of(entities: &[SpaceEntity], params: &[f64], c: &SpaceConstrai
 }
 
 /// The 3D constraint list as the pipeline's [`Equations`].
+#[derive(Clone)]
 pub(crate) struct SpaceEquations<'a> {
     pub(crate) entities: &'a [SpaceEntity],
     constraints: &'a [SpaceConstraint],
     /// The state of each constraint slot; a slot beyond the end of this
     /// list counts as active.
     states: &'a [ConstraintState],
+    /// The range of each dimension slot that is to stay in one; none for a
+    /// slot beyond the end of this list.
+    ranges: &'a [Option<Range>],
+    /// Whether the limits (see [`crate::limits`]) are in: each is then an
+    /// equation while it is passed. Without them they are none at all.
+    limited: bool,
 }
 
 impl<'a> SpaceEquations<'a> {
     /// Every constraint in the list is enforced.
     pub(crate) fn new(entities: &'a [SpaceEntity], constraints: &'a [SpaceConstraint]) -> Self {
-        Self::with_states(entities, constraints, &[])
+        Self::with_states(entities, constraints, &[], &[])
     }
 
     /// Only the constraints whose slot is [`ConstraintState::Active`] are
     /// enforced. A suppressed or removed one contributes no equation and
-    /// keeps its index.
+    /// keeps its index. A dimension that has a range in `ranges` is a limit
+    /// rather than an equation.
     pub(crate) fn with_states(
         entities: &'a [SpaceEntity],
         constraints: &'a [SpaceConstraint],
         states: &'a [ConstraintState],
+        ranges: &'a [Option<Range>],
     ) -> Self {
         Self {
             entities,
             constraints,
             states,
+            ranges,
+            limited: false,
         }
+    }
+
+    /// The same with the limits in.
+    pub(crate) fn with_limits(mut self) -> Self {
+        self.limited = true;
+        self
     }
 
     /// What the parameters of its entities store twice.
@@ -85,10 +103,46 @@ impl<'a> SpaceEquations<'a> {
         }
     }
 
-    fn is_active(&self, index: usize) -> bool {
+    fn range(&self, index: usize) -> Option<&Range> {
+        self.ranges.get(index)?.as_ref()
+    }
+
+    fn is_on(&self, index: usize) -> bool {
         self.states
             .get(index)
             .is_none_or(|state| *state == ConstraintState::Active)
+    }
+
+    fn is_active(&self, index: usize) -> bool {
+        self.is_on(index) && (self.limited || self.range(index).is_none())
+    }
+
+    /// The limits, kept or not, that are to be.
+    pub(crate) fn limits(&self) -> impl Iterator<Item = usize> + '_ {
+        let ranged = (0..self.constraints.len()).filter(|&i| self.range(i).is_some());
+        ranged.filter(|&i| self.is_on(i))
+    }
+
+    /// The equation that holds limit `index` to the end it has passed, if it
+    /// has. (An angle in space is no more than a half turn, and does not go
+    /// round: its range has ends.)
+    pub(crate) fn held(&self, index: usize, params: &[f64]) -> Option<SpaceConstraint> {
+        let c = &self.constraints[index];
+        let end = self
+            .range(index)?
+            .passed(c.measure(params, self.entities)?, false)?;
+        let mut held = c.clone();
+        held.set_value(end);
+        Some(held)
+    }
+
+    /// How far limit `index` is passed.
+    pub(crate) fn passed_by(&self, index: usize, params: &[f64]) -> f64 {
+        let mut out = [0.0];
+        if let Some(held) = self.held(index, params) {
+            held.residuals(params, self.entities, &mut out);
+        }
+        out[0]
     }
 }
 
@@ -161,7 +215,12 @@ impl Equations for SpaceEquations<'_> {
     }
 
     fn residuals(&self, index: usize, params: &[f64], out: &mut [f64]) {
-        if self.is_active(index) {
+        if !self.is_active(index) {
+            return;
+        }
+        if self.range(index).is_some() {
+            out[0] = self.passed_by(index, params);
+        } else {
             self.constraints[index].residuals(params, self.entities, out);
         }
     }
@@ -280,8 +339,23 @@ impl Equations for SpaceEquations<'_> {
     }
 
     fn jacobian(&self, index: usize, params: &[f64], out: &mut [SparseRow]) {
-        if self.is_active(index) {
-            self.constraints[index].jacobian(params, self.entities, out);
+        if !self.is_active(index) {
+            return;
+        }
+        let c = &self.constraints[index];
+        if self.range(index).is_none() {
+            c.jacobian(params, self.entities, out);
+            return;
+        }
+        // A limit lists every parameter it could depend on, whether it is
+        // passed or not (see `crate::limits::jacobian`).
+        match self.held(index, params) {
+            Some(held) => held.jacobian(params, self.entities, out),
+            None => {
+                let from = out[0].len();
+                c.jacobian(params, self.entities, out);
+                out[0][from..].iter_mut().for_each(|entry| entry.1 = 0.0);
+            }
         }
     }
 }
@@ -470,13 +544,81 @@ pub(crate) fn solve_equations(
     options: &SolveOptions,
 ) -> SolveResult {
     let signature = crate::branch::of_system(eqs, params);
-    let mut result =
-        solve_space_components(eqs, eqs.entities, params, fixed, components, only, options);
+    let mut result = solve_within(eqs, params, fixed, components, only, options);
     // On another branch than it started on: a tangency to the other side
     // of its plane, an axis turned end for end (see [`crate::branch`]).
     // The solution found is kept; it is a drag that puts such a thing
     // back.
     crate::branch::flag_turn_over(eqs, params, &signature, &mut result.status);
+    result
+}
+
+/// Solves the components `components` of `eqs`, in which the limits are not,
+/// and goes on from there with the limits in where one has been passed (see
+/// [`crate::limits`]); if that fails, once more from the start, as a 2D
+/// sketch does. Of a localized solve (`only`) the limits that count are those
+/// on what it solves. The branch is not watched.
+pub(crate) fn solve_within(
+    eqs: &SpaceEquations<'_>,
+    params: &mut [f64],
+    fixed: &[bool],
+    components: &[Vec<usize>],
+    only: Option<&[usize]>,
+    options: &SolveOptions,
+) -> SolveResult {
+    let entities = eqs.entities;
+    if eqs.limits().next().is_none() {
+        return solve_space_components(eqs, entities, params, fixed, components, only, options);
+    }
+    let start = params.to_vec();
+    let mut result =
+        solve_space_components(eqs, entities, params, fixed, components, only, options);
+    let limited = eqs.clone().with_limits();
+    let solved = only.map(|only| {
+        let groups = only.iter().filter_map(|&o| components.get(o));
+        let mut all: Vec<usize> = groups.flatten().copied().collect();
+        all.sort_unstable();
+        system::touched_params(eqs, &all, params)
+    });
+    let counts = |limit: usize| {
+        solved.as_ref().is_none_or(|solved| {
+            let on = system::touched_params(&limited, &[limit], params);
+            on.iter().any(|p| solved.binary_search(p).is_ok())
+        })
+    };
+    let passed: Vec<usize> = (limited.limits())
+        .filter(|&limit| limited.passed_by(limit, params) != 0.0 && counts(limit))
+        .collect();
+    if passed.is_empty() {
+        return result;
+    }
+    let groups = system::components(&limited, params);
+    for (ordinal, group) in groups.iter().enumerate() {
+        if !group.iter().any(|c| passed.contains(c)) {
+            continue;
+        }
+        let solve = |params: &mut [f64]| {
+            solve_space_components(
+                &limited,
+                entities,
+                params,
+                fixed,
+                &groups,
+                Some(&[ordinal]),
+                options,
+            )
+        };
+        let mut one = solve(params);
+        if !one.converged {
+            result.iterations += one.iterations;
+            for p in system::touched_params(&limited, group, params) {
+                params[p] = start[p];
+            }
+            one = solve(params);
+        }
+        result.absorb(&one);
+    }
+    result.residual = system::residual_rms(&limited, params);
     result
 }
 

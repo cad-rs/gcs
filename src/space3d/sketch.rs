@@ -5,6 +5,7 @@
 //! cylinders, circles, arcs and Bezier splines.
 
 use crate::edit::{ConstraintState, SketchError};
+use crate::limits::Range;
 use crate::names::{NameError, Names};
 use crate::numerics::{SolveOptions, SolveResult};
 use crate::space3d::constraint::SpaceConstraint;
@@ -71,6 +72,21 @@ pub struct SpaceSketch {
     /// The state of each constraint slot (a missing entry means active).
     #[cfg_attr(feature = "serde", serde(default))]
     states: Vec<ConstraintState>,
+    /// Per constraint slot: its priority level (see
+    /// [`SpaceSketch::set_constraint_priority`]). A missing entry is level 0,
+    /// a constraint that has to be satisfied.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Vec::is_empty")
+    )]
+    priorities: Vec<u16>,
+    /// Per constraint slot: the range its dimension is to stay in, if it is
+    /// a limit (see [`SpaceSketch::set_constraint_limits`]).
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Vec::is_empty")
+    )]
+    pub(crate) ranges: Vec<Option<Range>>,
     /// Per entity: removed (a missing entry means present).
     #[cfg_attr(feature = "serde", serde(default))]
     removed: Vec<bool>,
@@ -175,6 +191,8 @@ impl SpaceSketch {
             constraints: Vec::new(),
             fixed: Vec::new(),
             states: Vec::new(),
+            priorities: Vec::new(),
+            ranges: Vec::new(),
             removed: Vec::new(),
             revision: 0,
             pending: Vec::new(),
@@ -553,7 +571,8 @@ impl SpaceSketch {
         true
     }
 
-    /// Put a different constraint in slot `index` and make it active.
+    /// Put a different constraint in slot `index` and make it active, an
+    /// equation: the limits of the old one go with it.
     ///
     /// # Panics
     ///
@@ -586,6 +605,9 @@ impl SpaceSketch {
             return Err(errors);
         }
         self.constraints[index] = constraint;
+        if let Some(range) = self.ranges.get_mut(index) {
+            *range = None;
+        }
         self.states
             .resize(self.constraints.len(), ConstraintState::Active);
         self.states[index] = ConstraintState::Active;
@@ -626,6 +648,176 @@ impl SpaceSketch {
             return self.measure_with_planes(c);
         }
         c.measure(&self.params, &self.entities)
+    }
+
+    /// How hard 3D constraint `index` has to be satisfied, as
+    /// [`crate::Sketch::set_constraint_priority`] has it of a 2D one: level
+    /// 0, the default, is a constraint that does, and a higher level is one
+    /// that gives way to every lower level — a soft constraint.
+    ///
+    /// [`SpaceSketch::solve`] takes the levels in turn: level 0 on its own
+    /// first, then each level added to the ones below it, each solve
+    /// starting from the solution of the last. The first level that cannot
+    /// be met is left out, along with every level above it, and the
+    /// geometry stays where the level below left it;
+    /// [`SolveResult::satisfied_level`] is the highest level that was met.
+    /// With workplanes the levels of the 3D constraints and of the sketches
+    /// of the workplanes they name points of are one scale.
+    ///
+    /// A dimension of a level above zero is a weak one to a drag: while a
+    /// drag runs it is not held, and when the drag ends it takes the value
+    /// it measures (see [`SpaceSketch::end_drag`]). Every other constraint
+    /// is kept while a drag runs.
+    ///
+    /// ```
+    /// use gcs::space3d::{SpaceConstraint, SpacePointRef, SpaceSketch};
+    ///
+    /// // A rod of length 4 from a held point, wished to end at (5, 0, 0).
+    /// let mut sk = SpaceSketch::new();
+    /// let rod = sk.add_line(0.0, 0.0, 0.0, 3.0, 1.0, 1.0);
+    /// let (start, end) = (SpacePointRef::LineStart(rod), SpacePointRef::LineEnd(rod));
+    /// sk.add_constraint(SpaceConstraint::fix_point(start, 0.0, 0.0, 0.0));
+    /// let length = sk.add_constraint(SpaceConstraint::LineLength { line: rod, length: 4.0 });
+    /// let wish = sk.add_constraint(SpaceConstraint::fix_point(end, 5.0, 0.0, 0.0));
+    /// assert!(sk.set_constraint_priority(wish, 1));
+    /// // The rod keeps its length; the wish cannot be met, and is let go.
+    /// let result = sk.solve();
+    /// assert!(result.converged);
+    /// assert_eq!(result.satisfied_level, 0);
+    /// assert!((sk.measure(length).unwrap() - 4.0).abs() < 1e-9);
+    /// ```
+    ///
+    /// `false`, changing nothing, for an index that is not a slot.
+    pub fn set_constraint_priority(&mut self, index: usize, level: u16) -> bool {
+        if index >= self.constraints.len() {
+            return false;
+        }
+        if self.priorities.len() < self.constraints.len() {
+            self.priorities.resize(self.constraints.len(), 0);
+        }
+        if self.priorities[index] != level {
+            self.priorities[index] = level;
+            // (What a drag holds has changed with it.)
+            self.revision += 1;
+        }
+        true
+    }
+
+    /// The priority level of 3D constraint `index` (see
+    /// [`SpaceSketch::set_constraint_priority`]); 0 unless it was set.
+    pub fn constraint_priority(&self, index: usize) -> u16 {
+        self.priorities.get(index).copied().unwrap_or(0)
+    }
+
+    /// Make 3D dimension `index` a limit, as
+    /// [`crate::Sketch::set_constraint_limits`] makes a 2D one: what it
+    /// measures is to stay between `min` and `max`, the ends included,
+    /// instead of being its value. An infinite end is none:
+    /// `(0.0, f64::INFINITY)` keeps a radius from going negative. `None`
+    /// makes it an equation again, at the value it has.
+    ///
+    /// A limit that is kept says nothing: it takes no freedom away, the
+    /// diagnosis does not count it, and the geometry is what it would be
+    /// without it. When a solve comes out with one passed, it goes on from
+    /// there until none is; when the rest cannot hold with the limits kept,
+    /// the solve fails as it does when two dimensions disagree, the geometry
+    /// is put back, and [`SpaceSketch::conflicts`] names the limit with what
+    /// it is up against. For a limit that may give way, set its priority
+    /// ([`SpaceSketch::set_constraint_priority`]). An angle in space is
+    /// measured from nothing to a half turn (see [`SpaceConstraint::measure`])
+    /// and its range is of that.
+    ///
+    /// ```
+    /// use gcs::space3d::{SpaceConstraint, SpaceSketch};
+    ///
+    /// // A link of two to three between a held point and one that is moved.
+    /// let mut sk = SpaceSketch::new();
+    /// let (a, b) = (sk.add_point(0.0, 0.0, 0.0), sk.add_point(2.5, 0.0, 0.0));
+    /// sk.add_constraint(SpaceConstraint::fix_point(a, 0.0, 0.0, 0.0));
+    /// let at = sk.add_constraint(SpaceConstraint::fix_point(b, 2.5, 0.0, 0.0));
+    /// let link = sk.add_constraint(SpaceConstraint::point_distance(a, b, 2.5));
+    /// assert!(sk.set_constraint_limits(link, Some((2.0, 3.0))));
+    /// sk.replace_constraint(at, SpaceConstraint::fix_point(b, 2.8, 0.0, 0.0));
+    /// assert!(sk.solve().converged);
+    /// sk.replace_constraint(at, SpaceConstraint::fix_point(b, 4.0, 0.0, 0.0));
+    /// assert!(!sk.solve().converged);
+    /// assert_eq!(sk.conflicts()[0].constraints, [link, at, 0]);
+    /// ```
+    ///
+    /// `false`, changing nothing, for a constraint without a value
+    /// ([`SpaceConstraint::value`]) or that is not there, and for a range with
+    /// nothing in it or an end that is not a number.
+    pub fn set_constraint_limits(&mut self, index: usize, limits: Option<(f64, f64)>) -> bool {
+        let Some(range) = limits.map_or(Some(None), |(min, max)| Range::new(min, max).map(Some))
+        else {
+            return false;
+        };
+        let one = |c: &SpaceConstraint| c.value().is_some() && c.equation_count() == 1;
+        if !self.constraints.get(index).is_some_and(one) {
+            return false;
+        }
+        if self.ranges.len() <= index {
+            self.ranges.resize(index + 1, None);
+        }
+        self.ranges[index] = range;
+        self.revision += 1;
+        true
+    }
+
+    /// The range 3D dimension `index` is to stay in, when it is a limit (see
+    /// [`SpaceSketch::set_constraint_limits`]); infinite where it has no end.
+    pub fn constraint_limits(&self, index: usize) -> Option<(f64, f64)> {
+        Some(self.ranges.get(index)?.as_ref()?.ends())
+    }
+
+    /// The states of the 3D constraints with those of a priority above
+    /// `level` suppressed.
+    pub(crate) fn states_up_to(&self, level: u16) -> Vec<ConstraintState> {
+        let state = |i: usize| match self.constraint_state(i) {
+            ConstraintState::Active if self.constraint_priority(i) > level => {
+                ConstraintState::Suppressed
+            }
+            state => state,
+        };
+        (0..self.constraints.len()).map(state).collect()
+    }
+
+    /// The priority levels above zero that some active 3D constraint has,
+    /// ascending; empty when the sketch has none, which is the ordinary
+    /// case and keeps the ordinary solve.
+    pub(crate) fn soft_levels(&self) -> Vec<u16> {
+        let mut levels: Vec<u16> = (0..self.constraints.len())
+            .filter(|&i| self.constraint_state(i) == ConstraintState::Active)
+            .map(|i| self.constraint_priority(i))
+            .filter(|&level| level > 0)
+            .collect();
+        levels.sort_unstable();
+        levels.dedup();
+        levels
+    }
+
+    /// The dimensions a drag lets go: active, of priority above zero, with a
+    /// value, and not a limit.
+    fn weak_dimensions(&self) -> Vec<usize> {
+        (0..self.constraints.len())
+            .filter(|&c| {
+                self.constraint_state(c) == ConstraintState::Active
+                    && self.constraint_priority(c) > 0
+                    && self.constraints[c].value().is_some()
+                    && self.constraint_limits(c).is_none()
+            })
+            .collect()
+    }
+
+    /// The states of the constraints as a drag holds them: as they are, but
+    /// the weak dimensions let go.
+    fn drag_states(&self) -> Vec<ConstraintState> {
+        let mut states = self.states.clone();
+        states.resize(self.constraints.len(), ConstraintState::Active);
+        for c in self.weak_dimensions() {
+            states[c] = ConstraintState::Suppressed;
+        }
+        states
     }
 
     fn set_state(&mut self, index: usize, state: ConstraintState) -> bool {
@@ -680,6 +872,7 @@ impl SpaceSketch {
             |(w, p): (WorkplaneId, PointRef)| workplanes.get(w).and_then(|n| n.entity(p.entity()));
         let mut constraint_of: Vec<Option<usize>> = vec![None; self.constraints.len()];
         let (mut constraints, mut states) = (Vec::new(), Vec::new());
+        let (mut priorities, mut ranges) = (Vec::new(), Vec::new());
         for (index, c) in self.constraints.iter().enumerate() {
             let removed = self.constraint_state(index) == ConstraintState::Removed;
             let on_planes = c.points().into_iter().filter_map(|p| p.workplane());
@@ -700,6 +893,8 @@ impl SpaceSketch {
             constraint_of[index] = Some(constraints.len());
             constraints.push(kept);
             states.push(self.constraint_state(index));
+            priorities.push(self.constraint_priority(index));
+            ranges.push(self.ranges.get(index).copied().flatten());
         }
         let pending = self.pending.iter().filter_map(|&(slot, value)| {
             Some((constraint_of.get(slot).copied().flatten()?, value))
@@ -707,7 +902,13 @@ impl SpaceSketch {
         self.pending = pending.collect();
         (self.entities, self.params, self.fixed) = (entities, params, fixed);
         (self.constraints, self.states) = (constraints, states);
+        // (None of either set is as good as all of them at the default.)
+        let any_priority = priorities.iter().any(|&level| level > 0);
+        self.priorities = if any_priority { priorities } else { Vec::new() };
+        let any_range = ranges.iter().any(Option::is_some);
+        self.ranges = if any_range { ranges } else { Vec::new() };
         self.removed.clear();
+        self.drag = None;
         self.revision += 1;
         let sketch = crate::edit::Renumbering {
             entities: entity_of,
@@ -861,6 +1062,13 @@ impl SpaceSketch {
                     "constraints",
                     constraints,
                 ),
+                longer(
+                    "priorities",
+                    self.priorities.len(),
+                    "constraints",
+                    constraints,
+                ),
+                longer("ranges", self.ranges.len(), "constraints", constraints),
                 longer("removals", self.removed.len(), "entities", entities),
             ]
             .into_iter()
@@ -967,8 +1175,14 @@ impl SpaceSketch {
     }
 
     /// The enforced constraints of this sketch, as the pipeline sees them.
-    fn equations(&self) -> SpaceEquations<'_> {
-        SpaceEquations::with_states(&self.entities, &self.constraints, &self.states)
+    pub(crate) fn equations(&self) -> SpaceEquations<'_> {
+        self.equations_with(&self.states)
+    }
+
+    /// The constraints of this sketch in the states `states`, as the pipeline
+    /// sees them.
+    fn equations_with<'a>(&'a self, states: &'a [ConstraintState]) -> SpaceEquations<'a> {
+        SpaceEquations::with_states(&self.entities, &self.constraints, states, &self.ranges)
     }
 
     fn active_equation_count(&self) -> usize {
@@ -1621,7 +1835,13 @@ impl SpaceSketch {
             self.diagnose_planes_here()
         };
         let groups = crate::conflict::conflicting_groups(&here);
-        crate::conflict::find_conflicts(&self.components(), &groups, &fails)
+        // A limit joins what it is between: it can be what does not go.
+        let components = if self.workplanes.is_empty() {
+            system::components(&self.equations().with_limits(), &self.params)
+        } else {
+            self.components_with_planes_limited()
+        };
+        crate::conflict::find_conflicts(&components, &groups, &fails)
     }
 
     /// What is wrong with the sketch, and what would mend it, as
@@ -1806,7 +2026,7 @@ impl SpaceSketch {
                 .map(|(e, _)| e)
                 .collect()
         };
-        crate::status::status_of(
+        let mut status = crate::status::status_of(
             &eqs,
             &self.params,
             &self.fixed,
@@ -1819,7 +2039,12 @@ impl SpaceSketch {
                 of_constraint: &of_constraint,
                 settle: &|d| self.settled(d).map(|t| t.params),
             },
-        )
+        );
+        // A limit is no equation of those. It is kept or it is not.
+        for c in eqs.limits() {
+            status.constraints[c] = crate::status::kept(eqs.passed_by(c, &self.params));
+        }
+        status
     }
 
     /// The sketch at a configuration of the same relations away from where it
@@ -2042,13 +2267,61 @@ impl SpaceSketch {
         crate::restart::unmet_reach(&eqs, &components, only, params, &self.fixed, tolerance)
     }
 
-    /// One solve of the whole sketch from the geometry as it stands, with
-    /// no walking of a jump.
+    /// One solve of the whole sketch from the geometry as it stands — every
+    /// priority level in turn, as a 2D sketch is solved — with no walking of
+    /// a jump.
     fn solve_all(&mut self, options: &SolveOptions) -> SolveResult {
         // Gauge fix before iterating: the solver's variable space is the
         // (unit normal, offset) representation.
         self.normalize_planes();
-        self.solve_selected_inner(None, options)
+        let levels = self.soft_levels();
+        if levels.is_empty() {
+            return self.solve_selected_inner(None, options);
+        }
+        let signature = crate::branch::of_system(&self.equations(), &self.params);
+        // The constraints that have to hold, first and on their own.
+        let mut result = self.solve_up_to(0, options);
+        if result.converged {
+            let mut satisfied = 0;
+            for level in levels {
+                let before = self.params.clone();
+                let attempt = self.solve_up_to(level, options);
+                if !attempt.converged {
+                    // This level and every level above it are out; the
+                    // geometry stays where the level below left it.
+                    self.params = before;
+                    break;
+                }
+                satisfied = level;
+                result = attempt;
+            }
+            result.satisfied_level = satisfied;
+        }
+        crate::branch::flag_turn_over(
+            &self.equations(),
+            &self.params,
+            &signature,
+            &mut result.status,
+        );
+        result
+    }
+
+    /// Solve with every active constraint of priority `level` or below, from
+    /// the geometry as it stands, the branch not watched.
+    fn solve_up_to(&mut self, level: u16, options: &SolveOptions) -> SolveResult {
+        let states = self.states_up_to(level);
+        // (Of the fields, so that the parameters can be lent apart.)
+        let eqs =
+            SpaceEquations::with_states(&self.entities, &self.constraints, &states, &self.ranges);
+        let components = system::components(&eqs, &self.params);
+        crate::space3d::solver::solve_within(
+            &eqs,
+            &mut self.params,
+            &self.fixed,
+            &components,
+            None,
+            options,
+        )
     }
 
     /// Begin dragging `handles`, points of this sketch the cursors are to
@@ -2098,7 +2371,8 @@ impl SpaceSketch {
         };
         if self.workplanes.is_empty() && handles.iter().all(movable) {
             let pulled = self.pulled(handles);
-            let eqs = SpaceEquations::with_states(&self.entities, &self.constraints, &self.states);
+            let states = self.drag_states();
+            let eqs = self.equations_with(&states);
             let plans = system::Plans::new(&eqs, &self.params);
             self.drag = Some(crate::drag::Session::new(
                 id,
@@ -2188,9 +2462,14 @@ impl SpaceSketch {
             seen: Some(&seen),
         };
         let pulled = self.pulled(&drag.handles);
-        let eqs = SpaceEquations::with_states(&self.entities, &self.constraints, &self.states);
+        let states = self.drag_states();
+        let options = crate::numerics::CoreOptions::from(options);
+        let eqs =
+            SpaceEquations::with_states(&self.entities, &self.constraints, &states, &self.ranges);
         let plans = system::Plans::new(&eqs, &self.params);
         let session = self.drag.as_mut().expect("the session was just checked");
+        let limited = eqs.limits().next().is_some();
+        let before = limited.then(|| (self.params.clone(), session.clone()));
         let frame = crate::drag::frame(
             &eqs,
             &mut self.params,
@@ -2201,20 +2480,100 @@ impl SpaceSketch {
             &crate::drag::Spatial(&pulled),
             &aim,
             &|_| 1.0,
-            &crate::numerics::CoreOptions::from(options),
+            &options,
             drag.budget,
         );
+        let frame = match before {
+            Some((start, session)) => {
+                self.stop_at_limits(frame, start, session, &states, &pulled, &aim, &options)
+            }
+            None => frame,
+        };
         // (The planes as they are stored: the same planes.)
         crate::space3d::solver::normalize_planes(&mut self.params, &self.entities, &self.fixed);
         frame
     }
 
+    /// Takes a frame of a drag back to where no limit is passed, as a 2D
+    /// sketch's is (see [`crate::drag`]): `frame` is what it did with no
+    /// regard for them, `start` and `session` the geometry and the drag
+    /// before it. The limit passed the furthest is held at its end and the
+    /// frame is done again from the start, until none is.
+    #[allow(clippy::too_many_arguments)]
+    fn stop_at_limits(
+        &mut self,
+        mut frame: DragFrame,
+        start: Vec<f64>,
+        session: crate::drag::Session,
+        states: &[ConstraintState],
+        pulled: &[usize],
+        aim: &crate::drag::Aim,
+        options: &crate::numerics::CoreOptions,
+    ) -> DragFrame {
+        let handles = crate::drag::Spatial(pulled);
+        let mut constraints = self.constraints.clone();
+        let mut ranges = self.ranges.clone();
+        let mut iterations = frame.iterations;
+        for _ in 0..crate::drag::STOPS {
+            let eqs = SpaceEquations::with_states(&self.entities, &constraints, states, &ranges);
+            let passed = |limit: usize| {
+                let (was, is) = (
+                    eqs.passed_by(limit, &start),
+                    eqs.passed_by(limit, &self.params),
+                );
+                (was != is && is.abs() > options.tolerance).then_some((limit, is.abs()))
+            };
+            let worst = (eqs.limits().filter_map(passed)).max_by(|a, b| a.1.total_cmp(&b.1));
+            let Some((limit, _)) = worst else {
+                return frame;
+            };
+            let held = eqs.held(limit, &self.params).expect("it is passed");
+            constraints[limit] = held;
+            if let Some(range) = ranges.get_mut(limit) {
+                *range = None;
+            }
+            self.params.copy_from_slice(&start);
+            self.drag = Some(session.clone());
+            let eqs = SpaceEquations::with_states(&self.entities, &constraints, states, &ranges);
+            let plans = system::Plans::new(&eqs, &self.params);
+            frame = crate::drag::frame_held(
+                &eqs,
+                &mut self.params,
+                &self.fixed,
+                &plans,
+                &handles,
+                aim,
+                &|_| 1.0,
+                options,
+            );
+            iterations += frame.iterations;
+            frame.iterations = iterations;
+        }
+        // Held by more than it can be: it stays where it was.
+        self.params = start;
+        frame.tracking_error = crate::drag::distance_to(&handles, aim, &self.params);
+        frame.reached = false;
+        frame
+    }
+
     /// End the drag and solve the whole sketch once more, from where the
-    /// drag left it. A stale token ends nothing; the solve happens either
+    /// drag left it. A weak dimension (one of a priority above zero, which
+    /// the drag did not hold: see [`SpaceSketch::set_constraint_priority`])
+    /// first takes the value it measures there, so the solve keeps what the
+    /// drag made of it. A stale token ends nothing; the solve happens either
     /// way.
     pub fn end_drag(&mut self, drag: SpaceDrag) -> SolveResult {
         if self.drag.as_ref().is_some_and(|s| s.id == drag.id) {
             self.drag = None;
+            // A weak dimension takes what the drag made of it.
+            for c in self.weak_dimensions() {
+                let (Some(was), Some(is)) = (self.constraints[c].value(), self.measure(c)) else {
+                    continue;
+                };
+                if (is - was).abs() > 1e-9 * was.abs().max(1.0) {
+                    self.constraints[c].set_value(is);
+                }
+            }
         }
         self.solve()
     }
@@ -2270,7 +2629,12 @@ impl SpaceSketch {
         only: Option<&[usize]>,
         options: &SolveOptions,
     ) -> SolveResult {
-        let eqs = SpaceEquations::with_states(&self.entities, &self.constraints, &self.states);
+        let eqs = SpaceEquations::with_states(
+            &self.entities,
+            &self.constraints,
+            &self.states,
+            &self.ranges,
+        );
         let components = system::components(&eqs, &self.params);
         crate::space3d::solver::solve_equations(
             &eqs,
@@ -2305,7 +2669,12 @@ impl SpaceSketch {
         if !self.workplanes.is_empty() {
             return self.solve_planes_incremental(changed_constraints, options);
         }
-        let eqs = SpaceEquations::with_states(&self.entities, &self.constraints, &self.states);
+        let eqs = SpaceEquations::with_states(
+            &self.entities,
+            &self.constraints,
+            &self.states,
+            &self.ranges,
+        );
         let components = system::components(&eqs, &self.params);
         let selected: Vec<usize> = components
             .iter()
@@ -2418,7 +2787,7 @@ impl SpaceWhatIf<'_> {
         };
         let mut constraints = sk.constraints.clone();
         constraints.push(constraint.clone());
-        let with = SpaceEquations::with_states(&sk.entities, &constraints, &sk.states);
+        let with = SpaceEquations::with_states(&sk.entities, &constraints, &sk.states, &sk.ranges);
         let settle = |d: &crate::Diagnosis| sk.settled(d).map(|t| t.params);
         let settle_with = |d: &crate::Diagnosis| {
             let mut t = sk.clone();
