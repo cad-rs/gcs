@@ -2264,7 +2264,8 @@ impl SpaceSketch {
 
     /// The value of dimension `slot` (of the numbering of reports), of a
     /// conflict, that the rest of the sketch make it, as
-    /// [`crate::Sketch::advise`] finds it.
+    /// [`crate::Sketch::advise`] finds it (and checks it: where the sketch
+    /// solved without it).
     fn value_that_mends(&self, slot: usize) -> Option<crate::advice::Fix<SpaceConstraint>> {
         let now = self.slot_value(slot)?;
         let mut without = self.clone();
@@ -2273,7 +2274,8 @@ impl SpaceSketch {
             return None;
         }
         let value = without.measure_slot(slot)?;
-        let mut mended = self.clone();
+        let mut mended = without;
+        mended.set_slot_enabled(slot, true);
         if !mended.set_slot_value(slot, value) {
             return None;
         }

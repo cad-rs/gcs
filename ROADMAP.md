@@ -225,8 +225,10 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   no conflict while its own solve still stalls (see "Degenerate starts");
   no fixture ends a test as `Singular`, so retrying on that status is
   untested. The cost is a solve per member of each set (two for a member
-  whose test stalls), not measured on large sketches; QuickXplain would
-  need fewer solves for large components.
+  whose test stalls); measured on large models (C-26, `benches/BASELINE.md`)
+  it stays well under 100 ms (a 2D chain of 1800 parameters with a conflict
+  15 ms, an assembly chain of 500 bodies 11-14 ms), so QuickXplain, which
+  would need fewer solves, has not been needed.
 - **Choosing a solution.** A solve keeps the side every constraint is drawn
   on, a drag does not cross over, `Sketch::flip(c)` puts one constraint on
   its other side, and `Sketch::flip_turn(a, b, c)` turns three points the
@@ -276,7 +278,12 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
 
 - **Advice, beyond what there is.** `Sketch::advise`, `SpaceSketch::advise`
   and `advise_assembly` say what is wrong and give the edits that mend it, an
-  assembly that can still move the drives and dimensions that define it. Not
+  assembly that can still move the drives and dimensions that define it. A
+  value it offers is checked where the model solved without that dimension.
+  On a 2D chain of 1800 parameters with a conflict it takes 34 ms, an
+  assembly chain of 500 bodies 33-41 ms. A braced 3D truss of 780 parameters
+  takes 164-196 ms, 125 of them in `status`, which tells the 255 redundant
+  ties from ones that are dependent only where the geometry stands. Not
   yet: those a workplane's sketch still needs in a 3D sketch's advice.
 - **Alternatives, beyond what there is.** `Sketch::alternatives`,
   `SpaceSketch::alternatives` and `assembly_alternatives` offer the nearest

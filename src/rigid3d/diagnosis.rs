@@ -424,7 +424,8 @@ pub fn auto_dimensions(
 /// The value of dimension or drive `c`, of a conflict, that the rest of the
 /// assembly make it: what it measures once the assembly is solved from the
 /// pose without it; none for a constraint without a value, or one still in a
-/// conflict given that value.
+/// conflict given that value, there where the assembly solved without it (as
+/// [`crate::Sketch::advise`] asks it).
 fn value_that_mends(
     system: &ConstraintSystem,
     positions: &[Point3],
@@ -444,7 +445,8 @@ fn value_that_mends(
     if !mended.set_constraint_value(c, value) {
         return None;
     }
-    let still = (conflicts(&mended, positions, rots).iter()).any(|k| k.constraints.contains(&c));
+    let there = conflicts(&mended, &solved.positions, &solved.rotations);
+    let still = there.iter().any(|k| k.constraints.contains(&c));
     (!still).then_some(crate::advice::Fix::SetValue {
         constraint: c,
         value,

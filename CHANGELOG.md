@@ -135,6 +135,13 @@ are allowed with an entry here).
   and an assembly chain of 500 bodies 5 ms rather than 16 (of which 11 were
   that ordering); a solve that kept nothing gives the same result as one
   that kept everything, to the last bit.
+- `advise` of every family checks a value it offers for a dimension of a
+  conflict where the model solved without that dimension, rather than from
+  where the host has it. That solve already meets the value, so the check
+  no longer walks the dimension there; when another dimension already holds
+  the value, every step of that walk is a contradiction. A 2D chain of 1800
+  parameters, its first bottom given a second length of 123, is advised in
+  34 ms rather than 0.6 s.
 
 ### Added
 

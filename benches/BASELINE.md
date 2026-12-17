@@ -1023,6 +1023,57 @@ Every parameter of a chain follows every dimension before it, so the
 derivatives grow with the square of its size: what they cost is near-linear in
 how many there are, not in the parameters.
 
+### Advice on large models, again (2026-12-17)
+
+`advise` on the 2D chain of 1800 parameters took 1 053 ms in the table above,
+against 24 ms at 792 (C-26). The conflict search was not the cause.
+
+The steps were timed one by one with the public API. Each step does what
+`value_that_mends` does for one member of the conflict:
+
+1. Solve without the member.
+2. Measure the member.
+3. Set it to what it measures.
+4. Look for conflicts again.
+
+The fourth step was the slow one. It started from where the host had the
+sketch, with the first bottom still 4 long. The member just set to 123 was
+then a jump that the solve walks, while the other length already said 123,
+so every step of that walk was a contradiction. On this chain the first such
+step stalls for 0.83 s.
+
+The check now starts where the sketch solved without the member. There
+every other constraint holds, and so does the member at its new value.
+
+Release build, this machine, one run each, ms. The conflict is a second
+length on the first bottom: 123 as in the table above, or 5, just off the 4
+it has. The "before" column is `5ad801d`:
+
+| `advise` | before, length 123 | after, length 123 | after, length 5 |
+|---|---:|---:|---:|
+| 2D chain, 198 parameters | 5.7 | 4.5 | 4.5 |
+| 2D chain, 792 | 24 | 16 | 55 |
+| 2D chain, 1260 | 37 | 23 | 28 |
+| 2D chain, 1530 | 49 | 28 | 28 |
+| 2D chain, 1800 | 602 | 34 | 35 |
+
+With length 5 at 792 parameters, most of the time is `diagnose`, 40–45 ms.
+It solves the conflicting component first, and that component stalls (see
+ROADMAP, "Sparse linear algebra"). `conflicts` costs 15 ms at 1800
+parameters.
+
+The braced truss and the assembly chain, solved and without a conflict as in
+the table above, now take:
+
+| | `conflicts` | `advise` |
+|---|---:|---:|
+| 3D truss, 780 | 24–31 | 164–196 |
+| assembly chain, 500 bodies | 11–14 | 33–41 |
+
+`status` is 125 ms of the truss's advice. `advise` calls it, since C-24, to
+leave out the redundant ties that are dependent only where the geometry
+stands.
+
 ## gcs and ezpz on the same problems (2026-12-16)
 
 `tools/vs-ezpz` (run by hand, not in the workspace or the package) builds

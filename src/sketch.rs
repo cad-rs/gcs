@@ -2793,6 +2793,13 @@ impl Sketch {
     /// whole sketch: without it, what it was on may be apart from the rest of
     /// its conflict); none for a constraint that is no dimension, has an
     /// expression, or is still in a conflict given that value.
+    ///
+    /// That last is asked where the sketch solved without it, where the rest
+    /// holds and it does too at that value: whether it still conflicts there,
+    /// not how a solve from where the host has the sketch would get there (a
+    /// solve walks a changed dimension to its value, and one that another
+    /// dimension already holds at that value is a contradiction at every step
+    /// of the walk).
     fn value_that_mends(&self, c: usize) -> Option<crate::advice::Fix> {
         let now = self.constraint_value(c)?;
         if self.constraint_expression(c).is_some() {
@@ -2805,7 +2812,8 @@ impl Sketch {
             return None;
         }
         let value = without.measure(c)?;
-        let mut mended = self.clone();
+        let mut mended = without;
+        mended.set_constraint_enabled(c, true);
         if !mended.set_constraint_value(c, value) {
             return None;
         }
