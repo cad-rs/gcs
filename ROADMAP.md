@@ -23,10 +23,20 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   elimination (`src/elimination.rs`), and from 64 columns in a component on
   steps come from conjugate gradients with a sparse Cholesky factor
   (`src/sparse_step.rs`), which leave what fills in to the dense
-  factorisations, whose cost is cubic. Left: the order is minimum degree on
-  the columns one by one, with no blocks (the six columns of a body go
-  together) and no nested dissection, so what is closely knit in three
-  dimensions fills in (the truss of 780 parameters: 58 ms for a diagnosis); measured
+  factorisations, whose cost is cubic. The factor's order is minimum degree,
+  found on the quotient graph (columns that go together taken as one) where
+  joining neighbours edge by edge would cost much, and it is factored by
+  supernodes (C-02: a grid of 5000 parameters held by distances is solved
+  from cold in about 39 ms, 81 before). Left: no nested
+  dissection; and the diagnosis still orders its elimination by minimum
+  degree on the columns one by one, edge by edge, which on that grid takes
+  most of its time. Taken the quotient-graph way, `diagnose()` there took 12
+  ms instead of 37 and `status()` 39 instead of 94, but the order is also
+  the order of its pivots, and two verdicts of the 3D inference on boxes
+  drawn a thousandth off turned (`tests/infer.rs`): the rank there is
+  decided too near the tolerance (see "Inference", C-05), which is to be
+  mended first. What is closely knit in three dimensions fills in (the truss
+  of 780 parameters: 58 ms for a diagnosis); measured
   again 2026-12-07: 0.24, 3.1 and 58 ms at 60, 240 and 780 parameters, three
   times the size nineteen times the cost, where its solve takes 0.19, 1.9 and
   7.9 ms, a 2D chain of 792 is diagnosed in 0.73 ms and an assembly of 40

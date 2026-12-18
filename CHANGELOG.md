@@ -85,6 +85,23 @@ are allowed with an entry here).
 
 ### Changed
 
+- **A large component's sparse factor is ordered on the quotient graph
+  where much fills in, and factored by supernodes.** The minimum-degree
+  order is still found by joining the neighbours of each eliminated column
+  edge by edge while that costs little (at most eight entries joined per
+  entry of the graph); past that, on the quotient graph, which keeps an
+  eliminated column as the set of columns it joins and takes columns with
+  the same neighbours as one. Runs of columns with the same rows below them
+  (the two coordinates of a point, the six of a body, a separator) are
+  factored as one dense block each. On a grid of 5000 parameters held by
+  distances the order took 30 ms and takes 3–4, a factorisation 3.2–3.7 ms
+  and 1.7, and the cold solve 81 ms and 39 (median of five alternating
+  rounds; C-02, which asked for 50); a column that is a supernode by
+  itself is still gathered in a dense column, so where little fills in a
+  factorisation costs what it did. The other benchmarks are level, an
+  assembly chain of 40 bodies 17% quicker. The diagnosis keeps its order
+  (see the roadmap). `faer` was measured against both and is not taken:
+  its AMD is about 3 ms quicker on that grid, its factorisation slower.
 - **A solve whose dogleg runs out of iterations is made once more from where
   it started, with Levenberg–Marquardt steps** (`(JᵀJ + μI)·h = −Jᵀf`, `μ`
   from a thousandth of the largest entry on the diagonal of `JᵀJ` and then

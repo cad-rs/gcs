@@ -3,7 +3,7 @@
 //! The diagnosis asks which equations are combinations of others, and which
 //! motions none of them resists. An equation is on a handful of parameters, so
 //! the columns are taken in an order that keeps the rows sparse
-//! ([`minimum_degree`]). At each, one of the rows that still have it is kept, and
+//! ([`explicit_minimum_degree`]). At each, one of the rows that still have it is kept, and
 //! is taken from the others as often as it takes for them to lose it. A row that
 //! is left with nothing depends on those that were kept, and going back over the
 //! steps tells how. A column that the rows at it have nothing of, up to a
@@ -18,7 +18,7 @@
 //! an assembly of 200 bodies, and which of several rows depends on the others was
 //! up to the sizes of them.)
 
-use crate::cholesky::{minimum_degree, Cholesky};
+use crate::cholesky::{explicit_minimum_degree, Cholesky};
 use crate::diagnosis::RANK_REL_TOL;
 use crate::numerics::{dot, gt, LuFactors, SparseJacobian, Square};
 use crate::system::SparseRow;
@@ -65,7 +65,7 @@ impl Elimination {
     pub(crate) fn of(rows: &[SparseRow], n: usize) -> Self {
         let tol = RANK_REL_TOL * longest(rows);
         let columns = rows.iter().map(|row| row.iter().map(|&(c, _)| c));
-        let (order, _) = minimum_degree(crate::cholesky::neighbours(n, columns));
+        let (order, _) = explicit_minimum_degree(crate::cholesky::neighbours(n, columns));
         let step = crate::cholesky::steps(&order);
 
         let mut out = Self {

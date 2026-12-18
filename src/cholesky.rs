@@ -9,21 +9,32 @@
 //! well its factor has few more.
 //!
 //! The work splits in two. What depends on the pattern of `J` alone is a
-//! [`Symbolic`]: the order, the pattern of the factor, and where each
-//! product of two entries of a row of `J` lands in `JᵀJ`. A drag keeps it
-//! from one substep to the next, for as long as the pattern stays the
-//! same; the ordering is the dearer half (measured: 134 µs of the 190 µs
-//! of a factorisation of those 642 columns, 1.25 ms on a grid of 210
-//! points held by distances). [`Cholesky::factor`] then only does the
-//! arithmetic.
+//! [`Symbolic`]: the order, the pattern of the factor, its supernodes, and
+//! where each product of two entries of a row of `J` lands in `JᵀJ`. A
+//! drag keeps it from one substep to the next, for as long as the pattern
+//! stays the same, and a solve keeps it with the plan of its component.
+//! [`Cholesky::factor`] then only does the arithmetic.
 //!
-//! The order is minimum degree on the elimination graph: the column with
-//! the fewest neighbours is eliminated first, ties going to the lowest
-//! index, so the order — and the arithmetic after it — is a function of
-//! the pattern alone. Eliminating a column joins its neighbours to one
-//! another, and those neighbours are the pattern of its column of the
-//! factor, so the order and the pattern come out of one pass. The numeric
-//! factorisation is left-looking, column by column, into that pattern.
+//! The order is minimum degree: the column with the fewest neighbours is
+//! eliminated first, ties going to the lowest index, so the order — and the
+//! arithmetic after it — is a function of the pattern alone. Eliminating a
+//! column joins its neighbours to one another
+//! ([`explicit_minimum_degree`]), which costs little where little fills in
+//! and grows with the square of what does: on a grid of 5000 parameters
+//! held by distances it took 30 ms. Past a bound on that work the order is
+//! found on the quotient graph instead ([`minimum_degree`]), where an
+//! eliminated column is kept as the set of columns it joins and columns
+//! with the same neighbours go as one: 3 ms on that grid (C-02,
+//! 2026-12-18). The pattern of the factor follows from the order.
+//!
+//! The numeric factorisation is left-looking by supernodes: runs of columns
+//! with the same rows below them (the two coordinates of a point, the six
+//! of a body, and the columns a separator joins), each kept as one block.
+//! What an earlier supernode takes from a column is summed over its columns
+//! before it is taken, once per entry: on that grid a factorisation took
+//! 3.2–3.7 ms column by column and takes 1.7. A column that is a supernode
+//! by itself is gathered in a dense column of all the steps, as column by
+//! column, so that where little fills in it costs what it did.
 //!
 //! `JᵀJ + λI` with `λ > 0` is positive definite, so no pivoting is needed;
 //! a pivot that is not a positive, finite number (a NaN in `J`) refuses
@@ -35,6 +46,279 @@ use std::collections::BinaryHeap;
 use crate::numerics::SparseJacobian;
 
 /// A fill-reducing order of the columns of the graph `adjacent` (each
+/// column's neighbours, ascending, itself left out): minimum degree on the
+/// quotient graph, ties to the lowest index.
+///
+/// An eliminated column is kept as an element, the set of columns it joins
+/// to one another, instead of joining them edge by edge; the elements next
+/// to it are absorbed into it, so a column's neighbours are its own and those
+/// of a few elements. Columns with the same neighbours (the two coordinates
+/// of a point, from the start, and many more as the elimination goes on) are
+/// taken as one, of their number in weight, and are eliminated together. The
+/// degree is the weight of the other columns a column is next to. All of it
+/// depends on the pattern alone.
+pub(crate) fn minimum_degree(adjacent: &[Vec<usize>]) -> Vec<usize> {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Kind {
+        Variable,
+        Element,
+        Gone,
+    }
+    // A hash of ascending columns, to find the lists that may be the same.
+    fn mixed(h: u64, c: usize) -> u64 {
+        (h ^ c as u64).wrapping_mul(0x0000_0100_0000_01b3)
+    }
+    const SEED: u64 = 0xcbf2_9ce4_8422_2325;
+    // Column `i` with its neighbours `adjacent`, ascending.
+    fn closed(adjacent: &[usize], i: usize) -> impl Iterator<Item = usize> + '_ {
+        let at = adjacent.partition_point(|&c| c < i);
+        let (before, after) = adjacent.split_at(at);
+        before
+            .iter()
+            .copied()
+            .chain(std::iter::once(i))
+            .chain(after.iter().copied())
+    }
+
+    let n = adjacent.len();
+    let mut kind = vec![Kind::Variable; n];
+    // A variable's neighbours that are variables, and the elements it is in.
+    let mut vars: Vec<Vec<usize>> = adjacent.to_vec();
+    let mut elems: Vec<Vec<usize>> = vec![Vec::new(); n];
+    // An element's variables.
+    let mut list: Vec<Vec<usize>> = vec![Vec::new(); n];
+    // The columns a variable stands for besides itself.
+    let mut members: Vec<Vec<usize>> = vec![Vec::new(); n];
+    let mut weight = vec![1usize; n];
+    let mut degree = vec![0usize; n];
+    let mut mark = vec![0usize; n];
+    let mut stamp = 0usize;
+    let mut by_hash: Vec<(u64, usize)> = Vec::new();
+
+    // `j` taken into `i`, which it is indistinguishable from.
+    let merge = |i: usize,
+                 j: usize,
+                 kind: &mut [Kind],
+                 weight: &mut [usize],
+                 members: &mut [Vec<usize>]| {
+        kind[j] = Kind::Gone;
+        weight[i] += weight[j];
+        let theirs = std::mem::take(&mut members[j]);
+        members[i].push(j);
+        members[i].extend(theirs);
+    };
+
+    // The columns with the same neighbours, themselves included.
+    by_hash.extend((0..n).map(|i| (closed(&adjacent[i], i).fold(SEED, mixed), i)));
+    by_hash.sort_unstable();
+    let mut a = 0;
+    while a < n {
+        let mut b = a + 1;
+        while b < n && by_hash[b].0 == by_hash[a].0 {
+            b += 1;
+        }
+        for x in a..b {
+            let i = by_hash[x].1;
+            if kind[i] != Kind::Variable {
+                continue;
+            }
+            for y in x + 1..b {
+                let j = by_hash[y].1;
+                if kind[j] == Kind::Variable && closed(&adjacent[i], i).eq(closed(&adjacent[j], j))
+                {
+                    merge(i, j, &mut kind, &mut weight, &mut members);
+                }
+            }
+        }
+        a = b;
+    }
+    for i in 0..n {
+        if kind[i] == Kind::Variable {
+            vars[i].retain(|&v| kind[v] == Kind::Variable && v != i);
+        } else {
+            vars[i] = Vec::new();
+        }
+    }
+
+    let mut queue: BinaryHeap<Reverse<(usize, usize)>> = BinaryHeap::new();
+    for i in 0..n {
+        if kind[i] == Kind::Variable {
+            degree[i] = vars[i].iter().map(|&v| weight[v]).sum();
+            queue.push(Reverse((degree[i], i)));
+        }
+    }
+
+    let mut order = Vec::with_capacity(n);
+    let mut lp: Vec<usize> = Vec::new();
+    while let Some(Reverse((d, p))) = queue.pop() {
+        if kind[p] != Kind::Variable || d != degree[p] {
+            continue;
+        }
+        // The variables p is next to, directly or through its elements, which
+        // it absorbs.
+        stamp += 1;
+        mark[p] = stamp;
+        lp.clear();
+        for &v in &vars[p] {
+            if kind[v] == Kind::Variable && mark[v] != stamp {
+                mark[v] = stamp;
+                lp.push(v);
+            }
+        }
+        for &e in &elems[p] {
+            for &v in &list[e] {
+                if kind[v] == Kind::Variable && mark[v] != stamp {
+                    mark[v] = stamp;
+                    lp.push(v);
+                }
+            }
+            kind[e] = Kind::Gone;
+            list[e] = Vec::new();
+        }
+        lp.sort_unstable();
+        kind[p] = Kind::Element;
+        let start = order.len();
+        order.push(p);
+        order.append(&mut members[p]);
+        order[start..].sort_unstable();
+        vars[p] = Vec::new();
+        elems[p] = Vec::new();
+
+        // p is now an element of each of them: what it covers is no longer
+        // an edge of their own.
+        for &i in &lp {
+            elems[i].retain(|&e| kind[e] == Kind::Element);
+            elems[i].push(p);
+            elems[i].sort_unstable();
+            vars[i].retain(|&v| kind[v] == Kind::Variable && mark[v] != stamp);
+            vars[i].sort_unstable();
+        }
+        list[p] = lp.clone();
+
+        // Those of them that are now indistinguishable.
+        by_hash.clear();
+        by_hash.extend(lp.iter().map(|&i| {
+            let h = vars[i].iter().fold(SEED, |h, &c| mixed(h, c));
+            (
+                elems[i]
+                    .iter()
+                    .fold(mixed(h, usize::MAX), |h, &c| mixed(h, c)),
+                i,
+            )
+        }));
+        by_hash.sort_unstable();
+        let mut merged_any = false;
+        let mut a = 0;
+        while a < by_hash.len() {
+            let mut b = a + 1;
+            while b < by_hash.len() && by_hash[b].0 == by_hash[a].0 {
+                b += 1;
+            }
+            for x in a..b {
+                let i = by_hash[x].1;
+                if kind[i] != Kind::Variable {
+                    continue;
+                }
+                for y in x + 1..b {
+                    let j = by_hash[y].1;
+                    if kind[j] == Kind::Variable && vars[i] == vars[j] && elems[i] == elems[j] {
+                        merge(i, j, &mut kind, &mut weight, &mut members);
+                        vars[j] = Vec::new();
+                        elems[j] = Vec::new();
+                        merged_any = true;
+                    }
+                }
+            }
+            a = b;
+        }
+        if merged_any {
+            // What was taken into another is in no list any more.
+            stamp += 1;
+            for &i in &lp {
+                if kind[i] != Kind::Variable {
+                    continue;
+                }
+                for &e in &elems[i] {
+                    if mark[e] != stamp {
+                        mark[e] = stamp;
+                        list[e].retain(|&v| kind[v] == Kind::Variable);
+                    }
+                }
+            }
+        }
+
+        // Their degrees afresh.
+        for &i in &lp {
+            if kind[i] != Kind::Variable {
+                continue;
+            }
+            stamp += 1;
+            mark[i] = stamp;
+            let mut d = 0;
+            for &v in &vars[i] {
+                if kind[v] == Kind::Variable && mark[v] != stamp {
+                    mark[v] = stamp;
+                    d += weight[v];
+                }
+            }
+            for &e in &elems[i] {
+                for &v in &list[e] {
+                    if mark[v] != stamp {
+                        mark[v] = stamp;
+                        d += weight[v];
+                    }
+                }
+            }
+            if d != degree[i] {
+                degree[i] = d;
+                queue.push(Reverse((d, i)));
+            }
+        }
+    }
+    order
+}
+
+/// For an order (`step` per column, its place in it), the pattern of each
+/// column of the factor below the diagonal, in steps, ascending: a column's
+/// own entries below the diagonal and those its children in the elimination
+/// tree pass on.
+pub(crate) fn factor_patterns(
+    adjacent: &[Vec<usize>],
+    order: &[usize],
+    step: &[usize],
+) -> Vec<Vec<usize>> {
+    let n = order.len();
+    let mut children: Vec<Vec<usize>> = vec![Vec::new(); n];
+    let mut patterns: Vec<Vec<usize>> = Vec::with_capacity(n);
+    let mut mark = vec![usize::MAX; n];
+    for k in 0..n {
+        let mut column = Vec::new();
+        mark[k] = k;
+        for &c in &adjacent[order[k]] {
+            let i = step[c];
+            if i > k && mark[i] != k {
+                mark[i] = k;
+                column.push(i);
+            }
+        }
+        for &child in &children[k] {
+            for &i in &patterns[child] {
+                if i > k && mark[i] != k {
+                    mark[i] = k;
+                    column.push(i);
+                }
+            }
+        }
+        column.sort_unstable();
+        if let Some(&parent) = column.first() {
+            children[parent].push(k);
+        }
+        patterns.push(column);
+    }
+    patterns
+}
+
+/// A fill-reducing order of the columns of the graph `adjacent` (each
 /// column's neighbours, ascending, itself left out) and the pattern of
 /// the factor's column at each step: minimum degree on the elimination
 /// graph, ties to the lowest index.
@@ -42,8 +326,25 @@ use crate::numerics::SparseJacobian;
 /// Step `k` eliminates column `order[k]`; `patterns[k]` is its neighbours
 /// at that point (columns, every one eliminated later), which is where its
 /// column of the factor has entries below the diagonal.
-pub(crate) fn minimum_degree(mut adjacent: Vec<Vec<usize>>) -> (Vec<usize>, Vec<Vec<usize>>) {
+///
+/// The factor takes this order while it costs little ([`Symbolic::of`]).
+/// The elimination of the diagnosis ([`crate::elimination`]) takes its rows
+/// in it whatever it costs: the order is also the order its pivots are
+/// taken in, and the quotient graph's turned two verdicts of the 3D
+/// inference on boxes drawn a thousandth off (C-02, 2026-12-18), where the
+/// rank is decided too near the tolerance (see C-05).
+pub(crate) fn explicit_minimum_degree(adjacent: Vec<Vec<usize>>) -> (Vec<usize>, Vec<Vec<usize>>) {
+    explicit_minimum_degree_within(adjacent, usize::MAX).expect("no bound on the work")
+}
+
+/// [`explicit_minimum_degree`], unless joining the neighbours takes more
+/// than `budget` entries in all: `None` then.
+fn explicit_minimum_degree_within(
+    mut adjacent: Vec<Vec<usize>>,
+    budget: usize,
+) -> Option<(Vec<usize>, Vec<Vec<usize>>)> {
     let n = adjacent.len();
+    let mut work = 0usize;
     // Entries go stale as degrees change; one is current while it holds
     // the degree its column has now.
     let mut queue: BinaryHeap<Reverse<(usize, usize)>> = adjacent
@@ -74,6 +375,10 @@ pub(crate) fn minimum_degree(mut adjacent: Vec<Vec<usize>>) -> (Vec<usize>, Vec<
             // v themselves.
             merged.clear();
             let (own, theirs) = (&adjacent[u], &neighbours);
+            work += own.len() + theirs.len();
+            if work > budget {
+                return None;
+            }
             let (mut i, mut k) = (0, 0);
             while i < own.len() || k < theirs.len() {
                 let next = match (own.get(i), theirs.get(k)) {
@@ -106,7 +411,7 @@ pub(crate) fn minimum_degree(mut adjacent: Vec<Vec<usize>>) -> (Vec<usize>, Vec<
         order.push(v);
         patterns.push(neighbours);
     }
-    (order, patterns)
+    Some((order, patterns))
 }
 
 /// What a factorisation of `JᵀJ + λI` takes from the pattern of `J`
@@ -127,15 +432,35 @@ pub(crate) struct Symbolic {
     /// For each row of `J`, and in it each pair of entries `x ≤ y` in
     /// that order: the entry of `a_rows` their product adds to.
     pairs: Vec<usize>,
-    /// The factor below the diagonal by columns: column `k` is the rows
-    /// `l_rows[l_starts[k]..l_starts[k + 1]]`, ascending.
-    l_starts: Vec<usize>,
-    l_rows: Vec<usize>,
-    /// The same entries by rows: row `i` has entries in the columns
-    /// `row_columns[row_starts[i]..row_starts[i + 1]]`, ascending.
+    /// The supernodes of the factor: runs of steps whose columns have the
+    /// same rows below the run. Supernode `s` is the steps
+    /// `firsts[s]..firsts[s + 1]`.
+    firsts: Vec<usize>,
+    /// The rows of each supernode, ascending: its own steps, then those
+    /// below it, `rows[row_starts[s]..row_starts[s + 1]]`.
     row_starts: Vec<usize>,
-    row_columns: Vec<usize>,
+    rows: Vec<usize>,
+    /// Where each supernode's block of the factor starts among the values:
+    /// its columns one after the other, each over all of its rows.
+    value_starts: Vec<usize>,
+    /// The supernode of each step.
+    owner: Vec<usize>,
+    /// Per step, where its column of the factor starts among the values (at
+    /// the diagonal) and among the rows (at itself), and where its rows end.
+    diagonal_at: Vec<usize>,
+    rows_at: Vec<usize>,
+    rows_end: Vec<usize>,
+    /// The entries of the factor below the diagonal.
+    below: usize,
 }
+
+/// The most columns a supernode is given.
+const WIDEST: usize = 64;
+
+/// How many entries per entry of the graph joining the neighbours of the
+/// eliminated columns may take before the order is found on the quotient
+/// graph instead.
+const WORK_PER_ENTRY: usize = 8;
 
 /// Of `n` columns, the others each shares a row of `rows` with, ascending: two
 /// columns are neighbours when a row has both.
@@ -169,9 +494,27 @@ impl Symbolic {
         let n = j.n_cols();
         let rows = (0..j.n_rows()).map(|r| j.row_cols(r).iter().copied());
         let adjacent = neighbours(n, rows);
-
-        let (order, patterns) = minimum_degree(adjacent.clone());
-        let step = steps(&order);
+        // Joining the neighbours edge by edge costs little where little
+        // fills in, and grows with the square of what does; past a bound,
+        // the order is found on the quotient graph.
+        let budget = WORK_PER_ENTRY * (adjacent.iter().map(Vec::len).sum::<usize>() + n);
+        let (order, step, patterns) = match explicit_minimum_degree_within(adjacent.clone(), budget)
+        {
+            Some((order, mut patterns)) => {
+                let step = steps(&order);
+                for pattern in &mut patterns {
+                    pattern.iter_mut().for_each(|c| *c = step[*c]);
+                    pattern.sort_unstable();
+                }
+                (order, step, patterns)
+            }
+            None => {
+                let order = minimum_degree(&adjacent);
+                let step = steps(&order);
+                let patterns = factor_patterns(&adjacent, &order, &step);
+                (order, step, patterns)
+            }
+        };
 
         let mut a_starts = Vec::with_capacity(n + 1);
         let mut a_rows: Vec<usize> = Vec::new();
@@ -199,30 +542,43 @@ impl Symbolic {
             }
         }
 
-        let mut l_starts = Vec::with_capacity(n + 1);
-        let mut l_rows: Vec<usize> = Vec::new();
-        l_starts.push(0);
-        for pattern in &patterns {
-            let begin = l_rows.len();
-            l_rows.extend(pattern.iter().map(|&c| step[c]));
-            l_rows[begin..].sort_unstable();
-            l_starts.push(l_rows.len());
-        }
-        let mut row_starts = vec![0usize; n + 1];
-        for &i in &l_rows {
-            row_starts[i + 1] += 1;
-        }
-        for i in 0..n {
-            row_starts[i + 1] += row_starts[i];
-        }
-        let mut row_columns = vec![0usize; l_rows.len()];
-        let mut filled = row_starts.clone();
+        // Step k + 1 joins the supernode of step k when it is the first row
+        // below k and the rest of k's rows are its own.
+        let mut firsts = Vec::new();
         for k in 0..n {
-            for &i in &l_rows[l_starts[k]..l_starts[k + 1]] {
-                row_columns[filled[i]] = k;
-                filled[i] += 1;
+            let joins = k > 0
+                && patterns[k - 1].first() == Some(&k)
+                && patterns[k - 1][1..] == patterns[k][..]
+                && k - firsts.last().copied().unwrap_or(0) < WIDEST;
+            if !joins {
+                firsts.push(k);
             }
         }
+        let supernodes = firsts.len();
+        firsts.push(n);
+        let mut row_starts = Vec::with_capacity(supernodes + 1);
+        let mut rows: Vec<usize> = Vec::new();
+        let mut value_starts = Vec::with_capacity(supernodes + 1);
+        let mut owner = vec![0usize; n];
+        row_starts.push(0);
+        value_starts.push(0);
+        let (mut diagonal_at, mut rows_at, mut rows_end) =
+            (vec![0usize; n], vec![0usize; n], vec![0usize; n]);
+        for at in 0..supernodes {
+            let (first, end) = (firsts[at], firsts[at + 1]);
+            rows.extend(first..end);
+            rows.extend_from_slice(&patterns[end - 1]);
+            row_starts.push(rows.len());
+            let length = row_starts[at + 1] - row_starts[at];
+            value_starts.push(value_starts[at] + length * (end - first));
+            owner[first..end].fill(at);
+            for (c, k) in (first..end).enumerate() {
+                diagonal_at[k] = value_starts[at] + c * length + c;
+                rows_at[k] = row_starts[at] + c;
+                rows_end[k] = row_starts[at + 1];
+            }
+        }
+        let below = patterns.iter().map(Vec::len).sum();
 
         Self {
             pattern: j.clone(),
@@ -230,10 +586,15 @@ impl Symbolic {
             a_starts,
             a_rows,
             pairs,
-            l_starts,
-            l_rows,
+            firsts,
             row_starts,
-            row_columns,
+            rows,
+            value_starts,
+            owner,
+            diagonal_at,
+            rows_at,
+            rows_end,
+            below,
         }
     }
 
@@ -254,7 +615,15 @@ impl Symbolic {
     /// The entries of the factor below the diagonal: the fill the order
     /// left.
     pub(crate) fn below_diagonal(&self) -> usize {
-        self.l_rows.len()
+        self.below
+    }
+
+    /// The steps, rows and block of values of supernode `at`.
+    fn supernode<'v>(&self, at: usize, values: &'v [f64]) -> (usize, usize, &[usize], &'v [f64]) {
+        let (first, end) = (self.firsts[at], self.firsts[at + 1]);
+        let rows = &self.rows[self.row_starts[at]..self.row_starts[at + 1]];
+        let block = &values[self.value_starts[at]..self.value_starts[at + 1]];
+        (first, end, rows, block)
     }
 }
 
@@ -262,21 +631,18 @@ impl Symbolic {
 /// [`Symbolic`].
 pub(crate) struct Cholesky<'s> {
     symbolic: std::borrow::Cow<'s, Symbolic>,
-    /// The factor below the diagonal, entry for entry of the symbolic
-    /// `l_rows`.
+    /// The factor, block by block of the supernodes, the diagonal included.
     values: Vec<f64>,
-    diagonal: Vec<f64>,
 }
 
 impl Cholesky<'static> {
     /// [`Cholesky::factor`] of a `j` whose pattern is made for it alone.
     pub(crate) fn of(j: &SparseJacobian, lambda: f64) -> Option<Self> {
         let symbolic = Symbolic::of(j);
-        let (values, diagonal) = Cholesky::arithmetic(&symbolic, j, lambda)?;
+        let values = Cholesky::arithmetic(&symbolic, j, lambda)?;
         Some(Self {
             symbolic: std::borrow::Cow::Owned(symbolic),
             values,
-            diagonal,
         })
     }
 }
@@ -285,16 +651,19 @@ impl<'s> Cholesky<'s> {
     /// Factor `JᵀJ + λI` for a `j` of the pattern `symbolic` was made for;
     /// `None` when a pivot is not a positive, finite number.
     pub(crate) fn factor(symbolic: &'s Symbolic, j: &SparseJacobian, lambda: f64) -> Option<Self> {
-        let (values, diagonal) = Self::arithmetic(symbolic, j, lambda)?;
+        let values = Self::arithmetic(symbolic, j, lambda)?;
         Some(Self {
             symbolic: std::borrow::Cow::Borrowed(symbolic),
             values,
-            diagonal,
         })
     }
 
-    /// The factor below the diagonal and the diagonal of [`Cholesky::factor`].
-    fn arithmetic(s: &Symbolic, j: &SparseJacobian, lambda: f64) -> Option<(Vec<f64>, Vec<f64>)> {
+    /// The values of [`Cholesky::factor`], supernode after supernode,
+    /// left-looking: a supernode's columns of `JᵀJ + λI`, less what each
+    /// supernode before it that has rows among its steps takes away (summed
+    /// over that supernode's columns before it is taken), then its own
+    /// columns one after the other.
+    fn arithmetic(s: &Symbolic, j: &SparseJacobian, lambda: f64) -> Option<Vec<f64>> {
         debug_assert!(s.fits(j), "a Jacobian of another pattern");
         let n = s.order.len();
         let mut a = vec![0.0_f64; s.a_rows.len()];
@@ -312,40 +681,156 @@ impl<'s> Cholesky<'s> {
             }
         }
 
-        // Left-looking: column k of L is column k of A less what the
-        // columns before it that reach row k take away. Each of those is
-        // read from row k down, which is where `next` keeps its place.
-        let mut values = vec![0.0_f64; s.l_rows.len()];
-        let mut diagonal = vec![0.0_f64; n];
-        let mut next: Vec<usize> = s.l_starts[..n].to_vec();
-        let mut x = vec![0.0_f64; n];
-        for k in 0..n {
-            for p in s.a_starts[k]..s.a_starts[k + 1] {
-                x[s.a_rows[p]] = a[p];
-            }
-            for &j in &s.row_columns[s.row_starts[k]..s.row_starts[k + 1]] {
-                let first = next[j];
-                debug_assert_eq!(s.l_rows[first], k);
-                let l_kj = values[first];
-                for p in first..s.l_starts[j + 1] {
-                    x[s.l_rows[p]] -= values[p] * l_kj;
+        let supernodes = s.firsts.len() - 1;
+        let mut values = vec![0.0_f64; s.value_starts[supernodes]];
+        // Per step, its place among the rows of the supernode at hand.
+        let mut local = vec![0usize; n];
+        // Per supernode, the first of those before it still to take from it,
+        // and per supernode that is to take from one, the next with it and
+        // where its rows reach that one's steps: each waits for one at a time.
+        const NONE: usize = usize::MAX;
+        let mut first_waiting = vec![NONE; supernodes];
+        let mut next_waiting = vec![NONE; supernodes];
+        let mut reach = vec![0usize; supernodes];
+        let longest = (0..supernodes).map(|at| s.row_starts[at + 1] - s.row_starts[at]);
+        let mut sums = vec![0.0_f64; longest.max().unwrap_or(0)];
+        // A column of one by itself is gathered in a dense column of all the
+        // steps, as a factorisation column by column does: what it takes
+        // from those before it goes straight to its row.
+        let mut dense = vec![0.0_f64; n];
+        for at in 0..supernodes {
+            let (first, end) = (s.firsts[at], s.firsts[at + 1]);
+            let width = end - first;
+            let rows = &s.rows[s.row_starts[at]..s.row_starts[at + 1]];
+            let length = rows.len();
+            let (before, block) = values.split_at_mut(s.value_starts[at]);
+            let block = &mut block[..length * width];
+            if width == 1 {
+                for p in s.a_starts[first]..s.a_starts[first + 1] {
+                    dense[s.a_rows[p]] = a[p];
                 }
-                next[j] = first + 1;
+                let mut other = std::mem::replace(&mut first_waiting[at], NONE);
+                while other != NONE {
+                    let after = next_waiting[other];
+                    let c = reach[other];
+                    let (_, other_end, their_rows, theirs) = s.supernode(other, before);
+                    let their_width = other_end - s.firsts[other];
+                    let their_length = their_rows.len();
+                    debug_assert_eq!(their_rows[c], first);
+                    if their_width == 1 {
+                        let l_c = theirs[c];
+                        for (&r, l_i) in their_rows[c..].iter().zip(&theirs[c..]) {
+                            dense[r] -= l_i * l_c;
+                        }
+                    } else {
+                        let sums = &mut sums[c..their_length];
+                        for t in 0..their_width {
+                            let column = &theirs[t * their_length..(t + 1) * their_length];
+                            let l_ct = column[c];
+                            for (sum, l_it) in sums.iter_mut().zip(&column[c..]) {
+                                *sum += l_it * l_ct;
+                            }
+                        }
+                        for (&r, sum) in their_rows[c..].iter().zip(sums.iter_mut()) {
+                            dense[r] -= *sum;
+                            *sum = 0.0;
+                        }
+                    }
+                    if c + 1 < their_length {
+                        let target = s.owner[their_rows[c + 1]];
+                        (reach[other], next_waiting[other]) = (c + 1, first_waiting[target]);
+                        first_waiting[target] = other;
+                    }
+                    other = after;
+                }
+                let pivot = dense[first];
+                dense[first] = 0.0;
+                if !(pivot > 0.0 && pivot.is_finite()) {
+                    return None;
+                }
+                let d = pivot.sqrt();
+                block[0] = d;
+                for (l, &r) in block[1..].iter_mut().zip(&rows[1..]) {
+                    *l = dense[r] / d;
+                    dense[r] = 0.0;
+                }
+                if length > 1 {
+                    let target = s.owner[rows[1]];
+                    (reach[at], next_waiting[at]) = (1, first_waiting[target]);
+                    first_waiting[target] = at;
+                }
+                continue;
             }
-            let pivot = x[k];
-            x[k] = 0.0;
-            if !(pivot > 0.0 && pivot.is_finite()) {
-                return None;
+            rows.iter().enumerate().for_each(|(i, &r)| local[r] = i);
+            for k in first..end {
+                let column = &mut block[(k - first) * length..];
+                for p in s.a_starts[k]..s.a_starts[k + 1] {
+                    column[local[s.a_rows[p]]] = a[p];
+                }
             }
-            let d = pivot.sqrt();
-            diagonal[k] = d;
-            for p in s.l_starts[k]..s.l_starts[k + 1] {
-                let i = s.l_rows[p];
-                values[p] = x[i] / d;
-                x[i] = 0.0;
+            let mut other = std::mem::replace(&mut first_waiting[at], NONE);
+            while other != NONE {
+                let after = next_waiting[other];
+                let from = reach[other];
+                let (_, other_end, their_rows, theirs) = s.supernode(other, before);
+                let their_width = other_end - s.firsts[other];
+                let their_length = their_rows.len();
+                let to = from + their_rows[from..].partition_point(|&r| r < end);
+                for c in from..to {
+                    let target = &mut block[(their_rows[c] - first) * length..];
+                    if their_width == 1 {
+                        let l_c = theirs[c];
+                        for (&r, l_i) in their_rows[c..].iter().zip(&theirs[c..]) {
+                            target[local[r]] -= l_i * l_c;
+                        }
+                        continue;
+                    }
+                    let sums = &mut sums[c..their_length];
+                    for t in 0..their_width {
+                        let column = &theirs[t * their_length..(t + 1) * their_length];
+                        let l_ct = column[c];
+                        for (sum, l_it) in sums.iter_mut().zip(&column[c..]) {
+                            *sum += l_it * l_ct;
+                        }
+                    }
+                    for (&r, sum) in their_rows[c..].iter().zip(sums.iter_mut()) {
+                        debug_assert_eq!(rows[local[r]], r);
+                        target[local[r]] -= *sum;
+                        *sum = 0.0;
+                    }
+                }
+                if to < their_length {
+                    let target = s.owner[their_rows[to]];
+                    (reach[other], next_waiting[other]) = (to, first_waiting[target]);
+                    first_waiting[target] = other;
+                }
+                other = after;
+            }
+            for c in 0..width {
+                let (done, rest) = block.split_at_mut(c * length);
+                let column = &mut rest[..length];
+                for t in 0..c {
+                    let earlier = &done[t * length..(t + 1) * length];
+                    let l_ct = earlier[c];
+                    for (x, l_it) in column[c..].iter_mut().zip(&earlier[c..]) {
+                        *x -= l_it * l_ct;
+                    }
+                }
+                let pivot = column[c];
+                if !(pivot > 0.0 && pivot.is_finite()) {
+                    return None;
+                }
+                let d = pivot.sqrt();
+                column[c] = d;
+                column[c + 1..].iter_mut().for_each(|x| *x /= d);
+            }
+            if width < length {
+                let target = s.owner[rows[width]];
+                (reach[at], next_waiting[at]) = (width, first_waiting[target]);
+                first_waiting[target] = at;
             }
         }
-        Some((values, diagonal))
+        Some(values)
     }
 
     /// Solve `(JᵀJ + λI) x = b`.
@@ -353,20 +838,27 @@ impl<'s> Cholesky<'s> {
         let s = &*self.symbolic;
         let n = s.order.len();
         let mut y: Vec<f64> = s.order.iter().map(|&c| b[c]).collect();
-        // L z = y, then Lᵀ w = z, in place.
+        // L z = y, then Lᵀ w = z, in place, column by column: each is its
+        // diagonal, then the rows below it.
+        let column = |k: usize| {
+            let (d, from, to) = (s.diagonal_at[k], s.rows_at[k], s.rows_end[k]);
+            (&s.rows[from + 1..to], &self.values[d..d + (to - from)])
+        };
         for k in 0..n {
-            let z = y[k] / self.diagonal[k];
+            let (rows, values) = column(k);
+            let z = y[k] / values[0];
             y[k] = z;
-            for p in s.l_starts[k]..s.l_starts[k + 1] {
-                y[s.l_rows[p]] -= self.values[p] * z;
+            for (&i, l_ik) in rows.iter().zip(&values[1..]) {
+                y[i] -= l_ik * z;
             }
         }
         for k in (0..n).rev() {
+            let (rows, values) = column(k);
             let mut sum = y[k];
-            for p in s.l_starts[k]..s.l_starts[k + 1] {
-                sum -= self.values[p] * y[s.l_rows[p]];
+            for (&i, l_ik) in rows.iter().zip(&values[1..]) {
+                sum -= l_ik * y[i];
             }
-            y[k] = sum / self.diagonal[k];
+            y[k] = sum / values[0];
         }
         let mut x = vec![0.0_f64; n];
         for (k, &c) in s.order.iter().enumerate() {
@@ -524,6 +1016,88 @@ mod tests {
         let n = 30;
         let rows: Vec<Vec<usize>> = (0..n - 1).map(|c| vec![c, c + 1]).collect();
         assert_eq!(Symbolic::of(&ones(n, &rows)).below_diagonal(), n - 1);
+    }
+
+    /// Columns that always come together, as the six of a body do, make
+    /// supernodes as wide as that and wider, and the factor of the blocks
+    /// solves what the dense one does.
+    #[test]
+    fn columns_that_go_together_are_factored_as_blocks() {
+        // Bodies of six columns in a ring, each tied to the next by rows on
+        // all twelve of their columns, and a few across the ring.
+        let (bodies, width) = (30, 6);
+        let n = bodies * width;
+        let mut draw = uniform(31);
+        let columns = |b: usize| (0..width).map(move |k| (b % bodies) * width + k);
+        let mut rows: Vec<Vec<usize>> = Vec::new();
+        for b in 0..bodies {
+            for _ in 0..4 {
+                let mut row: Vec<usize> = columns(b).chain(columns(b + 1)).collect();
+                row.sort_unstable();
+                rows.push(row);
+            }
+        }
+        for b in [0, 7, 15] {
+            let mut row: Vec<usize> = columns(b).chain(columns(b + 12)).collect();
+            row.sort_unstable();
+            rows.push(row);
+        }
+        let mut j = SparseJacobian::from_rows(n, &rows);
+        j.values_mut()
+            .iter_mut()
+            .for_each(|v| *v = draw() * 2.0 - 1.0);
+        let symbolic = Symbolic::of(&j);
+        let widest = symbolic.firsts.windows(2).map(|w| w[1] - w[0]).max();
+        assert!(widest >= Some(width), "{widest:?}");
+        assert!(symbolic.firsts.len() - 1 <= n / width);
+        let lambda = 1e-6;
+        let factors = Cholesky::factor(&symbolic, &j, lambda).unwrap();
+        let lu = LuFactors::factor(Square::from_rows(&dense_normal(&j, lambda))).unwrap();
+        let b: Vec<f64> = (0..n).map(|_| draw() - 0.5).collect();
+        let (x, reference) = (factors.solve(&b), lu.solve(&mut b.clone()));
+        let scale = reference.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+        let worst = x
+            .iter()
+            .zip(&reference)
+            .map(|(p, q)| (p - q).abs())
+            .fold(0.0, f64::max);
+        assert!(worst <= 1e-8 * scale, "{worst:.3e} of {scale:.3e}");
+    }
+
+    /// The quotient-graph order takes the two coordinates of a point as
+    /// one, and on a grid of points held by distances it fills in no more
+    /// than the elimination graph's order did.
+    #[test]
+    fn the_quotient_graph_order_fills_no_more_than_the_explicit_one() {
+        let side = 12;
+        let at = |r: usize, c: usize| 2 * (r * side + c);
+        let mut rows: Vec<Vec<usize>> = Vec::new();
+        for r in 0..side {
+            for c in 0..side {
+                for (r2, c2) in [(r, c + 1), (r + 1, c)] {
+                    if r2 < side && c2 < side {
+                        let (a, b) = (at(r, c), at(r2, c2));
+                        rows.push(vec![a, a + 1, b, b + 1]);
+                    }
+                }
+            }
+        }
+        let n = 2 * side * side;
+        let adjacent = neighbours(n, rows.iter().map(|r| r.iter().copied()));
+        let order = minimum_degree(&adjacent);
+        let mut sorted = order.clone();
+        sorted.sort_unstable();
+        assert_eq!(sorted, (0..n).collect::<Vec<_>>());
+        // The two coordinates of each point are taken one after the other.
+        let step = steps(&order);
+        assert!((0..n / 2).all(|p| step[2 * p].abs_diff(step[2 * p + 1]) == 1));
+        let fill: usize = factor_patterns(&adjacent, &order, &step)
+            .iter()
+            .map(Vec::len)
+            .sum();
+        let (_, explicit) = explicit_minimum_degree(adjacent.clone());
+        let explicit: usize = explicit.iter().map(Vec::len).sum();
+        assert!(fill <= explicit, "{fill} {explicit}");
     }
 
     /// A NaN in the matrix refuses the factorisation rather than giving a

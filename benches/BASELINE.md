@@ -1217,6 +1217,66 @@ the same way twice: `sketch/solve_chain/198` +13% then +1.7%,
 −1.1%, `space/solve_truss/780` −3.3% then −6.1%. None was slower in both
 rounds. `tests/work.rs` counts the same iterations as before.
 
+## The tightly coupled grid, again (2026-12-18)
+
+The grid of "A tightly coupled grid and a long chain, by hand", with the
+probe rebuilt outside the repository. Each size is solved once, from cold,
+in a fresh process. The build of `83b4229` and the build with this change
+took turns over five rounds; the table gives the medians in ms.
+
+| Grid | Parameters | Before | After |
+|---|---:|---:|---:|
+| 10 × 10 | 200 | 1.46 | 1.55 |
+| 20 × 20 | 800 | 7.06 | 5.30 |
+| 30 × 30 | 1800 | 18.7 | 10.8 |
+| 40 × 40 | 3200 | 43.4 | 23.2 |
+| 50 × 50 | 5000 | 80.9 | 39.1 |
+
+The five rounds of 5000 parameters after the change ran 38.7–42.3 ms (the
+200 parameters, 1.2–1.7 ms either way, are within the noise). The
+plan set 50 ms for it (P2).
+
+Where a cold solve of 5000 parameters went, timed once with temporary
+probes:
+
+| Part | Before | After |
+|---|---:|---:|
+| Plan of the component (blocks, layouts) | 7–9 ms | 8 ms |
+| Analysis of the pattern | 34 ms, of it the order 29.7 | 7.5 ms, of it the order 3–4 |
+| Each factorisation (5: four iterations and the polish) | 3.2–3.7 ms | 1.7 ms |
+| Conjugate-gradient steps per factorisation | 1–2 | 1–2 |
+
+The order is the same idea, minimum degree, found on the quotient graph
+instead of the elimination graph. Its factor has 137 500 entries below the
+diagonal, against 147 440 before. Where little fills in, the elimination
+graph is the cheaper of the two (110–140 µs against 200 or more on the 642
+columns of the drag fixtures), so it is still taken while what it joins
+stays below eight entries for each entry of the graph: 3.2 times on the
+drag fixtures, 95 to 427 times on the grids. The drag fixtures keep their
+order, and their figures are level (three alternating rounds with the
+probe: a drag's start on the free chain 517–551 µs before, 543–565 after,
+on the braced one 526–587 and 537–598; frames overlap). `faer` 0.24.4 on the same graph, exported
+from gcs, gave 136 392 with its AMD in 0.51 ms; its numeric Cholesky of that
+pattern (simplicial, its own choice) took 2.7 ms.
+
+The diagnosis was tried with the new order too: on this grid `diagnose()`
+took 12 ms instead of 37 and `status()` 39 instead of 94. It is not taken
+(see the roadmap), so its figures are as before.
+
+**The other benchmarks.** The first full run, with the quotient graph's
+order for every factor and the supernodes' overheads as first written,
+found a drag's start 62–85% slower, its frames 16–34% and the diagnosis of
+the 40-body star 12%, in both rounds; the order taken edge by edge while
+it is cheap, and three changes to the factor and its solve, came of it.
+With them, two alternating rounds of all the benchmarks: the first ran
+slow throughout (the 54-parameter chain, which the change does not reach,
+13.7% slower), the second has every one within 7%. Checked with probes,
+four alternating rounds each: a drag's start and frames level, the star's
+diagnosis level, the 40-body assembly chain solved 17% quicker (335 µs to
+280), the star level; the diagnoses of the 792-parameter chain and the
+80-point truss 4% slower by their medians, less than the spread between
+runs of one build (427–495 µs on the chain).
+
 ## Not covered yet
 
 - No gate on time: nothing fails when these numbers get worse. The work the
