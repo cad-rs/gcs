@@ -560,9 +560,12 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   takes more Newton iterations than `benches/work.json` records. Left: time
   itself is not gated (a slower iteration, a dearer factorisation, the
   diagnosis, which does not iterate).
-- **Differential testing** against FreeCAD's planegcs (the 2D corpus is
-  exported for it: `tests/corpus/planegcs_export.json`) and, for rigid pose, against
-  OndselSolver.
+- **Differential testing.** Against ezpz and FreeCAD's planegcs it is done,
+  by hand (`tools/vs-ezpz`, `tools/vs-planegcs`, on the 2D corpus's
+  solver-neutral export, `tests/corpus/planegcs_export.json`; the results in
+  `benches/BASELINE.md`). Left: the export has no ellipses, conics, contacts
+  or splines yet, which planegcs has; OndselSolver for rigid pose; none of it
+  runs in CI.
 - **Fuzzing** the residual/Jacobian paths with degenerate geometry beyond the
   property tests' degenerate sketches (`cargo-fuzz` wants nightly and libFuzzer).
 

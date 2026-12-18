@@ -3144,11 +3144,12 @@ fn constraint_json(c: &Constraint) -> serde_json::Value {
     }
 }
 
-/// Export the whole corpus to `tests/corpus/planegcs_export.json` for the
-/// one-shot planegcs comparison (roadmap M5.3) — the FreeCAD driver
-/// (`tools/planegcs-compare/drive_planegcs.py`) rebuilds every case on
-/// the real planegcs and reports convergence/diagnosis/timing next to
-/// this crate's own corpus metrics. Run explicitly:
+/// Export the whole corpus to `tests/corpus/planegcs_export.json`, in
+/// terms no solver owns, for comparisons with other solvers:
+/// `tools/vs-planegcs/compare.py` rebuilds every case it can on planegcs,
+/// `tools/vs-ezpz` on ezpz (see `benches/BASELINE.md`). Each entity has its
+/// parameters, and which of them are held where any is (`fixed`). Run
+/// explicitly:
 /// `cargo test -p gcs --test corpus -- --ignored --nocapture write_planegcs_export`
 #[test]
 #[ignore]
@@ -3162,11 +3163,20 @@ fn write_planegcs_export() {
             .iter()
             .enumerate()
             .map(|(id, e)| {
-                serde_json::json!({
+                let mut entity = serde_json::json!({
                     "id": id,
                     "kind": format!("{:?}", e.kind).to_lowercase(),
                     "params": sk.entity_params(id),
-                })
+                });
+                // Which of its parameters are held (`fix_entity`,
+                // `fix_param`), where any is: those are no unknowns.
+                let held: Vec<bool> = (e.param_start..e.param_start + e.param_count())
+                    .map(|k| sk.is_param_fixed(k))
+                    .collect();
+                if held.contains(&true) {
+                    entity["fixed"] = held.into();
+                }
+                entity
             })
             .collect();
         let expression = serde_json::json!({"kind": "Unsupported", "variant": "Expression"});
@@ -3185,7 +3195,7 @@ fn write_planegcs_export() {
         }));
     }
     let json = serde_json::to_string_pretty(&serde_json::json!({
-        "generator": "gcs corpus planegcs export v1 (fixed-seed, deterministic)",
+        "generator": "gcs corpus planegcs export v2 (fixed-seed, deterministic; held parameters as `fixed`)",
         "count": exported.len(),
         "cases": exported,
     }))

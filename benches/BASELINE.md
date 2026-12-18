@@ -1117,6 +1117,111 @@ The absolute times of this run are above the standalone grid probe's (90–99 ms
 for 5000 parameters run beside it): the process had solved the corpus first;
 both solvers ran in it, one after the other, case by case.
 
+### Again, with what the corpus holds held (2026-12-18)
+
+The export did not say which parameters a case holds (`fix_entity`,
+`fix_param`: 55 calls in the corpus), so a held line or circle was free in
+both solvers above, and some cases were other problems than the corpus's. It
+does now (`fixed`, per entity), and `tools/vs-ezpz` holds them in both (ezpz
+by a `Fixed` of each number; an arc held only in part has no such numbers and
+is left out, 4 cases). Run again on the 558 cases, gcs at `035a57a`:
+
+- The same 320 are built for both. All 300 that can be solved, both solve.
+  **Of the 20 conflicts both fail every one**: the three ezpz "satisfied"
+  above gave a zero length to a line the corpus holds, which the export had
+  let go. Which numbers are left free after the solve is the same in every
+  case.
+- Per case, ezpz / gcs: geometric mean 0.65 (median 0.70, 0.32–4.62) at
+  ezpz's defaults, 0.66 (median 0.71) at gcs's tolerance. Rectangles (120)
+  sum to 26.7 ms against 19.2.
+- The grid, ms (gcs since the quotient-graph order and the supernodes,
+  C-02):
+
+| Parameters | gcs | ezpz, defaults | gcs | ezpz, gcs's tolerance |
+|---:|---:|---:|---:|---:|
+| 200 | 0.78 | 0.65 | 0.63 | 0.81 |
+| 800 | 3.10 | 3.24 | 2.69 | 4.56 |
+| 1800 | 7.00 | 9.66 | 9.03 | 18.2 |
+| 3200 | 16.2 | 22.5 | 14.0 | 28.2 |
+| 5000 | 63.8 | 93.5 | 54.0 | 128 |
+
+(Each pair of columns is one run; the two runs were one after the other.)
+
+## gcs and planegcs on the same problems (2026-12-18)
+
+`tools/vs-planegcs/compare.py` (run by hand, not in the workspace or the
+package; planegcs is LGPL) puts every case of the export that planegcs can
+be given to planegcs 0.9.6 (the PyPI build of FreeCAD's solver, native on
+this machine) and the same case, from its own document, to gcs at
+`035a57a` through its Python binding (a release wheel). Each solve is timed
+around the call alone, the median of five cold solves. planegcs solves with
+DogLeg, its default, and where that does not report success, from the start
+again with Levenberg-Marquardt and then BFGS, the chain FreeCAD's sketcher
+falls back on. One judge in the tool evaluates every constraint, as gcs
+defines it, on what each solver left (to 1e-8 of the drawing's size), so
+that "solved" means the same for both whatever each says.
+
+320 of the 558 cases are built for planegcs (points, lines, circles, arcs and
+the constraints mapped; the same 320 as for ezpz).
+
+| Expected | Cases | gcs solved | planegcs DogLeg | planegcs, chain | Same solution |
+|---|---:|---:|---:|---:|---:|
+| solve | 256 | 256 | 256 | 256 | 250 |
+| singular | 10 | 10 | 10 | 10 | 10 |
+| redundant | 9 | 9 | 9 | 9 | 9 |
+| under | 25 | 25 | 25 | 25 | (a continuum) |
+| conflict | 20 | 0 | 0 | 0 | — |
+
+- **Where the two end apart** (6 of 256), gcs's solution is the nearer the
+  drawing every time. Four are angles: gcs's `Angle` is between the two lines
+  as lines, met at θ and θ + π, and comes to the one nearer the drawing (−45°
+  for a line drawn at 17° and asked at 135° from another); planegcs's
+  `L2LAngle` is from the one direction to the other, and turns the line round
+  to 135°. Two are tangent circles in a chain, which planegcs takes to the far
+  side of their neighbours.
+- **What each says** agrees with the judge, but for three redundant cases (a
+  coincidence given twice), where planegcs's DogLeg says `Converged` (not
+  `Success`) at a solution; LM fails them and BFGS says success.
+- **Diagnosis as drawn.** The same degrees of freedom in every case but the
+  conflicts (9 of 20 the same there). Both name a conflict in all 20
+  conflicting cases and in no other, and redundancy in all 9 redundant and 10
+  singular ones (and 2 conflicts) and no other. In 17 conflicts planegcs names
+  exactly one of gcs's least conflicting sets; in 3, more (59 constraints
+  named in all, the least sets 56).
+- **Drawn off and solved again** (the 256 cases to solve, each parameter not
+  held moved by up to the amount either way, twice; back means where its own
+  solve from the drawing came out):
+
+| Amount | Starts | gcs solved | gcs back | planegcs solved | planegcs back |
+|---:|---:|---:|---:|---:|---:|
+| 0.1 | 512 | 512 | 512 | 512 | 512 |
+| 1 | 512 | 512 | 510 | 512 | 512 |
+| 3 | 512 | 512 | 498 | 512 | 366 |
+
+  At 3, by family, back of the starts: rectangles 240 of 240 against 109 (the
+  rest solved with sides pointing the other way, the only other solutions a
+  rectangle held at a corner and given its sides has), tangencies 39 and 36 of
+  40, angles 18 and 20 of 20, circle chains 3 and 3 of 14, margins and
+  symmetries all.
+
+- **Time**, the cases both solved, planegcs / gcs per case: the solve, median
+  2.89, geometric mean 7.04 (0.52–246); the diagnosis, median 5.33,
+  geometric mean 14.1 (0.83–596). Summed, in ms: rectangles (120) 53.1
+  against 5704 to solve and 42.1 against 11 435 to diagnose; margins (90)
+  3.58 against 8.22 and 3.31 against 12.0; the other families within a factor
+  of three either way. planegcs's algebra is dense (it diagnoses by a dense
+  QR, which FreeCAD keeps below a thousand parameters because its sparse QR
+  misjudged ranks), and it costs it on the larger components:
+
+| Parameters | gcs solve | planegcs solve | gcs diagnose | planegcs diagnose |
+|---:|---:|---:|---:|---:|
+| 200 | 1.38 | 47.2 | 0.65 | 15.3 |
+| 800 | 5.62 | 3097 | 4.73 | 916 |
+| 1800 | 12.6 | 39 418 | 14.1 | 7107 |
+
+(ms, the grid of n × n points; the two at 1800 parameters once, the rest the
+median of five. Larger grids were not run: planegcs would take minutes.)
+
 ## What a re-solve keeps, beyond 2D (2026-12-17)
 
 A 3D sketch and an assembly now keep their components and plans from one

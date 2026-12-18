@@ -130,6 +130,43 @@ fn build(case: &Value) -> Result<Built, String> {
         })
     };
     let mut ez = |c: Ez| requests.push(ConstraintRequest::highest_priority(c));
+    // What the export says is held (`fixed`, per parameter) is no unknown of
+    // either: gcs holds the parameter, ezpz fixes the number it has for it
+    // (all three points of an arc that is held whole; a part of one held has
+    // no such numbers).
+    let mut first = 0;
+    for (e, shape) in case["entities"].as_array().unwrap().iter().zip(&shapes) {
+        let p: Vec<f64> = e["params"].as_array().unwrap().iter().map(num).collect();
+        if let Some(held) = e.get("fixed").and_then(Value::as_array) {
+            let held: Vec<bool> = held.iter().map(|h| h.as_bool().unwrap()).collect();
+            for (k, _) in held.iter().enumerate().filter(|(_, &h)| h) {
+                sketch.fix_param(first + k);
+            }
+            match shape {
+                Shape::Arc(arc) => {
+                    if !held.iter().all(|&h| h) {
+                        return Err("a part of an arc held".to_string());
+                    }
+                    let (cx, cy, r) = (p[0], p[1], p[2]);
+                    for (q, (x, y)) in [
+                        (arc.center, (cx, cy)),
+                        (arc.start, (cx + r * p[3].cos(), cy + r * p[3].sin())),
+                        (arc.end, (cx + r * p[4].cos(), cy + r * p[4].sin())),
+                    ] {
+                        ez(Ez::Fixed(q.id_x(), x));
+                        ez(Ez::Fixed(q.id_y(), y));
+                    }
+                }
+                _ => {
+                    for (k, _) in held.iter().enumerate().filter(|(_, &h)| h) {
+                        let id = same[first + k].expect("a number of both");
+                        ez(Ez::Fixed(id, p[k]));
+                    }
+                }
+            }
+        }
+        first += p.len();
+    }
     for c in case["constraints"].as_array().unwrap() {
         let kind = c["kind"].as_str().unwrap();
         let value = || num(&c["value"]);
