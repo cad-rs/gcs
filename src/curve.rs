@@ -17,6 +17,8 @@
 //! | Arc    | angle, as for the circle        | the same                |
 //! | Ellipse | as [`crate::entity`] has it    | `centre + M cos t + N sin t`, with `M` and `N` from the centre to the major and the minor end |
 //! | EllipseArc | as for the ellipse          | the same                |
+//! | HyperbolaArc | as [`crate::entity`] has it | `centre + M cosh t + N sinh t`, `N` from the centre to the minor end |
+//! | ParabolaArc | as [`crate::entity`] has it | `vertex + t² d + 2t d⊥`, `d` from the vertex to the focus |
 //! | Spline | what its knots are in           | [`crate::spline`]       |
 //! | Offset | that of the curve it is of      | that curve's point, and the distance to its left |
 //!
@@ -30,7 +32,7 @@ use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 use glam::DVec2;
 
-use crate::entity::{Entity, EntityId, EntityKind, PointRef, CENTRED};
+use crate::entity::{Entity, EntityId, EntityKind, PointRef, ELLIPTICAL};
 
 /// The kinds of entity that are curves.
 pub(crate) const CURVES: &[EntityKind] = &[
@@ -39,8 +41,18 @@ pub(crate) const CURVES: &[EntityKind] = &[
     EntityKind::Arc,
     EntityKind::Ellipse,
     EntityKind::EllipseArc,
+    EntityKind::HyperbolaArc,
+    EntityKind::ParabolaArc,
     EntityKind::Spline,
     EntityKind::Offset,
+];
+
+/// The kinds of curve whose parameter is an angle.
+const ROUND: &[EntityKind] = &[
+    EntityKind::Circle,
+    EntityKind::Arc,
+    EntityKind::Ellipse,
+    EntityKind::EllipseArc,
 ];
 
 /// A curve: its entity, and the one it is an offset of, when it is one.
@@ -67,7 +79,7 @@ impl<'a> Curve<'a> {
 
     /// Whether its parameter is an angle, the same a turn further on.
     pub(crate) fn is_round(self) -> bool {
-        CENTRED.contains(&self.basis().kind)
+        ROUND.contains(&self.basis().kind)
     }
 
     /// Where it starts and ends, for one that does: at a parameter it stores,
@@ -301,6 +313,30 @@ fn jet_of(e: &Entity, params: &[f64], t: f64) -> Jet {
                 d4: out,
             }
         }
+        EntityKind::HyperbolaArc => {
+            let (major, across, _) = axes(e, params);
+            let minor = across * p(4);
+            let (sinh, cosh) = (t.sinh(), t.cosh());
+            let out = major * cosh + minor * sinh;
+            let d1 = major * sinh + minor * cosh;
+            Jet {
+                point: DVec2::new(p(0), p(1)) + out,
+                d1,
+                d2: out,
+                d3: d1,
+                d4: out,
+            }
+        }
+        EntityKind::ParabolaArc => {
+            let vertex = DVec2::new(p(0), p(1));
+            let d = DVec2::new(p(2), p(3)) - vertex;
+            Jet {
+                point: vertex + d * (t * t) + d.perp() * (2.0 * t),
+                d1: (d * t + d.perp()) * 2.0,
+                d2: d * 2.0,
+                ..Jet::default()
+            }
+        }
         EntityKind::Spline => {
             let mut of = [DVec2::ZERO; 5];
             if let Some(spline) = &e.spline {
@@ -417,6 +453,43 @@ fn partials_of(e: &Entity, params: &[f64], t: f64, steady: bool) -> Vec<Partial>
                 of(4, [sin, cos, -sin, -cos].map(|by| across * by)),
             ]
         }
+        // The same with the hyperbolic sine and cosine, whose derivatives
+        // are each other.
+        EntityKind::HyperbolaArc => {
+            let (_, across, inverse) = axes(e, params);
+            let along = -across.perp();
+            let b = params[e.param(4)];
+            let (sinh, cosh) = (t.sinh(), t.cosh());
+            let major = |by: DVec2| {
+                let turn = along * (-across.dot(by) * inverse * b);
+                (by * cosh + turn * sinh, by * sinh + turn * cosh)
+            };
+            let (x, y) = (major(DVec2::X), major(DVec2::Y));
+            vec![
+                of(0, [DVec2::X - x.0, -x.1, -x.0, -x.1]),
+                of(1, [DVec2::Y - y.0, -y.1, -y.0, -y.1]),
+                of(2, [x.0, x.1, x.0, x.1]),
+                of(3, [y.0, y.1, y.0, y.1]),
+                of(4, [sinh, cosh, sinh, cosh].map(|by| across * by)),
+            ]
+        }
+        // The vertex moving by `by` takes the curve with it and moves the
+        // focus the other way relative to it.
+        EntityKind::ParabolaArc => {
+            let focus = |by: DVec2| {
+                let d1 = (by * t + by.perp()) * 2.0;
+                [by * (t * t) + by.perp() * (2.0 * t), d1, by * 2.0, still]
+            };
+            let (x, y) = (focus(DVec2::X), focus(DVec2::Y));
+            let vertex =
+                |axis: DVec2, [point, d1, d2, d3]: [DVec2; 4]| [axis - point, -d1, -d2, d3];
+            vec![
+                of(0, vertex(DVec2::X, x)),
+                of(1, vertex(DVec2::Y, y)),
+                of(2, x),
+                of(3, y),
+            ]
+        }
         EntityKind::Spline => {
             let Some(spline) = &e.spline else {
                 return Vec::new();
@@ -471,6 +544,10 @@ pub(crate) fn nearest<'a>(c: impl Into<Curve<'a>>, params: &[f64], at: DVec2) ->
             out.y.atan2(out.x)
         }
         EntityKind::Ellipse | EntityKind::EllipseArc => search(c, params, at, -PI, PI),
+        EntityKind::HyperbolaArc | EntityKind::ParabolaArc => {
+            let (lo, hi) = around(e, params);
+            search(c, params, at, lo, hi)
+        }
         EntityKind::Spline => {
             let [start, end] = c.range(params);
             let (start, end) = (start.min(end), start.max(end));
@@ -484,6 +561,24 @@ pub(crate) fn nearest<'a>(c: impl Into<Curve<'a>>, params: &[f64], at: DVec2) ->
         }
         _ => t,
     }
+}
+
+/// Where [`nearest`] looks along a hyperbola or a parabola, whose parameter
+/// runs on without end: over its piece, and as far again on either side of
+/// it, and at least four on either side of its vertex (four is twenty-seven
+/// times as far out along a hyperbola as its vertex, and eight times the
+/// focal length across a parabola).
+fn around(e: &Entity, params: &[f64]) -> (f64, f64) {
+    let (start, end) = e
+        .kind
+        .ends()
+        .map_or((0.0, 0.0), |k| (params[e.param(k)], params[e.param(k + 1)]));
+    let (lo, hi) = (start.min(end), start.max(end));
+    let span = hi - lo;
+    if !span.is_finite() {
+        return (-4.0, 4.0);
+    }
+    ((lo - span).min(-4.0), (hi + span).max(4.0))
 }
 
 /// `t`, taken from the turn that comes after `start`, give or take the
@@ -543,7 +638,12 @@ const ENDS: f64 = 1.0e-9;
 pub(crate) fn stride<'a>(c: impl Into<Curve<'a>>) -> f64 {
     let e = c.into().basis();
     match e.kind {
-        EntityKind::Circle | EntityKind::Arc | EntityKind::Ellipse | EntityKind::EllipseArc => 1.0,
+        EntityKind::Circle
+        | EntityKind::Arc
+        | EntityKind::Ellipse
+        | EntityKind::EllipseArc
+        | EntityKind::HyperbolaArc
+        | EntityKind::ParabolaArc => 1.0,
         EntityKind::Spline => {
             let (start, end) = span(e);
             0.5 * (end - start) / pieces(e) as f64
@@ -612,7 +712,9 @@ pub(crate) fn ends_of(id: EntityId, entities: &[Entity]) -> Option<[PointRef; 2]
     use crate::entity::EntityKind::*;
     match entities[id].kind {
         Line => Some([PointRef::LineStart(id), PointRef::LineEnd(id)]),
-        Arc | EllipseArc | Offset => Some([PointRef::ArcStart(id), PointRef::ArcEnd(id)]),
+        Arc | EllipseArc | HyperbolaArc | ParabolaArc | Offset => {
+            Some([PointRef::ArcStart(id), PointRef::ArcEnd(id)])
+        }
         Spline => Some([PointRef::SplineStart(id), PointRef::SplineEnd(id)]),
         Circle | Ellipse | Point | Contact | Variable => None,
     }
@@ -627,8 +729,10 @@ fn place(point: PointRef, entities: &[Entity]) -> Option<(EntityId, Place)> {
     Some(match point {
         PointRef::LineStart(line) => (line, Place::At(0.0)),
         PointRef::LineEnd(line) => (line, Place::At(1.0)),
-        PointRef::MajorEnd(ellipse) => (ellipse, Place::At(0.0)),
-        PointRef::MinorEnd(ellipse) => (ellipse, Place::At(FRAC_PI_2)),
+        PointRef::MajorEnd(conic) | PointRef::Vertex(conic) => (conic, Place::At(0.0)),
+        PointRef::MinorEnd(ellipse) if ELLIPTICAL.contains(&entities.get(ellipse)?.kind) => {
+            (ellipse, Place::At(FRAC_PI_2))
+        }
         PointRef::ArcStart(arc) => (arc, Place::Stored(end(arc)?)),
         PointRef::ArcEnd(arc) => (arc, Place::Stored(end(arc)? + 1)),
         PointRef::OnCurve(contact) => {
@@ -637,8 +741,90 @@ fn place(point: PointRef, entities: &[Entity]) -> Option<(EntityId, Place)> {
         }
         PointRef::SplineStart(spline) => (spline, Place::At(span(&entities[spline]).0)),
         PointRef::SplineEnd(spline) => (spline, Place::At(span(&entities[spline]).1)),
-        PointRef::Point(_) | PointRef::Center(_) | PointRef::Control { .. } => return None,
+        PointRef::Point(_)
+        | PointRef::Center(_)
+        | PointRef::Control { .. }
+        | PointRef::MinorEnd(_)
+        | PointRef::Focus(_) => return None,
     })
+}
+
+/// A point of an ellipse or a hyperbola that is on no curve: a focus of
+/// either (see [`crate::entity`]), the minor end of a hyperbola. Where it is,
+/// and how it moves with each of the five parameters it is worked out from:
+/// the centre, the major end, the minor radius. `None` for any other point.
+///
+/// Each is `c + k M + l M⊥`, with `M` from the centre `c` to the major end
+/// and `k`, `l` numbers that depend on the major radius `a = |M|` and the
+/// minor one `b` alone. Where a focus is at the centre (an ellipse that is a
+/// circle) it moves infinitely fast as the two radii part; it is taken to
+/// move as fast as where they are a hundred-millionth apart.
+pub(crate) fn off_curve(
+    point: PointRef,
+    params: &[f64],
+    entities: &[Entity],
+) -> Option<(DVec2, [(usize, DVec2); 5])> {
+    let (id, focus) = match point {
+        PointRef::Focus(id) => (id, true),
+        PointRef::MinorEnd(id) => (id, false),
+        _ => return None,
+    };
+    let e = entities.get(id)?;
+    let hyperbola = e.kind == EntityKind::HyperbolaArc;
+    if !hyperbola && !(focus && ELLIPTICAL.contains(&e.kind)) {
+        return None;
+    }
+    let p = |k: usize| params[e.param(k)];
+    let c = DVec2::new(p(0), p(1));
+    let major = DVec2::new(p(2), p(3)) - c;
+    let b = p(4);
+    let a = major.length();
+    let at = |k: usize| e.param(k);
+    if a.is_nan() || a <= 0.0 {
+        let still = DVec2::ZERO;
+        let point = [
+            (at(0), DVec2::X),
+            (at(1), DVec2::Y),
+            (at(2), still),
+            (at(3), still),
+        ];
+        return Some((c, [point[0], point[1], point[2], point[3], (at(4), still)]));
+    }
+    let r = b / a;
+    let least = 1.0e-8;
+    // `k`, `l` and their derivatives over `a` and `b`.
+    let ((k, ka, kb), (l, la, lb)) = if !focus {
+        ((0.0, 0.0, 0.0), (r, -r / a, 1.0 / a))
+    } else if hyperbola {
+        let k = (1.0 + r * r).sqrt();
+        ((k, -r * r / (k * a), r / (k * a)), (0.0, 0.0, 0.0))
+    } else if r.abs() <= 1.0 {
+        let k = (1.0 - r * r).sqrt();
+        let d = k.max(least) * a;
+        ((k, r * r / d, -r / d), (0.0, 0.0, 0.0))
+    } else {
+        // On the side of the minor end, which a minor radius below nought
+        // puts on the right of the major axis.
+        let l = (r * r - 1.0).sqrt().copysign(r);
+        let d = l.abs().max(least).copysign(l) * a;
+        ((0.0, 0.0, 0.0), (l, -r * r / d, r / d))
+    };
+    let u = major / a;
+    let across = major.perp();
+    let by_a = major * ka + across * la;
+    // The major end moving along one axis.
+    let end = |axis: DVec2| axis * k + axis.perp() * l + by_a * u.dot(axis);
+    let (x, y) = (end(DVec2::X), end(DVec2::Y));
+    Some((
+        c + major * k + across * l,
+        [
+            (at(0), DVec2::X - x),
+            (at(1), DVec2::Y - y),
+            (at(2), x),
+            (at(3), y),
+            (at(4), major * kb + across * lb),
+        ],
+    ))
 }
 
 /// The middle of the arc `e` (of a circle), and what moves it: `None` for
@@ -972,7 +1158,8 @@ mod tests {
     /// A curve of each kind, with parameters that make none of them
     /// special: the ellipse is longer along its major axis, the arc of one
     /// across it, the spline has three uneven pieces and weights. And an
-    /// offset of each, to one side or the other.
+    /// offset of each, to one side or the other; then a piece of a hyperbola
+    /// and one of a parabola, and an offset of each.
     fn fixtures() -> (Vec<Entity>, Vec<f64>) {
         let mut spline = Entity::new(EntityKind::Spline, 24);
         spline.spline = Some(Box::new(crate::Spline {
@@ -980,11 +1167,12 @@ mod tests {
             knots: vec![-1.0, -1.0, -1.0, -1.0, 0.0, 1.5, 3.0, 3.0, 3.0, 3.0],
             weights: vec![1.0, 0.8, 1.5, 1.0, 2.0, 1.0],
         }));
-        let offset = |of: usize| {
-            let mut e = Entity::new(EntityKind::Offset, 36 + 3 * of);
+        let offset_at = |of: usize, at: usize| {
+            let mut e = Entity::new(EntityKind::Offset, at);
             e.on = Some(of);
             e
         };
+        let offset = |of: usize| offset_at(of, 36 + 3 * of);
         (
             vec![
                 spline,
@@ -999,6 +1187,10 @@ mod tests {
                 offset(3),
                 offset(4),
                 offset(5),
+                Entity::new(EntityKind::HyperbolaArc, 54),
+                Entity::new(EntityKind::ParabolaArc, 61),
+                offset_at(12, 67),
+                offset_at(13, 70),
             ],
             vec![
                 1.0, -2.0, 4.5, 0.5, // line
@@ -1013,6 +1205,10 @@ mod tests {
                 -0.5, 0.5, 2.9, //
                 0.1, 0.0, TAU, //
                 -0.8, -0.7, 1.6, //
+                0.4, -0.6, 2.2, 0.3, 1.3, -0.9, 1.4, // hyperbola
+                -0.5, 0.8, -0.1, 1.9, -1.2, 1.7, // parabola
+                0.3, -0.6, 1.2, // an offset of each
+                -0.6, -1.0, 1.5, //
             ],
         )
     }

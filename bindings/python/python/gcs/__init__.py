@@ -45,8 +45,8 @@ PointRef = Dict[str, Any]
 Constraint = Dict[str, Any]
 
 EntityKind = Literal[
-    "Point", "Line", "Circle", "Arc", "Ellipse", "EllipseArc", "Spline", "Offset",
-    "Contact", "Variable",
+    "Point", "Line", "Circle", "Arc", "Ellipse", "EllipseArc", "HyperbolaArc", "ParabolaArc",
+    "Spline", "Offset", "Contact", "Variable",
 ]
 SolveStatus = Literal[
     "Converged", "ConvergedToPrecision", "BranchFlip", "MaxIterations", "Interrupted", "Stalled",

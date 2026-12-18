@@ -691,6 +691,15 @@ impl Equations for SketchEquations<'_> {
                         let major = (p(2) - p(0)).hypot(p(3) - p(1));
                         add(p(0), p(1), major.max(p(4).abs()))
                     }
+                    // As far as its ends, and its vertex and focus.
+                    EntityKind::HyperbolaArc | EntityKind::ParabolaArc => {
+                        for end in [PointRef::ArcStart(id), PointRef::ArcEnd(id)] {
+                            let (x, y) = end.point_coords(params, self.entities);
+                            add(x, y, 0.0);
+                        }
+                        add(p(0), p(1), 0.0);
+                        add(p(2), p(3), 0.0)
+                    }
                     EntityKind::Spline => {
                         let controls = control_points(&params[e.params()]);
                         controls.fold(size, |_, c| add(c.x, c.y, 0.0))

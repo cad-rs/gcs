@@ -546,11 +546,12 @@ impl<'a> Whole<'a> {
         let offset = self.planes[proxy.workplane].offset;
         let at = self.of_plane(proxy.workplane, params);
         let entities = &w.sketch.entities;
-        // How the point in space moves with each parameter of the plane.
+        // How the point in space moves with each parameter of the plane: a
+        // point on a curve with it, a focus with the axes of its conic.
         let by: Vec<(usize, DVec3)> = match proxy.point.stored(entities) {
             Some((px, py)) => vec![(px, w.axes[0]), (py, w.axes[1])],
-            None => (crate::curve::partials_at(proxy.point, at, entities).into_iter())
-                .map(|of| (of.param, w.along(of.point)))
+            None => (crate::constraint::point_moves(&proxy.point, at, entities).into_iter())
+                .map(|(param, by)| (param, w.along(by)))
                 .collect(),
         };
         for (axis, row) in out.iter_mut().enumerate().take(3) {

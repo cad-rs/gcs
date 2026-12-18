@@ -15,7 +15,11 @@
 //! three times it, again and again, the same way each time. Every start is
 //! solved (without restarts); what converges and is not one found already is
 //! an alternative; the nearest come first. A sketch that can still move has its
-//! solutions in a continuum, and none is offered.
+//! solutions in a continuum, and none is offered. Nor is what reaches a
+//! thousand times as far out as the sketch, its points on curves included: a
+//! solve that gets there has run off along a curve with no end, towards where
+//! it meets another only at infinity (a line parallel to an asymptote of a
+//! hyperbola touches it there), and stopped where the numbers ran out.
 //!
 //! Two solutions are told apart by what they are, not by how they are stored:
 //! in 3D a plane whose normal points the other way is the same plane, a
@@ -36,6 +40,7 @@
 
 use glam::{DQuat, DVec3};
 
+use crate::entity::{EntityKind, PointRef};
 use crate::numerics::{extent, uniform};
 use crate::rigid3d::{ConstraintSolver, ConstraintSystem};
 use crate::space3d::{SpaceEntityKind, SpaceSketch};
@@ -63,6 +68,23 @@ const SCALES: [f64; 4] = [0.1, 0.3, 1.0, 3.0];
 
 /// The seed of the starts.
 const SEED: u64 = 0x616c_7465_726e;
+
+/// How many times as far out as the sketch where it stands a solution of a 2D
+/// sketch may reach and still be one (see the [module docs](self)).
+const FAR: f64 = 1.0e3;
+
+/// How far a 2D sketch reaches: the span of its parameters and of the points
+/// of its contacts.
+fn reach(sk: &Sketch) -> f64 {
+    let mut values = sk.params.clone();
+    for (id, e) in sk.entities.iter().enumerate() {
+        if e.kind == EntityKind::Contact && e.on.is_some() && !sk.is_entity_removed(id) {
+            let (x, y) = PointRef::OnCurve(id).point_coords(&sk.params, &sk.entities);
+            values.extend([x, y]);
+        }
+    }
+    extent(&values)
+}
 
 /// The solutions found, each with its shape (what it is, as numbers to
 /// compare), kept when apart from where the model stands and from each other.
@@ -137,9 +159,11 @@ impl Sketch {
             return Vec::new();
         }
         let mut found = Found::new(here.params.clone());
+        let within = FAR * reach(&here);
         for c in (0..here.constraints.len()).take_while(|_| !crate::numerics::interrupted()) {
             let mut flipped = here.clone();
-            if flipped.flip_with(c, &options).is_some_and(|r| r.converged) {
+            let solved = flipped.flip_with(c, &options).is_some_and(|r| r.converged);
+            if solved && reach(&flipped) <= within {
                 found.keep(flipped.params.clone(), flipped.params);
             }
         }
@@ -149,7 +173,7 @@ impl Sketch {
             let scale = SCALES[k % SCALES.len()] * size;
             let mut moved = here.clone();
             moved.params = moved_off(&here.params, &here.fixed, scale, &mut next);
-            if moved.solve_with(&options).converged {
+            if moved.solve_with(&options).converged && reach(&moved) <= within {
                 found.keep(moved.params.clone(), moved.params);
             }
         }

@@ -829,9 +829,10 @@ fn likeness(sketch: &Sketch, reference: &Sketch) -> Likeness {
                 PointRef::ArcStart(id),
                 PointRef::ArcEnd(id),
             ],
-            EntityKind::Ellipse | EntityKind::EllipseArc => {
+            EntityKind::Ellipse | EntityKind::EllipseArc | EntityKind::HyperbolaArc => {
                 vec![PointRef::Center(id), PointRef::MajorEnd(id)]
             }
+            EntityKind::ParabolaArc => vec![PointRef::Vertex(id), PointRef::Focus(id)],
             _ => Vec::new(),
         }
     };

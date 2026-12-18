@@ -325,11 +325,17 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
 
 ## 3. Constraint vocabulary
 
-- **2D:** hyperbolas and parabolas (a new kind is an arm in
-  `src/curve.rs`, and every relation at a point then takes it), the foci of
-  an ellipse as points (their distance from the centre is a square root that
-  has no derivative where the ellipse is a circle). An arc of exactly one
-  whole turn has a length of zero. A contact is no handle for a drag.
+- **2D:** hyperbolas and parabolas are pieces only: a whole branch has no
+  end to draw. A focus of an ellipse is a square root of the difference of
+  the squares of its radii, which has no derivative where the ellipse is a
+  circle; it is taken to move as fast as where they are a hundred-millionth
+  apart, and a focus asked of a circle that is to become an ellipse comes
+  slowly off its centre. A hyperbola or a parabola meets a line along an
+  asymptote or the axis only at infinity, and a solve from far off can run
+  off towards it and stop where the numbers do, converged to precision
+  (`alternatives` leaves such out; a plain solve reports it as it is). An
+  arc of exactly one whole turn has a length of zero. A contact is no handle
+  for a drag.
 - **Limits, beyond what there is:** one between two dimensions (this no
   longer than that: a variable for the difference, with a range, says it); a
   range whose ends are expressions. Of 3200 random sets of ranges that can be

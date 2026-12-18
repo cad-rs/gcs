@@ -79,6 +79,10 @@ pub(crate) struct Layout {
     points: usize,
     radius: bool,
     ends: bool,
+    /// Whether the parameters of its ends are angles, the same a turn on:
+    /// those of an arc of a circle or an ellipse, not of a hyperbola or a
+    /// parabola.
+    turns: bool,
 }
 
 impl Layout {
@@ -87,14 +91,16 @@ impl Layout {
             EntityKind::Point => (1, false),
             EntityKind::Line => (2, false),
             EntityKind::Circle | EntityKind::Arc => (1, true),
-            EntityKind::Ellipse | EntityKind::EllipseArc => (2, true),
+            EntityKind::Ellipse | EntityKind::EllipseArc | EntityKind::HyperbolaArc => (2, true),
+            EntityKind::ParabolaArc => (2, false),
             EntityKind::Spline => (e.param_count() / 2, false),
             EntityKind::Contact | EntityKind::Variable | EntityKind::Offset => (0, false),
         };
         Self {
             points,
             radius,
-            ends: matches!(e.kind, EntityKind::Arc | EntityKind::EllipseArc),
+            ends: e.kind.ends().is_some() && e.kind != EntityKind::Offset,
+            turns: matches!(e.kind, EntityKind::Arc | EntityKind::EllipseArc),
         }
     }
 
@@ -108,10 +114,21 @@ impl Layout {
         self.radius.then_some(2 * self.points)
     }
 
-    /// Where the parameters of the start and the end are, if there are any.
+    /// Where the parameters of the start and the end are, if there are any:
+    /// after the points and the radius.
     fn ends(self) -> Option<[usize; 2]> {
-        self.ends
-            .then_some([2 * self.points + 1, 2 * self.points + 2])
+        let first = 2 * self.points + usize::from(self.radius);
+        self.ends.then_some([first, first + 1])
+    }
+
+    /// The difference of two parameters of its ends: at the turn nearest to
+    /// nothing, where they are angles.
+    fn apart(self, by: f64) -> f64 {
+        if self.turns {
+            wrapped(by)
+        } else {
+            by
+        }
     }
 }
 
@@ -249,7 +266,8 @@ impl By {
         } else {
             1.0
         };
-        // That of an ellipse is counted from its major end, which goes along.
+        // That of an ellipse is counted from its major end, which goes along,
+        // and so are those of a hyperbola and a parabola.
         let (turn, by) = match e.kind {
             EntityKind::Arc => self.turn(params, entities),
             _ => (0.0, Vec::new()),
@@ -285,6 +303,7 @@ impl<'a> Copied<'a> {
                     points: a.points.min(b.points),
                     radius: false,
                     ends: false,
+                    turns: false,
                 }
             },
             entities,
@@ -313,7 +332,7 @@ impl<'a> Copied<'a> {
             let (way, turn, _) = self.by.ends(self.of, params, self.entities);
             for (k, from) in ends.into_iter().zip(self.by.from(ends)) {
                 let image = way * params[self.of.param(from)] + turn;
-                out[k] = wrapped(params[self.is.param(k)] - image);
+                out[k] = self.layout.apart(params[self.is.param(k)] - image);
             }
         }
     }
@@ -552,7 +571,7 @@ impl<'a> Group<'a> {
                 if rows && turns {
                     entries.extend(turned_by.iter().map(|&(q, v)| (q, -v)));
                 }
-                out(wrapped(off), entries);
+                out(layout.apart(off), entries);
             }
         }
     }
@@ -597,10 +616,12 @@ pub(crate) mod tests {
         sk.add_point(p.x, p.y);
         sk.add_arc(p.x, p.y, 2.0, 0.3, 1.8);
         let mut pairs = Vec::new();
-        for kind in 0..7 {
+        for kind in 0..9 {
             pairs.push([0.0, 1.0].map(|k| {
                 let (p, q) = (at(2.0 + k, 1.0), at(4.0, 2.0 - k));
                 let (r, start, end) = (0.8 + 0.3 * k, 0.4 + k, 2.0 + 1.5 * k);
+                // (A hyperbola or a parabola goes far quickly.)
+                let (from, to) = (-0.3 - 0.5 * k, 1.2 + 0.4 * k);
                 match kind {
                     0 => sk.add_point(p.x, p.y),
                     1 => sk.add_line(p.x, p.y, q.x, q.y),
@@ -608,6 +629,8 @@ pub(crate) mod tests {
                     3 => sk.add_arc(p.x, p.y, r, start, end),
                     4 => sk.add_ellipse(p, q, r),
                     5 => sk.add_ellipse_arc(p, q, r, start, end),
+                    7 => sk.add_hyperbola_arc(p, q, r, from, to),
+                    8 => sk.add_parabola_arc(p, p + (q - p) * 0.4, from, to),
                     _ => {
                         let controls = [p, at(2.5, 2.0), at(3.0, -k), q, at(5.0, 1.0)];
                         let mut spline = Spline::clamped(3, 5);
@@ -776,6 +799,32 @@ pub(crate) mod tests {
             let mut out = vec![1.0; c.equation_count(&sk.entities)];
             c.residuals(&params, &sk.entities, &mut out);
             assert!(out.iter().all(|v| v.abs() < 1e-13), "{c:?}: {out:?}");
+        }
+    }
+
+    /// Those of a hyperbola or a parabola are not angles: a whole turn on is
+    /// somewhere else.
+    #[test]
+    fn the_ends_of_a_hyperbola_or_a_parabola_are_no_angles() {
+        let mut sk = Sketch::new();
+        let mirror = sk.add_line(0.0, 0.0, 1.0, 3.0);
+        let curves = [
+            sk.add_hyperbola_arc((2.0, 1.0), (3.0, 1.5), 0.5, -0.4, 1.0),
+            sk.add_parabola_arc((2.0, 1.0), (2.5, 1.8), -0.4, 1.0),
+        ];
+        for curve in curves {
+            let (copy, c) = sk.add_copy(curve, By::Mirror(mirror));
+            let rigid = sk.add_rigid(&[copy]);
+            let end = sk.entities[copy].param(sk.entities[copy].kind.ends().unwrap() + 1);
+            let mut params = sk.params_snapshot();
+            params[end] += TAU;
+            for c in [c, rigid] {
+                let c = &sk.constraints()[c];
+                let mut out = vec![0.0; c.equation_count(&sk.entities)];
+                c.residuals(&params, &sk.entities, &mut out);
+                let most = out.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+                assert!((most - TAU).abs() < 1e-12, "{c:?}: {out:?}");
+            }
         }
     }
 

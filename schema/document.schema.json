@@ -1127,7 +1127,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "The major radius of an ellipse, from its centre to its major end,\nequals a fixed value. (1 equation)",
+          "description": "The major radius of an ellipse or a hyperbola, from its centre to its\nmajor end, equals a fixed value. (1 equation)",
           "properties": {
             "MajorRadius": {
               "properties": {
@@ -1155,7 +1155,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "The minor radius of an ellipse equals a fixed value. (1 equation)\nIt may be the larger of the two.",
+          "description": "The minor radius of an ellipse or a hyperbola equals a fixed value.\n(1 equation) Of an ellipse it may be the larger of the two.",
           "properties": {
             "MinorRadius": {
               "properties": {
@@ -1183,7 +1183,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Two ellipses have equal major radii. (1 equation)",
+          "description": "Two ellipses or hyperbolas (or one of each) have equal major radii.\n(1 equation)",
           "properties": {
             "EqualMajorRadius": {
               "maxItems": 2,
@@ -1210,7 +1210,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Two ellipses have equal minor radii. (1 equation)",
+          "description": "Two ellipses or hyperbolas have equal minor radii. (1 equation)",
           "properties": {
             "EqualMinorRadius": {
               "maxItems": 2,
@@ -1232,6 +1232,70 @@
           },
           "required": [
             "EqualMinorRadius"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two parabolas have equal focal lengths, from the vertex to the focus.\n(1 equation) That of one is the distance between its\n[`PointRef::Vertex`] and its [`PointRef::Focus`].",
+          "properties": {
+            "EqualFocalLength": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            }
+          },
+          "required": [
+            "EqualFocalLength"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A point is the weighted mean of others: `Σ wᵢ pᵢ / Σ wᵢ`, the centre\nof gravity of weights `wᵢ` at the points `pᵢ`. (2 equations) No\nweights is the same weight at each point, the centroid; of two points\nthat is their midpoint.",
+          "properties": {
+            "Centroid": {
+              "properties": {
+                "of": {
+                  "items": {
+                    "$ref": "#/$defs/PointRef"
+                  },
+                  "type": "array"
+                },
+                "point": {
+                  "$ref": "#/$defs/PointRef"
+                },
+                "weights": {
+                  "default": [],
+                  "description": "One for each point of `of`, or none. They are not to add up to\nnothing; one below nought pulls the mean away from its point.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "point",
+                "of"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Centroid"
           ],
           "type": "object"
         },
@@ -2531,6 +2595,16 @@
           "type": "string"
         },
         {
+          "const": "HyperbolaArc",
+          "description": "A piece of one branch of a hyperbola: see\n[`crate::Sketch::add_hyperbola_arc`].",
+          "type": "string"
+        },
+        {
+          "const": "ParabolaArc",
+          "description": "A piece of a parabola: see [`crate::Sketch::add_parabola_arc`].",
+          "type": "string"
+        },
+        {
           "const": "Offset",
           "description": "The curve at a distance from another: see\n[`crate::Sketch::add_offset_curve`].",
           "type": "string"
@@ -3188,7 +3262,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "The center of a `Circle`, an `Ellipse` or an arc of either (params\n`[0,1]`).",
+          "description": "The center of a `Circle`, an `Ellipse`, an arc of either or a\n`HyperbolaArc` (params `[0,1]`).",
           "properties": {
             "Center": {
               "format": "uint",
@@ -3203,7 +3277,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "The start endpoint of an `Arc` or an `EllipseArc` (derived: where its\ncurve is at the parameter it starts at).",
+          "description": "The start endpoint of an arc of a circle, an ellipse, a hyperbola or\na parabola, or of an offset (derived: where its curve is at the\nparameter it starts at).",
           "properties": {
             "ArcStart": {
               "format": "uint",
@@ -3218,7 +3292,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "The end endpoint of an `Arc` or an `EllipseArc` (derived likewise).",
+          "description": "The end endpoint of the same (derived likewise).",
           "properties": {
             "ArcEnd": {
               "format": "uint",
@@ -3233,7 +3307,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "The end of the major axis of an ellipse (params `[2,3]`): the point\nat `t = 0`, whether or not an elliptical arc reaches it.",
+          "description": "The end of the major axis of an ellipse, or the vertex of a\nhyperbola (params `[2,3]`): the point at `t = 0`, whether or not an\narc reaches it.",
           "properties": {
             "MajorEnd": {
               "format": "uint",
@@ -3248,7 +3322,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "The end of the minor axis of an ellipse, a quarter turn\ncounter-clockwise from the major one (derived: the point at\n`t = π/2`).",
+          "description": "The end of the minor axis of an ellipse, a quarter turn\ncounter-clockwise from the major one (derived: the point at\n`t = π/2`); of a hyperbola, the point as far from the centre as its\nminor radius that way (derived, and not on it).",
           "properties": {
             "MinorEnd": {
               "format": "uint",
@@ -3258,6 +3332,36 @@
           },
           "required": [
             "MinorEnd"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The vertex of a `ParabolaArc` (params `[0,1]`): the point at `t = 0`.",
+          "properties": {
+            "Vertex": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "Vertex"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A focus: of a `ParabolaArc` its own (params `[2,3]`); of an ellipse\nor a hyperbola, the one on the side of the major end (derived, see\n[`crate::entity`]). The other is as far on the other side of the\ncentre ([`crate::Constraint::SymmetricPoint`]).",
+          "properties": {
+            "Focus": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "Focus"
           ],
           "type": "object"
         },

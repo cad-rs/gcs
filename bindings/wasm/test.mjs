@@ -110,6 +110,26 @@ assert.equal(again.dof(), 1);
   assert.equal(Sketch.fromJson(small.toJson()).entityNamed("base"), 0);
 }
 
+// Pieces of an ellipse, a hyperbola and a parabola; the parabola's focus held
+// where its vertex is four below a point on it at x = 4.
+{
+  const conics = new Sketch();
+  const arc = conics.addEllipseArc(0, 0, 3, 0, 2, 0, 1);
+  const h = conics.addHyperbolaArc(0, 0, 3, 0, 4, -1, 1);
+  const p = conics.addParabolaArc(0, 0, 0.2, 1.3, -2, 2);
+  assert.deepEqual([arc, h, p].map((e) => conics.entityKind(e)), ["EllipseArc", "HyperbolaArc", "ParabolaArc"]);
+  const [hx, hy] = conics.pointCoords({ Focus: h });
+  assert.ok(Math.abs(hx - 5) < 1e-12 && Math.abs(hy) < 1e-12, `${hx} ${hy}`);
+  conics.addConstraint({ Fixed: { point: { Vertex: p }, x: 0, y: 0 } });
+  conics.addConstraint({ VerticalPoints: [{ Vertex: p }, { Focus: p }] });
+  const on = conics.addContact(p, 4, 4);
+  conics.addConstraint({ Fixed: { point: { OnCurve: on }, x: 4, y: 4 } });
+  assert.equal(conics.solve().converged, true);
+  const [fx, fy] = conics.pointCoords({ Focus: p });
+  assert.ok(Math.abs(fx) < 1e-9 && Math.abs(fy - 1) < 1e-9, `${fx} ${fy}`);
+  assert.throws(() => conics.addParabolaArc(0, 0, 1, NaN, 0, 1));
+}
+
 // ── Requests ────────────────────────────────────────────────────────────────
 
 // Two points, the first held, five apart: the sketch as the crate writes it.

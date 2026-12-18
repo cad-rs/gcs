@@ -140,6 +140,60 @@ impl Sketch {
         self.host.add_ellipse(cx, cy, mx, my, minor).map_err(raised)
     }
 
+    /// Adds the piece of an ellipse about `(cx, cy)`, the end of its major
+    /// axis at `(mx, my)`, of minor radius `minor`, from the parameter
+    /// `start` counter-clockwise to `end`; its id.
+    #[allow(clippy::too_many_arguments)]
+    fn add_ellipse_arc(
+        &mut self,
+        cx: f64,
+        cy: f64,
+        mx: f64,
+        my: f64,
+        minor: f64,
+        start: f64,
+        end: f64,
+    ) -> PyResult<usize> {
+        self.host
+            .add_ellipse_arc(cx, cy, mx, my, minor, start, end)
+            .map_err(raised)
+    }
+
+    /// Adds a piece of the branch of a hyperbola about `(cx, cy)` whose
+    /// vertex is `(mx, my)`, of minor radius `minor`, from the parameter
+    /// `start` to `end`; its id.
+    #[allow(clippy::too_many_arguments)]
+    fn add_hyperbola_arc(
+        &mut self,
+        cx: f64,
+        cy: f64,
+        mx: f64,
+        my: f64,
+        minor: f64,
+        start: f64,
+        end: f64,
+    ) -> PyResult<usize> {
+        self.host
+            .add_hyperbola_arc(cx, cy, mx, my, minor, start, end)
+            .map_err(raised)
+    }
+
+    /// Adds a piece of the parabola with its vertex at `(vx, vy)` and its
+    /// focus at `(fx, fy)`, from the parameter `start` to `end`; its id.
+    fn add_parabola_arc(
+        &mut self,
+        vx: f64,
+        vy: f64,
+        fx: f64,
+        fy: f64,
+        start: f64,
+        end: f64,
+    ) -> PyResult<usize> {
+        self.host
+            .add_parabola_arc(vx, vy, fx, fy, start, end)
+            .map_err(raised)
+    }
+
     /// Adds a point on curve `curve` where it is nearest `(x, y)`; its id
     /// (its point is `{"OnCurve": id}`).
     fn add_contact(&mut self, curve: usize, x: f64, y: f64) -> PyResult<usize> {

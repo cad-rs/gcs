@@ -394,6 +394,10 @@ fn no_request_panics() {
                 json!({ "edit": "compact" }),
                 json!({ "edit": "add_variable", "value": x, "name": name }),
                 json!({ "edit": "add_ellipse_arc", "cx": 0, "cy": 0, "mx": x, "my": 1, "minor": x, "start": 0, "end": x, "name": name }),
+                json!({ "edit": "add_hyperbola_arc", "cx": 0, "cy": 0, "mx": x, "my": 1, "minor": x, "start": -1, "end": x, "name": name }),
+                json!({ "edit": "add_parabola_arc", "vx": 0, "vy": x, "fx": 1, "fy": 0, "start": -1, "end": x, "name": name }),
+                json!({ "edit": "constrain", "constraint": { "Centroid": { "point": point, "of": [{ "Focus": r }, { "Vertex": r }], "weights": [x, 1] } } }),
+                json!({ "edit": "constrain", "constraint": { "EqualFocalLength": [r, other] } }),
                 json!({ "edit": "add_spline", "degree": degree, "points": points, "name": name }),
                 json!({ "edit": "add_spline_through", "degree": degree, "points": points }),
                 json!({ "edit": "add_spline_handles", "degree": degree, "points": points, "name": name }),
@@ -847,6 +851,85 @@ fn a_spline_with_handles_by_name() {
         json!({ "edit": "add_spline_handles", "degree": 3, "points": [[0, 0], [1, 1]], "handle_names": ["one"] }),
     ] {
         let answer = ask(json!({ "request": "edit", "edits": [wrong] }));
+        assert_eq!(answer["answer"], "error", "{wrong} → {answer}");
+    }
+}
+
+/// A hyperbola drawn through its foci and a point, a parabola of the same
+/// focal length as another, a mean of points: by name, as the rest.
+#[test]
+fn conics_by_name() {
+    let built = ask(json!({ "request": "edit", "edits": [
+        { "edit": "add_point", "name": "f1", "x": -5, "y": 0 },
+        { "edit": "add_point", "name": "f2", "x": 5, "y": 0 },
+        { "edit": "fix", "entity": "f1" }, { "edit": "fix", "entity": "f2" },
+        { "edit": "add_hyperbola_arc", "name": "h", "cx": 0.3, "cy": 0.2, "mx": 2.5, "my": 0.4,
+          "minor": 3, "start": -1, "end": 1 },
+        { "edit": "constrain", "constraint": { "Coincident": [{ "Focus": "h" }, { "Point": "f2" }] } },
+        { "edit": "constrain", "constraint": { "SymmetricPoint": {
+            "p1": { "Point": "f1" }, "p2": { "Point": "f2" }, "about": { "Center": "h" } } } },
+        { "edit": "add_contact", "name": "on", "curve": "h", "x": 4, "y": 2.5 },
+        { "edit": "constrain", "constraint": { "Fixed": { "point": { "OnCurve": "on" },
+          "x": 4.012304838914534, "y": 3.552423928750492 } } },
+        { "edit": "add_parabola_arc", "name": "p", "vx": 0, "vy": 5, "fx": 0, "fy": 6.5, "start": -1, "end": 1 },
+        { "edit": "fix", "entity": "p" },
+        { "edit": "add_parabola_arc", "name": "q", "vx": 4, "vy": 5, "fx": 4.2, "fy": 7, "start": -1, "end": 1 },
+        { "edit": "constrain", "constraint": { "Fixed": { "point": { "Vertex": "q" }, "x": 4, "y": 5 } } },
+        { "edit": "constrain", "constraint": { "VerticalPoints": [{ "Vertex": "q" }, { "Focus": "q" }] } },
+        { "edit": "constrain", "name": "same", "constraint": { "EqualFocalLength": ["p", "q"] } },
+        { "edit": "add_point", "name": "m", "x": 0, "y": 0 },
+        { "edit": "constrain", "name": "mean", "constraint": { "Centroid": {
+            "point": { "Point": "m" }, "of": [{ "Focus": "p" }, { "Focus": "q" }] } } },
+        { "edit": "solve" },
+    ] }));
+    assert_eq!(built["answer"], "edited", "{built}");
+    let results = built["results"].as_array().unwrap();
+    assert_eq!(
+        results.last().unwrap()["outcome"]["converged"],
+        true,
+        "{built}"
+    );
+    let model = built["model"].clone();
+    let asked = ask(json!({ "request": "query", "model": model, "queries": [
+        { "query": "describe" }, { "query": "freedoms" },
+    ] }));
+    let described = &asked["results"][0];
+    let entity = |name: &str| {
+        let all = described["entities"].as_array().unwrap();
+        all.iter().find(|e| e["entity"] == name).unwrap().clone()
+    };
+    assert_eq!(entity("h")["kind"], "HyperbolaArc");
+    assert_eq!(entity("q")["kind"], "ParabolaArc");
+    let h = entity("h")["params"].clone();
+    let b = h[4].as_f64().unwrap();
+    assert!((b.abs() - 4.0).abs() < 1e-6, "{h}");
+    let q = entity("q")["params"].clone();
+    assert!((q[3].as_f64().unwrap() - 6.5).abs() < 1e-9, "{q}");
+    // The mean is between the two foci.
+    let m = entity("m")["params"].clone();
+    assert!((m[0].as_f64().unwrap() - 2.0).abs() < 1e-9, "{m}");
+    assert!((m[1].as_f64().unwrap() - 6.5).abs() < 1e-9, "{m}");
+    let constraints = described["constraints"].as_array().unwrap();
+    let same = constraints
+        .iter()
+        .find(|c| c["constraint"] == "same")
+        .unwrap();
+    assert_eq!(same["is"], json!({ "EqualFocalLength": ["p", "q"] }));
+    let mean = constraints
+        .iter()
+        .find(|c| c["constraint"] == "mean")
+        .unwrap();
+    assert_eq!(
+        mean["is"]["Centroid"]["of"],
+        json!([{ "Focus": "p" }, { "Focus": "q" }])
+    );
+    // A point on no curve has no direction; a parabola has no centre.
+    for wrong in [
+        json!({ "edit": "constrain", "constraint": { "TangentAt": { "a": { "Focus": "h" }, "b": { "OnCurve": "on" } } } }),
+        json!({ "edit": "constrain", "constraint": { "Coincident": [{ "Center": "p" }, { "Point": "m" }] } }),
+        json!({ "edit": "constrain", "constraint": { "Centroid": { "point": { "Point": "m" }, "of": [] } } }),
+    ] {
+        let answer = ask(json!({ "request": "edit", "model": model, "edits": [wrong] }));
         assert_eq!(answer["answer"], "error", "{wrong} → {answer}");
     }
 }

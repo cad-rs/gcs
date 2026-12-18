@@ -85,6 +85,13 @@ are allowed with an entry here).
 
 ### Changed
 
+- `Sketch::alternatives` offers no solution that reaches a thousand times as
+  far out as the sketch, its points on curves included: a solve that gets
+  there has run off along a curve with no end towards where it meets another
+  only at infinity (a line parallel to an asymptote of a hyperbola touches it
+  there), and stopped where the numbers ran out, converged to precision with
+  its contact at a parameter of 33. Nothing the corpus offered before is
+  left out.
 - **A large component's sparse factor is ordered on the quotient graph
   where much fills in, and factored by supernodes.** The minimum-degree
   order is still found by joining the neighbours of each eliminated column
@@ -183,6 +190,42 @@ are allowed with an entry here).
 
 ### Added
 
+- **Hyperbolas, parabolas, foci and weighted means** (C-13): what planegcs
+  solves beside the ellipse. `Sketch::add_hyperbola_arc(centre, vertex,
+  minor_radius, start, end)` is a piece of one branch,
+  `c + cosh t·(m − c) + b sinh t·v`, stored as an ellipse is (its vertex is
+  `PointRef::MajorEnd`, and `MajorRadius`, `MinorRadius`, `EqualMajorRadius`,
+  `EqualMinorRadius` and `Concentric` take it); `Sketch::add_parabola_arc(
+  vertex, focus, start, end)` is a piece of `v + t²·d + 2t·d⊥` with `d` from
+  the vertex to the focus, which has no division, so a parabola that closes
+  up is a point and nothing worse (`PointRef::Vertex`). A focus of an
+  ellipse, a hyperbola or a parabola is `PointRef::Focus`, a point any
+  constraint can name, so a conic is drawn through its foci with a
+  coincidence and a `SymmetricPoint` about its centre; of an ellipse it is
+  on the longer axis, of a hyperbola `√(a² + b²)` out, and of a parabola its
+  own. The minor end of a hyperbola, where the asymptotes cross the tangent
+  at the vertex, is `PointRef::MinorEnd` (off it). `EqualFocalLength` holds
+  two parabolas to one focal length, and `Centroid { point, of, weights }`
+  a point to the weighted mean of others (planegcs's `CenterOfGravity`; no
+  weights, the centroid). Contacts, `TangentAt` and the other relations at a
+  point, `CurveLength`, offsets, copies and rigid groups, freedoms (a new
+  `Measure::FocalLength`), auto dimensions, `gcs::curves`, the file format,
+  the schemas and the agent requests (`add_hyperbola_arc`,
+  `add_parabola_arc`) all take them; Python and WASM have typed
+  constructors for both and for the arc of an ellipse, which they lacked.
+  `Sketch::infer` offers a point nearly at a focus as at it, and the axis of
+  an ellipse, a hyperbola or a parabola nearly level or upright as level or
+  upright (`HorizontalPoints` or `VerticalPoints` of its centre and major
+  end, of its vertex and focus), as it does a line's; on the corpus with its
+  relations taken out, the 19 the new cases have all come back, and what
+  the others give back is as it was (22 706 of 22 741 drawn exactly, 22 134
+  roughened by a thousandth of each entity).
+  Of the 36 constraint types of planegcs 35 now have a counterpart (Snell's
+  law of refraction is the one left, by design). The Jacobian test covers
+  every new point, constraint and curve, and the 2D corpus has 44 more cases
+  (558): hyperbolas and parabolas sized, through foci, tangent to a line,
+  through points and of equal focal lengths, the gardener's ellipse, means,
+  and the faults of each, all as labelled.
 - Priorities and limits of a 3D sketch, by the rules of a 2D one:
   `SpaceSketch::set_constraint_priority` (a soft constraint gives way to every
   lower level; `satisfied_level` is the highest met) and

@@ -3,13 +3,15 @@
 //! point of it nearest to a point, and where it is furthest along a direction.
 //!
 //! A [`Curve`] is what [`crate::Sketch::curve`] gives for a line, a circle,
-//! an arc, an ellipse or an arc of one, a spline or an offset: the curve's
+//! an arc, an ellipse or an arc of one, a piece of a hyperbola or a parabola,
+//! a spline or an offset: the curve's
 //! entity and its parameters as they stand (and, for an offset, the curve it
 //! is of), owned, so that a host can keep it, store it (with the `serde`
 //! feature) and evaluate it without the sketch. Its parameter `t` is the one
 //! the sketch's constraints see (see the table in [`crate::entity`]): the
-//! fraction of a line, the angle of a circle or an ellipse, what a spline's
-//! knots are in, that of the curve an offset is of; and it is evaluated by the
+//! fraction of a line, the angle of a circle or an ellipse, that of the
+//! formulas of a hyperbola and a parabola, what a spline's knots are in, that
+//! of the curve an offset is of; and it is evaluated by the
 //! code the solver evaluates it by, so the two cannot drift apart.
 //!
 //! ```
@@ -158,7 +160,8 @@ impl Curve {
 
     /// Where it is at `t`, and how it runs there. Beyond its ends a line, an
     /// arc or a spline goes on as what it is a piece of: the line, the circle
-    /// or ellipse, the polynomial of its first or last piece.
+    /// or ellipse, the branch of the hyperbola, the parabola, the polynomial
+    /// of its first or last piece.
     pub fn at(&self, t: f64) -> Jet {
         let jet = curve::jet(self.view(), &self.params, t);
         Jet {
@@ -171,7 +174,8 @@ impl Curve {
     /// The parameters it starts and ends at, the first the smaller: 0 and 1
     /// for a line, a turn for a circle or an ellipse (from 0), from its start
     /// to its end counter-clockwise for an arc, what a spline's knots say,
-    /// for an offset those it is drawn between.
+    /// for a piece of a hyperbola or a parabola and for an offset those it is
+    /// drawn between.
     pub fn range(&self) -> (f64, f64) {
         let [start, end] = self.view().range(&self.params);
         if start <= end {
@@ -242,7 +246,8 @@ impl Curve {
     ///
     /// Of a line, a circle and an arc that is worked out, and is the nearest
     /// to rounding (an end of a line or an arc, if no point between them is
-    /// nearer). Of an ellipse, a spline and an offset it is the nearest of
+    /// nearer). Of an ellipse, a hyperbola, a parabola, a spline and an
+    /// offset it is the nearest of
     /// every place the distance has a low between two of the places it
     /// looks at (64 a piece), closed in on, and of the ends: several
     /// lows are told apart (the eight of a piece of degree nine drawn as a

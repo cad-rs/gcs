@@ -376822,8 +376822,2347 @@
       "expect": "conflict",
       "family": "conflict",
       "id": "conflict-offset"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            3
+          ],
+          "x": 1.0,
+          "y": -2.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "MajorRadius"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "MinorRadius"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "DistanceY"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "hyperbolaarc",
+          "params": [
+            1.0,
+            -2.0,
+            2.910672978251212,
+            -1.4089595866773208,
+            1.0,
+            -0.5,
+            1.0
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "hyperbola",
+      "id": "hyperbola-sized-a2-f0.5-j0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            3
+          ],
+          "x": 1.0,
+          "y": -2.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "MajorRadius"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "MinorRadius"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "DistanceY"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "hyperbolaarc",
+          "params": [
+            1.0,
+            -2.0,
+            3.156146471250732,
+            -1.5629274722508653,
+            0.9,
+            -0.5,
+            1.0
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "hyperbola",
+      "id": "hyperbola-sized-a2-f0.5-j10"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            3
+          ],
+          "x": 1.0,
+          "y": -2.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "MajorRadius"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "MinorRadius"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "DistanceY"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "hyperbolaarc",
+          "params": [
+            1.0,
+            -2.0,
+            2.910672978251212,
+            -1.4089595866773208,
+            3.0,
+            -0.5,
+            1.0
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "hyperbola",
+      "id": "hyperbola-sized-a2-f1.5-j0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            3
+          ],
+          "x": 1.0,
+          "y": -2.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "MajorRadius"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "MinorRadius"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "DistanceY"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "hyperbolaarc",
+          "params": [
+            1.0,
+            -2.0,
+            3.156146471250732,
+            -1.5629274722508653,
+            2.7,
+            -0.5,
+            1.0
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "hyperbola",
+      "id": "hyperbola-sized-a2-f1.5-j10"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            3
+          ],
+          "x": 1.0,
+          "y": -2.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "MajorRadius"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "MinorRadius"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "DistanceY"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "hyperbolaarc",
+          "params": [
+            1.0,
+            -2.0,
+            5.77668244562803,
+            -0.5223989666933022,
+            2.5,
+            -0.5,
+            1.0
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "hyperbola",
+      "id": "hyperbola-sized-a5-f0.5-j0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            3
+          ],
+          "x": 1.0,
+          "y": -2.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "MajorRadius"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "MinorRadius"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "DistanceY"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "hyperbolaarc",
+          "params": [
+            1.0,
+            -2.0,
+            6.390366178126829,
+            -0.9073186806271634,
+            2.25,
+            -0.5,
+            1.0
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "hyperbola",
+      "id": "hyperbola-sized-a5-f0.5-j10"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            3
+          ],
+          "x": 1.0,
+          "y": -2.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "MajorRadius"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "MinorRadius"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "DistanceY"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "hyperbolaarc",
+          "params": [
+            1.0,
+            -2.0,
+            5.77668244562803,
+            -0.5223989666933022,
+            7.5,
+            -0.5,
+            1.0
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "hyperbola",
+      "id": "hyperbola-sized-a5-f1.5-j0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            0,
+            3
+          ],
+          "x": 1.0,
+          "y": -2.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "MajorRadius"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "MinorRadius"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "DistanceY"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "hyperbolaarc",
+          "params": [
+            1.0,
+            -2.0,
+            6.390366178126829,
+            -0.9073186806271634,
+            6.75,
+            -0.5,
+            1.0
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "hyperbola",
+      "id": "hyperbola-sized-a5-f1.5-j10"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Coincident"
+        },
+        {
+          "about": [
+            0,
+            3
+          ],
+          "kind": "SymmetricPoint",
+          "p1": [
+            1,
+            1
+          ],
+          "p2": [
+            2,
+            1
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Fixed"
+        },
+        {
+          "kind": "DistanceY",
+          "p1": [
+            0,
+            4
+          ],
+          "p2": [
+            1,
+            1
+          ],
+          "value": -0.781642958240621
+        },
+        {
+          "kind": "DistanceY",
+          "p1": [
+            0,
+            5
+          ],
+          "p2": [
+            1,
+            1
+          ],
+          "value": 2.264192033118259
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "hyperbolaarc",
+          "params": [
+            0.3,
+            0.2,
+            1.8920066644448414,
+            0.35973346663492506,
+            1.7999999999999998,
+            -1.0,
+            1.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "point",
+          "params": [
+            -2.5,
+            0.0
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "point",
+          "params": [
+            2.5,
+            0.0
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "contact",
+          "params": [
+            0.5783069192239814
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "hyperbola",
+      "id": "hyperbola-foci-a2-b1.5"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Coincident"
+        },
+        {
+          "about": [
+            0,
+            3
+          ],
+          "kind": "SymmetricPoint",
+          "p1": [
+            1,
+            1
+          ],
+          "p2": [
+            2,
+            1
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Fixed"
+        },
+        {
+          "kind": "DistanceY",
+          "p1": [
+            0,
+            4
+          ],
+          "p2": [
+            1,
+            1
+          ],
+          "value": -2.0843812219749895
+        },
+        {
+          "kind": "DistanceY",
+          "p1": [
+            0,
+            5
+          ],
+          "p2": [
+            1,
+            1
+          ],
+          "value": 6.03784542164869
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "hyperbolaarc",
+          "params": [
+            0.3,
+            0.2,
+            1.8920066644448414,
+            0.35973346663492506,
+            4.8,
+            -1.0,
+            1.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "point",
+          "params": [
+            -4.47213595499958,
+            0.0
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "point",
+          "params": [
+            4.47213595499958,
+            0.0
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "contact",
+          "params": [
+            0.6162546764014261
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "hyperbola",
+      "id": "hyperbola-foci-a2-b4"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Coincident"
+        },
+        {
+          "about": [
+            0,
+            3
+          ],
+          "kind": "SymmetricPoint",
+          "p1": [
+            1,
+            1
+          ],
+          "p2": [
+            2,
+            1
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Fixed"
+        },
+        {
+          "kind": "DistanceY",
+          "p1": [
+            0,
+            4
+          ],
+          "p2": [
+            1,
+            1
+          ],
+          "value": -0.781642958240621
+        },
+        {
+          "kind": "DistanceY",
+          "p1": [
+            0,
+            5
+          ],
+          "p2": [
+            1,
+            1
+          ],
+          "value": 2.264192033118259
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "hyperbolaarc",
+          "params": [
+            0.3,
+            0.2,
+            2.688009996667262,
+            0.43960019995238764,
+            1.7999999999999998,
+            -1.0,
+            1.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "point",
+          "params": [
+            -3.3541019662496847,
+            0.0
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "point",
+          "params": [
+            3.3541019662496847,
+            0.0
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "contact",
+          "params": [
+            0.6977174206638894
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "hyperbola",
+      "id": "hyperbola-foci-a3-b1.5"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Coincident"
+        },
+        {
+          "about": [
+            0,
+            3
+          ],
+          "kind": "SymmetricPoint",
+          "p1": [
+            1,
+            1
+          ],
+          "p2": [
+            2,
+            1
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Fixed"
+        },
+        {
+          "kind": "DistanceY",
+          "p1": [
+            0,
+            4
+          ],
+          "p2": [
+            1,
+            1
+          ],
+          "value": -2.0843812219749895
+        },
+        {
+          "kind": "DistanceY",
+          "p1": [
+            0,
+            5
+          ],
+          "p2": [
+            1,
+            1
+          ],
+          "value": 6.03784542164869
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "hyperbolaarc",
+          "params": [
+            0.3,
+            0.2,
+            2.688009996667262,
+            0.43960019995238764,
+            4.8,
+            -1.0,
+            1.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "point",
+          "params": [
+            -5.0,
+            0.0
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "point",
+          "params": [
+            5.0,
+            0.0
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "contact",
+          "params": [
+            0.6247468991588152
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "hyperbola",
+      "id": "hyperbola-foci-a3-b4"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            1,
+            3
+          ],
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "HorizontalPoints"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "MajorRadius"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "PointOnLine"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "TangentAt"
+        },
+        {
+          "kind": "DistanceY",
+          "p1": [
+            1,
+            4
+          ],
+          "p2": [
+            1,
+            3
+          ],
+          "value": -0.6161284887042233
+        },
+        {
+          "kind": "DistanceY",
+          "p1": [
+            1,
+            5
+          ],
+          "p2": [
+            1,
+            3
+          ],
+          "value": 2.264192033118259
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            1.6000375690544462,
+            0.008223447691451558,
+            4.634372376412579,
+            3.77373046458428
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "hyperbolaarc",
+          "params": [
+            0.0,
+            0.0,
+            2.0,
+            0.0,
+            1.2000000000000002,
+            -0.4,
+            1.2
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "contact",
+          "params": [
+            0.7695977008264723
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "hyperbola",
+      "id": "hyperbola-tangent-b1.5"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Fixed",
+          "point": [
+            1,
+            3
+          ],
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "HorizontalPoints"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "MajorRadius"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "PointOnLine"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "TangentAt"
+        },
+        {
+          "kind": "DistanceY",
+          "p1": [
+            1,
+            4
+          ],
+          "p2": [
+            1,
+            3
+          ],
+          "value": -1.4376331403098543
+        },
+        {
+          "kind": "DistanceY",
+          "p1": [
+            1,
+            5
+          ],
+          "p2": [
+            1,
+            3
+          ],
+          "value": 10.29761000833488
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            1.9037695359021178,
+            1.8054186468382367,
+            8.697299285072582,
+            15.601818259124636
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "hyperbolaarc",
+          "params": [
+            0.0,
+            0.0,
+            2.0,
+            0.0,
+            2.8000000000000003,
+            -0.4,
+            1.8
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "contact",
+          "params": [
+            1.4442580018622975
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "hyperbola",
+      "id": "hyperbola-tangent-b3.5"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Fixed"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "PointDistance"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "DistanceX"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "parabolaarc",
+          "params": [
+            -1.0,
+            2.0,
+            -1.086824088833465,
+            2.492403876506104,
+            -1.2,
+            0.8
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "parabola",
+      "id": "parabola-sized-f0.5-a10-j0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Fixed"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "PointDistance"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "DistanceX"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "parabolaarc",
+          "params": [
+            -1.0,
+            2.0,
+            -1.149103560537266,
+            2.52940355895584,
+            -1.2,
+            0.8
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "parabola",
+      "id": "parabola-sized-f0.5-a10-j10"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Fixed"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "PointDistance"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "DistanceX"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "parabolaarc",
+          "params": [
+            -1.0,
+            2.0,
+            -0.8289899283371656,
+            2.469846310392954,
+            -1.2,
+            0.8
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "parabola",
+      "id": "parabola-sized-f0.5-a-20-j0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Fixed"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "PointDistance"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "DistanceX"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "parabolaarc",
+          "params": [
+            -1.0,
+            2.0,
+            -0.864425691742063,
+            2.533028711178283,
+            -1.2,
+            0.8
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "parabola",
+      "id": "parabola-sized-f0.5-a-20-j10"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Fixed"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "PointDistance"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "DistanceX"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "parabolaarc",
+          "params": [
+            -1.0,
+            2.0,
+            -1.3472963553338606,
+            3.9696155060244163,
+            -1.2,
+            0.8
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "parabola",
+      "id": "parabola-sized-f2-a10-j0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Fixed"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "PointDistance"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "DistanceX"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "parabolaarc",
+          "params": [
+            -1.0,
+            2.0,
+            -1.5964142421490635,
+            4.117614235823361,
+            -1.2,
+            0.8
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "parabola",
+      "id": "parabola-sized-f2-a10-j10"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Fixed"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "PointDistance"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "DistanceX"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "parabolaarc",
+          "params": [
+            -1.0,
+            2.0,
+            -0.31595971334866235,
+            3.879385241571817,
+            -1.2,
+            0.8
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "parabola",
+      "id": "parabola-sized-f2-a-20-j0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Fixed"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "PointDistance"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "DistanceX"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "parabolaarc",
+          "params": [
+            -1.0,
+            2.0,
+            -0.45770276696825174,
+            4.132114844713134,
+            -1.2,
+            0.8
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "parabola",
+      "id": "parabola-sized-f2-a-20-j10"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Fixed"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Fixed"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Fixed"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "parabolaarc",
+          "params": [
+            1.0,
+            1.0,
+            1.2500268505889047,
+            1.6431069693173859,
+            -1.4,
+            1.6
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "contact",
+          "params": [
+            -0.933291122742328
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "contact",
+          "params": [
+            1.2873802229670779
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "parabola",
+      "id": "parabola-through-f0.6"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Fixed"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Fixed"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Fixed"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "parabolaarc",
+          "params": [
+            1.0,
+            1.0,
+            1.0813477819178583,
+            2.147119234594663,
+            -1.4,
+            1.6
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "contact",
+          "params": [
+            -0.9209557922439893
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "contact",
+          "params": [
+            1.2757949923870506
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "parabola",
+      "id": "parabola-through-f1"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Fixed"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Fixed"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Fixed"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "CurveLength"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "parabolaarc",
+          "params": [
+            1.0,
+            1.0,
+            0.5296916639853102,
+            3.0158645959178636,
+            -1.4,
+            1.6
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "contact",
+          "params": [
+            -0.9106353927406534
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "contact",
+          "params": [
+            1.2709404143788934
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "parabola",
+      "id": "parabola-through-f1.8"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Fixed"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "VerticalPoints"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Fixed"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Coincident"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "TangentAt"
+        },
+        {
+          "kind": "LineLength",
+          "line": 2,
+          "value": 2.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "DistanceX"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "DistanceX"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "parabolaarc",
+          "params": [
+            0.0,
+            0.0,
+            0.2,
+            1.3,
+            -2.0,
+            2.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "contact",
+          "params": [
+            -0.7429567269158748
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "line",
+          "params": [
+            1.8,
+            0.6,
+            3.0,
+            1.4
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "parabola",
+      "id": "parabola-dish-x2"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Fixed"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "VerticalPoints"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "EqualFocalLength"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "DistanceX"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "DistanceX"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "parabolaarc",
+          "params": [
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            -1.0,
+            1.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "parabolaarc",
+          "params": [
+            4.0,
+            1.0,
+            4.3,
+            0.09090909090909094,
+            -1.0,
+            1.0
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "parabola",
+      "id": "parabola-equal-x2"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Fixed"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "VerticalPoints"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Fixed"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Coincident"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "TangentAt"
+        },
+        {
+          "kind": "LineLength",
+          "line": 2,
+          "value": 2.0
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "DistanceX"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "DistanceX"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "parabolaarc",
+          "params": [
+            0.0,
+            0.0,
+            0.2,
+            1.3,
+            -2.0,
+            2.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "contact",
+          "params": [
+            -1.7074104461936974
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "line",
+          "params": [
+            4.8,
+            3.225,
+            6.0,
+            4.025
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "parabola",
+      "id": "parabola-dish-x5"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Fixed"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "VerticalPoints"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "EqualFocalLength"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "DistanceX"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "DistanceX"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "parabolaarc",
+          "params": [
+            0.0,
+            0.0,
+            0.0,
+            2.5,
+            -1.0,
+            1.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "parabolaarc",
+          "params": [
+            4.0,
+            1.0,
+            4.3,
+            -1.2727272727272725,
+            -1.0,
+            1.0
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "parabola",
+      "id": "parabola-equal-x5"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Coincident"
+        },
+        {
+          "about": [
+            0,
+            3
+          ],
+          "kind": "SymmetricPoint",
+          "p1": [
+            1,
+            1
+          ],
+          "p2": [
+            2,
+            1
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Fixed"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "ellipse",
+          "params": [
+            0.3,
+            0.1,
+            4.8,
+            0.6,
+            1.2
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "point",
+          "params": [
+            -4.0,
+            0.0
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "point",
+          "params": [
+            4.0,
+            0.0
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "contact",
+          "params": [
+            1.563099707051797
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "focus",
+      "id": "focus-gardener-c4"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Coincident"
+        },
+        {
+          "about": [
+            0,
+            3
+          ],
+          "kind": "SymmetricPoint",
+          "p1": [
+            1,
+            1
+          ],
+          "p2": [
+            2,
+            1
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Fixed"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "ellipse",
+          "params": [
+            0.3,
+            0.1,
+            3.8,
+            0.6,
+            1.2
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "point",
+          "params": [
+            -3.0,
+            0.0
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "point",
+          "params": [
+            3.0,
+            0.0
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "contact",
+          "params": [
+            1.0109083047605818
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "focus",
+      "id": "focus-gardener-c3"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Coincident"
+        },
+        {
+          "about": [
+            0,
+            3
+          ],
+          "kind": "SymmetricPoint",
+          "p1": [
+            1,
+            1
+          ],
+          "p2": [
+            2,
+            1
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Fixed"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "ellipse",
+          "params": [
+            0.3,
+            0.1,
+            1.8,
+            0.6,
+            1.2
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "point",
+          "params": [
+            -1.0,
+            0.0
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "point",
+          "params": [
+            1.0,
+            0.0
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "contact",
+          "params": [
+            -2.8171419684446297
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "focus",
+      "id": "focus-gardener-c1"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Centroid"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            6.0,
+            0.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "point",
+          "params": [
+            2.0,
+            4.0
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "point",
+          "params": [
+            2.4,
+            1.5
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "centroid",
+      "id": "centroid-triangle-0"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Centroid"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            6.0,
+            0.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "point",
+          "params": [
+            3.0,
+            4.0
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "point",
+          "params": [
+            2.4,
+            1.5
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "centroid",
+      "id": "centroid-triangle-1"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Centroid"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            6.0,
+            0.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "point",
+          "params": [
+            4.0,
+            4.0
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "point",
+          "params": [
+            2.4,
+            1.5
+          ]
+        }
+      ],
+      "expect": "solve",
+      "family": "centroid",
+      "id": "centroid-triangle-2"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Coincident"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "hyperbolaarc",
+          "params": [
+            1.0,
+            2.0,
+            2.910672978251212,
+            2.591040413322679,
+            1.5,
+            -1.0,
+            1.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "contact",
+          "params": [
+            -0.7999999999999998
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "point",
+          "params": [
+            3.9490807071634144,
+            1.5178180269643529
+          ]
+        }
+      ],
+      "expect": "under",
+      "family": "under",
+      "id": "under-contact-hyperbola-t-0.8"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Coincident"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "hyperbolaarc",
+          "params": [
+            1.0,
+            2.0,
+            2.910672978251212,
+            2.591040413322679,
+            1.5,
+            -1.0,
+            1.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "contact",
+          "params": [
+            1.1
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "point",
+          "params": [
+            3.5959270899022875,
+            4.900151042914558
+          ]
+        }
+      ],
+      "expect": "under",
+      "family": "under",
+      "id": "under-contact-hyperbola-t1.1"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "Fixed"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "PointDistance"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "parabolaarc",
+          "params": [
+            1.0,
+            1.0,
+            1.5,
+            2.0,
+            -1.0,
+            1.0
+          ]
+        }
+      ],
+      "expect": "under",
+      "family": "under",
+      "id": "under-parabola-turns"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "EqualFocalLength"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "PointDistance"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "parabolaarc",
+          "params": [
+            0.0,
+            0.0,
+            0.0,
+            1.5,
+            -1.0,
+            1.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "parabolaarc",
+          "params": [
+            3.0,
+            0.0,
+            3.1,
+            1.4,
+            -1.0,
+            1.0
+          ]
+        }
+      ],
+      "expect": "conflict",
+      "family": "conflict",
+      "id": "conflict-focal-length"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "MajorRadius"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "PointDistance"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "hyperbolaarc",
+          "params": [
+            0.0,
+            0.0,
+            1.9601331556824833,
+            0.39733866159012243,
+            1.0,
+            -1.0,
+            1.0
+          ]
+        }
+      ],
+      "expect": "conflict",
+      "family": "conflict",
+      "id": "conflict-hyperbola-major-radius"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Midpoint",
+          "line": 0,
+          "point": [
+            1,
+            1
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Centroid"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            4.0,
+            2.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "point",
+          "params": [
+            2.0,
+            1.0
+          ]
+        }
+      ],
+      "expect": "conflict",
+      "family": "conflict",
+      "id": "conflict-centroid-midpoint"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "EqualFocalLength"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "PointDistance"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "parabolaarc",
+          "params": [
+            0.0,
+            0.0,
+            0.0,
+            1.5,
+            -1.0,
+            1.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "parabolaarc",
+          "params": [
+            3.0,
+            0.0,
+            3.1,
+            1.4,
+            -1.0,
+            1.0
+          ]
+        }
+      ],
+      "expect": "redundant",
+      "family": "redundant",
+      "id": "redundant-focal-length"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Unsupported",
+          "variant": "MajorRadius"
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "PointDistance"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "hyperbolaarc",
+          "params": [
+            0.0,
+            0.0,
+            1.9601331556824833,
+            0.39733866159012243,
+            1.0,
+            -1.0,
+            1.0
+          ]
+        }
+      ],
+      "expect": "redundant",
+      "family": "redundant",
+      "id": "redundant-hyperbola-major-radius"
+    },
+    {
+      "constraints": [
+        {
+          "kind": "Midpoint",
+          "line": 0,
+          "point": [
+            1,
+            1
+          ]
+        },
+        {
+          "kind": "Unsupported",
+          "variant": "Centroid"
+        }
+      ],
+      "entities": [
+        {
+          "id": 0,
+          "kind": "line",
+          "params": [
+            0.0,
+            0.0,
+            4.0,
+            2.0
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "point",
+          "params": [
+            2.0,
+            1.0
+          ]
+        }
+      ],
+      "expect": "redundant",
+      "family": "redundant",
+      "id": "redundant-centroid-midpoint"
     }
   ],
-  "count": 514,
+  "count": 558,
   "generator": "gcs corpus planegcs export v1 (fixed-seed, deterministic)"
 }

@@ -9,7 +9,9 @@ use glam::DVec2;
 
 use crate::copies::{By, Copied, Group};
 use crate::curve;
-use crate::entity::{Entity, EntityId, EntityKind, PointRef, CENTRED, ELLIPTICAL};
+use crate::entity::{
+    Entity, EntityId, EntityKind, PointRef, AXIAL, CENTRED, ELLIPTICAL, PARABOLIC,
+};
 use crate::limits;
 use crate::offset::{Offset, OFFSET};
 use crate::solver::SOLVER_NORM_TOL;
@@ -291,20 +293,39 @@ pub enum Constraint {
     /// Circle/Arc diameter equals a fixed value. (1 equation)
     Diameter { circle: EntityId, diameter: f64 },
 
-    // ── Ellipses ──────────────────────────────────────────────────────────────
-    /// The major radius of an ellipse, from its centre to its major end,
-    /// equals a fixed value. (1 equation)
+    // ── Ellipses, hyperbolas, parabolas ───────────────────────────────────────
+    /// The major radius of an ellipse or a hyperbola, from its centre to its
+    /// major end, equals a fixed value. (1 equation)
     MajorRadius { ellipse: EntityId, radius: f64 },
 
-    /// The minor radius of an ellipse equals a fixed value. (1 equation)
-    /// It may be the larger of the two.
+    /// The minor radius of an ellipse or a hyperbola equals a fixed value.
+    /// (1 equation) Of an ellipse it may be the larger of the two.
     MinorRadius { ellipse: EntityId, radius: f64 },
 
-    /// Two ellipses have equal major radii. (1 equation)
+    /// Two ellipses or hyperbolas (or one of each) have equal major radii.
+    /// (1 equation)
     EqualMajorRadius(EntityId, EntityId),
 
-    /// Two ellipses have equal minor radii. (1 equation)
+    /// Two ellipses or hyperbolas have equal minor radii. (1 equation)
     EqualMinorRadius(EntityId, EntityId),
+
+    /// Two parabolas have equal focal lengths, from the vertex to the focus.
+    /// (1 equation) That of one is the distance between its
+    /// [`PointRef::Vertex`] and its [`PointRef::Focus`].
+    EqualFocalLength(EntityId, EntityId),
+
+    /// A point is the weighted mean of others: `Σ wᵢ pᵢ / Σ wᵢ`, the centre
+    /// of gravity of weights `wᵢ` at the points `pᵢ`. (2 equations) No
+    /// weights is the same weight at each point, the centroid; of two points
+    /// that is their midpoint.
+    Centroid {
+        point: PointRef,
+        of: Vec<PointRef>,
+        /// One for each point of `of`, or none. They are not to add up to
+        /// nothing; one below nought pulls the mean away from its point.
+        #[cfg_attr(feature = "serde", serde(default))]
+        weights: Vec<f64>,
+    },
 
     // ── Variables ─────────────────────────────────────────────────────────────
     /// A variable has this value: its dimension. (1 equation) Given an
@@ -553,6 +574,7 @@ impl Constraint {
             | Constraint::Concentric(..)
             | Constraint::Collinear(..)
             | Constraint::Midpoint { .. }
+            | Constraint::Centroid { .. }
             | Constraint::DerivativeAt { .. } => 2,
             _ => 1,
         }
@@ -594,6 +616,11 @@ impl Constraint {
             Constraint::SymmetricPoint { p1, p2, about } => {
                 (at(p1) + at(p2) - at(about) * 2.0).write_to_slice(out);
             }
+            Constraint::Centroid { point, of, weights } => {
+                let mean =
+                    centroid_weights(of, weights).fold(DVec2::ZERO, |sum, (p, w)| sum + at(p) * w);
+                (at(point) - mean).write_to_slice(out);
+            }
             Constraint::DerivativeAt {
                 at: point,
                 from,
@@ -623,10 +650,12 @@ impl Constraint {
                 let d = pair(line, 2) - pair(line, 0);
                 out[0] = -DVec2::from_angle(*angle_rad).perp_dot(d);
             }
-            // An ellipse is stored from its centre to its major end as a
+            // An ellipse and a hyperbola are stored from the centre to the
+            // major end, and a parabola from its vertex to its focus, as a
             // line is from its start to its end.
             Constraint::EqualLength(l1, l2)
             | Constraint::EqualMajorRadius(l1, l2)
+            | Constraint::EqualFocalLength(l1, l2)
             | Constraint::LengthRatio { l1, l2, .. } => {
                 let ratio = self.value().unwrap_or(1.0);
                 out[0] = direction(l1).length - ratio * direction(l2).length;
@@ -800,6 +829,11 @@ impl Constraint {
                 out,
                 &[(moves(p1), 1.0), (moves(p2), 1.0), (moves(about), -2.0)],
             ),
+            Constraint::Centroid { point, of, weights } => {
+                let mut points = vec![(moves(point), 1.0)];
+                points.extend(centroid_weights(of, weights).map(|(p, w)| (moves(p), -w)));
+                per_axis(out, &points);
+            }
             Constraint::DerivativeAt {
                 at: point,
                 from,
@@ -856,6 +890,7 @@ impl Constraint {
             }
             Constraint::EqualLength(l1, l2)
             | Constraint::EqualMajorRadius(l1, l2)
+            | Constraint::EqualFocalLength(l1, l2)
             | Constraint::LengthRatio { l1, l2, .. } => {
                 let ratio = self.value().unwrap_or(1.0);
                 let (a, b) = (direction(l1).unit, direction(l2).unit * ratio);
@@ -1111,19 +1146,38 @@ pub(crate) fn pair(params: &[f64], e: &Entity, k: usize) -> DVec2 {
 
 /// The parameters a point depends on, each with how the point moves with it.
 /// For a stored point they are its own two coordinates; a derived one (an
-/// arc's endpoint, a contact) moves with its curve and along it.
+/// arc's endpoint, a contact) moves with its curve and along it, a focus with
+/// the axes of its conic.
 pub(crate) fn point_moves(
     p: &PointRef,
     params: &[f64],
     entities: &[Entity],
 ) -> Vec<(usize, DVec2)> {
-    match p.stored(entities) {
-        Some((x, y)) => vec![(x, DVec2::X), (y, DVec2::Y)],
-        None => curve::partials_at(*p, params, entities)
-            .into_iter()
-            .map(|d| (d.param, d.point))
-            .collect(),
+    if let Some((x, y)) = p.stored(entities) {
+        return vec![(x, DVec2::X), (y, DVec2::Y)];
     }
+    if let Some((_, moves)) = curve::off_curve(*p, params, entities) {
+        return moves.to_vec();
+    }
+    curve::partials_at(*p, params, entities)
+        .into_iter()
+        .map(|d| (d.param, d.point))
+        .collect()
+}
+
+/// The points of a [`Constraint::Centroid`], each with its share of the mean:
+/// its weight over the sum of them all, or one over how many there are.
+fn centroid_weights<'a>(
+    of: &'a [PointRef],
+    weights: &'a [f64],
+) -> impl Iterator<Item = (&'a PointRef, f64)> + 'a {
+    let total = if weights.is_empty() {
+        of.len() as f64
+    } else {
+        weights.iter().sum()
+    };
+    let weight = move |k: usize| weights.get(k).copied().unwrap_or(1.0) / total;
+    of.iter().enumerate().map(move |(k, p)| (p, weight(k)))
 }
 
 /// The parameters the tangent of a point's curve depends on there, as
@@ -1307,6 +1361,8 @@ pub(crate) const SHAPES: &[EntityKind] = &[
     EntityKind::Arc,
     EntityKind::Ellipse,
     EntityKind::EllipseArc,
+    EntityKind::HyperbolaArc,
+    EntityKind::ParabolaArc,
     EntityKind::Spline,
 ];
 const LINE_OR_ARC: &[EntityKind] = &[EntityKind::Line, EntityKind::Arc];
@@ -1318,7 +1374,12 @@ const CIRCULAR: &[EntityKind] = &[EntityKind::Circle, EntityKind::Arc];
 /// which are on no curve whatever entity they name.
 fn direction_kinds(p: &PointRef) -> &'static [EntityKind] {
     match p {
-        PointRef::Point(_) | PointRef::Center(_) | PointRef::Control { .. } => &[],
+        PointRef::Point(_)
+        | PointRef::Center(_)
+        | PointRef::Control { .. }
+        | PointRef::Focus(_) => &[],
+        // That of a hyperbola is not on it.
+        PointRef::MinorEnd(_) => ELLIPTICAL,
         _ => p.expected_kinds(),
     }
 }
@@ -1430,7 +1491,9 @@ impl Constraint {
         let of = |id: &EntityId, kinds| Some(Operand::Entity(*id, kinds));
         let line = |id| of(id, LINE);
         let operands: [Option<Operand>; 4] = match self {
-            Constraint::Fixed { point: p, .. } => [point(p), None, None, None],
+            Constraint::Fixed { point: p, .. } | Constraint::Centroid { point: p, .. } => {
+                [point(p), None, None, None]
+            }
             Constraint::Coincident(p1, p2)
             | Constraint::HorizontalPoints(p1, p2)
             | Constraint::VerticalPoints(p1, p2)
@@ -1483,10 +1546,13 @@ impl Constraint {
             Constraint::ArcAngle { arc, .. } => [of(arc, ARC), None, None, None],
             Constraint::Concentric(c1, c2) => [of(c1, CENTRED), of(c2, CENTRED), None, None],
             Constraint::EqualMajorRadius(e1, e2) | Constraint::EqualMinorRadius(e1, e2) => {
-                [of(e1, ELLIPTICAL), of(e2, ELLIPTICAL), None, None]
+                [of(e1, AXIAL), of(e2, AXIAL), None, None]
+            }
+            Constraint::EqualFocalLength(p1, p2) => {
+                [of(p1, PARABOLIC), of(p2, PARABOLIC), None, None]
             }
             Constraint::MajorRadius { ellipse, .. } | Constraint::MinorRadius { ellipse, .. } => {
-                [of(ellipse, ELLIPTICAL), None, None, None]
+                [of(ellipse, AXIAL), None, None, None]
             }
             Constraint::EqualRadius(c1, c2)
             | Constraint::CircleCircleTangent { c1, c2, .. }
@@ -1519,7 +1585,12 @@ impl Constraint {
             _ => &[],
         };
         let members = group.iter().map(|&id| Operand::Entity(id, SHAPES));
-        operands.into_iter().flatten().chain(members)
+        let weighed: &[PointRef] = match self {
+            Constraint::Centroid { of, .. } => of,
+            _ => &[],
+        };
+        let weighed = weighed.iter().map(|&p| Operand::Point(p));
+        operands.into_iter().flatten().chain(members).chain(weighed)
     }
 
     /// It with every entity it refers to `f` of that, its points and the
@@ -1534,6 +1605,10 @@ impl Constraint {
         let id = |e: &mut EntityId, f: &mut dyn FnMut(EntityId) -> EntityId| *e = f(*e);
         match self {
             Constraint::Fixed { point: p, .. } => point(p, f),
+            Constraint::Centroid { point: p, of, .. } => {
+                point(p, f);
+                of.iter_mut().for_each(|p| point(p, f));
+            }
             Constraint::Coincident(p1, p2)
             | Constraint::HorizontalPoints(p1, p2)
             | Constraint::VerticalPoints(p1, p2)
@@ -1593,6 +1668,7 @@ impl Constraint {
             | Constraint::Concentric(a, b)
             | Constraint::EqualMajorRadius(a, b)
             | Constraint::EqualMinorRadius(a, b)
+            | Constraint::EqualFocalLength(a, b)
             | Constraint::EqualRadius(a, b)
             | Constraint::CircleCircleTangent { c1: a, c2: b, .. }
             | Constraint::CircleCircleDistance { c1: a, c2: b, .. }
@@ -1759,6 +1835,18 @@ impl Constraint {
                     _ => None,
                 }
             }
+            Constraint::Centroid { of, weights, .. } => {
+                let total: f64 = weights.iter().sum();
+                if of.is_empty() {
+                    Some("has no points to be the centre of")
+                } else if !weights.is_empty() && weights.len() != of.len() {
+                    Some("has another number of weights than points")
+                } else if !weights.is_empty() && total == 0.0 {
+                    Some("has weights that add up to nothing")
+                } else {
+                    None
+                }
+            }
             Constraint::Rigid { group, shape } => {
                 let total: usize = group.iter().map(|&id| entities[id].param_count()).sum();
                 let twice = (1..group.len()).any(|k| group[..k].contains(&group[k]));
@@ -1778,6 +1866,7 @@ impl Constraint {
         match self {
             Constraint::Fixed { x, y, .. } => x.is_finite() && y.is_finite(),
             Constraint::Rigid { shape, .. } => shape.iter().all(|v| v.is_finite()),
+            Constraint::Centroid { weights, .. } => weights.iter().all(|v| v.is_finite()),
             Constraint::Copy { by, .. } => match **by {
                 By::Mirror(_) => true,
                 By::Move { times, .. } => times.is_finite(),
@@ -1962,7 +2051,9 @@ mod tests {
         // Entity layout: points 0-2, lines 3-4, circles 5-6, arcs 7-8,
         // contacts 9-11 on line 3, circle 5 and arc 8, ellipse 12 and
         // elliptical arc 13 with contacts 14 and 15, lines 16 and 17,
-        // spline 18 with contact 19, variable 20.
+        // spline 18 with contact 19, variable 20; arcs of a hyperbola 21
+        // and a parabola 22 with contacts 23 and 24, another of each 25
+        // and 26, an ellipse 27 whose minor radius is the larger.
         let mut entities: Vec<Entity> = vec![
             Entity::new(EntityKind::Point, 0),   // params 0-1
             Entity::new(EntityKind::Point, 2),   // params 2-3
@@ -1985,13 +2076,20 @@ mod tests {
             Entity::new(EntityKind::Spline, 55), // params 55-66
             Entity::contact(18, 67),
             Entity::new(EntityKind::Variable, 68),
+            Entity::new(EntityKind::HyperbolaArc, 69), // params 69-75
+            Entity::new(EntityKind::ParabolaArc, 76),  // params 76-81
+            Entity::contact(21, 82),
+            Entity::contact(22, 83),
+            Entity::new(EntityKind::HyperbolaArc, 84), // params 84-90
+            Entity::new(EntityKind::ParabolaArc, 91),  // params 91-96
+            Entity::new(EntityKind::Ellipse, 97),      // params 97-101
         ];
         entities[18].spline = Some(Box::new(crate::Spline {
             degree: 3,
             knots: vec![0.0, 0.0, 0.0, 0.0, 1.0, 2.5, 4.0, 4.0, 4.0, 4.0],
             weights: vec![1.0, 0.8, 1.5, 1.0, 2.0, 1.0],
         }));
-        let n_params = 69;
+        let n_params = 102;
 
         // Deterministic sample configurations (non-degenerate: no zero
         // lengths, no point-on-circle, no coincident points — the FD
@@ -2069,6 +2167,39 @@ mod tests {
                     1.1,           // spline 18
                     0.6 + 1.3 * t, // contact 19, a piece on each time
                     2.0 - 0.4 * t, // variable 20
+                    0.3,
+                    -0.2 + 0.1 * t,
+                    2.1,
+                    0.9 - 0.3 * t,
+                    1.4 + 0.2 * t,
+                    -0.8,
+                    1.1 + 0.2 * t, // hyperbola 21
+                    -1.0 + 0.2 * t,
+                    0.5,
+                    -0.6,
+                    1.3 - 0.2 * t,
+                    -1.5,
+                    1.2,            // parabola 22
+                    0.4 - 0.5 * t,  // contact 23
+                    -0.7 + 0.6 * t, // contact 24
+                    -0.5,
+                    1.0,
+                    -2.2 + 0.3 * t,
+                    1.6,
+                    0.8,
+                    -1.0,
+                    0.6, // hyperbola 25
+                    2.0,
+                    -1.0 + 0.2 * t,
+                    2.9,
+                    -0.4,
+                    -0.9,
+                    1.4, // parabola 26
+                    -0.5 + 0.1 * t,
+                    0.6,
+                    0.7,
+                    1.8 - 0.2 * t,
+                    -2.4, // ellipse 27, its minor radius the larger
                 ]
             })
             .collect();
@@ -2578,6 +2709,114 @@ mod tests {
                     from: PointRef::OnCurve(15),
                     to: PointRef::ArcEnd(13),
                     length: 2.0,
+                },
+            ),
+            (
+                "Coincident-ellipse-focus",
+                Constraint::Coincident(PointRef::Focus(12), PointRef::Point(1)),
+            ),
+            (
+                "PointDistance-ellipse-arc-focus",
+                Constraint::point_distance(PointRef::Focus(13), PointRef::Point(2), 1.0),
+            ),
+            (
+                "Coincident-focus-on-the-minor-axis",
+                Constraint::Coincident(PointRef::Focus(27), PointRef::Point(0)),
+            ),
+            (
+                "Coincident-hyperbola-focus",
+                Constraint::Coincident(PointRef::Focus(21), PointRef::Point(0)),
+            ),
+            (
+                "Coincident-hyperbola-minor-end",
+                Constraint::Coincident(PointRef::MinorEnd(21), PointRef::Point(2)),
+            ),
+            (
+                "PointDistance-parabola-vertex-focus",
+                Constraint::point_distance(PointRef::Vertex(22), PointRef::Focus(22), 2.0),
+            ),
+            (
+                "Coincident-on-hyperbola",
+                Constraint::Coincident(PointRef::OnCurve(23), PointRef::Point(1)),
+            ),
+            (
+                "Coincident-on-parabola",
+                Constraint::Coincident(PointRef::OnCurve(24), PointRef::Point(2)),
+            ),
+            (
+                "TangentAt-hyperbola-line",
+                Constraint::TangentAt {
+                    a: PointRef::OnCurve(23),
+                    b: PointRef::LineStart(3),
+                },
+            ),
+            (
+                "TangentAt-parabola-hyperbola-ends",
+                Constraint::TangentAt {
+                    a: PointRef::ArcStart(22),
+                    b: PointRef::ArcEnd(21),
+                },
+            ),
+            (
+                "EqualCurvatureAt-conics",
+                Constraint::EqualCurvatureAt {
+                    a: PointRef::OnCurve(23),
+                    b: PointRef::OnCurve(24),
+                },
+            ),
+            (
+                "MajorRadius-hyperbola",
+                Constraint::MajorRadius {
+                    ellipse: 21,
+                    radius: 2.0,
+                },
+            ),
+            (
+                "MinorRadius-hyperbola",
+                Constraint::MinorRadius {
+                    ellipse: 25,
+                    radius: 1.0,
+                },
+            ),
+            (
+                "EqualMajorRadius-hyperbolas",
+                Constraint::EqualMajorRadius(21, 25),
+            ),
+            (
+                "EqualMinorRadius-hyperbola-ellipse",
+                Constraint::EqualMinorRadius(21, 12),
+            ),
+            ("EqualFocalLength", Constraint::EqualFocalLength(22, 26)),
+            (
+                "Centroid",
+                Constraint::Centroid {
+                    point: PointRef::Point(0),
+                    of: vec![PointRef::Point(1), PointRef::Point(2), PointRef::Focus(21)],
+                    weights: vec![1.0, 2.0, 0.5],
+                },
+            ),
+            (
+                "Centroid-unweighted",
+                Constraint::Centroid {
+                    point: PointRef::OnCurve(23),
+                    of: vec![PointRef::LineStart(3), PointRef::OnCurve(24)],
+                    weights: Vec::new(),
+                },
+            ),
+            (
+                "CurveLength-hyperbola",
+                Constraint::CurveLength {
+                    from: PointRef::ArcStart(21),
+                    to: PointRef::ArcEnd(21),
+                    length: 3.0,
+                },
+            ),
+            (
+                "CurveLength-parabola",
+                Constraint::CurveLength {
+                    from: PointRef::OnCurve(24),
+                    to: PointRef::ArcEnd(22),
+                    length: 3.0,
                 },
             ),
         ];

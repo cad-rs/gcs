@@ -193,18 +193,48 @@ fn a_point_is_of_the_size_of_what_it_is_held_to() {
 }
 
 /// Two ellipses nearly about one centre are concentric (an ellipse reaches
-/// as far as its major axis, for the size of the drawing).
+/// as far as its major axis, for the size of the drawing); the first, its
+/// axis drawn level, is level.
 #[test]
 fn ellipses_nearly_about_one_centre() {
     let mut sk = Sketch::new();
     let a = sk.add_ellipse((0.0, 0.0), (5.0, 0.0), 2.0);
     let b = sk.add_ellipse((0.01, 0.0), (3.0, 1.0), 1.0);
     let found = inferred(&sk);
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert_eq!(
-        format!("{:?}", found[0]),
-        format!("{:?}", Constraint::Concentric(a, b))
-    );
+    let want = [
+        Constraint::HorizontalPoints(PointRef::Center(a), PointRef::MajorEnd(a)),
+        Constraint::Concentric(a, b),
+    ];
+    assert_eq!(format!("{found:?}"), format!("{want:?}"));
+}
+
+/// The axis of an ellipse, a hyperbola or a parabola nearly level or upright
+/// is, as a line's; a point nearly at a focus is there.
+#[test]
+fn the_axes_and_foci_of_conics() {
+    let mut sk = Sketch::new();
+    // Turned by thirty degrees: its focus four along from its centre.
+    let e = sk.add_ellipse((0.0, 0.0), (4.33, 2.5), 3.0);
+    let upright = sk.add_ellipse((30.0, 13.0), (30.002, 18.0), 3.0);
+    let h = sk.add_hyperbola_arc((10.0, 7.0), (13.0, 7.03), 4.0, -1.0, 1.0);
+    let p = sk.add_parabola_arc((20.0, -5.0), (20.01, -4.0), -1.0, 1.0);
+    let focus = sk.add_point(3.47, 2.01);
+    let found = inferred(&sk);
+    let want = [
+        Constraint::Coincident(PointRef::Focus(e), PointRef::Point(focus)),
+        Constraint::VerticalPoints(PointRef::Center(upright), PointRef::MajorEnd(upright)),
+        Constraint::HorizontalPoints(PointRef::Center(h), PointRef::MajorEnd(h)),
+        Constraint::VerticalPoints(PointRef::Vertex(p), PointRef::Focus(p)),
+    ];
+    assert_eq!(kinds(&found), kinds(&want), "{found:?}");
+    for c in &want {
+        let same = format!("{c:?}");
+        assert!(
+            found.iter().any(|f| format!("{f:?}") == same),
+            "{c:?} in {found:?}"
+        );
+    }
+    with(&sk, &found);
 }
 
 mod space {

@@ -684,7 +684,8 @@ own solve still stalls there: separate the points first).
 
 `sk.infer(Tolerances::default())` reads what a rough drawing means: the
 relations it nearly has (corners nearly joined, sides nearly level, a circle
-nearly touching a line, ...), each with a confidence, as constraints that can be
+nearly touching a line, the axis of an ellipse nearly upright, a point nearly at
+a focus, ...), each with a confidence, as constraints that can be
 added all at once and then solve, repeating and contradicting nothing; for a
 sketch a model wrote with coordinates a little off, or one read from a scan.
 `SpaceSketch::infer` does the same in 3D (points together, lines along the
@@ -720,7 +721,7 @@ tells which of each body's six coordinates can still move.
 
 ## Constraint catalog (summary)
 
-- **2D** (51): Coincident, Fixed, PointDistance, DistanceX, DistanceY,
+- **2D** (53): Coincident, Fixed, PointDistance, DistanceX, DistanceY,
   PointLineDistance, PointCircleDistance, CircleLineDistance,
   CircleCircleDistance, HorizontalPoints, VerticalPoints, LineLength,
   Horizontal, Vertical, LineAngle, Parallel, Perpendicular, Collinear,
@@ -728,15 +729,20 @@ tells which of each body's six coordinates can still move.
   directions to two points), EqualAngle, ArcAngle (an arc's central angle),
   EqualRadius, PointOnCircle,
   PointOnLine, Tangent (line–circle), CircleCircleTangent, Radius,
-  ArcArcTangent, Symmetric, SymmetricPoint, Concentric, Midpoint, Diameter;
-  of an ellipse, MajorRadius, MinorRadius, EqualMajorRadius,
-  EqualMinorRadius; and between two curves at a point of each, TangentAt,
+  ArcArcTangent, Symmetric, SymmetricPoint, Concentric, Midpoint, Diameter,
+  Centroid (a point the weighted mean of others, planegcs's
+  CenterOfGravity); of an ellipse or a hyperbola, MajorRadius, MinorRadius,
+  EqualMajorRadius, EqualMinorRadius; of two parabolas, EqualFocalLength. A
+  focus of an ellipse, a hyperbola or a parabola is a point like any other
+  (`PointRef::Focus`), so a conic is drawn through its foci with a
+  coincidence. Between two curves at a point of each, TangentAt,
   NormalAt, AngleAt, EqualCurvatureAt, or along one between two of its
   points, CurveLength; DerivativeAt holds a curve's derivative at a point of
   it to a handle, a point the way and as far as it goes. The points of those
   are ends of lines, arcs and
   splines or *contacts* (`Sketch::add_contact`): points that live on a line,
-  a circle, an ellipse, an arc or a B-spline and slide along it, or between
+  a circle, an ellipse, a hyperbola, a parabola, an arc or a B-spline and
+  slide along it, or between
   its ends with BetweenEnds; `Sketch::add_spline_through` puts a spline
   through fit points, contacts with their places on it held, and the curve
   goes where they are put; `Sketch::add_spline_handles` one with a handle at
@@ -818,8 +824,8 @@ all:
   "queries": [ { "query": "conflicts" }, { "query": "freedoms" }, { "query": "describe" } ] }
 ```
 
-The edits of a 2D sketch add points, lines, circles, arcs, ellipses, contacts
-and variables, constrain, remove, set values, limits, priorities, weights and
+The edits of a 2D sketch add points, lines, circles, arcs, ellipses, pieces of
+hyperbolas and parabolas, contacts and variables, constrain, remove, set values, limits, priorities, weights and
 names, fix and unfix, solve, flip, solve near a point, drag (handles and a
 cursor for each, frame after frame, in one edit: a request holds no session,
 and the same one comes out the same to the bit) and compact; the queries
@@ -931,7 +937,8 @@ The server gives each call a minute, and a solve half that.
 ### Curves taken out of a sketch
 
 `Sketch::curve(id)` gives a curve of the sketch (a line, a circle, an arc, an
-ellipse or an arc of one, a spline, an offset) owned, to keep and evaluate
+ellipse or an arc of one, a piece of a hyperbola or a parabola, a spline, an
+offset) owned, to keep and evaluate
 without it (`gcs::curves::Curve`, serde with the `serde` feature): `at(t)` its
 point, `C'` and `C''`; `range()`, `is_closed()` and `breaks()`; `nearest(p)`
 the parameter of its point nearest to `p` within its range; `extremes(n)` where
@@ -965,7 +972,7 @@ there and of its kind) reading the document checks.
 
 ### A benchmark, and a judge for it
 
-The three corpora are a benchmark: 514 2D sketches, 120 3D sketches and 373
+The three corpora are a benchmark: 558 2D sketches, 120 3D sketches and 373
 assemblies, each drawn off its solution and labelled (solves, can still move,
 conflicts, repeats itself), written out as documents with
 

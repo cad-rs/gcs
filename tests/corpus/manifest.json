@@ -2569,8 +2569,228 @@
       "expect": "conflict",
       "family": "conflict",
       "id": "conflict-offset"
+    },
+    {
+      "expect": "solve",
+      "family": "hyperbola",
+      "id": "hyperbola-sized-a2-f0.5-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "hyperbola",
+      "id": "hyperbola-sized-a2-f0.5-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "hyperbola",
+      "id": "hyperbola-sized-a2-f1.5-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "hyperbola",
+      "id": "hyperbola-sized-a2-f1.5-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "hyperbola",
+      "id": "hyperbola-sized-a5-f0.5-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "hyperbola",
+      "id": "hyperbola-sized-a5-f0.5-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "hyperbola",
+      "id": "hyperbola-sized-a5-f1.5-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "hyperbola",
+      "id": "hyperbola-sized-a5-f1.5-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "hyperbola",
+      "id": "hyperbola-foci-a2-b1.5"
+    },
+    {
+      "expect": "solve",
+      "family": "hyperbola",
+      "id": "hyperbola-foci-a2-b4"
+    },
+    {
+      "expect": "solve",
+      "family": "hyperbola",
+      "id": "hyperbola-foci-a3-b1.5"
+    },
+    {
+      "expect": "solve",
+      "family": "hyperbola",
+      "id": "hyperbola-foci-a3-b4"
+    },
+    {
+      "expect": "solve",
+      "family": "hyperbola",
+      "id": "hyperbola-tangent-b1.5"
+    },
+    {
+      "expect": "solve",
+      "family": "hyperbola",
+      "id": "hyperbola-tangent-b3.5"
+    },
+    {
+      "expect": "solve",
+      "family": "parabola",
+      "id": "parabola-sized-f0.5-a10-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "parabola",
+      "id": "parabola-sized-f0.5-a10-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "parabola",
+      "id": "parabola-sized-f0.5-a-20-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "parabola",
+      "id": "parabola-sized-f0.5-a-20-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "parabola",
+      "id": "parabola-sized-f2-a10-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "parabola",
+      "id": "parabola-sized-f2-a10-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "parabola",
+      "id": "parabola-sized-f2-a-20-j0"
+    },
+    {
+      "expect": "solve",
+      "family": "parabola",
+      "id": "parabola-sized-f2-a-20-j10"
+    },
+    {
+      "expect": "solve",
+      "family": "parabola",
+      "id": "parabola-through-f0.6"
+    },
+    {
+      "expect": "solve",
+      "family": "parabola",
+      "id": "parabola-through-f1"
+    },
+    {
+      "expect": "solve",
+      "family": "parabola",
+      "id": "parabola-through-f1.8"
+    },
+    {
+      "expect": "solve",
+      "family": "parabola",
+      "id": "parabola-dish-x2"
+    },
+    {
+      "expect": "solve",
+      "family": "parabola",
+      "id": "parabola-equal-x2"
+    },
+    {
+      "expect": "solve",
+      "family": "parabola",
+      "id": "parabola-dish-x5"
+    },
+    {
+      "expect": "solve",
+      "family": "parabola",
+      "id": "parabola-equal-x5"
+    },
+    {
+      "expect": "solve",
+      "family": "focus",
+      "id": "focus-gardener-c4"
+    },
+    {
+      "expect": "solve",
+      "family": "focus",
+      "id": "focus-gardener-c3"
+    },
+    {
+      "expect": "solve",
+      "family": "focus",
+      "id": "focus-gardener-c1"
+    },
+    {
+      "expect": "solve",
+      "family": "centroid",
+      "id": "centroid-triangle-0"
+    },
+    {
+      "expect": "solve",
+      "family": "centroid",
+      "id": "centroid-triangle-1"
+    },
+    {
+      "expect": "solve",
+      "family": "centroid",
+      "id": "centroid-triangle-2"
+    },
+    {
+      "expect": "under",
+      "family": "under",
+      "id": "under-contact-hyperbola-t-0.8"
+    },
+    {
+      "expect": "under",
+      "family": "under",
+      "id": "under-contact-hyperbola-t1.1"
+    },
+    {
+      "expect": "under",
+      "family": "under",
+      "id": "under-parabola-turns"
+    },
+    {
+      "expect": "conflict",
+      "family": "conflict",
+      "id": "conflict-focal-length"
+    },
+    {
+      "expect": "conflict",
+      "family": "conflict",
+      "id": "conflict-hyperbola-major-radius"
+    },
+    {
+      "expect": "conflict",
+      "family": "conflict",
+      "id": "conflict-centroid-midpoint"
+    },
+    {
+      "expect": "redundant",
+      "family": "redundant",
+      "id": "redundant-focal-length"
+    },
+    {
+      "expect": "redundant",
+      "family": "redundant",
+      "id": "redundant-hyperbola-major-radius"
+    },
+    {
+      "expect": "redundant",
+      "family": "redundant",
+      "id": "redundant-centroid-midpoint"
     }
   ],
-  "count": 514,
+  "count": 558,
   "generator": "gcs corpus v1 (fixed-seed, deterministic)"
 }

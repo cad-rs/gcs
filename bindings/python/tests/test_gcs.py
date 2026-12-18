@@ -91,6 +91,25 @@ def test_what_does_not_fit_is_refused_and_changes_nothing(call, said):
     assert sk.solve()["converged"]
 
 
+def test_pieces_of_conics_are_built_and_solved():
+    sk = gcs.Sketch()
+    arc = sk.add_ellipse_arc(0, 0, 3, 0, 2, 0, 1)
+    h = sk.add_hyperbola_arc(0, 0, 3, 0, 4, -1, 1)
+    p = sk.add_parabola_arc(0, 0, 0.2, 1.3, -2, 2)
+    assert [sk.entity_kind(e) for e in (arc, h, p)] == ["EllipseArc", "HyperbolaArc", "ParabolaArc"]
+    hx, hy = sk.point_coords({"Focus": h})
+    assert abs(hx - 5) < 1e-12 and abs(hy) < 1e-12
+    sk.add_constraint({"Fixed": {"point": {"Vertex": p}, "x": 0, "y": 0}})
+    sk.add_constraint({"VerticalPoints": [{"Vertex": p}, {"Focus": p}]})
+    on = sk.add_contact(p, 4, 4)
+    sk.add_constraint({"Fixed": {"point": {"OnCurve": on}, "x": 4, "y": 4}})
+    assert sk.solve()["converged"]
+    fx, fy = sk.point_coords({"Focus": p})
+    assert abs(fx) < 1e-9 and abs(fy - 1) < 1e-9
+    with pytest.raises(ValueError):
+        sk.add_parabola_arc(0, 0, 1, math.nan, 0, 1)
+
+
 def test_a_flip_and_a_help_point_answer_none_where_there_is_nothing_to_do():
     sk, _, _ = rectangle()
     # A coincidence has no side to flip to.

@@ -45,15 +45,18 @@ pub enum Measure {
     Radius,
     /// The angular span of a 2D arc of a circle (end angle − start angle).
     Sweep,
-    /// An ellipse's major radius.
+    /// An ellipse's or a hyperbola's major radius.
     MajorRadius,
-    /// An ellipse's minor radius.
+    /// An ellipse's or a hyperbola's minor radius.
     MinorRadius,
-    /// Where on its ellipse an elliptical arc starts. (A circle is the same
-    /// all the way round, so there both ends moving along it is a turn and
-    /// what is left is the [`Measure::Sweep`]; an ellipse is not.)
+    /// A parabola's focal length, from its vertex to its focus.
+    FocalLength,
+    /// Where on its ellipse an elliptical arc starts, and likewise a piece of
+    /// a hyperbola or a parabola. (A circle is the same all the way round, so
+    /// there both ends moving along it is a turn and what is left is the
+    /// [`Measure::Sweep`]; the others are not.)
     Start,
-    /// Where on its ellipse an elliptical arc ends.
+    /// Where on its curve such a piece ends.
     End,
     /// What a variable is worth.
     Value,
@@ -613,7 +616,25 @@ pub(crate) fn frame_2d(kind: crate::EntityKind, p: &[f64]) -> Frame {
             ],
             gauge: Vec::new(),
         },
-        Ellipse | EllipseArc => {
+        ParabolaArc => {
+            let d = DVec2::new(p[2] - p[0], p[3] - p[1]);
+            let u = d.normalize_or_zero();
+            Frame {
+                reference: DVec3::new(p[0], p[1], 0.0),
+                translations: vec![
+                    vec![1.0, 0.0, 1.0, 0.0, 0.0, 0.0],
+                    vec![0.0, 1.0, 0.0, 1.0, 0.0, 0.0],
+                ],
+                rotations: vec![(DVec3::Z, vec![0.0, 0.0, -d.y, d.x, 0.0, 0.0])],
+                measures: vec![
+                    (Measure::FocalLength, vec![-u.x, -u.y, u.x, u.y, 0.0, 0.0]),
+                    (Measure::Start, unit(n, 4)),
+                    (Measure::End, unit(n, 5)),
+                ],
+                gauge: Vec::new(),
+            }
+        }
+        Ellipse | EllipseArc | HyperbolaArc => {
             let major = DVec2::new(p[2] - p[0], p[3] - p[1]);
             let u = major.normalize_or_zero();
             let of = |entries: &[f64]| {

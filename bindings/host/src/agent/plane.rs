@@ -62,9 +62,9 @@ pub(super) enum Edit {
         /// A name for it, its own in the sketch.
         name: Option<String>,
     },
-    /// Add a point that stays on a curve (a circle, an arc, an ellipse), where
-    /// it is nearest to (x, y): its point is `{"OnCurve": <its name>}`, for a
-    /// tangency at it or a dimension to it.
+    /// Add a point that stays on a curve (a circle, an arc, an ellipse, a
+    /// hyperbola, a parabola), where it is nearest to (x, y): its point is
+    /// `{"OnCurve": <its name>}`, for a tangency at it or a dimension to it.
     AddContact {
         /// The curve.
         curve: Ref,
@@ -88,6 +88,38 @@ pub(super) enum Edit {
         mx: f64,
         my: f64,
         minor: f64,
+        start: f64,
+        end: f64,
+        /// A name for it, its own in the sketch.
+        name: Option<String>,
+    },
+    /// Add a piece of one branch of a hyperbola about (cx, cy), the vertex of
+    /// that branch at (mx, my), its minor radius `minor`, from the parameter
+    /// `start` to `end`, the larger (0 is the vertex; the point at `t` is
+    /// `c + cosh t·(m − c) + minor·sinh t·v`, `v` a quarter turn
+    /// counter-clockwise from the way to the vertex). Its vertex is
+    /// `{"MajorEnd": …}`, its focus `{"Focus": …}`.
+    AddHyperbolaArc {
+        cx: f64,
+        cy: f64,
+        mx: f64,
+        my: f64,
+        minor: f64,
+        start: f64,
+        end: f64,
+        /// A name for it, its own in the sketch.
+        name: Option<String>,
+    },
+    /// Add a piece of the parabola with its vertex at (vx, vy) and its focus
+    /// at (fx, fy), from the parameter `start` to `end`, the larger (the
+    /// point at `t` is `v + t²·d + 2t·d⊥`, `d` from the vertex to the focus:
+    /// 0 is the vertex, ±1 level with the focus). Its points are
+    /// `{"Vertex": …}` and `{"Focus": …}`.
+    AddParabolaArc {
+        vx: f64,
+        vy: f64,
+        fx: f64,
+        fy: f64,
         start: f64,
         end: f64,
         /// A name for it, its own in the sketch.
@@ -508,6 +540,31 @@ impl Agent for Sketch {
                 name,
             } => {
                 let id = self.add_ellipse_arc(cx, cy, mx, my, minor, start, end)?;
+                self.added_entity(id, name)?
+            }
+            Edit::AddHyperbolaArc {
+                cx,
+                cy,
+                mx,
+                my,
+                minor,
+                start,
+                end,
+                name,
+            } => {
+                let id = self.add_hyperbola_arc(cx, cy, mx, my, minor, start, end)?;
+                self.added_entity(id, name)?
+            }
+            Edit::AddParabolaArc {
+                vx,
+                vy,
+                fx,
+                fy,
+                start,
+                end,
+                name,
+            } => {
+                let id = self.add_parabola_arc(vx, vy, fx, fy, start, end)?;
                 self.added_entity(id, name)?
             }
             Edit::AddSpline {

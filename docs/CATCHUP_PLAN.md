@@ -1653,7 +1653,7 @@ SolveSpace 只有三次曲线：`CUBIC_LINE_TANGENT`、`CURVE_CURVE_TANGENT` 对
 | `TangentCircumf` | `CircleCircleTangent`、`ArcArcTangent` |
 | `PointOnEllipse` | 椭圆上的接触点加 `Coincident` |
 | `TangentEllipseLine` | 接触点加 `PointOnLine`、`TangentAt` |
-| `InternalAlignmentPoint2Ellipse` | `MajorEnd`、`MinorEnd`，另一头用 `SymmetricPoint`；**焦点没有** |
+| `InternalAlignmentPoint2Ellipse` | `MajorEnd`、`MinorEnd`，另一头用 `SymmetricPoint`；焦点 `Focus`（2026-12-18 补，§18.52） |
 | `EqualMajorAxesConic` | `EqualMajorRadius`（只有椭圆） |
 | `EllipticalArcRangeToEndPoints` | 不需要：`ArcStart` / `ArcEnd` 就是端点（planegcs 里也没有对应的类） |
 | `AngleViaPoint`、`AngleViaTwoPoints`、`AngleViaPointAndParam`、`AngleViaPointAndTwoParams` | `AngleAt`、`TangentAt`、`NormalAt`，点是接触点或端点 |
@@ -1664,11 +1664,11 @@ SolveSpace 只有三次曲线：`CUBIC_LINE_TANGENT`、`CURVE_CURVE_TANGENT` 对
 | `PointOnBSpline` | 样条上的接触点加 `Coincident` |
 | `C2CDistance` / `C2LDistance` / `P2CDistance` | `CircleCircleDistance` / `CircleLineDistance` / `PointCircleDistance` |
 | `ArcLength` | `CurveLength` |
-| `PointOnHyperbola`、`InternalAlignmentPoint2Hyperbola`、`PointOnParabola`、`EqualFocalDistance` | **没有**：双曲线、抛物线在计划里是低优先级 |
+| `PointOnHyperbola`、`InternalAlignmentPoint2Hyperbola`、`PointOnParabola`、`EqualFocalDistance` | 2026-12-18 补（§18.52）：双曲线弧、抛物线弧上的接触点；双曲线的 `MajorEnd`（顶点）、`MinorEnd`、`Focus`，另一头用 `SymmetricPoint`；`EqualFocalLength` |
 | `Snell` | **不做**：光的折射，不是草图约束 |
-| `CenterOfGravity` | **没有**：一个点是几个点的加权平均；两个点的用 `SymmetricPoint` |
+| `CenterOfGravity` | `Centroid`（2026-12-18 补，§18.52；权重之和不必是 1） |
 
-36 种里 28 种有直接对应（其中 `Equal` 和椭圆的内部对齐只对应一部分），2 种能拼，6 种没有。
+36 种里 28 种有直接对应（其中 `Equal` 和椭圆的内部对齐只对应一部分），2 种能拼，6 种没有。（2026-12-18 更新：33 种直接对应，2 种能拼，只剩按设计不做的 `Snell`，§18.52。）
 
 **验收对照**：
 
@@ -3366,3 +3366,30 @@ C-26 剩下一条：2026-12-16 量到 1800 参数 2D 链上 `advise` 1053 ms（7
 **验证**：debug 1060、release 1061 个测试全过（含三套语料）；`cholesky` 新增两个测试（成块出现的列——像零件的 6 列——形成至少那么宽的超节点，解与稠密 LU 一致；网格上商图排序把一个点的两列相邻消去，填充不多于显式排序）。原有“沿用分析和重新分析逐位相同”“与稠密 LU 一致”的测试照旧通过。
 
 **基准**：全量 criterion，HEAD 与改后交替两轮。第一次跑（只用商图排序、超节点开销没修）查出 `sketch/drag_begin` +62–85%、`sketch/drag_frame` +16–34%、`assembly/diagnose_star/40` +12%（两轮都显著），由此有了上面的两段式排序和分解、求解的三处修正。定稿后再跑两轮：第一轮机器偏慢，连只有 54 列、碰不到这次改动的 `sketch/solve_chain/54` 也 +13.7%；第二轮各项在 ±7% 以内，`space/solve_truss/780` 持平。逐项用探针核对（四轮交替）：拖拽开始和每帧持平；40 体星形装配诊断持平；40 体装配链冷解快约 17%（约 335 → 280 µs），星形 40 体持平；792 参数 2D 链和 80 点桁架的诊断中位数慢约 4%，但同一构建各次运行之间的差距（427–495 µs）比这还大，拿“超节点最窄宽度”做的对照实验也看不出差别，记为波动内。
+
+### 18.52 双曲线、抛物线、焦点、带权平均点（C-13，2026-12-18）
+
+验收（跟踪文档 C-13）：对 planegcs 的约束清单从 30/36 变成 ≥ 34/36（`Snell` 按设计不做）；每种新曲线有语料族，雅可比通过与有限差分的对照；进智能体协议和 schema。
+
+**存法**（`src/entity.rs`、`src/curve.rs`）。只做弧：整支双曲线、整条抛物线没有端点，画不出来（FreeCAD 的草图也只有弧）。
+- 双曲线弧 `HyperbolaArc`：存中心 `c`、那一支的顶点 `m`、短半轴 `b`、起止参数，`C(t) = c + cosh t·(m − c) + b sinh t·v`，`v` 是 `m − c` 逆时针转四分之一圈的单位向量。和椭圆同一种存法，于是 `MajorRadius`、`MinorRadius`、`EqualMajorRadius`、`EqualMinorRadius`、`Concentric` 直接可用（运动描述也同一套）；顶点就是 `MajorEnd`。导数照椭圆的写法把 cos、sin 换成 cosh、sinh。
+- 抛物线弧 `ParabolaArc`：存顶点 `v`、焦点 `f`、起止参数，`C(t) = v + t²·d + 2t·d⊥`，`d = f − v`。这样写没有除法：焦距趋于 0 时整条线收成一个点，不会出无穷；`t = ±1` 正好是与焦点齐平的两点。点 `PointRef::Vertex`。
+- 焦点 `PointRef::Focus`：抛物线是存的点（可拖）；椭圆、双曲线是导出点，`c + k·M + l·M⊥`，`k`、`l` 只依赖长短半轴：椭圆 `√(1 − b²/a²)`（短半轴更长时焦点在短轴上，在短端那一侧），双曲线 `√(1 + b²/a²)`。双曲线的 `MinorEnd` 是 `c + b·v`，不在曲线上。这两种“不在曲线上的导出点”走新的 `curve::off_curve`，`point_coords`、`point_moves` 和工作面上的 3D 约束都改成先问它。椭圆是圆的时候焦点对半轴的导数无穷大，按两半轴差一亿分之一处的导数算。
+
+**约束**。`EqualFocalLength(p, q)`（两条抛物线焦距相等，和等长同一个残差）；`Centroid { point, of, weights }`：点等于 `Σwᵢpᵢ / Σwᵢ`，不给权重就是形心。权重个数不对、和为零、没有点，模型检查报 `Misfit`。焦点和双曲线的短端不在曲线上，没有方向：`TangentAt` 等拿它会报种类不对。
+
+**其余部分认它们**：接触点（最近点在弧前后各一段、顶点两侧至少 4 的范围里找）、`CurveLength`、偏移曲线、复制和刚性组（`copies::Layout` 原来假定端点前一定有半径，抛物线没有，改了；端点参数只在圆弧、椭圆弧上按角度回绕）、运动描述（新增 `Measure::FocalLength`）、自动标注、`gcs::curves`、文件格式、schema、协议（`add_hyperbola_arc`、`add_parabola_arc`；约束本来就按 serde 走）、Python / WASM 类型化构造（顺带补上原来缺的椭圆弧）。
+
+**推断**。语料加了这些族以后，精确图上拿掉再找回的关系从 0.998 掉到 0.99798：新族的 19 条关系里，和焦点重合的、圆锥曲线的轴水平 / 竖直的找不回来。所以推断把焦点当作一个点，并像直线一样提出圆锥曲线的轴水平 / 竖直（`HorizontalPoints`、`VerticalPoints` 其中心和长端、顶点和焦点）。改后 22 725 / 22 760（0.99846）；拿 HEAD 同法比，原有各例的结果一条没变（精确 22 706 / 22 741，每实体千分之一噪声 22 134 / 22 741），新的 19 条全部找回。
+
+**`alternatives` 的一个坑**。双曲线与一条固定直线相切、短半轴可变时，有一族“解在无穷远”：短半轴取到渐近线与直线平行时，切点沿曲线跑到 t ≈ 33（坐标 1e14），求解按精度判收敛（`ConvergedToPrecision`）。`alternatives` 随机起点会撞上它，再解一次又不收敛。现在它不收延伸到原草图一千倍以外的解（接触点的坐标也算）。在整个语料上加打印核对过：被它挡掉的 4 个全在新的双曲线相切例里，原有各例一个没少（318 例里 193 例有，共 741 个）。普通求解照实报告，记 ROADMAP。
+
+**语料**（`tests/corpus.rs` 的 `push_conic_families`，44 例，共 558 例）：双曲线定尺寸 8、过两焦点和一点 4、与直线相切 2；抛物线定尺寸 8、过两点 3、碟形（切线）2、等焦距 2；园丁法椭圆（两焦点加一点）3；形心 3；欠约束 3；冲突 / 冗余各 3（焦距给两次、长半轴和对应距离、形心和中点）。弧的端点起初用“离中心多高 / 多远”定，尺寸往返测试把某个尺寸放大一倍时会变成无解（15 / 6718 次不收敛），改成沿曲线的弧长（`CurveLength`，任何长度都可取）。双曲线相切例的切点起初正好在直线中点，推断给的是更强的 `Midpoint`，冗余时被丢掉，移开中点。语料各项门全过：标注 1.0，实体状态和运动 13 790 / 13 790，what-if 30 394 / 30 394，冲突 35 → 38，尺寸往返 6718 次（定解最大漂移 1.1e-14），软漂移最大仍 2.70e-5（旧的相切族）。只报告不设门的大幅漂移翻面多了 1 例（园丁法 c = 1）。
+
+**没有改变已有求解**：旧实体走的分支一个没动——`is_round` 换成单列的四种（和原来 `CENTRED` 相同），`off_curve` 对旧的点返回 `None`，`Layout::ends` 对圆弧、椭圆弧算出的位置和原来相同，工作面上存的点还走原来那条路。三套语料的指标除新例以外不变，`tests/work.rs` 迭代次数门不变。
+
+**变异检查** 8 条，全部测出：双曲线焦点公式、短轴焦点的一侧、`Layout::ends`、端点按角度回绕（先没测出，补了 `the_ends_of_a_hyperbola_or_a_parabola_are_no_angles`）、工作面焦点导数、焦点有方向、形心权重不归一、`alternatives` 不过滤。
+
+**验证**：全特性 1081、默认特性 1078、单独 `-p gcs` 1015 个测试全过，文档测试 29 / 28；release 语料 21 个测试全过；文档 0 警告；wasm、Python（31）全过。新测试：`tests/conics.rs` 18 个，`tests/infer.rs` 1 个（`the_axes_and_foci_of_conics`），`copies` 单元 1 个，协议 `conics_by_name`，Python 和 WASM 各一段；`constraint` 的有限差分门多了 19 个变体，`curve` 的夹具加了两种曲线和它们的偏移。
+
+**剩下的**（记 ROADMAP）：只有弧，没有整支；圆形椭圆的焦点导数是截断的；解在无穷远的情形普通求解只能照实报 `ConvergedToPrecision`。

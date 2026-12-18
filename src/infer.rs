@@ -4,7 +4,9 @@
 //! [`crate::space3d::SpaceSketch::infer`] has the same of a 3D sketch).
 //!
 //! Every relation that the geometry has to within a tolerance is a candidate:
-//! points in one place, a line level or upright, two lines parallel or square
+//! points in one place (a focus of a conic among them), a line or the axis of
+//! an ellipse, a hyperbola or a parabola level or upright, two lines parallel
+//! or square
 //! (where one of them is not level or upright), two lines that meet of one
 //! length, two circles of one radius or about one centre, a line or a circle
 //! touching a circle, a point on a line or a circle or at the middle of a line,
@@ -402,6 +404,9 @@ impl Sketch {
         // How far an ellipse reaches from its centre, for the size of the
         // drawing.
         let mut reaches: Vec<(DVec2, f64)> = Vec::new();
+        // The axes of ellipses, hyperbolas and parabolas: from which of their
+        // points to which, and which way.
+        let mut axes: Vec<(PointRef, PointRef, DVec2)> = Vec::new();
         for &id in &ids {
             let p = self.entity_params(id);
             let spot = |point: PointRef, centre: bool, alone: bool, scale: f64| Spot {
@@ -439,9 +444,35 @@ impl Sketch {
                     });
                 }
                 EntityKind::Ellipse | EntityKind::EllipseArc => {
-                    let major = DVec2::new(p[2] - p[0], p[3] - p[1]).length();
+                    let axis = DVec2::new(p[2] - p[0], p[3] - p[1]);
+                    let major = axis.length();
                     spots.push(spot(PointRef::Center(id), true, false, 2.0 * major));
+                    spots.push(spot(PointRef::Focus(id), false, false, 2.0 * major));
+                    axes.push((PointRef::Center(id), PointRef::MajorEnd(id), axis));
                     reaches.push((DVec2::new(p[0], p[1]), major));
+                }
+                // Its ends, as those of a line; a hyperbola's centre, as an
+                // ellipse's; a parabola's vertex.
+                EntityKind::HyperbolaArc | EntityKind::ParabolaArc => {
+                    let ends = [PointRef::ArcStart(id), PointRef::ArcEnd(id)];
+                    let [a, b] = ends.map(|end| self.point_coords(end));
+                    let from = DVec2::new(p[0], p[1]);
+                    let reach = from.distance(a).max(from.distance(b));
+                    let size = a.distance(b);
+                    for end in ends {
+                        spots.push(spot(end, false, false, size));
+                    }
+                    let axis = DVec2::new(p[2] - p[0], p[3] - p[1]);
+                    if self.entities[id].kind == EntityKind::HyperbolaArc {
+                        let major = axis.length();
+                        spots.push(spot(PointRef::Center(id), true, false, 2.0 * major));
+                        axes.push((PointRef::Center(id), PointRef::MajorEnd(id), axis));
+                    } else {
+                        spots.push(spot(PointRef::Vertex(id), false, false, size));
+                        axes.push((PointRef::Vertex(id), PointRef::Focus(id), axis));
+                    }
+                    spots.push(spot(PointRef::Focus(id), false, false, size));
+                    reaches.push((from, reach));
                 }
                 // A point on a curve: alone, as far as its size goes.
                 EntityKind::Contact => {
@@ -528,6 +559,23 @@ impl Sketch {
             }
             offer(Constraint::Horizontal(g.id), d.y.abs().asin(), angle);
             offer(Constraint::Vertical(g.id), d.x.abs().asin(), angle);
+        }
+        // The axes of conics, as lines.
+        for &(from, to, axis) in &axes {
+            let d = axis.normalize_or_zero();
+            if d == DVec2::ZERO {
+                continue;
+            }
+            offer(
+                Constraint::HorizontalPoints(from, to),
+                d.y.abs().asin(),
+                angle,
+            );
+            offer(
+                Constraint::VerticalPoints(from, to),
+                d.x.abs().asin(),
+                angle,
+            );
         }
         // Two lines: parallel or square where one of them is not level or
         // upright (which says it of the rest); of one length where they meet,

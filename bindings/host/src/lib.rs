@@ -152,8 +152,8 @@ impl Sketch {
     }
 
     /// Adds a point on the curve `curve` (a line, circle, arc, ellipse,
-    /// spline or offset), where it is nearest to `(x, y)`; its id. Its point
-    /// is `{"OnCurve": id}`.
+    /// hyperbola, parabola, spline or offset), where it is nearest to
+    /// `(x, y)`; its id. Its point is `{"OnCurve": id}`.
     pub fn add_contact(&mut self, curve: EntityId, x: f64, y: f64) -> Result<EntityId> {
         finite("a contact", &[x, y])?;
         let kind = self.entity(curve)?;
@@ -191,6 +191,46 @@ impl Sketch {
         Ok(self
             .sketch
             .add_ellipse_arc((cx, cy), (mx, my), minor, start, end))
+    }
+
+    /// Adds a piece of the branch of a hyperbola about `(cx, cy)` whose
+    /// vertex is `(mx, my)`, with the minor radius `minor`, from the
+    /// parameter `start` to `end` (see [`gcs::Sketch::add_hyperbola_arc`]);
+    /// its id.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_hyperbola_arc(
+        &mut self,
+        cx: f64,
+        cy: f64,
+        mx: f64,
+        my: f64,
+        minor: f64,
+        start: f64,
+        end: f64,
+    ) -> Result<EntityId> {
+        finite(
+            "an arc of a hyperbola",
+            &[cx, cy, mx, my, minor, start, end],
+        )?;
+        Ok(self
+            .sketch
+            .add_hyperbola_arc((cx, cy), (mx, my), minor, start, end))
+    }
+
+    /// Adds a piece of the parabola with its vertex at `(vx, vy)` and its
+    /// focus at `(fx, fy)`, from the parameter `start` to `end` (see
+    /// [`gcs::Sketch::add_parabola_arc`]); its id.
+    pub fn add_parabola_arc(
+        &mut self,
+        vx: f64,
+        vy: f64,
+        fx: f64,
+        fy: f64,
+        start: f64,
+        end: f64,
+    ) -> Result<EntityId> {
+        finite("an arc of a parabola", &[vx, vy, fx, fy, start, end])?;
+        Ok(self.sketch.add_parabola_arc((vx, vy), (fx, fy), start, end))
     }
 
     /// Adds the B-spline of degree `degree` over the control points
@@ -267,7 +307,8 @@ impl Sketch {
     fn shape(&self, id: EntityId) -> Result<()> {
         use EntityKind::*;
         match self.entity(id)? {
-            Point | Line | Circle | Arc | Ellipse | EllipseArc | Spline => Ok(()),
+            Point | Line | Circle | Arc | Ellipse | EllipseArc | HyperbolaArc | ParabolaArc
+            | Spline => Ok(()),
             kind => Err(Error::new(format!(
                 "entity {id} is a {kind:?}, which has no copies and is in no group"
             ))),

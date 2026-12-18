@@ -286,6 +286,86 @@ impl Sketch {
         )
     }
 
+    /// Add a piece of one branch of a hyperbola: of the one with its centre at
+    /// `center` and the vertex of that branch at `vertex`, with the minor
+    /// radius `minor_radius`, from the parameter `start` to `end`, the larger.
+    ///
+    /// Its point at `t` is `c + cosh t · (m − c) + b sinh t · v`, with `v` a
+    /// quarter turn counter-clockwise from the way to the vertex (see
+    /// [`crate::entity`]): `t = 0` is the vertex ([`PointRef::MajorEnd`]).
+    /// Its asymptotes are at `atan(b / a)` either side of its axis. The
+    /// constraints of an ellipse's radii hold of it as well
+    /// ([`Constraint::MajorRadius`] and the rest); its focus is
+    /// [`PointRef::Focus`], and a point on it is by way of a contact.
+    ///
+    /// ```
+    /// use gcs::constraint::Constraint::*;
+    /// use gcs::{PointRef, Sketch};
+    ///
+    /// // The branch x² / 9 − y² / 16 = 1 to the right of its centre: its
+    /// // focus five from it.
+    /// let mut sk = Sketch::new();
+    /// let h = sk.add_hyperbola_arc((0.2, 0.1), (3.5, 0.4), 3.5, -1.0, 1.0);
+    /// sk.add_constraint(Fixed { point: PointRef::Center(h), x: 0.0, y: 0.0 });
+    /// sk.add_constraint(HorizontalPoints(PointRef::Center(h), PointRef::MajorEnd(h)));
+    /// sk.add_constraint(MajorRadius { ellipse: h, radius: 3.0 });
+    /// sk.add_constraint(MinorRadius { ellipse: h, radius: 4.0 });
+    /// assert!(sk.solve().converged);
+    /// let focus = sk.point_coords(PointRef::Focus(h));
+    /// assert!((focus.x - 5.0).abs() < 1e-9 && focus.y.abs() < 1e-9);
+    /// ```
+    pub fn add_hyperbola_arc(
+        &mut self,
+        center: impl Into<DVec2>,
+        vertex: impl Into<DVec2>,
+        minor_radius: f64,
+        start: f64,
+        end: f64,
+    ) -> EntityId {
+        let (c, m) = (center.into(), vertex.into());
+        self.push_entity(
+            EntityKind::HyperbolaArc,
+            &[c.x, c.y, m.x, m.y, minor_radius, start, end],
+        )
+    }
+
+    /// Add a piece of the parabola with its vertex at `vertex` and its focus
+    /// at `focus`, from the parameter `start` to `end`, the larger.
+    ///
+    /// Its point at `t` is `v + t² d + 2t d⊥`, with `d` from the vertex to
+    /// the focus and `d⊥` a quarter turn counter-clockwise from it (see
+    /// [`crate::entity`]): `t = 0` is the vertex ([`PointRef::Vertex`]) and
+    /// `t = ±1` the points level with the focus ([`PointRef::Focus`]), whose
+    /// distance from the vertex is the focal length. A point on it is by way
+    /// of a contact.
+    ///
+    /// ```
+    /// use gcs::constraint::Constraint::*;
+    /// use gcs::{PointRef, Sketch};
+    ///
+    /// // y = x² / 4, its vertex at the origin: through (4, 4), with its
+    /// // focus level with the vertex across.
+    /// let mut sk = Sketch::new();
+    /// let p = sk.add_parabola_arc((0.0, 0.0), (0.1, 1.3), -2.0, 2.0);
+    /// sk.add_constraint(Fixed { point: PointRef::Vertex(p), x: 0.0, y: 0.0 });
+    /// sk.add_constraint(VerticalPoints(PointRef::Vertex(p), PointRef::Focus(p)));
+    /// let through = sk.add_contact(p, (4.0, 4.0));
+    /// sk.add_constraint(Fixed { point: PointRef::OnCurve(through), x: 4.0, y: 4.0 });
+    /// assert!(sk.solve().converged);
+    /// let focus = sk.point_coords(PointRef::Focus(p));
+    /// assert!(focus.x.abs() < 1e-9 && (focus.y - 1.0).abs() < 1e-9);
+    /// ```
+    pub fn add_parabola_arc(
+        &mut self,
+        vertex: impl Into<DVec2>,
+        focus: impl Into<DVec2>,
+        start: f64,
+        end: f64,
+    ) -> EntityId {
+        let (v, f) = (vertex.into(), focus.into());
+        self.push_entity(EntityKind::ParabolaArc, &[v.x, v.y, f.x, f.y, start, end])
+    }
+
     /// Add a B-spline of `degree` over `control_points`, from the first of
     /// them to the last, with knots evenly spread from `t = 0` to `t = 1`
     /// ([`Spline::clamped`]).
@@ -533,7 +613,8 @@ impl Sketch {
     }
 
     /// Add a contact: a point that lives on `curve` (a line, a circle, an
-    /// ellipse, an arc or a spline), at the place nearest to `near`. Returns
+    /// ellipse, a hyperbola, a parabola, an arc or a spline), at the place
+    /// nearest to `near`. Returns
     /// its [`EntityId`]; constraints refer to it as [`PointRef::OnCurve`].
     ///
     /// A contact stores one parameter, where along its curve it is (see
@@ -2879,9 +2960,10 @@ impl Sketch {
                 match self.entities[e].kind {
                     EntityKind::Line => (p[2] - p[0]).hypot(p[3] - p[1]) < tiny,
                     EntityKind::Circle | EntityKind::Arc => p[2].abs() < tiny,
-                    EntityKind::Ellipse | EntityKind::EllipseArc => {
+                    EntityKind::Ellipse | EntityKind::EllipseArc | EntityKind::HyperbolaArc => {
                         (p[2] - p[0]).hypot(p[3] - p[1]).min(p[4].abs()) < tiny
                     }
+                    EntityKind::ParabolaArc => (p[2] - p[0]).hypot(p[3] - p[1]) < tiny,
                     EntityKind::Spline => {
                         let first = DVec2::new(p[0], p[1]);
                         control_points(p).all(|c| (c - first).length() < tiny)
@@ -4029,9 +4111,15 @@ impl Sketch {
                     PointRef::ArcEnd(e),
                 ],
                 EntityKind::Ellipse => vec![PointRef::Center(e), PointRef::MajorEnd(e)],
-                EntityKind::EllipseArc => vec![
+                EntityKind::EllipseArc | EntityKind::HyperbolaArc => vec![
                     PointRef::Center(e),
                     PointRef::MajorEnd(e),
+                    PointRef::ArcStart(e),
+                    PointRef::ArcEnd(e),
+                ],
+                EntityKind::ParabolaArc => vec![
+                    PointRef::Vertex(e),
+                    PointRef::Focus(e),
                     PointRef::ArcStart(e),
                     PointRef::ArcEnd(e),
                 ],
@@ -4115,7 +4203,15 @@ impl Sketch {
                     }),
                     &mut space,
                 ),
-                EntityKind::Ellipse | EntityKind::EllipseArc => {
+                EntityKind::ParabolaArc => offer(
+                    measured(Constraint::PointDistance {
+                        p1: PointRef::Vertex(e),
+                        p2: PointRef::Focus(e),
+                        distance: 0.0,
+                    }),
+                    &mut space,
+                ),
+                EntityKind::Ellipse | EntityKind::EllipseArc | EntityKind::HyperbolaArc => {
                     for radius in [
                         Constraint::MajorRadius {
                             ellipse: e,

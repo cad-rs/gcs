@@ -11,6 +11,8 @@
 //! | Arc    | `[0]`=cx, `[1]`=cy, `[2]`=r, `[3]`=start_angle, `[4]`=end_angle |
 //! | Ellipse | `[0]`=cx, `[1]`=cy, `[2]`=mx, `[3]`=my, `[4]`=minor radius |
 //! | EllipseArc | as the ellipse, then `[5]`=start, `[6]`=end          |
+//! | HyperbolaArc | `[0]`=cx, `[1]`=cy, `[2]`=mx, `[3]`=my, `[4]`=minor radius, `[5]`=start, `[6]`=end |
+//! | ParabolaArc | `[0]`=vx, `[1]`=vy, `[2]`=fx, `[3]`=fy, `[4]`=start, `[5]`=end |
 //! | Spline | `[2i]`=x, `[2i + 1]`=y of control point `i`; the rest is [`Entity::spline`] |
 //! | Offset | `[0]`=distance, `[1]`=start, `[2]`=end, the last two in the parameter of the curve it is of ([`Entity::on`]) |
 //! | Contact | `[0]`=t, the place on its curve ([`Entity::on`])  |
@@ -20,7 +22,8 @@
 //! value of a parameter `t` — the fraction of the way from start to end of
 //! a line, the angle from +X (counter-clockwise, in radians) of a circle or
 //! an arc, what its knots are in for a spline, and for an offset whatever
-//! the curve it is of has. A
+//! the curve it is of has (and for an ellipse, a hyperbola and a parabola as
+//! below). A
 //! [`Contact`](EntityKind::Contact) is a point that lives on one
 //! of them: it stores its `t` and nothing else.
 //!
@@ -38,7 +41,36 @@
 //! angle at which a point is seen from the centre. "Major" is a name, not
 //! a promise: nothing keeps the minor radius the smaller of the two, and an
 //! ellipse passes through being a circle without anything happening to it.
-
+//! Its foci are on the longer axis, `√|a² − b²|` from the centre, with `a`
+//! the major radius `|m − c|`: [`PointRef::Focus`] is the one on the side of
+//! the major end (on the side of the minor end, while that is the longer).
+//!
+//! A **hyperbola** is stored the same way, its centre `c`, the vertex `m` of
+//! the branch it is a piece of and its minor radius `b`:
+//!
+//! ```text
+//! C(t) = c + cosh t · (m − c) + b sinh t · v
+//! ```
+//!
+//! so `t = 0` is the vertex ([`PointRef::MajorEnd`]) and `t` grows the way
+//! `v` points. Its asymptotes run from the centre to `m ± b v`; the minor end
+//! [`PointRef::MinorEnd`] is `c + b v`, which is not on it, and its focus
+//! [`PointRef::Focus`] is `√(a² + b²)` from the centre towards the vertex.
+//! Only a piece of one branch is drawn, from a parameter to a larger one: a
+//! whole branch has no end.
+//!
+//! A **parabola** is stored as its vertex `v` and its focus `f`. With
+//! `d = f − v`,
+//!
+//! ```text
+//! C(t) = v + t² d + 2t d⊥
+//! ```
+//!
+//! where `d⊥` is `d` a quarter turn counter-clockwise: `t = 0` is the
+//! vertex ([`PointRef::Vertex`]), and `t = ±1` the two points level with the
+//! focus. The focal length `|d|` is the distance of the vertex from the
+//! focus ([`PointRef::Focus`]). As the hyperbola, it is drawn as a piece,
+//! from a parameter to a larger one.
 //!
 //! An **offset** is the curve at a distance from another, all along it: at `t`
 //! that far to the left of the other's point at `t`, seen the way that runs.
@@ -77,6 +109,11 @@ pub enum EntityKind {
     EllipseArc,
     /// A B-spline: see [`crate::Sketch::add_spline`].
     Spline,
+    /// A piece of one branch of a hyperbola: see
+    /// [`crate::Sketch::add_hyperbola_arc`].
+    HyperbolaArc,
+    /// A piece of a parabola: see [`crate::Sketch::add_parabola_arc`].
+    ParabolaArc,
     /// The curve at a distance from another: see
     /// [`crate::Sketch::add_offset_curve`].
     Offset,
@@ -105,7 +142,8 @@ impl EntityKind {
             EntityKind::Line => 4,
             EntityKind::Circle | EntityKind::Offset => 3,
             EntityKind::Arc | EntityKind::Ellipse => 5,
-            EntityKind::EllipseArc => 7,
+            EntityKind::ParabolaArc => 6,
+            EntityKind::EllipseArc | EntityKind::HyperbolaArc => 7,
             EntityKind::Contact | EntityKind::Variable => 1,
         }
     }
@@ -115,7 +153,8 @@ impl EntityKind {
     pub(crate) fn ends(self) -> Option<usize> {
         match self {
             EntityKind::Arc => Some(3),
-            EntityKind::EllipseArc => Some(5),
+            EntityKind::EllipseArc | EntityKind::HyperbolaArc => Some(5),
+            EntityKind::ParabolaArc => Some(4),
             EntityKind::Offset => Some(1),
             _ => None,
         }
@@ -200,12 +239,32 @@ pub(crate) fn carried(id: EntityId, entities: &[Entity]) -> impl Iterator<Item =
 /// The kinds that are an ellipse, or a piece of one.
 pub(crate) const ELLIPTICAL: &[EntityKind] = &[EntityKind::Ellipse, EntityKind::EllipseArc];
 
+/// The kinds stored as a centre, a major end and a minor radius: an ellipse
+/// and a hyperbola.
+pub(crate) const AXIAL: &[EntityKind] = &[
+    EntityKind::Ellipse,
+    EntityKind::EllipseArc,
+    EntityKind::HyperbolaArc,
+];
+
+/// The kinds that have a focus: the conics but the circle.
+pub(crate) const FOCAL: &[EntityKind] = &[
+    EntityKind::Ellipse,
+    EntityKind::EllipseArc,
+    EntityKind::HyperbolaArc,
+    EntityKind::ParabolaArc,
+];
+
+/// A parabola.
+pub(crate) const PARABOLIC: &[EntityKind] = &[EntityKind::ParabolaArc];
+
 /// The kinds that have a centre, stored first.
 pub(crate) const CENTRED: &[EntityKind] = &[
     EntityKind::Circle,
     EntityKind::Arc,
     EntityKind::Ellipse,
     EntityKind::EllipseArc,
+    EntityKind::HyperbolaArc,
 ];
 
 /// A reference to a specific 2D point within an entity.
@@ -221,21 +280,31 @@ pub enum PointRef {
     LineStart(EntityId),
     /// The end endpoint of a `Line` entity (params `[2,3]`).
     LineEnd(EntityId),
-    /// The center of a `Circle`, an `Ellipse` or an arc of either (params
-    /// `[0,1]`).
+    /// The center of a `Circle`, an `Ellipse`, an arc of either or a
+    /// `HyperbolaArc` (params `[0,1]`).
     Center(EntityId),
-    /// The start endpoint of an `Arc` or an `EllipseArc` (derived: where its
-    /// curve is at the parameter it starts at).
+    /// The start endpoint of an arc of a circle, an ellipse, a hyperbola or
+    /// a parabola, or of an offset (derived: where its curve is at the
+    /// parameter it starts at).
     ArcStart(EntityId),
-    /// The end endpoint of an `Arc` or an `EllipseArc` (derived likewise).
+    /// The end endpoint of the same (derived likewise).
     ArcEnd(EntityId),
-    /// The end of the major axis of an ellipse (params `[2,3]`): the point
-    /// at `t = 0`, whether or not an elliptical arc reaches it.
+    /// The end of the major axis of an ellipse, or the vertex of a
+    /// hyperbola (params `[2,3]`): the point at `t = 0`, whether or not an
+    /// arc reaches it.
     MajorEnd(EntityId),
     /// The end of the minor axis of an ellipse, a quarter turn
     /// counter-clockwise from the major one (derived: the point at
-    /// `t = π/2`).
+    /// `t = π/2`); of a hyperbola, the point as far from the centre as its
+    /// minor radius that way (derived, and not on it).
     MinorEnd(EntityId),
+    /// The vertex of a `ParabolaArc` (params `[0,1]`): the point at `t = 0`.
+    Vertex(EntityId),
+    /// A focus: of a `ParabolaArc` its own (params `[2,3]`); of an ellipse
+    /// or a hyperbola, the one on the side of the major end (derived, see
+    /// [`crate::entity`]). The other is as far on the other side of the
+    /// centre ([`crate::Constraint::SymmetricPoint`]).
+    Focus(EntityId),
     /// A control point of a `Spline` entity (params `[2 index, 2 index + 1]`).
     /// It is on no curve, the first and the last one of a spline that starts
     /// and ends there included: for the direction the curve has at those
@@ -269,6 +338,8 @@ impl PointRef {
             PointRef::ArcEnd(id) => PointRef::ArcEnd(f(id)),
             PointRef::MajorEnd(id) => PointRef::MajorEnd(f(id)),
             PointRef::MinorEnd(id) => PointRef::MinorEnd(f(id)),
+            PointRef::Vertex(id) => PointRef::Vertex(f(id)),
+            PointRef::Focus(id) => PointRef::Focus(f(id)),
             PointRef::Control { spline, index } => PointRef::Control {
                 spline: f(spline),
                 index,
@@ -290,6 +361,8 @@ impl PointRef {
             | PointRef::ArcEnd(id)
             | PointRef::MajorEnd(id)
             | PointRef::MinorEnd(id)
+            | PointRef::Vertex(id)
+            | PointRef::Focus(id)
             | PointRef::Control { spline: id, .. }
             | PointRef::SplineStart(id)
             | PointRef::SplineEnd(id)
@@ -303,10 +376,16 @@ impl PointRef {
             PointRef::Point(_) => &[EntityKind::Point],
             PointRef::LineStart(_) | PointRef::LineEnd(_) => &[EntityKind::Line],
             PointRef::Center(_) => CENTRED,
-            PointRef::ArcStart(_) | PointRef::ArcEnd(_) => {
-                &[EntityKind::Arc, EntityKind::EllipseArc, EntityKind::Offset]
-            }
-            PointRef::MajorEnd(_) | PointRef::MinorEnd(_) => ELLIPTICAL,
+            PointRef::ArcStart(_) | PointRef::ArcEnd(_) => &[
+                EntityKind::Arc,
+                EntityKind::EllipseArc,
+                EntityKind::HyperbolaArc,
+                EntityKind::ParabolaArc,
+                EntityKind::Offset,
+            ],
+            PointRef::MajorEnd(_) | PointRef::MinorEnd(_) => AXIAL,
+            PointRef::Vertex(_) => PARABOLIC,
+            PointRef::Focus(_) => FOCAL,
             PointRef::Control { .. } | PointRef::SplineStart(_) | PointRef::SplineEnd(_) => {
                 &[EntityKind::Spline]
             }
@@ -316,16 +395,21 @@ impl PointRef {
 
     /// Where the coordinates of this point are stored, as absolute indices
     /// into the sketch parameter vector; `None` for a point that is derived
-    /// from others: an endpoint of an arc, the minor end of an ellipse, a
-    /// contact, the end of a spline its knots do not clamp. What can be
-    /// dragged ([`crate::Sketch::begin_drag`]) is a stored point.
+    /// from others: an endpoint of an arc, the minor end of an ellipse or a
+    /// hyperbola, the focus of either, a contact, the end of a spline its
+    /// knots do not clamp. What can be dragged
+    /// ([`crate::Sketch::begin_drag`]) is a stored point.
     ///
     /// `entities` is the sketch's, which has this point's entity, of a kind
     /// [`PointRef::expected_kinds`] gives.
     pub fn stored(&self, entities: &[Entity]) -> Option<(usize, usize)> {
         let (id, first) = match *self {
-            PointRef::Point(id) | PointRef::LineStart(id) | PointRef::Center(id) => (id, 0),
+            PointRef::Point(id)
+            | PointRef::LineStart(id)
+            | PointRef::Center(id)
+            | PointRef::Vertex(id) => (id, 0),
             PointRef::LineEnd(id) | PointRef::MajorEnd(id) => (id, 2),
+            PointRef::Focus(id) if entities[id].kind == EntityKind::ParabolaArc => (id, 2),
             PointRef::Control { spline, index } => (spline, 2 * index),
             PointRef::SplineStart(id) | PointRef::SplineEnd(id) => {
                 let at_end = matches!(self, PointRef::SplineEnd(_));
@@ -338,6 +422,7 @@ impl PointRef {
             PointRef::ArcStart(_)
             | PointRef::ArcEnd(_)
             | PointRef::MinorEnd(_)
+            | PointRef::Focus(_)
             | PointRef::OnCurve(_) => return None,
         };
         let e = &entities[id];
@@ -346,7 +431,7 @@ impl PointRef {
 
     /// Return the (x_param_idx, y_param_idx) absolute indices into the sketch
     /// parameter vector. For derived points, which have none — arc endpoints,
-    /// the minor end of an ellipse, contacts — returns those of the curve's
+    /// the minor end and the focus of an ellipse, contacts — returns those of the curve's
     /// first stored point (the center, a line's start) as a fallback; use
     /// `point_coords()` for the actual coordinates.
     pub fn param_indices(&self, entities: &[Entity]) -> (usize, usize) {
@@ -365,14 +450,19 @@ impl PointRef {
 
     /// Compute the actual (x, y) coordinates of this point reference.
     /// For stored points (Point, LineStart, LineEnd, Center, MajorEnd,
-    /// Control, and where a spline starts and ends if those are control
-    /// points), reads directly from the parameter vector. For the others it
-    /// computes where their curve is at their parameter: the angle an arc
-    /// starts or ends at, the `t` of a contact.
+    /// Vertex, Control, the focus of a parabola, and where a spline starts
+    /// and ends if those are control points), reads directly from the
+    /// parameter vector. For the others it computes where their curve is at
+    /// their parameter: the angle an arc starts or ends at, the `t` of a
+    /// contact; or, for a focus or the minor end of a hyperbola, which are on
+    /// no curve, where the axes put them.
     pub fn point_coords(&self, params: &[f64], entities: &[Entity]) -> (f64, f64) {
         match self.stored(entities) {
             Some((x, y)) => (params[x], params[y]),
-            None => curve::jet_at(*self, params, entities).point.into(),
+            None => match curve::off_curve(*self, params, entities) {
+                Some((at, _)) => at.into(),
+                None => curve::jet_at(*self, params, entities).point.into(),
+            },
         }
     }
 }

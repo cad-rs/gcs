@@ -2516,7 +2516,480 @@ fn generate_all() -> Vec<Case> {
     push_variable_families(&mut cases);
     push_copy_families(&mut cases);
     push_offset_families(&mut cases);
+    push_conic_families(&mut cases);
     cases
+}
+
+// ── hyperbolas, parabolas, foci, means ──────────────────────────────────────
+
+/// A piece of the hyperbola of centre `c`, radii `a` and `b` and its axis at
+/// `angle`, from `start` to `end`.
+fn add_hyperbola(
+    sk: &mut Sketch,
+    c: (f64, f64),
+    (a, b): (f64, f64),
+    angle: f64,
+    (start, end): (f64, f64),
+) -> usize {
+    let (sin, cos) = angle.sin_cos();
+    sk.add_hyperbola_arc(c, (c.0 + a * cos, c.1 + a * sin), b, start, end)
+}
+
+/// The point at `t` of that hyperbola, from its centre.
+fn hyperbola_at((a, b): (f64, f64), angle: f64, t: f64) -> glam::DVec2 {
+    let u = glam::DVec2::from_angle(angle);
+    u * (a * t.cosh()) + u.perp() * (b * t.sinh())
+}
+
+/// The point at `t` of the parabola of vertex `v` and focus `f`.
+fn parabola_at(v: glam::DVec2, f: glam::DVec2, t: f64) -> glam::DVec2 {
+    let d = f - v;
+    v + d * (t * t) + d.perp() * (2.0 * t)
+}
+
+/// Where the piece of a curve starts and ends, by how far each is beside
+/// (`DistanceX`) or above (`DistanceY`) a point: as far as it is from `at`
+/// to the points `start` and `end`.
+fn hold_ends(
+    sk: &mut Sketch,
+    curve: usize,
+    at: PointRef,
+    (start, end): (glam::DVec2, glam::DVec2),
+    beside: bool,
+) {
+    let from = sk.point_coords(at);
+    for (end, to) in [
+        (PointRef::ArcStart(curve), start),
+        (PointRef::ArcEnd(curve), end),
+    ] {
+        sk.add_constraint(if beside {
+            Constraint::distance_x(end, at, to.x - from.x)
+        } else {
+            Constraint::distance_y(end, at, to.y - from.y)
+        });
+    }
+}
+
+/// Where the piece of `curve` starts and ends, by how long it is along it
+/// to either from `middle`, a point of it between them: as long as on
+/// `exact`, which has the curve as entity `curve` too. (A length along it can
+/// be anything, as a distance beside or above a point cannot: a dimension
+/// doubled is still one it can have.)
+fn hold_lengths(sk: &mut Sketch, exact: &Sketch, curve: usize, middle: PointRef) {
+    let params = exact.params_snapshot();
+    for (from, to) in [
+        (PointRef::ArcStart(curve), middle),
+        (middle, PointRef::ArcEnd(curve)),
+    ] {
+        let length = CurveLength {
+            from,
+            to,
+            length: 0.0,
+        };
+        let length = length.measure(&params, &exact.entities).expect("a length");
+        sk.add_constraint(CurveLength { from, to, length });
+    }
+}
+
+fn push_conic_families(cases: &mut Vec<Case>) {
+    use glam::DVec2;
+    let mut push = pusher(cases);
+
+    // sized: the centre held, both radii, the tilt and how long it is to
+    // either end from its vertex given.
+    for a in [2.0, 5.0] {
+        for flat in [0.5, 1.5] {
+            for j in [0.0, 0.1] {
+                let build = move || {
+                    let mut sk = Sketch::new();
+                    let (radii, angle, ends) = ((a, a * flat), 0.3, (-0.6, 0.9));
+                    let mut exact = Sketch::new();
+                    add_hyperbola(&mut exact, (1.0, -2.0), radii, angle, ends);
+                    let drawn = (a * (1.0 + j), a * flat * (1.0 - j));
+                    let h = add_hyperbola(&mut sk, (1.0, -2.0), drawn, angle - j, (-0.5, 1.0));
+                    sk.add_constraint(Constraint::fix_point(PointRef::Center(h), 1.0, -2.0));
+                    sk.add_constraint(MajorRadius {
+                        ellipse: h,
+                        radius: a,
+                    });
+                    sk.add_constraint(MinorRadius {
+                        ellipse: h,
+                        radius: a * flat,
+                    });
+                    sk.add_constraint(tilt(h, a * angle.sin()));
+                    hold_lengths(&mut sk, &exact, h, PointRef::MajorEnd(h));
+                    sk
+                };
+                let id = format!("hyperbola-sized-a{a}-f{flat}-j{}", j * 100.0);
+                push(id, "hyperbola", Expect::Solve, Box::new(build));
+            }
+        }
+    }
+
+    // foci: drawn through its two foci and a point.
+    for (a, b) in [(2.0, 1.5), (2.0, 4.0), (3.0, 1.5), (3.0, 4.0)] {
+        let build = move || {
+            let mut sk = Sketch::new();
+            let focal = f64::hypot(a, b);
+            let h = add_hyperbola(&mut sk, (0.3, 0.2), (a * 0.8, b * 1.2), 0.1, (-1.0, 1.0));
+            let (f1, f2) = (sk.add_point(-focal, 0.0), sk.add_point(focal, 0.0));
+            sk.fix_entity(f1);
+            sk.fix_entity(f2);
+            sk.add_constraint(Constraint::coincident(PointRef::Focus(h), f2));
+            sk.add_constraint(SymmetricPoint {
+                p1: PointRef::Point(f1),
+                p2: PointRef::Point(f2),
+                about: PointRef::Center(h),
+            });
+            let through = hyperbola_at((a, b), 0.0, 0.8);
+            let c = sk.add_contact(h, through + DVec2::new(0.1, -0.1));
+            sk.add_constraint(Constraint::fix_point(
+                PointRef::OnCurve(c),
+                through.x,
+                through.y,
+            ));
+            let ends = [-0.5, 1.2].map(|t| hyperbola_at((a, b), 0.0, t));
+            hold_ends(&mut sk, h, PointRef::Point(f1), (ends[0], ends[1]), false);
+            sk
+        };
+        push(
+            format!("hyperbola-foci-a{a}-b{b}"),
+            "hyperbola",
+            Expect::Solve,
+            Box::new(build),
+        );
+    }
+
+    // tangent: a level one of a given major radius touching a held line,
+    // which gives it its minor radius.
+    for (b, t) in [(1.5, 0.7), (3.5, 1.3)] {
+        let build = move || {
+            let mut sk = Sketch::new();
+            let a = 2.0;
+            let (touch, way) = (
+                hyperbola_at((a, b), 0.0, t),
+                DVec2::new(a * t.sinh(), b * t.cosh()),
+            );
+            // (Touching it off its middle, which is a stronger relation.)
+            let (from, to) = (touch - way * 0.6, touch + way * 1.4);
+            let line = sk.add_line(from.x, from.y, to.x, to.y);
+            sk.fix_entity(line);
+            let h = add_hyperbola(&mut sk, (0.0, 0.0), (a, b * 0.8), 0.0, (-0.4, t + 0.5));
+            sk.add_constraint(Constraint::fix_point(PointRef::Center(h), 0.0, 0.0));
+            sk.add_constraint(HorizontalPoints(PointRef::Center(h), PointRef::MajorEnd(h)));
+            sk.add_constraint(MajorRadius {
+                ellipse: h,
+                radius: a,
+            });
+            let c = sk.add_contact(h, touch);
+            sk.add_constraint(PointOnLine {
+                point: PointRef::OnCurve(c),
+                line,
+            });
+            sk.add_constraint(TangentAt {
+                a: PointRef::OnCurve(c),
+                b: PointRef::LineStart(line),
+            });
+            let ends = [-0.4, t + 0.5].map(|t| hyperbola_at((a, b), 0.0, t));
+            hold_ends(&mut sk, h, PointRef::Center(h), (ends[0], ends[1]), false);
+            sk
+        };
+        push(
+            format!("hyperbola-tangent-b{b}"),
+            "hyperbola",
+            Expect::Solve,
+            Box::new(build),
+        );
+    }
+
+    // sized: the vertex held, the focal length, the tilt and how long it is
+    // to either end from the vertex given.
+    for focal in [0.5, 2.0] {
+        for degrees in [10.0, -20.0] {
+            for j in [0.0, 0.1] {
+                let build = move || {
+                    let mut sk = Sketch::new();
+                    let v = DVec2::new(-1.0, 2.0);
+                    let axis = DVec2::from_angle(f64::to_radians(90.0 + degrees));
+                    let f = v + axis * focal;
+                    let mut exact = Sketch::new();
+                    exact.add_parabola_arc(v, f, -1.0, 0.7);
+                    let drawn = v + DVec2::from_angle(f64::to_radians(90.0 + degrees) + j)
+                        * focal
+                        * (1.0 + j);
+                    let p = sk.add_parabola_arc(v, drawn, -1.2, 0.8);
+                    sk.add_constraint(Constraint::fix_point(PointRef::Vertex(p), v.x, v.y));
+                    sk.add_constraint(Constraint::point_distance(
+                        PointRef::Vertex(p),
+                        PointRef::Focus(p),
+                        focal,
+                    ));
+                    sk.add_constraint(Constraint::distance_x(
+                        PointRef::Focus(p),
+                        PointRef::Vertex(p),
+                        f.x - v.x,
+                    ));
+                    hold_lengths(&mut sk, &exact, p, PointRef::Vertex(p));
+                    sk
+                };
+                let id = format!("parabola-sized-f{focal}-a{degrees}-j{}", j * 100.0);
+                push(id, "parabola", Expect::Solve, Box::new(build));
+            }
+        }
+    }
+
+    // through: its vertex held, through two held points.
+    for (k, focal) in [0.6, 1.0, 1.8].into_iter().enumerate() {
+        let build = move || {
+            let mut sk = Sketch::new();
+            let v = DVec2::new(1.0, 1.0);
+            let f = v + DVec2::from_angle(1.2 + 0.3 * k as f64) * focal;
+            let mut exact = Sketch::new();
+            exact.add_parabola_arc(v, f, -1.5, 1.5);
+            let p = sk.add_parabola_arc(v, v + (f - v) * 1.15, -1.4, 1.6);
+            sk.add_constraint(Constraint::fix_point(PointRef::Vertex(p), v.x, v.y));
+            for t in [-1.0, 1.4] {
+                let at = parabola_at(v, f, t);
+                let c = sk.add_contact(p, at + DVec2::new(0.05, 0.05));
+                sk.add_constraint(Constraint::fix_point(PointRef::OnCurve(c), at.x, at.y));
+            }
+            hold_lengths(&mut sk, &exact, p, PointRef::Vertex(p));
+            sk
+        };
+        push(
+            format!("parabola-through-f{focal}"),
+            "parabola",
+            Expect::Solve,
+            Box::new(build),
+        );
+    }
+
+    // dish: its axis upright, through a held point, a line of a given length
+    // leaving it there along it; and one with the focal length of another.
+    for x in [2.0, 5.0] {
+        let build = move || {
+            let mut sk = Sketch::new();
+            let p = sk.add_parabola_arc((0.0, 0.0), (0.2, 1.3), -2.0, 2.0);
+            sk.add_constraint(Constraint::fix_point(PointRef::Vertex(p), 0.0, 0.0));
+            sk.add_constraint(VerticalPoints(PointRef::Vertex(p), PointRef::Focus(p)));
+            let y = x * x / 8.0;
+            let touch = sk.add_contact(p, (x, y));
+            sk.add_constraint(Constraint::fix_point(PointRef::OnCurve(touch), x, y));
+            let line = sk.add_line(x - 0.2, y + 0.1, x + 1.0, y + 0.9);
+            let (a, b) = (PointRef::OnCurve(touch), PointRef::LineStart(line));
+            sk.add_constraint(Coincident(a, b));
+            sk.add_constraint(TangentAt { a, b });
+            sk.add_constraint(LineLength { line, length: 2.0 });
+            let f = DVec2::new(0.0, 2.0);
+            let ends = (
+                parabola_at(DVec2::ZERO, f, 1.0),
+                parabola_at(DVec2::ZERO, f, -1.5),
+            );
+            hold_ends(&mut sk, p, PointRef::Vertex(p), ends, true);
+            sk
+        };
+        push(
+            format!("parabola-dish-x{x}"),
+            "parabola",
+            Expect::Solve,
+            Box::new(build),
+        );
+        let build = move || {
+            let mut sk = Sketch::new();
+            let one = sk.add_parabola_arc((0.0, 0.0), (0.0, x / 2.0), -1.0, 1.0);
+            sk.fix_entity(one);
+            let v = DVec2::new(4.0, 1.0);
+            let other = sk.add_parabola_arc(v, (4.3, 1.0 - x / 2.2), -1.0, 1.0);
+            sk.add_constraint(Constraint::fix_point(PointRef::Vertex(other), v.x, v.y));
+            sk.add_constraint(VerticalPoints(
+                PointRef::Vertex(other),
+                PointRef::Focus(other),
+            ));
+            sk.add_constraint(EqualFocalLength(one, other));
+            let f = v - DVec2::Y * (x / 2.0);
+            let ends = (parabola_at(v, f, -0.8), parabola_at(v, f, 1.1));
+            hold_ends(&mut sk, other, PointRef::Vertex(other), ends, true);
+            sk
+        };
+        push(
+            format!("parabola-equal-x{x}"),
+            "parabola",
+            Expect::Solve,
+            Box::new(build),
+        );
+    }
+
+    // gardener: an ellipse through its two foci and a point.
+    for (c, through) in [(4.0, (0.0, 3.0)), (3.0, (2.0, 2.5)), (1.0, (-1.5, -1.2))] {
+        let build = move || {
+            let mut sk = Sketch::new();
+            let e = sk.add_ellipse((0.3, 0.1), (c + 0.8, 0.6), 1.2);
+            let (f1, f2) = (sk.add_point(-c, 0.0), sk.add_point(c, 0.0));
+            sk.fix_entity(f1);
+            sk.fix_entity(f2);
+            sk.add_constraint(Constraint::coincident(PointRef::Focus(e), f2));
+            sk.add_constraint(SymmetricPoint {
+                p1: PointRef::Point(f1),
+                p2: PointRef::Point(f2),
+                about: PointRef::Center(e),
+            });
+            let near = DVec2::from(through) * 1.05;
+            let on = sk.add_contact(e, near);
+            sk.add_constraint(Constraint::fix_point(
+                PointRef::OnCurve(on),
+                through.0,
+                through.1,
+            ));
+            sk
+        };
+        push(
+            format!("focus-gardener-c{c}"),
+            "focus",
+            Expect::Solve,
+            Box::new(build),
+        );
+    }
+
+    // mean: the corner of a triangle on a held base that puts its centre of
+    // gravity where it is to be, of equal weights and of others.
+    for (k, weights) in [vec![], vec![1.0, 1.0, 2.0], vec![3.0, 1.0, 0.5]]
+        .into_iter()
+        .enumerate()
+    {
+        let build = move || {
+            let mut sk = Sketch::new();
+            let base = sk.add_line(0.0, 0.0, 6.0, 0.0);
+            sk.fix_entity(base);
+            let top = sk.add_point(2.0 + k as f64, 4.0);
+            let mean = sk.add_point(2.4, 1.5);
+            sk.fix_entity(mean);
+            sk.add_constraint(Centroid {
+                point: PointRef::Point(mean),
+                of: vec![
+                    PointRef::LineStart(base),
+                    PointRef::LineEnd(base),
+                    PointRef::Point(top),
+                ],
+                weights: weights.clone(),
+            });
+            sk
+        };
+        push(
+            format!("centroid-triangle-{k}"),
+            "centroid",
+            Expect::Solve,
+            Box::new(build),
+        );
+    }
+
+    // under: a point that slides along a held hyperbola, and a parabola that
+    // has everything but its turn and its ends.
+    for t in [-0.8, 1.1] {
+        let build = move || {
+            let mut sk = Sketch::new();
+            let h = add_hyperbola(&mut sk, (1.0, 2.0), (2.0, 1.5), 0.3, (-1.0, 1.0));
+            sk.fix_entity(h);
+            let at = DVec2::new(1.0, 2.0) + hyperbola_at((2.0, 1.5), 0.3, t);
+            let c = sk.add_contact(h, at);
+            let p = sk.add_point(at.x, at.y);
+            sk.add_constraint(Coincident(PointRef::OnCurve(c), PointRef::Point(p)));
+            sk
+        };
+        push(
+            format!("under-contact-hyperbola-t{t}"),
+            "under",
+            Expect::Under,
+            Box::new(build),
+        );
+    }
+    let build = || {
+        let mut sk = Sketch::new();
+        let p = sk.add_parabola_arc((1.0, 1.0), (1.5, 2.0), -1.0, 1.0);
+        sk.add_constraint(Constraint::fix_point(PointRef::Vertex(p), 1.0, 1.0));
+        sk.add_constraint(Constraint::point_distance(
+            PointRef::Vertex(p),
+            PointRef::Focus(p),
+            1.2,
+        ));
+        sk
+    };
+    push(
+        "under-parabola-turns".into(),
+        "under",
+        Expect::Under,
+        Box::new(build),
+    );
+
+    // conflict / redundant: the focal length of a parabola given twice, by a
+    // distance and as that of another; the major radius of a hyperbola and
+    // the distance it is; a mean of two points and the middle of the line
+    // between them, a held line.
+    for (kind, off, expect) in [
+        ("conflict", 1.0, Expect::Conflict),
+        ("redundant", 0.0, Expect::Redundant),
+    ] {
+        let build = move || {
+            let mut sk = Sketch::new();
+            let one = sk.add_parabola_arc((0.0, 0.0), (0.0, 1.5), -1.0, 1.0);
+            sk.fix_entity(one);
+            let other = sk.add_parabola_arc((3.0, 0.0), (3.1, 1.4), -1.0, 1.0);
+            sk.add_constraint(EqualFocalLength(one, other));
+            sk.add_constraint(Constraint::point_distance(
+                PointRef::Vertex(other),
+                PointRef::Focus(other),
+                1.5 + off,
+            ));
+            sk
+        };
+        push(
+            format!("{kind}-focal-length"),
+            kind,
+            expect,
+            Box::new(build),
+        );
+        let build = move || {
+            let mut sk = Sketch::new();
+            let h = add_hyperbola(&mut sk, (0.0, 0.0), (2.0, 1.0), 0.2, (-1.0, 1.0));
+            sk.add_constraint(MajorRadius {
+                ellipse: h,
+                radius: 2.0,
+            });
+            sk.add_constraint(Constraint::point_distance(
+                PointRef::Center(h),
+                PointRef::MajorEnd(h),
+                2.0 + off,
+            ));
+            sk
+        };
+        push(
+            format!("{kind}-hyperbola-major-radius"),
+            kind,
+            expect,
+            Box::new(build),
+        );
+        let build = move || {
+            let mut sk = Sketch::new();
+            let line = sk.add_line(0.0, 0.0, 4.0, 2.0);
+            sk.fix_entity(line);
+            let m = sk.add_point(2.0, 1.0);
+            sk.add_constraint(Midpoint {
+                point: PointRef::Point(m),
+                line,
+            });
+            sk.add_constraint(Centroid {
+                point: PointRef::Point(m),
+                of: vec![PointRef::LineStart(line), PointRef::LineEnd(line)],
+                weights: vec![1.0, 1.0 + off],
+            });
+            sk
+        };
+        push(
+            format!("{kind}-centroid-midpoint"),
+            kind,
+            expect,
+            Box::new(build),
+        );
+    }
 }
 
 // ── manifest ────────────────────────────────────────────────────────────────
@@ -2583,7 +3056,14 @@ fn point_ref_json(p: &PointRef) -> serde_json::Value {
         Center(id) => serde_json::json!([id, 3]),
         ArcStart(id) => serde_json::json!([id, 4]),
         ArcEnd(id) => serde_json::json!([id, 5]),
-        MajorEnd(_) | MinorEnd(_) | Control { .. } | SplineStart(_) | SplineEnd(_) | OnCurve(_) => {
+        MajorEnd(_)
+        | MinorEnd(_)
+        | Vertex(_)
+        | Focus(_)
+        | Control { .. }
+        | SplineStart(_)
+        | SplineEnd(_)
+        | OnCurve(_) => {
             unreachable!("a constraint on {p:?} is not exported")
         }
     }
@@ -2604,9 +3084,14 @@ fn constraint_json(c: &Constraint) -> serde_json::Value {
     };
     let no_point = |(_, kinds): &(usize, &[EntityKind])| {
         let first = kinds.first();
-        [EntityKind::Contact, EntityKind::Ellipse, EntityKind::Spline]
-            .iter()
-            .any(|kind| first == Some(kind))
+        [
+            EntityKind::Contact,
+            EntityKind::Ellipse,
+            EntityKind::ParabolaArc,
+            EntityKind::Spline,
+        ]
+        .iter()
+        .any(|kind| first == Some(kind))
     };
     if c.references().iter().any(no_point) {
         return unsupported();
@@ -3038,6 +3523,7 @@ fn expected_entity_status(case: &Case, sk: &Sketch) -> Vec<Option<EntityStatus>>
     }
     if id.starts_with("under-ellipse-turns-")
         || id.starts_with("under-arc-length-turns-")
+        || id == "under-parabola-turns"
         || id == "under-variable"
         || id == "under-rigid"
     {
@@ -3170,6 +3656,37 @@ fn expected_motions(case: &Case, sk: &Sketch) -> Vec<Vec<Moves>> {
         let along = u.perp() * (3.0 * cos) - u * (5.0 * sin);
         v[1] = vec![Along(along.x, along.y)];
         v[2] = vec![Along(along.x, along.y)];
+    } else if let Some(t) = id.strip_prefix("under-contact-hyperbola-t") {
+        let t: f64 = t.parse().unwrap();
+        let u = glam::DVec2::from_angle(0.3);
+        let along = u * (2.0 * t.sinh()) + u.perp() * (1.5 * t.cosh());
+        v[1] = vec![Along(along.x, along.y)];
+        v[2] = vec![Along(along.x, along.y)];
+    } else if id == "under-parabola-turns" {
+        // About its held vertex, and its ends along it.
+        v[0] = vec![
+            About(Some((1.0, 1.0))),
+            Resizes(Measure::Start),
+            Resizes(Measure::End),
+        ];
+    } else if id.ends_with("-focal-length") {
+        // Nothing but its focal length is constrained.
+        v[1] = vec![
+            Along(1.0, 0.0),
+            Along(0.0, 1.0),
+            About(None),
+            Resizes(Measure::Start),
+            Resizes(Measure::End),
+        ];
+    } else if id.ends_with("-hyperbola-major-radius") {
+        v[0] = vec![
+            Along(1.0, 0.0),
+            Along(0.0, 1.0),
+            About(Some((0.0, 0.0))),
+            Resizes(Measure::MinorRadius),
+            Resizes(Measure::Start),
+            Resizes(Measure::End),
+        ];
     } else if let Some(percent) = id.strip_prefix("under-contact-spline-t") {
         let (_, along) = on_arch(percent.parse::<f64>().unwrap() / 100.0);
         v[1] = vec![Along(along.x, along.y)];
@@ -3311,6 +3828,9 @@ fn expected_conflict(id: &str) -> Vec<usize> {
         || id.starts_with("conflict-spline-end-control-")
         || id == "conflict-variable-twice"
         || id == "conflict-rigid-distance"
+        || id == "conflict-focal-length"
+        || id == "conflict-hyperbola-major-radius"
+        || id == "conflict-centroid-midpoint"
     {
         // The two that disagree.
         vec![1, 0]
@@ -3370,7 +3890,7 @@ fn conflicts_match_the_labels() {
             assert_eq!(sk.conflicts(), Vec::new(), "{}", case.id);
         }
     }
-    assert_eq!(checked, 35);
+    assert_eq!(checked, 38);
 }
 
 /// Every case drawn off its solution, by three sizes of drift: the
@@ -3561,10 +4081,14 @@ fn what_if_candidates(sk: &Sketch) -> Vec<Constraint> {
                 directed.push(PointRef::MinorEnd(e));
                 ellipses.push(e);
             }
-            EntityKind::EllipseArc => {
+            EntityKind::EllipseArc | EntityKind::HyperbolaArc => {
                 points.push(PointRef::Center(e));
                 directed.extend([PointRef::ArcStart(e), PointRef::ArcEnd(e)]);
                 ellipses.push(e);
+            }
+            EntityKind::ParabolaArc => {
+                points.extend([PointRef::Vertex(e), PointRef::Focus(e)]);
+                directed.extend([PointRef::ArcStart(e), PointRef::ArcEnd(e)]);
             }
             EntityKind::Spline => {
                 points.push(PointRef::Control {
@@ -4447,7 +4971,7 @@ fn advice_mends_every_case() {
          too; {values} values for the {dimensions} dimensions in them; {free} free \
          cases defined"
     );
-    assert_eq!(conflicts, 35);
+    assert_eq!(conflicts, 38);
     assert_eq!(
         values, dimensions,
         "every dimension of a conflict has a value that mends it"
@@ -4613,7 +5137,7 @@ fn inference_gives_back_what_was_taken() {
             m.solved,
             m.cases
         );
-        assert_eq!(m.cases, 359);
+        assert_eq!(m.cases, 374);
         assert!(m.given_back as f64 >= back * m.taken as f64, "{noise}");
         assert!(m.holding as f64 >= 0.999 * m.offered as f64, "{noise}");
         assert_eq!(m.solved, m.cases, "{noise}");
