@@ -18,14 +18,22 @@
 //! linear model promised. A step with no gain is not taken; the radius
 //! shrinks and the next trial bends from the Gauss–Newton direction toward
 //! steepest descent, which costs a residual evaluation and no new
-//! factorisation. A solve that ends without converging reports why
+//! factorisation.
+//!
+//! A dogleg that runs out of iterations has mostly been creeping along a
+//! narrow valley, going down a little at every step. The solve is then made
+//! once more from where it started, with Levenberg–Marquardt steps
+//! (`(JᵀJ + μI)·h = −Jᵀf`, the damping going by the gain of each trial),
+//! which take another way down; of the two ends the nearer to a solution is
+//! kept. A solve that converges, or stalls, never takes them, and is as it
+//! was without them. A solve that ends without converging reports why
 //! ([`SolveStatus`]) and, by default, puts the starting parameters back
 //! ([`FailurePolicy`]).
 
 use std::borrow::Cow;
 use std::sync::OnceLock;
 
-use crate::cholesky::Symbolic;
+use crate::cholesky::{Cholesky, Symbolic};
 use crate::sparse_step::{self, Steps};
 use std::cmp::Ordering;
 
@@ -117,7 +125,8 @@ pub enum SolveStatus {
     /// the `drag` module for the frame-by-frame guard).
     BranchFlip,
     /// The iteration limit was reached while the residual was still above
-    /// the tolerance and still falling.
+    /// the tolerance and still falling: by the dogleg, and then by the
+    /// damped steps that start over (see [`SolveOptions::max_iterations`]).
     MaxIterations,
     /// The solve was told to stop ([`SolveOptions::stop`]): its time was up,
     /// or it was called off. What it says of the constraints is nothing.
@@ -162,7 +171,11 @@ pub enum FailurePolicy {
 pub struct SolveOptions {
     /// Convergence tolerance on the RMS constraint residual.
     pub tolerance: f64,
-    /// Maximum Newton iterations per connected component.
+    /// Maximum Newton iterations per connected component. One that runs out
+    /// of them is solved once more from where it started, with
+    /// Levenberg–Marquardt steps and as many iterations again
+    /// ([`SolveResult::iterations`] counts both); a drag's correctors are
+    /// not, being taken shorter instead.
     pub max_iterations: usize,
     /// What a failed solve leaves in the parameter vector.
     pub on_failure: FailurePolicy,
@@ -410,6 +423,11 @@ pub(crate) struct CoreOptions {
     /// component). Off for the 2D and 3D-geometric families, which leave
     /// such a component at the first iterate under the tolerance.
     pub(crate) polish_singular: bool,
+    /// Whether a solve whose dogleg runs out of iterations is made once more
+    /// from the start with Levenberg–Marquardt steps, with as many
+    /// iterations again. Off where running out of them is how a step is
+    /// found to be too long (an assembly's motion).
+    pub(crate) damped_retry: bool,
 }
 
 impl From<&SolveOptions> for CoreOptions {
@@ -424,6 +442,7 @@ impl From<&SolveOptions> for CoreOptions {
             initial_step: 1.0,
             polish_steps: POLISH_STEPS,
             polish_singular: false,
+            damped_retry: true,
         }
     }
 }
@@ -1208,10 +1227,6 @@ where
         weigh(&mut f, &weights);
     }
 
-    // The trust radius, in the norm of the step vector. Unbounded until a
-    // step has been judged poor.
-    let mut radius = f64::INFINITY;
-
     // The weights are taken from the first Jacobian and then held while the
     // loop runs, so that the residuals it compares are in the same units.
     // If it ends without converging, the geometry may have travelled to
@@ -1220,8 +1235,17 @@ where
     // afresh, in full, and the loop goes on from where it stands.
     let mut primed = false;
     let mut reweighs = 0;
+
+    // How far a step may go: by Powell's dogleg, and, if that runs out of
+    // iterations, by Levenberg–Marquardt damping, from the start again and
+    // with as many iterations (see [`Control`]). Where the dogleg came to is
+    // kept, and is the answer if the damped steps end further from a
+    // solution.
+    let mut control = Control::DOGLEG;
+    let mut pass_iterations = 0;
+    let mut dogleg_end: Option<End> = None;
     loop {
-        while iters < options.max_iterations {
+        while pass_iterations < options.max_iterations {
             residual = rms(&f);
             if residual < tolerance {
                 break;
@@ -1255,19 +1279,20 @@ where
             }
             let scales = weighted.then(|| weigh_jacobian(&mut j, &weights));
 
-            // The linear model f + J·h at this iterate, and a dogleg step
-            // inside the trust radius. A trial that gains nothing is undone
-            // and the radius halved; the next one is shorter and closer to
-            // the steepest-descent direction. The model is not rebuilt for
-            // it. (With weights, the model, its steps and the radius are in
+            // The linear model f + J·h at this iterate, and a step from it
+            // that the control bounds. A trial that gains nothing is undone
+            // and the next one is shorter: for the dogleg, closer to the
+            // steepest-descent direction, and the model is not rebuilt for
+            // it. (With weights, the model, its steps and their bounds are in
             // the scaled coordinates.)
             let saved = save(params, storage);
             let sparse = symbolic.get_or_init(|| sparse_step::analyse(&j));
-            let model = LinearModel::new(&j, &f, sparse.as_ref(), options);
+            control.begin(&j);
+            let model = LinearModel::new(&j, &f, sparse.as_ref(), options, control);
             // The residuals of the trial step that was accepted, if one was.
             let mut accepted: Option<Vec<f64>> = None;
-            for _ in 0..TRUST_ATTEMPTS {
-                let Some(mut step) = model.step(radius) else {
+            for _ in 0..control.attempts() {
+                let Some(mut step) = model.step(control) else {
                     break;
                 };
                 if !limits.is_empty() {
@@ -1283,11 +1308,7 @@ where
                     weigh(&mut f_new, &weights);
                 }
                 let gain = model.gain(&step, &f_new);
-                if gt(gain, TRUST_WIDEN_ABOVE) {
-                    radius = radius.max(TRUST_GROWTH * length);
-                } else if !gt(gain, TRUST_NARROW_BELOW) {
-                    radius = 0.5 * radius.min(length);
-                }
+                control.judge(gain, length);
                 if gt(gain, 0.0) {
                     accepted = Some(f_new);
                     break;
@@ -1307,6 +1328,7 @@ where
             }
 
             iters += 1;
+            pass_iterations += 1;
         }
 
         residual = rms(&f);
@@ -1318,12 +1340,59 @@ where
                 primed = true;
                 f = eval_vec(&mut eval_residuals, params, n_eq);
                 weigh(&mut f, &weights);
-                radius = f64::INFINITY;
+                control = control.afresh();
                 failure = SolveStatus::MaxIterations;
                 continue;
             }
         }
+        if residual >= tolerance
+            && failure == SolveStatus::MaxIterations
+            && options.max_iterations > 0
+            && options.damped_retry
+            && dogleg_end.is_none()
+        {
+            // The dogleg ran out of iterations, going down slowly where it
+            // went. The damped steps go their own way from the start, with
+            // the weights the dogleg started with.
+            dogleg_end = Some(End {
+                stored: save(params, storage),
+                f,
+                weights,
+                weighted,
+                failure,
+            });
+            restore(params, storage, &initial);
+            weights = (0..n_eq).map(|i| units.of(i)).collect();
+            weighted = weights.iter().any(|&w| w != 1.0);
+            f = eval_vec(&mut eval_residuals, params, n_eq);
+            if weighted {
+                weigh(&mut f, &weights);
+            }
+            primed = false;
+            reweighs = 0;
+            pass_iterations = 0;
+            control = Control::DAMPED;
+            continue;
+        }
         break;
+    }
+
+    // Of a dogleg and damped steps that both failed, the end nearer to a
+    // solution, by the equations as stated.
+    if let Some(end) = dogleg_end {
+        let stated = |f: &[f64], weights: &[f64], weighted: bool| {
+            if weighted {
+                unweighted_rms(f, weights)
+            } else {
+                rms(f)
+            }
+        };
+        let converged = rms(&f) < tolerance;
+        let nearer = stated(&f, &weights, weighted) < stated(&end.f, &end.weights, end.weighted);
+        if !converged && !nearer {
+            restore(params, storage, &end.stored);
+            (f, weights, weighted, failure) = (end.f, end.weights, end.weighted, end.failure);
+        }
     }
 
     // `f` belongs to the iterate the loop left: an accepted step handed its
@@ -1812,8 +1881,102 @@ fn step_without(j: &SparseJacobian, f: &[f64], own: &[(usize, usize, f64)]) -> O
     Some(step)
 }
 
+/// How far a step may go.
+#[derive(Debug, Clone, Copy)]
+enum Control {
+    /// Powell's dogleg inside a trust radius, which is unbounded until a step
+    /// has been judged poor, so that a well-behaved solve is plain
+    /// Gauss–Newton. A rejected trial costs a residual and no factorisation.
+    Dogleg { radius: f64 },
+    /// Levenberg–Marquardt: the step solves `(JᵀJ + μI)·h = −Jᵀf`. The damping
+    /// `μ` starts at [`DAMPING_START`] of the largest entry on the diagonal
+    /// of the first `JᵀJ` and then goes by Nielsen's rule: a good trial lowers
+    /// it by up to three, a rejected one multiplies it by `grow`, which doubles
+    /// at each rejection in a row. A rejected trial costs a factorisation.
+    Damped { mu: f64, grow: f64 },
+}
+
+/// Over the largest entry on the diagonal of the first `JᵀJ`, the damping
+/// the Levenberg–Marquardt steps start with (Madsen, Nielsen and Tingleff's
+/// value for a start that may be far off). From 1e-6 to 10 it made no
+/// difference to how many random linkages were solved (C-01, 2026-12-18).
+const DAMPING_START: f64 = 1e-3;
+
+/// Damped trials per iteration before the iterate is declared stationary.
+/// The damping has grown by 2⁷⁸ after the twelfth rejection in a row.
+const DAMPING_ATTEMPTS: usize = 12;
+
+impl Control {
+    const DOGLEG: Self = Self::Dogleg {
+        radius: f64::INFINITY,
+    };
+    const DAMPED: Self = Self::Damped {
+        mu: f64::NAN,
+        grow: 2.0,
+    };
+
+    /// The same control as it starts out.
+    fn afresh(self) -> Self {
+        match self {
+            Self::Dogleg { .. } => Self::DOGLEG,
+            Self::Damped { .. } => Self::DAMPED,
+        }
+    }
+
+    /// How many trials an iteration makes.
+    fn attempts(self) -> usize {
+        match self {
+            Self::Dogleg { .. } => TRUST_ATTEMPTS,
+            Self::Damped { .. } => DAMPING_ATTEMPTS,
+        }
+    }
+
+    /// The damping set from the first Jacobian, if it is not yet.
+    fn begin(&mut self, j: &SparseJacobian) {
+        if let Self::Damped { mu, .. } = self {
+            if mu.is_nan() {
+                *mu = DAMPING_START * j.column_squares().into_iter().fold(0.0, f64::max);
+            }
+        }
+    }
+
+    /// Bound the next trial by how the last one did: its gain and length.
+    fn judge(&mut self, gain: f64, length: f64) {
+        match self {
+            Self::Dogleg { radius } => {
+                if gt(gain, TRUST_WIDEN_ABOVE) {
+                    *radius = radius.max(TRUST_GROWTH * length);
+                } else if !gt(gain, TRUST_NARROW_BELOW) {
+                    *radius = 0.5 * radius.min(length);
+                }
+            }
+            Self::Damped { mu, grow } => {
+                if gt(gain, 0.0) {
+                    *mu *= (1.0_f64 / 3.0).max(1.0 - (2.0 * gain - 1.0).powi(3));
+                    *grow = 2.0;
+                } else {
+                    *mu *= *grow;
+                    *grow *= 2.0;
+                }
+            }
+        }
+    }
+}
+
+/// Where a solve's dogleg ended, while the damped steps try from the start.
+struct End {
+    /// The stored parameters.
+    stored: Vec<f64>,
+    /// The residuals there, weighted if `weighted`.
+    f: Vec<f64>,
+    weights: Vec<f64>,
+    weighted: bool,
+    failure: SolveStatus,
+}
+
 /// The linear model `f + J·h` of the residuals around one iterate, with the
-/// two steps a dogleg is drawn between.
+/// two steps a dogleg is drawn between, or what the damped steps are solved
+/// from.
 struct LinearModel<'a> {
     j: &'a SparseJacobian,
     f: &'a [f64],
@@ -1829,16 +1992,33 @@ struct LinearModel<'a> {
     cauchy: Option<Vec<f64>>,
     /// Whether the normal equations gave something that is not a number.
     non_finite: bool,
+    /// For damped steps: the analysis of a large pattern, whose sparse
+    /// factor they are solved with, or else `JᵀJ`, factored whole.
+    damped: Option<(Option<&'a Symbolic>, Option<Square>)>,
 }
 
 impl<'a> LinearModel<'a> {
     fn new(
         j: &'a SparseJacobian,
         f: &'a [f64],
-        symbolic: Option<&Symbolic>,
+        symbolic: Option<&'a Symbolic>,
         options: &CoreOptions,
+        control: Control,
     ) -> Self {
         let g = j.transposed(f);
+        if let Control::Damped { .. } = control {
+            let normal = symbolic.is_none().then(|| j.normal_equations(f).0);
+            return Self {
+                j,
+                f,
+                cost: dot(f, f),
+                non_finite: !g.iter().all(|v| v.is_finite()),
+                g,
+                newton: None,
+                cauchy: None,
+                damped: Some((symbolic, normal)),
+            };
+        }
         let jg = j.times(&g);
         let (g_sq, jg_sq) = (dot(&g, &g), dot(&jg, &jg));
         let cauchy = (gt(g_sq, 0.0) && gt(jg_sq, 0.0)).then(|| {
@@ -1864,6 +2044,30 @@ impl<'a> LinearModel<'a> {
             newton,
             cauchy,
             non_finite,
+            damped: None,
+        }
+    }
+
+    /// The step the control allows. `None` when there is none to take.
+    fn step(&self, control: Control) -> Option<Vec<f64>> {
+        let step = match control {
+            Control::Dogleg { radius } => self.dogleg(radius)?,
+            Control::Damped { mu, .. } => self.damped(mu)?,
+        };
+        (step.iter().all(|d| d.is_finite()) && step.iter().any(|&d| d != 0.0)).then_some(step)
+    }
+
+    /// The step of `(JᵀJ + μI)·h = −Jᵀf`.
+    fn damped(&self, mu: f64) -> Option<Vec<f64>> {
+        let descent: Vec<f64> = self.g.iter().map(|v| -v).collect();
+        match self.damped.as_ref()? {
+            (Some(symbolic), _) => Some(Cholesky::factor(symbolic, self.j, mu)?.solve(&descent)),
+            (None, Some(normal)) => {
+                let mut a = normal.clone();
+                a.add_diagonal(mu);
+                Some(LuFactors::factor(a)?.solve(&mut { descent }))
+            }
+            (None, None) => None,
         }
     }
 
@@ -1871,9 +2075,8 @@ impl<'a> LinearModel<'a> {
     /// it fits; otherwise the point where the path from the Cauchy step to
     /// the Gauss–Newton step leaves the radius, or, if even the Cauchy step
     /// is too long, a step of length `radius` straight down the gradient.
-    /// `None` when there is no step to take.
-    fn step(&self, radius: f64) -> Option<Vec<f64>> {
-        let step: Vec<f64> = match (&self.newton, &self.cauchy) {
+    fn dogleg(&self, radius: f64) -> Option<Vec<f64>> {
+        Some(match (&self.newton, &self.cauchy) {
             (Some(newton), _) if norm(newton) <= radius => newton.clone(),
             (_, Some(cauchy)) if norm(cauchy) >= radius => {
                 let scale = radius / norm(&self.g);
@@ -1906,8 +2109,7 @@ impl<'a> LinearModel<'a> {
             }
             (None, Some(cauchy)) => cauchy.clone(),
             (None, None) => return None,
-        };
-        (step.iter().all(|d| d.is_finite()) && step.iter().any(|&d| d != 0.0)).then_some(step)
+        })
     }
 
     /// The gain of a step: the reduction of the squared residual it
@@ -1937,7 +2139,11 @@ impl<'a> LinearModel<'a> {
     fn failure(&self) -> SolveStatus {
         if self.non_finite {
             SolveStatus::Diverged
-        } else if self.newton.is_none() && self.cauchy.is_none() && gt(dot(&self.g, &self.g), 0.0) {
+        } else if self.damped.is_none()
+            && self.newton.is_none()
+            && self.cauchy.is_none()
+            && gt(dot(&self.g, &self.g), 0.0)
+        {
             // A gradient, and still no step: the linear algebra failed.
             SolveStatus::Singular
         } else {
@@ -2412,6 +2618,96 @@ mod tests {
         assert_eq!(result.status, SolveStatus::Stalled);
         assert_eq!(result.iterations, 0);
         assert_eq!(params[0], 0.0);
+    }
+
+    /// Where a solve of `residuals` from `start` ends after at most
+    /// `iterations` iterations, kept there, with the damped retry or without.
+    fn ended<F: FnMut(&[f64], &mut [f64])>(
+        start: &[f64],
+        n_eq: usize,
+        iterations: usize,
+        retry: bool,
+        residuals: F,
+    ) -> (SolveResult, Vec<f64>) {
+        let mut params = start.to_vec();
+        let options = CoreOptions {
+            max_iterations: iterations,
+            on_failure: FailurePolicy::KeepLast,
+            damped_retry: retry,
+            ..CoreOptions::from(&SolveOptions::default())
+        };
+        let free = AdditiveSpace::new((0..start.len()).collect());
+        let result = newton_solve_in(
+            &mut params,
+            &free,
+            n_eq,
+            residuals,
+            Jacobian::FiniteDifference,
+            None,
+            &options,
+        );
+        (result, params)
+    }
+
+    /// Rosenbrock's valley, `10·(y − x²)` and `1 − x`, which a few
+    /// iterations from `(−1.2, 1)` do not get to the bottom of.
+    fn rosenbrock(p: &[f64], f: &mut [f64]) {
+        f[0] = 10.0 * (p[1] - p[0] * p[0]);
+        f[1] = 1.0 - p[0];
+    }
+
+    /// A dogleg that runs out of iterations is followed by as many damped
+    /// steps from the start; when those run out too, the end nearer to a
+    /// solution is kept, whichever it is, and the iterations of both count.
+    #[test]
+    fn a_dogleg_that_runs_out_is_followed_by_damped_steps() {
+        let start = [-1.2, 1.0];
+        let mut damped_nearer = 0;
+        for iterations in 1..=5 {
+            let (dogleg, at) = ended(&start, 2, iterations, false, rosenbrock);
+            let (both, there) = ended(&start, 2, iterations, true, rosenbrock);
+            assert_eq!(dogleg.status, SolveStatus::MaxIterations);
+            assert_eq!(both.status, SolveStatus::MaxIterations);
+            assert_eq!(both.iterations, 2 * iterations);
+            assert!(both.residual <= dogleg.residual, "{iterations}");
+            if both.residual < dogleg.residual {
+                damped_nearer += 1;
+                assert_ne!(there, at);
+            } else {
+                assert_eq!(there, at, "{iterations}");
+            }
+        }
+        // Once the damped end, twice the dogleg's (measured).
+        assert_eq!(damped_nearer, 3);
+        let (_, at) = ended(&start, 2, 3, false, rosenbrock);
+        assert_eq!(ended(&start, 2, 3, true, rosenbrock).1, at);
+        let (dogleg, _) = ended(&start, 2, 1, false, rosenbrock);
+        assert!(ended(&start, 2, 1, true, rosenbrock).0.residual < dogleg.residual);
+    }
+
+    /// What converges is as it was without the damped retry, to the bit; and
+    /// so is what stalls, which never takes it.
+    #[test]
+    fn a_solve_that_converges_or_stalls_takes_no_damped_steps() {
+        let apex = |p: &[f64], f: &mut [f64]| {
+            f[0] = (p[0] * p[0] + p[1] * p[1]).sqrt() - 3.0;
+            f[1] = ((p[0] - 4.0).powi(2) + p[1] * p[1]).sqrt() - 5.0;
+        };
+        let (dogleg, at) = ended(&[0.8, 2.0], 2, 100, false, apex);
+        let (both, there) = ended(&[0.8, 2.0], 2, 100, true, apex);
+        assert!(both.converged);
+        assert_eq!(both.iterations, dogleg.iterations);
+        assert_eq!(there, at);
+        // Two lines that do not meet: the least-squares point, and no step on.
+        let apart = |p: &[f64], f: &mut [f64]| {
+            f[0] = p[0] + p[1] - 1.0;
+            f[1] = p[0] + p[1] - 2.0;
+        };
+        let (dogleg, at) = ended(&[0.0, 0.0], 2, 100, false, apart);
+        let (both, there) = ended(&[0.0, 0.0], 2, 100, true, apart);
+        assert_eq!(both.status, SolveStatus::Stalled);
+        assert_eq!(both.iterations, dogleg.iterations);
+        assert_eq!(there, at);
     }
 
     #[test]

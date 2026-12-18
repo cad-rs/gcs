@@ -3822,7 +3822,7 @@
         },
         {
           "const": "MaxIterations",
-          "description": "The iteration limit was reached while the residual was still above\nthe tolerance and still falling.",
+          "description": "The iteration limit was reached while the residual was still above\nthe tolerance and still falling: by the dogleg, and then by the\ndamped steps that start over (see [`SolveOptions::max_iterations`]).",
           "type": "string"
         },
         {

@@ -161,17 +161,19 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   `ArcArcTangent`) that also share a point. `TangentAt` at the shared point
   is the regular form of those; the older constraints are not turned into
   it on their own, as `Tangent` is.
-- **Hard starts.** (Assemblies have `PoseSolveOptions::restarts` for loops that
-  stall, and sketches `SolveOptions::restarts`, which solved 25 of the 2D
-  corpus's 27 far starts that failed; not yet: a limit that is past after one is not tried from
-  elsewhere, and one in eight random linkages of 20 bodies with six ball loops
-  is not solved by five.) The step control is a dogleg trust region, but the
-  radius is measured in the raw parameter vector, where a length and an
-  angle weigh the same, and there is no homotopy/continuation path for
-  starts far from any solution. A long serial chain from a large
-  perturbation still runs out of iterations (`tests/hard_cases.rs` prints
-  the table); solving such a chain block by block is the better answer
-  there.
+- **Hard starts.** (A dogleg that runs out of iterations is solved once more
+  from its start with Levenberg–Marquardt steps; assemblies have
+  `PoseSolveOptions::restarts` for loops that stall, and sketches
+  `SolveOptions::restarts`, which solve 15 of the 2D corpus's 17 far starts
+  that still fail. Not yet: a limit that is past after one is not tried from
+  elsewhere; one in thirty random linkages of 20 bodies with six ball loops
+  is not solved with five restarts; and there is no BFGS after the damped
+  steps, which nothing measured has asked for.) The dogleg's radius is
+  measured in the raw parameter vector, where a length and an angle weigh
+  the same, and there is no homotopy/continuation path for starts far from
+  any solution. A long serial chain from a large perturbation is solved
+  block by block, three unknowns at a time (`tests/hard_cases.rs` prints
+  the table: 260 points drawn off by 0.2 in 1014 iterations in all).
 - **Parallelism inside one component.** Feature `rayon` solves separate
   connected components on separate threads, and only when there is
   enough to share out (192 equations or more; see `benches/BASELINE.md`).

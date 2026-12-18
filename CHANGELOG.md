@@ -85,6 +85,27 @@ are allowed with an entry here).
 
 ### Changed
 
+- **A solve whose dogleg runs out of iterations is made once more from where
+  it started, with Levenberg–Marquardt steps** (`(JᵀJ + μI)·h = −Jᵀf`, `μ`
+  from a thousandth of the largest entry on the diagonal of `JᵀJ` and then
+  by Nielsen's rule), with as many iterations again; when that fails as well,
+  the end nearer to a solution is kept, and `SolveResult::iterations` counts
+  both. All three families. A solve that converges or stalls never takes
+  them and is as it was, to the bit: of every core solve in fourteen test
+  suites (422 thousand, release), the 104 727 converged or stalled outcomes
+  whose solve still happens all come out the same; 59 belong to solves that
+  no longer happen, mostly restarts that a linkage no longer needs. Of 1620 random linkages of
+  5 to 20 bodies with one to six loops closed by distances, balls or hinges,
+  from the origin or with the parts anywhere, 1495 are solved without a
+  restart (1414 before), 1542 with one (1507), 1603 with five (1584) and
+  1613 with twenty (1603); of the 60 of 20 bodies with six ball loops, 58
+  with five restarts (49). Of the 2D corpus's 5748 solvable starts drawn off
+  by 1 to 30 times their size, 17 do not converge (27). A solve that fails
+  by running out of iterations takes up to twice as long to say so. A drag's
+  correctors and an assembly's motion steps, where running out of iterations
+  says that a step is too long, take it shorter instead, as before.
+  `assembly_alternatives` finds more: 183 in 35 of the assembly corpus's 326
+  defined cases (142 in 34).
 - `add_constraint` and `replace_constraint` of every family check the
   constraint (`check_constraint`, which the 3D sketch and the assembly have
   now too) and panic, saying what is wrong, with one that does not fit;

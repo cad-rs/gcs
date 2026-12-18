@@ -3837,7 +3837,7 @@
       "properties": {
         "max_iterations": {
           "default": 100,
-          "description": "Maximum Newton iterations per connected component.",
+          "description": "Maximum Newton iterations per connected component. One that runs out\nof them is solved once more from where it started, with\nLevenberg–Marquardt steps and as many iterations again\n([`SolveResult::iterations`] counts both); a drag's correctors are\nnot, being taken shorter instead.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -3883,7 +3883,7 @@
         },
         {
           "const": "MaxIterations",
-          "description": "The iteration limit was reached while the residual was still above\nthe tolerance and still falling.",
+          "description": "The iteration limit was reached while the residual was still above\nthe tolerance and still falling: by the dogleg, and then by the\ndamped steps that start over (see [`SolveOptions::max_iterations`]).",
           "type": "string"
         },
         {

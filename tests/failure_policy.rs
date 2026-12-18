@@ -153,7 +153,8 @@ fn iteration_limit_is_reported_and_restores() {
     let mut sk = triangle_apex();
     let before = sk.params_snapshot();
 
-    // One iteration is not enough for the nonlinear distance rows.
+    // One iteration is not enough for the nonlinear distance rows, nor one
+    // damped one from the start again.
     let result = sk.solve_with(&SolveOptions {
         max_iterations: 1,
         ..SolveOptions::default()
@@ -161,7 +162,7 @@ fn iteration_limit_is_reported_and_restores() {
 
     assert!(!result.converged);
     assert_eq!(result.status, SolveStatus::MaxIterations);
-    assert_eq!(result.iterations, 1);
+    assert_eq!(result.iterations, 2);
     assert_eq!(sk.params_snapshot(), before);
 }
 

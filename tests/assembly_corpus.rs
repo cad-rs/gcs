@@ -2005,9 +2005,9 @@ fn alternatives_are_other_solutions() {
     );
     // (Taken as they are stored, a rotation and its negative two, 1015 in 325.)
     let all = if every == 1 {
-        (326, 34, 142)
+        (326, 35, 183)
     } else {
-        (41, 4, 10)
+        (41, 4, 17)
     };
     assert_eq!((cases, with_some, offered), all);
 }

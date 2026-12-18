@@ -148,6 +148,7 @@ impl PoseSolveOptions {
             // One polish step, as this family has always done.
             polish_steps: 1,
             polish_singular: true,
+            damped_retry: true,
         }
     }
 }

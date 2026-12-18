@@ -648,6 +648,12 @@ pub(crate) fn frame<E: Equations + ?Sized, P: Pulled + ?Sized>(
     options: &CoreOptions,
     budget: Option<usize>,
 ) -> DragFrame {
+    // A substep whose corrector does not converge is taken shorter, not
+    // solved again another way: what a frame may spend is in iterations.
+    let options = &CoreOptions {
+        damped_retry: false,
+        ..options.clone()
+    };
     session.refresh(revision, eqs, params, plans, &handles.rows(params));
     // A coordinate that is a parameter no constraint touches is free to go where
     // the cursor is, and no solve is needed for it.

@@ -40,7 +40,9 @@ Each family reduces to `F(x) = 0` over a parameter vector:
    is that step by conjugate gradients and a sparse Cholesky factor;
 5. the step is taken inside a trust radius (Powell's dogleg): whole while
    it fits, otherwise bent toward steepest descent; a step that does not
-   lower the residual is discarded and the radius shrunk;
+   lower the residual is discarded and the radius shrunk. A solve whose
+   dogleg runs out of iterations is made once more from its start with
+   Levenberg–Marquardt steps, and the nearer end kept;
 6. iterate until the RMS residual drops below `RESIDUAL_TOL = 1e-10` (the
    `tolerance` of `SolveOptions` and of `PoseSolveOptions` alike). Far from the origin, where
    that is finer than the coordinates are stored, each equation is held to
@@ -66,8 +68,11 @@ let result = sk.solve_with(&options);
 ```
 
 A start drawn far off nearly always solves without restarts: of the 2D
-corpus's solvable cases drawn off by 3 to 30 times the size of their parts, one
-in 200 did not, and five restarts solved 25 of those 27. A restart finds a
+corpus's solvable cases drawn off by 1 to 30 times the size of their parts
+(5748 starts), 17 did not, and five restarts solved 15 of those 17. (A solve
+whose dogleg runs out of iterations is made once more from its start with
+Levenberg–Marquardt steps, with as many iterations again; without that, 27
+did not.) A restart finds a
 solution, not the one nearest to the start; a flip, a help point and the end of
 a drag never restart.
 

@@ -1170,6 +1170,53 @@ and never solved. The edits tested are:
 - a clone edited on its own;
 - for the assembly, a selection of components cut across its clusters.
 
+## Damped steps after a dogleg that runs out (2026-12-18)
+
+A solve whose dogleg runs out of iterations is now made once more from its
+start with Levenberg–Marquardt steps (C-01). This section measures what that
+buys and what it costs.
+
+**Random linkages.** The probe is the one of P7.4 (2026-12-04), rebuilt on
+the current API. It makes a random tree of joints at a random pose and
+closes loops by distances, balls or hinges. There are 5, 10 and 20 bodies,
+with 1, n/5 and n/3 loops, and 60 starts a line: even seeds from the origin,
+odd seeds with the parts anywhere. That is 1620 starts, solved with 0, 1, 5
+and 20 restarts. Release build, one run each:
+
+| Restarts | Solved before | Solved after | Time before | Time after |
+|---:|---:|---:|---:|---:|
+| 0 | 1414 | 1495 | 4.5 s | 5.3 s |
+| 1 | 1507 | 1542 | 6.0 s | 7.2 s |
+| 5 | 1584 | 1603 | 8.8 s | 8.6 s |
+| 20 | 1603 | 1613 | 16.6 s | 14.5 s |
+
+The line of 20 bodies with six ball loops, per start:
+
+| Restarts | Before | After |
+|---:|---|---|
+| 0 | 30 of 60, 68 iterations, 13.9 ms | 47 of 60, 91 iterations, 19.3 ms |
+| 5 | 49 of 60, 217 iterations, 36.8 ms | 58 of 60, 185 iterations, 34.7 ms |
+| 20 | 52 of 60, 482 iterations, 91 ms | 58 of 60, 298 iterations, 75 ms |
+
+Without restarts, a start that fails now takes up to twice as long to say
+so. With restarts, fewer starts need another one, and the total comes out
+even or ahead.
+
+**The 2D corpus from far off.** The corpus's 1437 solvable cases are each
+drawn off by 1, 3, 10 and 30 times their size, three seeds each: 5748
+starts. Before the change, 27 failed (0, 8, 9 and 10 by amplitude); now 17
+fail (0, 5, 5 and 7). Five restarts solve 15 of the 17. The two left are
+the cases past a limit.
+
+**Solves that converge.** They take the same path as before, through one
+more dispatch on how a step is bounded. Criterion, the build of `ef01dd0` and
+the build with the change in turn, two rounds, each against the HEAD run just
+before it. The 17 solve and drag benchmarks moved by −12% to +13%, and not
+the same way twice: `sketch/solve_chain/198` +13% then +1.7%,
+`space/solve_truss/60` +10% then −3.8%, `assembly/drag_frame/39` +12% then
+−1.1%, `space/solve_truss/780` −3.3% then −6.1%. None was slower in both
+rounds. `tests/work.rs` counts the same iterations as before.
+
 ## Not covered yet
 
 - No gate on time: nothing fails when these numbers get worse. The work the

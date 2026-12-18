@@ -32,7 +32,7 @@ impl Spread {
 }
 
 /// Where a linkage that needs another start is among the first few.
-const FIRST: u64 = 8;
+const FIRST: u64 = 14;
 
 fn solver(restarts: usize) -> ConstraintSolver {
     ConstraintSolver::with_options(PoseSolveOptions {
@@ -112,6 +112,29 @@ fn linkages_with_loops_come_together_from_anywhere() {
     }
     // The joints alone first is worth something by itself.
     assert!(once < twice && twice <= cases as usize, "{once} {twice}");
+}
+
+/// Linkages whose dogleg runs out of iterations, from the origin or from
+/// anywhere, are put together without a restart by the damped steps that start
+/// over.
+#[test]
+fn a_linkage_the_dogleg_does_not_close_is_closed_by_damped_steps() {
+    for seed in [8, 10, 11] {
+        let mut g = Spread(seed);
+        let s = linkage(&mut g);
+        let bodies = s.num_components;
+        let (p, q): (Vec<_>, Vec<_>) = match seed % 2 {
+            0 => (vec![DVec3::ZERO; bodies], vec![DQuat::IDENTITY; bodies]),
+            _ => (0..bodies).map(|_| (3.0 * g.vec(), g.turn())).unzip(),
+        };
+        let r = solver(0).solve_from(&s, p, q);
+        assert!(r.converged && r.residual < 1e-9, "{seed}: {:?}", r.status);
+        assert!(
+            r.iterations > gcs::numerics::MAX_ITER,
+            "{seed}: {}",
+            r.iterations
+        );
+    }
 }
 
 /// A bar of three between two pins that are four apart, and a pair of links that

@@ -243,6 +243,9 @@ impl Motion {
                 tolerance: core.tolerance.min(TOLERANCE),
                 max_iterations: core.max_iterations.min(ITERATIONS),
                 on_failure: Default::default(),
+                // A step that runs out of iterations is too long: it is
+                // shortened, not tried again another way.
+                damped_retry: false,
                 ..core
             },
             fixed: system.held_columns(),
