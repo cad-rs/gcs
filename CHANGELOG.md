@@ -9,6 +9,22 @@ are allowed with an entry here).
 
 ### Fixed
 
+- A solve given a time (`SolveOptions::stop`, `PoseSolveOptions::stop`, or
+  `Stop::during` over it) ends within the step it is in. The stop was looked
+  at between steps only, and a step of a large system can be long: where the
+  conjugate gradients do not get there, the dense factorisations take it,
+  76 s once on a sketch of 1 028 entities and 17 s on an assembly of 1 297
+  bodies. They look at it every column now, the conjugate gradients every
+  step, and are not begun once it has come. On AutoMate's and SketchGraphs'
+  models, solves given 10 s took up to 115 s and 204 s; now 10.2 s and
+  10.4 s (C-65).
+- A diagnosis is stopped by `Stop::during` as it goes (as it eliminates,
+  relates and checks its rows), where it went to its end: 375 s on an
+  assembly given 10 s, now 10.1 s. And one of a large model with many rows
+  that depend on others is much faster: what each such row is of the rest is
+  worked out over the rows that matter, not all of them (the same, to the
+  bit), and one assembly of 2 496 bodies, with 91 500 such rows of 106 469,
+  is diagnosed in 1.25 s, where it took 46.7 s (C-65).
 - A 2D solve that collapsed geometry, and was made again by damped steps
   (below), collapsed it again where the collapse came from solving block by
   block: a relation the others imply only by their numbers leaves a freedom

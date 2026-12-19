@@ -101,6 +101,10 @@ impl<'a> Steps<'a> {
         }
         let most = STEPS.max((STEPS_PER_COLUMN * j.n_cols() as f64) as usize);
         for _ in 0..most {
+            // A thousand steps of a large system take a quarter of a second.
+            if crate::numerics::interrupted() {
+                return None;
+            }
             let q = j.times(&p);
             let qq = dot(&q, &q);
             if qq <= WEAK * WEAK * self.largest * dot(&p, &p) {
@@ -243,5 +247,20 @@ mod tests {
         let symbolic = analyse(&nothing).unwrap();
         nothing.values_mut().fill(0.0);
         assert!(Steps::new(&symbolic, &nothing).is_none());
+    }
+
+    /// Conjugate gradients give up as they go once the stop of the solve has
+    /// come (C-65).
+    #[test]
+    fn the_steps_are_called_off() {
+        let j = sparse(&banded(150, 120, 5));
+        let f = vec![0.1; 120];
+        let symbolic = analyse(&j).unwrap();
+        let steps = Steps::new(&symbolic, &j).unwrap();
+        assert!(steps.step(&f).is_some());
+        let stop = crate::Stop::new();
+        stop.stop();
+        let _watched = stop.watched();
+        assert!(steps.step(&f).is_none());
     }
 }

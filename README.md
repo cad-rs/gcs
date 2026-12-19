@@ -87,12 +87,15 @@ Stop::after(Duration::from_secs(2))` (or `Stop::new()`, and `stop.stop()` on a
 clone of it elsewhere) in its options, made for the call. Told to stop, it ends
 `SolveStatus::Interrupted` and puts back what it had not solved, and is neither
 restarted nor walked on; never told, it goes as it always did, to the last bit.
+It is looked at between the steps and inside the long ones (a factorisation of
+a large system, conjugate gradients), so a solve ends within the step it is in.
 The 3D sketch and the assemblies (`PoseSolveOptions::stop`) stop the same way.
 The time is the standard library's, or a clock the host gives
 (`Stop::set_clock`) where there is none: on `wasm32-unknown-unknown` the
 WebAssembly binding gives JavaScript's `performance.now()`. A query can be
 given one too: `stop.during(|| sk.alternatives(8, 32))` stops every solve in
-it, and its long loops between them, and is `None` when it was stopped (a
+it, and its long loops between them, and is `None` when it was stopped (so
+does a diagnosis, as it eliminates and relates its rows; a
 query of a few dozen solves, `alternatives`, takes seconds on a sketch of a
 thousand parameters; `benches/BASELINE.md` has what each query costs).
 

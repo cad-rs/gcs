@@ -1422,7 +1422,7 @@ called off after 10 s.
   slowest diagnosis took 375 s, and 139 cases kept a thread for more than a
   minute. Iterations of a few hundred bodies take milliseconds each (a
   556-body assembly met as stored, 250 iterations from 0.1 off in 2.1 s,
-  unsolved).
+  unsolved). (Kept since: C-65, below.)
 
 `corpus sample automate 40` writes 40 of them (2 to 60 bodies and at least
 one constraint, met as stored, no conflict; one from each of the 40 commonest
@@ -1524,7 +1524,7 @@ of a sketch that is not held drawn off by up to 0.01 or 0.1 of its size).
   4.3 ms; the diagnosis, median 0.030 ms, 99% 2.4 ms.
 - **And a stop is not kept in 2D either** (C-65): a solve given 10 s ran
   204 s (1 028 entities), 41 from 0.01 off and 111 from 0.1 were called
-  off, and the slowest diagnosis took 389 s.
+  off, and the slowest diagnosis took 389 s. (Kept since: C-65, below.)
 
 ## Sketches people made, solved again: what collapsed (C-67, 2026-12-20)
 
@@ -1590,6 +1590,59 @@ nothing of which way it went. Those with nothing left free come back as
 before from 0.01 (251 832 of 253 785) and a few more from 0.1 (247 493,
 from 247 400). The time of a solve did not change (median 0.047 ms, 99%
 4.4 ms); the solves made again run only after a collapse.
+
+## A stop kept, in long steps and in a diagnosis (C-65, 2026-12-20)
+
+A solve given 10 s ran 115 s on AutoMate and 204 s on SketchGraphs, and a
+diagnosis, which nothing stopped, 375 s and 389 s (above). Timed piece by
+piece on the slowest of each (with temporary probes, one case on one thread):
+
+- **A solve: one step.** The Gauss–Newton step of a large system is taken by
+  conjugate gradients preconditioned by a sparse factor (`sparse_step`);
+  where those do not get there, by the dense factorisations: the normal
+  equations' LU and then the shortest step by a pivoted QR, whose cost goes
+  with the rows times the square of the columns. One such step took 76 s of
+  a 2D solve of 3 071 columns and 6 623 equations (1 028 entities), and 17 s
+  of an assembly of 2 370 columns (1 297 bodies); every other iteration took
+  0.1–0.27 s and 70 ms, the conjugate gradients (up to a third as many steps
+  as there are columns). The stop was looked at between iterations only.
+  Twelve at a time on this machine the dense steps run several times slower
+  (memory), hence 115 s and more in the reports. The settling solve of a
+  2D diagnosis (876 entities) was stuck in the same step, 17 s.
+- **An assembly's diagnosis: the relations.** Of 2 496 bodies, 17 745
+  constraints, 106 469 rows: the elimination took 0.2 s, and working out
+  what each of the 91 500 rows that depend on others is of the rest 43 s,
+  each going back over all 14 969 kept rows with a vector of all the rows;
+  the check of each relation, a vector of all the columns each, 3 s more.
+
+What changed: the solve's own stop is seen inside its long steps
+(`Stop::watched`; the dense QR and LU look at it every column, the conjugate
+gradients every step, and the dense ones are not begun once it has come);
+the diagnosis looks at it as it eliminates, relates and checks its rows;
+the relations go back over only the kept rows that took from a row they are
+made of so far (to the bit as before), and the checks share one vector.
+
+| The slowest, of a solve given 10 s | Before | After |
+|---|---:|---:|
+| AutoMate, solve from 0.01 off | 115 s | 10.2 s |
+| AutoMate, diagnosis | 375 s | 10.1 s (9 called off) |
+| SketchGraphs, solve from 0.01 off | 204 s | 10.4 s |
+| SketchGraphs, diagnosis | 389 s | 10.1 s (6 called off) |
+| the assembly of 2 496 bodies, diagnosis, alone | 46.7 s | 1.25 s |
+| `corpus report automate`, all of it | 35 min | 6.3 min |
+| `corpus report sketchgraphs`, all of it | 9.2 min | 6.3 min |
+
+(The report now gives a diagnosis 10 s too, and does not solve again a case
+whose diagnosis was called off: 9 of AutoMate's, 6 of SketchGraphs'.) What is
+solved again is as before, but for fewer called off: AutoMate 115 from 0.01
+off and 135 from 0.1 (123 and 143 before), solved 240 108 and 240 088 (one
+more each), the 359 met as stored that do not solve (C-64) the same;
+SketchGraphs 32 and 96 called off (39 and 111), 399 met as stored that do
+not solve from 0.01 (400). Medians did not move (0.125 ms and 0.043 ms).
+
+Not changed: a large system whose conjugate gradients do not get there
+still takes the dense step when it has the time; given ten minutes, the
+assembly of 1 297 bodies from 0.01 off did not solve (C-70).
 
 ## What a re-solve keeps, beyond 2D (2026-12-17)
 

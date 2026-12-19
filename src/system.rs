@@ -2024,6 +2024,10 @@ where
     let mut soft_free = 0usize;
     let mut d = Diagnosis::default();
     for group in &components_of(eqs, indices, params) {
+        // Called off: the rest is not looked at (the answer is not taken).
+        if numerics::interrupted() {
+            break;
+        }
         let component = Component::of(eqs, group, params, fixed, gauge);
         soft_free += component.diagnose(&soft, &mut soft_seen, &mut d);
         look(&component, group);
@@ -2171,14 +2175,28 @@ impl Component {
 
     /// What is left of row `row` without its part in the rows `of`; its
     /// largest entry.
-    fn left_of<'r>(&self, row: usize, of: impl Iterator<Item = &'r (usize, f64)>) -> f64 {
+    /// The largest entry of what is left of row `row` with the rows `of`
+    /// taken from it as often as they say. `left` is as many zeros as there
+    /// are columns, and is left so (one of each component's dependent rows
+    /// to a vector of its own took 3 s of a diagnosis of 91 500, C-65).
+    fn left_of<'r>(
+        &self,
+        row: usize,
+        of: impl Iterator<Item = &'r (usize, f64)> + Clone,
+        left: &mut [f64],
+    ) -> f64 {
         let rows = &self.eliminated.rows;
-        let mut left = vec![0.0_f64; self.eliminated.n];
         rows[row].iter().for_each(|&(c, v)| left[c] = v);
-        for &(r, y) in of {
+        for &(r, y) in of.clone() {
             rows[r].iter().for_each(|&(c, v)| left[c] -= y * v);
         }
-        numerics::largest(&left)
+        let mut largest = 0.0_f64;
+        let touched = rows[row].iter().chain(of.flat_map(|&(r, _)| &rows[r]));
+        for &(c, _) in touched {
+            largest = largest.max(left[c].abs());
+            left[c] = 0.0;
+        }
+        largest
     }
 
     /// Adds what [`diagnose`] finds in the component to `d` (all but the
@@ -2211,7 +2229,11 @@ impl Component {
         if self.rank == 0 {
             return soft_unpinned;
         }
+        let mut left = vec![0.0_f64; self.eliminated.n];
         for (dep, of) in &self.relations {
+            if numerics::interrupted() {
+                break;
+            }
             let dep = *dep;
             // The dependency group: the coefficient support is the whole
             // mutually-dependent row group, invariant to pivot tie-breaking.
@@ -2222,7 +2244,7 @@ impl Component {
             let max_c = of.iter().fold(1.0_f64, |m, (_, y)| m.max(y.abs()));
             let support = || of.iter().filter(|(_, y)| y.abs() > 1.0e-6 * max_c);
             // (The largest entry of a row is one.)
-            if le(self.left_of(dep, support()), 1.0e-9) {
+            if le(self.left_of(dep, support(), &mut left), 1.0e-9) {
                 let mut group: Vec<usize> = support()
                     .map(|&(row, _)| self.owner[row])
                     .chain(std::iter::once(self.owner[dep]))
@@ -2261,8 +2283,9 @@ impl Component {
         if relations.is_empty() {
             return None;
         }
+        let mut left = vec![0.0_f64; self.eliminated.n];
         let error = (relations.iter())
-            .map(|(dep, of)| self.left_of(*dep, of.iter()))
+            .map(|(dep, of)| self.left_of(*dep, of.iter(), &mut left))
             .fold(0.0_f64, f64::max);
         // The error of a coefficient is that of its combination over the
         // smallest pivot of the rows combined.

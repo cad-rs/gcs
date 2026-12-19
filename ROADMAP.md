@@ -581,8 +581,9 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   size, C-67), the sketches mostly from starts off by more than the piece
   that collapses is long; stalls from starts a tenth of the size off (C-64,
   C-69);
-  a solve that does not stop at the time it is given (115 s for 10 s; 204 s
-  in 2D) and a diagnosis that cannot be stopped (C-65); distances to the far
+  large systems whose conjugate gradients do not get there, which then take
+  dense steps of seconds to a minute (an assembly of 1 297 bodies unsolved in
+  ten minutes; a time given is kept, C-65, C-70); distances to the far
   side of a circle and Onshape's conics, which gcs has not (C-68). Left:
   offsets, patterns, splines and ellipses of SketchGraphs are not converted;
   FreeCAD's parts library and SolveSpace's tests; no real sketch is a test

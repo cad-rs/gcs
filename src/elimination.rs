@@ -84,6 +84,17 @@ impl Elimination {
             out.go_on(r, row, tol, &mut waiting);
         }
         for k in 0..n {
+            if crate::numerics::interrupted() {
+                // Called off: what is left is taken as nothing, every row
+                // accounted for still.
+                for k in k..n {
+                    out.free.push((order[k], out.kept.len()));
+                    for (r, _) in std::mem::take(&mut waiting[k]) {
+                        out.nothing.push((r, out.kept.len()));
+                    }
+                }
+                break;
+            }
             let mut here = std::mem::take(&mut waiting[k]);
             let entry = |row: &SparseRow| row[0].1;
             let largest = (here.iter()).fold(0.0_f64, |m, (_, row)| m.max(entry(row).abs()));
@@ -148,16 +159,53 @@ impl Elimination {
 
     /// The rows that depend on others, ascending, each with the coefficients of
     /// those: all of them rows that depend on none.
+    ///
+    /// Each is [`Elimination::go_back`] from the row, but over only the kept
+    /// rows that took from a row it is made of so far (the others add
+    /// nothing): an assembly of 2496 bodies has 91 500 rows that depend on
+    /// others among 106 469, and going back over all the 14 969 kept ones for
+    /// each took 43 s (C-65). The coefficients are the same, to the bit: each
+    /// kept row's are summed as there, in the same order. Called off
+    /// ([`crate::numerics::interrupted`]), the rest are not worked out.
     pub(crate) fn relations(&self) -> Vec<(usize, SparseRow)> {
-        // What the row that is left with nothing is of the rows there were.
+        // The kept rows that took from each row, ascending.
+        let mut took: Vec<Vec<usize>> = vec![Vec::new(); self.n_rows];
+        for (k, kept) in self.kept.iter().enumerate() {
+            kept.from.iter().for_each(|&(r, _)| took[r].push(k));
+        }
+        // What the row that is left with nothing is of the rows there were,
+        // and which those are.
         let mut of = vec![0.0_f64; self.n_rows];
+        let mut made_of: Vec<usize> = Vec::new();
+        // The kept rows to go back over, the last first, each once a row.
+        let mut next: std::collections::BinaryHeap<usize> = std::collections::BinaryHeap::new();
+        let mut queued = vec![usize::MAX; self.kept.len()];
         let mut relations: Vec<(usize, SparseRow)> = Vec::with_capacity(self.nothing.len());
-        for &(r, kept) in &self.nothing {
+        for (at, &(r, kept)) in self.nothing.iter().enumerate() {
+            if crate::numerics::interrupted() {
+                break;
+            }
+            let mut from =
+                |row: usize, below: usize, next: &mut std::collections::BinaryHeap<usize>| {
+                    for &k in took[row].iter().take_while(|&&k| k < below) {
+                        if queued[k] != at {
+                            queued[k] = at;
+                            next.push(k);
+                        }
+                    }
+                };
             of[r] = 1.0;
-            self.go_back(&mut of, kept);
+            from(r, kept, &mut next);
+            while let Some(k) = next.pop() {
+                let kept = &self.kept[k];
+                let times: f64 = kept.from.iter().map(|&(r, times)| times * of[r]).sum();
+                of[kept.row] -= times;
+                made_of.push(kept.row);
+                from(kept.row, k, &mut next);
+            }
             of[r] = 0.0;
-            let coefficients = of.iter_mut().enumerate();
-            let coefficients = coefficients.map(|(r, v)| (r, -std::mem::take(v)));
+            made_of.sort_unstable();
+            let coefficients = made_of.drain(..).map(|r| (r, -std::mem::take(&mut of[r])));
             relations.push((
                 r,
                 coefficients.filter(|(_, v)| v.abs() > ROUNDING).collect(),
@@ -687,5 +735,66 @@ mod tests {
             assert!(norm(&left) < 1e-12);
         }
         assert_eq!(e.motions().len(), 10);
+    }
+
+    /// The relations, taken over only the kept rows that matter, are those of
+    /// going back over every kept row, to the bit: of rows that depend on
+    /// others once, many times over, and in chains.
+    #[test]
+    fn relations_are_those_of_going_back_over_every_kept_row() {
+        for seed in 0..6 {
+            let n = 120;
+            let mut rows = banded(n, 90, seed);
+            let mut next = uniform(100 + seed);
+            for k in 0..60 {
+                // Of two rows, or of one made so before.
+                let a = (next().abs() * rows.len() as f64) as usize % rows.len();
+                let b = (k * 7 + seed as usize) % rows.len();
+                rows.push(sum(&rows[a].clone(), next() - 0.5, &rows[b].clone()));
+            }
+            let e = Elimination::of(&rows, n);
+            let mut of = vec![0.0_f64; e.n_rows];
+            let every: Vec<(usize, SparseRow)> = {
+                let mut out: Vec<(usize, SparseRow)> = (e.nothing.iter())
+                    .map(|&(r, kept)| {
+                        of[r] = 1.0;
+                        e.go_back(&mut of, kept);
+                        of[r] = 0.0;
+                        let coefficients = of.iter_mut().enumerate();
+                        let coefficients = coefficients.map(|(r, v)| (r, -std::mem::take(v)));
+                        (
+                            r,
+                            coefficients.filter(|(_, v)| v.abs() > ROUNDING).collect(),
+                        )
+                    })
+                    .collect();
+                out.sort_unstable_by_key(|&(r, _)| r);
+                out
+            };
+            assert!(every.len() >= 60, "{seed}: {}", every.len());
+            let bits = |rel: &[(usize, SparseRow)]| -> Vec<(usize, Vec<(usize, u64)>)> {
+                (rel.iter())
+                    .map(|(r, row)| (*r, row.iter().map(|&(c, v)| (c, v.to_bits())).collect()))
+                    .collect()
+            };
+            assert_eq!(bits(&e.relations()), bits(&every), "{seed}");
+        }
+    }
+
+    /// Called off, an elimination ends at once with every row and column
+    /// accounted for, and no relation is worked out (C-65).
+    #[test]
+    fn an_elimination_called_off_accounts_for_every_row() {
+        let rows = banded(120, 150, 3);
+        let whole = Elimination::of(&rows, 120);
+        assert!(!whole.relations().is_empty());
+        let stop = crate::Stop::new();
+        stop.stop();
+        let _watched = stop.watched();
+        let e = Elimination::of(&rows, 120);
+        assert_eq!(e.kept.len() + e.nothing.len(), rows.len());
+        assert_eq!(e.kept.len() + e.free.len(), 120);
+        assert!(e.relations().is_empty());
+        assert!(whole.relations().is_empty());
     }
 }

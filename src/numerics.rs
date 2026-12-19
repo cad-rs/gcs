@@ -208,9 +208,12 @@ pub struct SolveOptions {
     /// done by, or another thread calling it off (see [`Stop`]). It never
     /// stops one by default. A solve that is stopped ends
     /// [`SolveStatus::Interrupted`], what it had not solved put back as
-    /// [`SolveOptions::on_failure`] says. A solve stopped by the clock is not
-    /// one to make again to the last bit: where it stopped is up to how fast
-    /// the machine was. Not written out with the options.
+    /// [`SolveOptions::on_failure`] says. It is looked at between the steps
+    /// and inside the long ones (a dense factorisation of a large system,
+    /// conjugate gradients), so the solve ends within the step it is in. A
+    /// solve stopped by the clock is not one to make again to the last bit:
+    /// where it stopped is up to how fast the machine was. Not written out
+    /// with the options.
     #[cfg_attr(feature = "serde", serde(skip))]
     pub stop: Stop,
 }
@@ -356,14 +359,38 @@ impl Stop {
     }
 }
 
+impl Stop {
+    /// While what it gives lives, [`interrupted`] on this thread answers for
+    /// this stop as well: so the long steps of a solve (a dense factorisation,
+    /// conjugate gradients) see the stop of the solve's own options, as they
+    /// see that of a call it is made in. `None` for one that never stops.
+    pub(crate) fn watched(&self) -> Option<Watched> {
+        if self.called.is_none() && self.by.is_none() {
+            return None;
+        }
+        DURING.with(|d| d.borrow_mut().push(self.clone()));
+        Some(Watched)
+    }
+}
+
+/// A stop [`interrupted`] answers for while this lives ([`Stop::watched`]).
+pub(crate) struct Watched;
+
+impl Drop for Watched {
+    fn drop(&mut self) {
+        DURING.with(|d| d.borrow_mut().pop());
+    }
+}
+
 thread_local! {
     /// The stops of the calls in progress on this thread ([`Stop::during`]),
-    /// the innermost last.
+    /// and of solves in progress ([`Stop::watched`]), the innermost last.
     static DURING: std::cell::RefCell<Vec<Stop>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Whether a call in progress on this thread is to stop ([`Stop::during`]):
-/// what a long query looks at between its solves.
+/// Whether a call in progress on this thread is to stop ([`Stop::during`]),
+/// or a solve ([`Stop::watched`]): what a long query looks at between its
+/// solves, and a long step of a solve as it goes.
 pub(crate) fn interrupted() -> bool {
     DURING.with(|d| d.borrow().iter().any(Stop::of_its_own))
 }
@@ -1135,6 +1162,8 @@ where
 {
     let n_free = space.dim();
     let storage = space.storage();
+    // The long steps below look at the stop as they go (`interrupted`).
+    let _watched = options.stop.watched();
 
     if n_eq == 0 {
         return SolveResult {
@@ -1330,9 +1359,14 @@ where
                 None => {
                     // No step of any length lowered the residual: put the
                     // iterate back and stop — the next iteration would
-                    // rebuild the same model.
+                    // rebuild the same model. (Or the step was called off
+                    // while it was being worked out.)
                     restore(params, storage, &saved);
-                    failure = stuck;
+                    failure = if options.stop.is_stopped() {
+                        SolveStatus::Interrupted
+                    } else {
+                        stuck
+                    };
                     break;
                 }
             }
@@ -1678,6 +1712,11 @@ fn min_norm_dense(mut cols: Vec<Vec<f64>>, mut b: Vec<f64>) -> Option<Vec<f64>> 
     }
     let mut rank = 0;
     for k in 0..m.min(n) {
+        // Each column costs as much as the rows below it times the columns
+        // after it: on a large system the whole takes a minute (C-65).
+        if interrupted() {
+            return None;
+        }
         let p = (k..n)
             .max_by(|&a, &c| norms[a].total_cmp(&norms[c]))
             .expect("k < n");
@@ -1738,6 +1777,9 @@ fn min_norm_dense(mut cols: Vec<Vec<f64>>, mut b: Vec<f64>) -> Option<Vec<f64>> 
             .collect();
         let mut reflectors = Vec::with_capacity(rank);
         for i in 0..rank {
+            if interrupted() {
+                return None;
+            }
             let (v, v_norm2, alpha) = householder(&rt[i][i..])?;
             for col in rt[i + 1..].iter_mut() {
                 reflect(&mut col[i..], &v, v_norm2);
@@ -2037,9 +2079,12 @@ impl<'a> LinearModel<'a> {
             g.iter().map(|gk| -alpha * gk).collect()
         });
 
+        // (Not by the dense factorisations once the stop has come: on a
+        // large system they take seconds to minutes, 76 s on one of 3071
+        // columns, C-65.)
         let solved = symbolic
             .and_then(|symbolic| Steps::new(symbolic, j)?.step(f))
-            .or_else(|| gauss_newton_step(j, f, options.lambda));
+            .or_else(|| (!interrupted()).then(|| gauss_newton_step(j, f, options.lambda))?);
         let non_finite = solved
             .as_ref()
             .is_some_and(|h| h.iter().any(|d| !d.is_finite()));
@@ -2430,6 +2475,10 @@ impl LuFactors {
         let mut swaps = Vec::with_capacity(n);
 
         for col in 0..n {
+            // Called off: a large one takes seconds (C-65).
+            if interrupted() {
+                return None;
+            }
             let at = |i: usize| a.a[i * n + col].abs();
             let pivot_row = (col..n).max_by(|&i, &j| at(i).total_cmp(&at(j)))?;
             a.swap_rows(col, pivot_row);
@@ -3006,5 +3055,42 @@ mod tests {
                 b_ref.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
             );
         }
+    }
+
+    /// A stop is looked at by `interrupted` while what `watched` gives lives,
+    /// and not after; one that never stops is not put there at all.
+    #[test]
+    fn a_watched_stop_is_seen_while_it_is_watched() {
+        let stop = Stop::new();
+        stop.stop();
+        assert!(!interrupted());
+        {
+            let _watched = stop.watched().expect("it can stop");
+            assert!(interrupted());
+        }
+        assert!(!interrupted());
+        assert!(Stop::default().watched().is_none());
+        let _watched = Stop::new().watched();
+        assert!(!interrupted(), "not called off");
+    }
+
+    /// The dense factorisations, the long steps of a large system, give up
+    /// as they go once the stop of the solve has come (C-65); not before.
+    #[test]
+    fn the_dense_factorisations_are_called_off() {
+        let mut next = uniform(7);
+        let n = 40;
+        let rows: Vec<Vec<f64>> = (0..60)
+            .map(|_| (0..n).map(|_| next() - 0.5).collect())
+            .collect();
+        let f: Vec<f64> = (0..60).map(|_| next() - 0.5).collect();
+        let square = Square::from_rows(&rows[..n]);
+        assert!(min_norm_of(&rows, n, &f).is_some());
+        assert!(LuFactors::factor(square.clone()).is_some());
+        let stop = Stop::new();
+        stop.stop();
+        let _watched = stop.watched();
+        assert!(min_norm_of(&rows, n, &f).is_none());
+        assert!(LuFactors::factor(square).is_none());
     }
 }

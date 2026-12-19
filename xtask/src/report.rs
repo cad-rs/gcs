@@ -16,7 +16,9 @@
 //!   those of them that did not listed; a solve is called off at `LIMIT`;
 //!   of a sketch, why those did not, by amount (see `why_not`);
 //! - **time**: the solve from the poses drawn off by the least amount, and
-//!   the diagnosis, each case on one thread with others busy beside it.
+//!   the diagnosis, each case on one thread with others busy beside it; a
+//!   diagnosis is called off at `LIMIT` too, and its case is then not solved
+//!   again.
 //!
 //! A sketch the same, its entities for the bodies: every number of it that
 //! is not held drawn off by up to the amount times its size.
@@ -245,6 +247,10 @@ struct Tally {
     why: [BTreeMap<String, usize>; AMOUNTS.len()],
     solve_times: Vec<Duration>,
     diagnose_times: Vec<Duration>,
+    /// the diagnosis by case: time, id, bodies or entities
+    slowest_diagnoses: Vec<(Duration, String, usize)>,
+    /// diagnoses called off at `LIMIT` (their cases are not solved again)
+    diagnoses_stopped: usize,
     worst: Vec<(f64, String)>,
     slowest: Vec<(Duration, String, usize)>,
 }
@@ -296,8 +302,11 @@ fn sketch_case(tally: &mut Tally, id: &str, sketch: Sketch, s: f64, rng: &mut Un
         row.2 += usize::from(r <= 1e-6);
     }
     let t = Instant::now();
-    let d = sketch.diagnose();
-    tally.diagnose_times.push(t.elapsed());
+    let d = Stop::after(LIMIT).during(|| sketch.diagnose());
+    tally.diagnosed(t.elapsed(), id, sketch.entities.len(), d.is_none());
+    let Some(d) = d else {
+        return;
+    };
     tally.dof_zero += usize::from(d.dof == 0);
     tally.redundant += usize::from(!d.redundant.is_empty() || !d.partially_redundant.is_empty());
     tally.conflicting += usize::from(!d.conflicting.is_empty());
@@ -439,6 +448,14 @@ fn seed(id: &str) -> Uniform {
 }
 
 impl Tally {
+    /// A diagnosis that took `took`, of case `id` of `size` bodies or
+    /// entities, and whether it was called off.
+    fn diagnosed(&mut self, took: Duration, id: &str, size: usize, stopped: bool) {
+        self.diagnose_times.push(took);
+        self.slowest_diagnoses.push((took, id.to_string(), size));
+        self.diagnoses_stopped += usize::from(stopped);
+    }
+
     /// A solve from a start drawn off by `AMOUNTS[a]`: `None` where it was
     /// called off, else whether it met the constraints and came back where
     /// the case was stored.
@@ -498,6 +515,8 @@ impl Tally {
         }
         self.solve_times.extend(o.solve_times);
         self.diagnose_times.extend(o.diagnose_times);
+        self.slowest_diagnoses.extend(o.slowest_diagnoses);
+        self.diagnoses_stopped += o.diagnoses_stopped;
         self.worst.extend(o.worst);
         self.slowest.extend(o.slowest);
     }
@@ -545,9 +564,12 @@ fn assembly_case(
     let checked = whole.elapsed();
 
     let t = Instant::now();
-    let d = diagnose_assembly(system, positions, rotations);
+    let d = Stop::after(LIMIT).during(|| diagnose_assembly(system, positions, rotations));
     let diagnosed = t.elapsed();
-    tally.diagnose_times.push(diagnosed);
+    tally.diagnosed(diagnosed, id, positions.len(), d.is_none());
+    let Some(d) = d else {
+        return;
+    };
     tally.dof_zero += usize::from(d.dof == 0);
     tally.redundant += usize::from(!d.redundant.is_empty() || !d.partially_redundant.is_empty());
     tally.conflicting += usize::from(!d.conflicting.is_empty());
@@ -784,18 +806,28 @@ fn print(source: &Source, t: &mut Tally) {
         AMOUNTS[0],
         quantiles(&mut t.solve_times)
     );
-    println!("  diagnosis: {}", quantiles(&mut t.diagnose_times));
+    println!(
+        "  diagnosis: {}; called off at {} s: {} (those cases are not solved again)",
+        quantiles(&mut t.diagnose_times),
+        LIMIT.as_secs(),
+        t.diagnoses_stopped
+    );
     t.worst.sort_by(|a, b| b.0.total_cmp(&a.0));
     println!("  the largest residuals as stored:");
     for (r, id) in t.worst.iter().take(5) {
         println!("    {r:.3e}  {id}");
     }
-    t.slowest.sort_by_key(|a| std::cmp::Reverse(a.0));
-    println!("  the slowest solves:");
-    for (d, id, bodies) in t.slowest.iter().take(5) {
-        println!(
-            "    {:.3} ms  {id} ({bodies} bodies)",
-            d.as_secs_f64() * 1e3
-        );
+    for (what, list) in [
+        ("solves", &mut t.slowest),
+        ("diagnoses", &mut t.slowest_diagnoses),
+    ] {
+        list.sort_by_key(|a| std::cmp::Reverse(a.0));
+        println!("  the slowest {what}:");
+        for (d, id, bodies) in list.iter().take(5) {
+            println!(
+                "    {:.3} ms  {id} ({bodies} bodies)",
+                d.as_secs_f64() * 1e3
+            );
+        }
     }
 }
