@@ -1222,6 +1222,119 @@ the constraints mapped; the same 320 as for ezpz).
 (ms, the grid of n × n points; the two at 1800 parameters once, the rest the
 median of five. Larger grids were not run: planegcs would take minutes.)
 
+## gcs and OndselSolver on the same assemblies (2026-12-19)
+
+`tools/vs-ondsel` (run by hand, not in the workspace or the package;
+OndselSolver is LGPL, and the driver in `tools/vs-ondsel/driver` is built
+against its source and run as a program) writes every case of the assembly
+corpus (its documents, as `export_benchmark` writes them) that OndselSolver
+has joints for as parts, markers and joints. The driver builds each through
+OndselSolver's ASMT classes as FreeCAD's assembly workbench does (a grounded
+body held by a fixed joint to a marker of the assembly, a unit mass marker on
+every part) and solves it with `runPreDrag`, which builds its system from them
+and solves, as every solve in FreeCAD does. gcs at `d9f9d8b` solves the same
+case from the same poses (`solve_from`). OndselSolver is FreeCAD's fork at
+`4be80ee` (2026-09-19), built Release with MSVC 19.44. Each solve is timed
+around the call alone, the median of five cold solves, on this machine. One
+judge, gcs's residual of the case at the poses each solver left (to 1e-8 of
+the assembly's size), says whether each solved it. OndselSolver's own word is
+that it threw nothing, which is how FreeCAD tells; the driver also reads which
+joints it took equations of out of the solve as redundant, which it does
+without saying.
+
+What each constraint becomes: `Coincident` a spherical joint, `Distance` a
+sphere–sphere one, `Angle` / `Parallel` / `Perpendicular` an angle,
+parallel-axes or perpendicular joint between markers whose Z axes are the
+directions, `Concentric` a cylindrical joint, `PointOnPlane` a point-in-plane
+one, `Lock` a fixed one, and a `Joint` its kind, with the drives of its
+coordinates folded into its first marker (a revolute joint driven in its angle
+is a fixed joint; a screw is a cylindrical joint and OndselSolver's screw
+relation). 352 of the 373 cases are given to it: not those with gears (8),
+mates of faces (8), a screw driven by its turn (3), a limit (1) or a
+coordinate driven to two values (1).
+
+| Expected | Cases | gcs solved | OndselSolver solved | It says solved | Of which not | Same solution | It dropped equations | gcs: redundant | gcs: conflict |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| solve | 310 | 310 | 301 | 309 | 8 | 301 | 296 | 292 | 0 |
+| redundant | 4 | 4 | 3 | 4 | 1 | 3 | 3 | 4 | 0 |
+| under | 15 | 15 | 12 | 15 | 3 | (a continuum) | 8 | 8 | 0 |
+| conflict | 23 | 0 | 0 | 23 | 23 | — | 23 | 6 | 23 |
+
+- **Where both solve, the solution is the same** (304 cases to solve or
+  redundant).
+- **Most of the corpus is redundant as it is drawn.** A body of the pair and
+  star families is pinned by three coincident points (nine equations for six
+  freedoms), a link of the chain by two and an angle (seven for six): gcs
+  finds redundancy in 292 of the 310 cases to solve. OndselSolver takes such
+  equations out at the poses it starts from, by a fully pivoted elimination
+  (`GESpMatFullPvPosIC`: the rows left when the largest pivot falls under its
+  tolerance), then solves the rest. From the corpus's starts that comes out
+  right but in 7 cases: in 3 shafts it took out equations of the grounding,
+  and the body moved; in a cylindrical joint, two universal ones and a screw
+  it took out others. It says solved in all but one of the universal joints
+  (`joint-universal-2`, `iterNo > iterMax`).
+- **It says solved in all 23 conflicts.** The equations it takes out are
+  among those in conflict, and the rest it meets. gcs says conflict in all 23
+  (with the least conflicting sets, C-04).
+- **A flipped root, 6 cases** (5 to solve, 1 redundant), no equation taken
+  out. Each is a joint whose drives are folded in, so a fixed joint between
+  two markers, and OndselSolver brought the two markers together turned half
+  a turn about Z from each other (checked: the relative turn is
+  diag(−1, −1, 1), the origins together). Its fixed joint holds the frames by
+  three direction cosines (x_I·y_J, y_I·z_J and z_I·x_J nil), which that turn
+  meets too, and it says solved. The corpus starts every body at the
+  identity; from near the solution it comes back to it (below).
+
+**Drawn off and solved again**: the 310 cases to solve, from gcs's solution
+with each body that is not grounded moved by up to the amount along each axis
+and turned by up to as many radians about each, twice, the same starts for
+both; back means to gcs's solution.
+
+| Amount | Starts | gcs solved | gcs back | OndselSolver solved | OndselSolver back | It says solved, not | It dropped equations |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 0.1 | 620 | 620 | 620 | 36 | 36 | 582 | 584 |
+| 0.5 | 620 | 620 | 620 | 36 | 36 | 583 | 584 |
+| 2 | 620 | 620 | 584 | 7 | 7 | 519 | 587 |
+
+OndselSolver solves the 36 starts of the joint family, where nothing is
+redundant, at 0.1 and 0.5, and 7 of them at 2. In the pair, star and chain
+families, from poses that do not meet the redundant equations, those it takes
+out are not those the rest imply at the solution, and it ends where they are
+not met (and the grounding at times not either), saying solved. At 2, back of
+the starts, gcs and OndselSolver: chain 4 and 0 of 40 (gcs solved the other
+36 at other solutions of the chain), joint 36 and 7 of 36, pair 144 and 0,
+star 400 and 0.
+
+**Time**, the cases both solved, summed, ms:
+
+| Family | Cases | gcs | OndselSolver |
+|---|---:|---:|---:|
+| chain | 20 | 7.62 | 308 |
+| joint | 9 | 0.34 | 24.0 |
+| pair | 72 | 2.76 | 84.8 |
+| redundant | 3 | 0.029 | 2.31 |
+| shaft | 5 | 0.070 | 16.7 |
+| star | 200 | 48.2 | 118 281 |
+| under | 7 | 0.074 | 4.60 |
+
+Per case, OndselSolver / gcs: median 206, geometric mean 241 (11.4–8909).
+Most of it is in the star family (up to 40 bodies each pinned to the ground,
+three equations redundant each): 118 s against 48 ms. A chain of bodies, each
+held to the one before by two coincidences and an angle (one equation
+redundant a link), from its solution drawn off by 0.1:
+
+| Bodies | gcs ms | Solved | OndselSolver ms | Solved | Joints it dropped equations of |
+|---:|---:|---|---:|---|---:|
+| 20 | 0.42 | yes | 134 | no | 21 |
+| 50 | 1.97 | yes | 8 339 | no | 51 |
+| 100 | 5.00 | yes | 315 161 | yes | 102 |
+| 200 | 34.2 | yes | 8 582 163 (2.4 h) | no (`iterNo > iterMax`) | |
+| 500 | | | not back after 10 h, stopped | | |
+
+(100 bodies: OndselSolver once. 200 and 500: a run of one solve each, the day
+before, with the harness then.) Doubling the chain multiplies OndselSolver's
+time by 38 (50 to 100) and 27 (100 to 200). That was not profiled.
+
 ## What a re-solve keeps, beyond 2D (2026-12-17)
 
 A 3D sketch and an assembly now keep their components and plans from one

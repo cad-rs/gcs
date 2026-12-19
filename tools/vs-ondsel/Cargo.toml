@@ -1,0 +1,17 @@
+# gcs and OndselSolver on the same assemblies (see src/main.rs). Not a member
+# of the workspace, not published, not built by CI: run by hand, and its
+# results recorded in benches/BASELINE.md. OndselSolver (LGPL) is not linked
+# here: the driver in driver/ is built against its source and run as a program.
+[package]
+name = "vs-ondsel"
+version = "0.0.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+gcs = { path = "../..", features = ["serde"] }
+glam = "0.29"
+serde_json = "1.0"
+
+[workspace]

@@ -562,10 +562,13 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   diagnosis, which does not iterate).
 - **Differential testing.** Against ezpz and FreeCAD's planegcs it is done,
   by hand (`tools/vs-ezpz`, `tools/vs-planegcs`, on the 2D corpus's
-  solver-neutral export, `tests/corpus/planegcs_export.json`; the results in
-  `benches/BASELINE.md`). Left: the export has no ellipses, conics, contacts
-  or splines yet, which planegcs has; OndselSolver for rigid pose; none of it
-  runs in CI.
+  solver-neutral export, `tests/corpus/planegcs_export.json`), and against
+  OndselSolver on the assembly corpus (`tools/vs-ondsel`, a C++ driver built
+  against its source); the results in `benches/BASELINE.md`. Left: the export
+  has no ellipses, conics, contacts or splines yet, which planegcs has; mates
+  of faces, gears and limits are not given to OndselSolver (it has no such
+  joints, or not the same); the 3D sketch family has no counterpart; none of
+  it runs in CI.
 - **Fuzzing** the residual/Jacobian paths with degenerate geometry beyond the
   property tests' degenerate sketches (`cargo-fuzz` wants nightly and libFuzzer).
 
