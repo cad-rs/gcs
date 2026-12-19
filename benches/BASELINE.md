@@ -1516,7 +1516,7 @@ of a sketch that is not held drawn off by up to 0.01 or 0.1 of its size).
   from 0.01 off have 22 entities at the median. Their 1 820 solves (both
   amounts), counted in a build that says so: 1 263 collapsed geometry and
   were made again by damped steps (C-66), and 982 of those collapsed it
-  again, 169 ran out of iterations (C-67). (Before lines of no length and
+  again, 169 ran out of iterations (C-67; 400 and 3 967 since, below). (Before lines of no length and
   circles of no radius were left out, 3 735 did not solve: drawn off, such a
   piece has a size, and the solve that takes it back to none is refused as a
   collapse.)
@@ -1525,6 +1525,71 @@ of a sketch that is not held drawn off by up to 0.01 or 0.1 of its size).
 - **And a stop is not kept in 2D either** (C-65): a solve given 10 s ran
   204 s (1 028 entities), 41 from 0.01 off and 111 from 0.1 were called
   off, and the slowest diagnosis took 389 s.
+
+## Sketches people made, solved again: what collapsed (C-67, 2026-12-20)
+
+Of SketchGraphs' sketches met as stored with no conflict (above), 910 did not
+solve again from 0.01 of their size off and 5 189 from 0.1, most of them
+refused for collapsing geometry. `corpus report` now says why each one did
+not (`why_not` in `xtask/src/report.rs`): it solves the stored sketch from
+where it is (does gcs take it as met?), and the start again keeping the last
+iterate, to see what came to nothing (a length or radius under 1e-6 of the
+size where the solve stopped, not at the start), and whether that piece is
+no longer than a start drawn off by the amount can change a length by
+(2·√2 times the amount, of the size).
+
+Two things were found in the 910, one by one:
+
+- **Blocks.** A half disc with a radius line from its centre to the top of
+  its arc: the line's end is on the circle by a point-on-circle and again by
+  being where the arc ends, a redundancy that the numbers show and the
+  layout of the equations does not. Solved block by block (each block from
+  where it stands, in turn), the blocks settled the arc's ends first and left
+  the vertical diameter one equation, `r·(cos a₁ − cos a₀) = 0`, whose only
+  root, the angles now set apart, is a radius of nothing. The damped solve
+  made again after a collapse (C-66) went block by block too, and collapsed
+  the same way. Made again whole, the half disc keeps its radius.
+- **Starts off by more than a piece is long.** A free side of a small
+  rectangle, from a start off by more than it is long, comes to nothing as
+  readily as to any length. Made once more with what collapsed held at the
+  length (or radius) it started with, it is solved as drawn where that size
+  is free; where the rest decides it the hold does not converge, and the
+  failure stands.
+
+On the 910, the solve made again whole by damped steps solved 406, the
+dogleg instead of damped steps 344; with the holds as well, 512. gcs with
+both, against `58c16cb` (the classes in one build of the report; the run
+before the fix shared the machine with a build, so its "called off" may be a
+few high):
+
+| Not solved again, why | 0.01 before | 0.01 after | 0.1 before | 0.1 after |
+|---|---:|---:|---:|---:|
+| a line or circle came to nothing, longer than the start is off | 392 | 9 | 313 | 48 |
+| a line or circle came to nothing, no longer than that | 314 | 189 | 3 764 | 2 762 |
+| stalled | 80 | 88 | 666 | 721 |
+| ran out of iterations | 48 | 48 | 298 | 297 |
+| called off at 10 s (C-65) | 31 | 29 | 103 | 102 |
+| not met to gcs's tolerance as stored | 33 | 24 | 30 | 22 |
+| `ConvergedToPrecision`, not to 1e-9 of the size | 8 | 8 | 3 | 3 |
+| `BranchFlip` | 5 | 5 | 12 | 12 |
+| all | 911 | 400 | 5 189 | 3 967 |
+
+Of the stalls after, 46 (0.01) and 197 (0.1) stopped within 1e-9 of the
+size, short of gcs's own tolerance, which is of each equation's unit: two
+held points and a length between them that disagree by 1e-10 m, met as
+stored to 1e-9 of the size and not to gcs's 1e-10 (so too the "not met as
+stored", which do not converge from where they were stored either). Of
+those that ran out of iterations, 6 and 6 stopped so.
+
+So, from 0.01 off, 361 137 of the 361 537 solve (99.89%, from 99.75%), and
+the collapses the starts do not explain went from 392 to 9; from 0.1 off,
+357 570 (98.90%, from 98.56%), 313 to 48. What is left from 0.1 is mostly
+pieces no longer than the start is off: a start drawn off by a tenth of the
+sketch's size can turn round a side shorter than 0.28 of it, and says
+nothing of which way it went. Those with nothing left free come back as
+before from 0.01 (251 832 of 253 785) and a few more from 0.1 (247 493,
+from 247 400). The time of a solve did not change (median 0.047 ms, 99%
+4.4 ms); the solves made again run only after a collapse.
 
 ## What a re-solve keeps, beyond 2D (2026-12-17)
 

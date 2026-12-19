@@ -428,11 +428,11 @@ pub(crate) struct CoreOptions {
     /// iterations again. Off where running out of them is how a step is
     /// found to be too long (an assembly's motion).
     pub(crate) damped_retry: bool,
-    /// Whether the solve takes Levenberg–Marquardt steps from the first,
-    /// not the dogleg's: for a component that the dogleg took to a solution
-    /// with collapsed geometry, made again from where it started (see
-    /// `Sketch::again_damped`).
-    pub(crate) damped_first: bool,
+    /// Whether a component is solved whole, not block by block, and by
+    /// Levenberg–Marquardt steps from the first, not the dogleg's: for one
+    /// that a solve took to collapsed geometry, made again from where it
+    /// started (see `Sketch::again_damped`).
+    pub(crate) damped_whole: bool,
 }
 
 impl From<&SolveOptions> for CoreOptions {
@@ -448,7 +448,7 @@ impl From<&SolveOptions> for CoreOptions {
             polish_steps: POLISH_STEPS,
             polish_singular: false,
             damped_retry: true,
-            damped_first: false,
+            damped_whole: false,
         }
     }
 }
@@ -1246,8 +1246,8 @@ where
     // iterations, by Levenberg–Marquardt damping, from the start again and
     // with as many iterations (see [`Control`]). Where the dogleg came to is
     // kept, and is the answer if the damped steps end further from a
-    // solution. Asked for (`damped_first`), by damping alone.
-    let mut control = if options.damped_first {
+    // solution. Asked for (`damped_whole`), by damping alone.
+    let mut control = if options.damped_whole {
         Control::DAMPED
     } else {
         Control::DOGLEG

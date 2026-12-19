@@ -9,6 +9,21 @@ are allowed with an entry here).
 
 ### Fixed
 
+- A 2D solve that collapsed geometry, and was made again by damped steps
+  (below), collapsed it again where the collapse came from solving block by
+  block: a relation the others imply only by their numbers leaves a freedom
+  the layout of the blocks does not see, and a later block can then have no
+  root but one of no size. A half disc with a radius line to the top of its
+  arc (the line's end on the circle, and where the arc ends as well) had its
+  radius taken to nothing from any start a hundredth of its size off. The
+  solve made again now takes the collapsed components whole. If that
+  collapses geometry too, it is made once more with what collapsed held at
+  the length or radius it started with: a free side of a small rectangle,
+  from a start off by more than it is long, is then a side of that length,
+  where the solve was refused; a size the rest decides is not held so, and
+  the failure stands. Of SketchGraphs' 361 537 sketches met as stored, those
+  that do not solve again from 0.01 of their size off went from 910 to 400,
+  and from 0.1 off from 5 189 to 3 967 (C-67).
 - A 2D solve whose first step met a redundant relation by collapsing the
   geometry is made again, for the components that collapsed, by damped
   steps from where they started. A centre-point rectangle as Onshape draws

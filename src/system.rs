@@ -1589,7 +1589,17 @@ fn solve_one<E: Equations + ?Sized>(
         }
         result.converged.then_some(result)
     };
-    let blocks = plan.blocks.as_ref().filter(|_| finite);
+    // Blocks are laid out by which equations hold which unknowns, and solved
+    // in turn, each from where it stands. An equation the others imply only
+    // by their numbers (a point put on a circle by meeting an end of its
+    // arc) leaves the system short of a freedom the layout does not see:
+    // there a later block can have only a root that collapses geometry (the
+    // radius at nothing, once an earlier block has settled the angles). A
+    // solve made again for such a collapse takes the component whole.
+    let blocks = plan
+        .blocks
+        .as_ref()
+        .filter(|_| finite && !options.damped_whole);
     if let Some(blocks) = blocks.filter(|_| classes.is_some() || plan.classes.is_none()) {
         let by_blocks = attempt(&mut |params| {
             solve_blocks(eqs, group, blocks, params, unit, &mut scratch, options)

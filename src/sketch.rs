@@ -1896,9 +1896,13 @@ impl Sketch {
     ///
     /// A solve that ends with a line the sketch had shrunk to no length, or
     /// a circle or arc to no radius, has not solved its constraints: that is
-    /// not what the geometry stands for (see [`Sketch::conflicts`]). It
-    /// fails, [`SolveStatus::Stalled`](crate::SolveStatus::Stalled), and
-    /// what it moved is put back (unless the options keep the last
+    /// not what the geometry stands for (see [`Sketch::conflicts`]). The
+    /// components that did so are solved again from where they started,
+    /// whole and by damped steps, and if that collapses geometry too, once
+    /// more with what collapsed held at its size there; a solution that
+    /// collapses nothing is kept. Without one, the solve fails,
+    /// [`SolveStatus::Stalled`](crate::SolveStatus::Stalled), and what it
+    /// moved is put back (unless the options keep the last
     /// iterate). Geometry the host drew of no size does not count, nor does
     /// a piece of an offset, which comes to nothing as its curve bends
     /// ([`SolveStatus::BranchFlip`](crate::SolveStatus::BranchFlip)), nor a
@@ -3032,6 +3036,7 @@ impl Sketch {
         // the terms that tied it to the rest.)
         let eqs = self.equations();
         let mut collapsed = Collapsed::default();
+        collapsed.entities.clone_from(&broke);
         for (ordinal, group) in system::components(&eqs, before).into_iter().enumerate() {
             let touched = system::touched_params(&eqs, &group, before);
             let hit = |e: &EntityId| {
@@ -3053,8 +3058,9 @@ impl Sketch {
     }
 
     /// After a solve that collapsed geometry ([`Sketch::reject_collapsed`]):
-    /// the components that did, again from where they started, by
-    /// Levenberg–Marquardt steps.
+    /// the components that did, again from where they started, whole and by
+    /// Levenberg–Marquardt steps; and if that collapses geometry too, once
+    /// more with what collapsed held at the size it started with.
     ///
     /// An equation that others imply (a redundant one) is met where they are
     /// met, and away from there only nearly: what is left of it is of second
@@ -3063,12 +3069,25 @@ impl Sketch {
     /// one full step took a centre-point rectangle (its corners symmetric
     /// about the centre, so its sides parallel twice over) to a point, from
     /// starts a hundredth of its size off (C-66). Damped steps do not go far
-    /// along so weak a direction. What they come to is kept where it
-    /// converges and collapses nothing, and the solve has then converged if
-    /// the first had but for the collapse, turned over or not as the whole
-    /// now is against where it started (a collapse turns over what it
-    /// collapses); else the first solve's failure stands. Not for a sketch
-    /// with soft constraints, whose levels are solved in turn.
+    /// along so weak a direction. Nor does a step of the whole: block by
+    /// block, a redundancy the layout of the blocks does not see can leave a
+    /// later block only a root that collapses (a half disc's radius at
+    /// nothing, C-67).
+    ///
+    /// A start can also be off by more than a piece of the drawing is long,
+    /// and then say little of where that piece goes: a free side of a small
+    /// rectangle comes to nothing from such a start as readily as to any
+    /// length. Held at the length it started with (a radius likewise), it is
+    /// solved for as drawn where its length is free; where the rest decides
+    /// that length the hold does not converge, and nothing comes of it. What
+    /// is met with the holds is met without them.
+    ///
+    /// What the solve comes to is kept where it converges and collapses
+    /// nothing, and the solve has then converged if the first had but for
+    /// the collapse, turned over or not as the whole now is against where it
+    /// started (a collapse turns over what it collapses); else the first
+    /// solve's failure stands. Not for a sketch with soft constraints, whose
+    /// levels are solved in turn.
     fn again_damped(
         &mut self,
         collapsed: &Collapsed,
@@ -3085,25 +3104,77 @@ impl Sketch {
         if !self.soft_levels().is_empty() || collapsed.components.is_empty() {
             return;
         }
-        let mut t = self.clone();
-        for &p in &collapsed.params {
-            t.params[p] = before[p];
-        }
         let damped = CoreOptions {
-            damped_first: true,
+            damped_whole: true,
             ..CoreOptions::from(options)
         };
-        let pending = t.pending.clone();
-        let again = t.solve_selected_inner(Some(&collapsed.components), &damped, &pending);
+        // The components `which` from where they started, with the entities
+        // `held` held at their sizes there: what it comes to, and the
+        // sketch there, if it converges and collapses nothing; else what
+        // collapsed.
+        let attempt = |which: &Collapsed, held: &[EntityId]| {
+            let mut t = self.clone();
+            for &p in &which.params {
+                t.params[p] = before[p];
+            }
+            for &e in held {
+                let p = t.entity_params(e);
+                let hold = match t.entities[e].kind {
+                    EntityKind::Line => Constraint::LineLength {
+                        line: e,
+                        length: (p[2] - p[0]).hypot(p[3] - p[1]),
+                    },
+                    EntityKind::Circle | EntityKind::Arc => Constraint::Radius {
+                        circle: e,
+                        radius: p[2].abs(),
+                    },
+                    _ => continue,
+                };
+                let _ = t.try_add_constraint(hold);
+            }
+            let pending = t.pending.clone();
+            let solved = t.solve_selected_inner(Some(&which.components), &damped, &pending);
+            if !solved.converged {
+                return (solved, Err(None));
+            }
+            // Checked without the holds (they are met, so is all the rest).
+            let mut found = self.clone();
+            found.params = t.params;
+            let mut check = solved.clone();
+            match found.reject_collapsed(before, size, &mut check, options) {
+                Some(again) => (solved, Err(Some(again))),
+                None => (solved, Ok(found.params)),
+            }
+        };
+        let (mut again, mut found) = attempt(collapsed, &[]);
         result.iterations += again.iterations;
-        let mut check = again.clone();
-        if !again.converged
-            || t.reject_collapsed(before, size, &mut check, options)
-                .is_some()
-        {
-            return;
+        if let Err(also) = &found {
+            // What collapsed the first time, and this time.
+            let mut which = Collapsed {
+                components: collapsed.components.clone(),
+                params: collapsed.params.clone(),
+                entities: collapsed.entities.clone(),
+            };
+            if let Some(also) = also {
+                which.components.extend(&also.components);
+                which.params.extend(&also.params);
+                which.entities.extend(&also.entities);
+                for list in [
+                    &mut which.components,
+                    &mut which.params,
+                    &mut which.entities,
+                ] {
+                    list.sort_unstable();
+                    list.dedup();
+                }
+            }
+            (again, found) = attempt(&which, &which.entities);
+            result.iterations += again.iterations;
         }
-        self.params = t.params;
+        let Ok(params) = found else {
+            return;
+        };
+        self.params = params;
         if first.converged {
             let unturned = |status| match status {
                 crate::SolveStatus::BranchFlip => crate::SolveStatus::Converged,
@@ -3988,12 +4059,13 @@ struct Again<'a> {
 }
 
 /// What a solve collapsed ([`Sketch::reject_collapsed`]): the components
-/// that did (ordinals into [`Sketch::components`]) and the parameters they
-/// touch.
+/// that did (ordinals into [`Sketch::components`]), the parameters they
+/// touch, and the entities that collapsed.
 #[derive(Default)]
 struct Collapsed {
     components: Vec<usize>,
     params: Vec<usize>,
+    entities: Vec<EntityId>,
 }
 
 /// A what-if probe of a [`Sketch`] as it stands (see [`crate::whatif`]):

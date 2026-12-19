@@ -149,7 +149,7 @@ impl PoseSolveOptions {
             polish_steps: 1,
             polish_singular: true,
             damped_retry: true,
-            damped_first: false,
+            damped_whole: false,
         }
     }
 }

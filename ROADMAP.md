@@ -575,9 +575,12 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   assemblies are measured (`benches/BASELINE.md`), and 40 of them are a test
   (`tests/real_assemblies.rs`); so are 364 774 of SketchGraphs' Onshape
   sketches, whose constraints gcs's vocabulary has 99.47% of (P6 asked for
-  99%). What they found is open: 359 assemblies and 910 sketches met as
-  stored with no conflict that do not solve again from 0.01 off, the sketches
-  mostly by collapsing geometry that damped steps collapse again (C-64, C-67);
+  99%). What they found is open: 359 assemblies and 400 sketches met as
+  stored with no conflict that do not solve again from 0.01 off (910 before
+  the collapses were solved again whole, and with what collapsed held at its
+  size, C-67), the sketches mostly from starts off by more than the piece
+  that collapses is long; stalls from starts a tenth of the size off (C-64,
+  C-69);
   a solve that does not stop at the time it is given (115 s for 10 s; 204 s
   in 2D) and a diagnosis that cannot be stopped (C-65); distances to the far
   side of a circle and Onshape's conics, which gcs has not (C-68). Left:

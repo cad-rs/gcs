@@ -14,6 +14,7 @@
 //!   them where nothing is left free; counted apart for the cases met as
 //!   stored with no conflict, which are the ones that have to solve, and
 //!   those of them that did not listed; a solve is called off at `LIMIT`;
+//!   of a sketch, why those did not, by amount (see `why_not`);
 //! - **time**: the solve from the poses drawn off by the least amount, and
 //!   the diagnosis, each case on one thread with others busy beside it.
 //!
@@ -31,7 +32,7 @@ use gcs::rigid3d::{
     diagnose_assembly, Constraint, ConstraintKind, ConstraintSolver, ConstraintSystem,
     PoseSolveOptions,
 };
-use gcs::{Sketch, SolveOptions, Stop};
+use gcs::{EntityKind, FailurePolicy, Sketch, SolveOptions, Stop};
 use glam::{DQuat, DVec3};
 
 use crate::cases;
@@ -239,6 +240,9 @@ struct Tally {
     /// Cases met as stored with no conflict that a solve from the least
     /// amount off did not bring back to that: id, bodies or entities.
     unsolved: Vec<(String, usize)>,
+    /// by amount: why sketches met as stored with no conflict were not
+    /// solved again (`why_not`), and how many
+    why: [BTreeMap<String, usize>; AMOUNTS.len()],
     solve_times: Vec<Duration>,
     diagnose_times: Vec<Duration>,
     worst: Vec<(f64, String)>,
@@ -303,6 +307,7 @@ fn sketch_case(tally: &mut Tally, id: &str, sketch: Sketch, s: f64, rng: &mut Un
         let mut again = sketch.clone();
         let seed = (rng.next().to_bits()) ^ a as u64;
         again.drift_free_params(amount * s, seed);
+        let start = again.clone();
         let t = Instant::now();
         let solved = Stop::after(LIMIT).during(|| again.solve());
         let took = t.elapsed();
@@ -326,7 +331,85 @@ fn sketch_case(tally: &mut Tally, id: &str, sketch: Sketch, s: f64, rng: &mut Un
             }
             (met, near)
         });
+        if clean && !solved.is_some_and(|(met, _)| met) {
+            let why = match solved {
+                Some(_) => why_not(&sketch, &start, s, *amount),
+                None => "called off".into(),
+            };
+            *tally.why[a].entry(why).or_default() += 1;
+        }
         tally.again(a, id, sketch.entities.len(), clean, d.dof == 0, solved);
+    }
+}
+
+/// The length of each line and the radius of each circle or arc of
+/// `sketch` at `params`; `None` for other entities.
+fn sizes(sketch: &Sketch, params: &[f64]) -> Vec<Option<f64>> {
+    sketch
+        .entities
+        .iter()
+        .map(|e| {
+            let p = &params[e.param_start..];
+            match e.kind {
+                EntityKind::Line => Some((p[2] - p[0]).hypot(p[3] - p[1])),
+                EntityKind::Circle | EntityKind::Arc => Some(p[2].abs()),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+/// Why a sketch of size `s` met as stored with no conflict was not solved
+/// again from `start` (drawn off by `amount`):
+///
+/// - not met to gcs's own tolerance as stored: solved from where it was
+///   stored, it does not converge (its numbers disagree by less than 1e-9
+///   of the size, and more than gcs takes as met);
+/// - a line or circle came to nothing (its length or radius under 1e-6 of
+///   the size where the solve stopped, and not at the start), one no longer
+///   than a start drawn off by the amount can change a length by
+///   (2·√2 times the amount, of the size), or a longer one;
+/// - else how the solve ended, and whether it was as near as the report
+///   asks (`solved_to`) where it stopped: short of gcs's own tolerance,
+///   which is of each equation's own unit, not of the size.
+fn why_not(sketch: &Sketch, start: &Sketch, s: f64, amount: f64) -> String {
+    let mut stored = sketch.clone();
+    if !Stop::after(LIMIT)
+        .during(|| stored.solve())
+        .is_some_and(|r| r.converged)
+    {
+        return "not met to gcs's tolerance as stored".into();
+    }
+    let mut kept = start.clone();
+    let options = SolveOptions {
+        on_failure: FailurePolicy::KeepLast,
+        ..SolveOptions::default()
+    };
+    let Some(ended) = Stop::after(LIMIT).during(|| kept.solve_with(&options)) else {
+        return "called off".into();
+    };
+    let (was, began, came) = (
+        sizes(sketch, &sketch.params_snapshot()),
+        sizes(sketch, &start.params_snapshot()),
+        sizes(sketch, &kept.params_snapshot()),
+    );
+    let gone = (0..was.len())
+        .filter_map(|e| match (was[e], began[e], came[e]) {
+            (Some(was), Some(began), Some(came)) if came < 1e-6 * s && began >= 1e-6 * s => {
+                Some(was)
+            }
+            _ => None,
+        })
+        .reduce(f64::min);
+    match gone {
+        Some(was) if was <= 2.0 * std::f64::consts::SQRT_2 * amount * s => {
+            "a line or circle came to nothing, no longer than the start is off".into()
+        }
+        Some(_) => "a line or circle came to nothing".into(),
+        None if ended.residual <= solved_to(s) => {
+            format!("{:?}, within 1e-9 of the size", ended.status)
+        }
+        None => format!("{:?}", ended.status),
     }
 }
 
@@ -408,6 +491,11 @@ impl Tally {
             a.stopped += b.stopped;
         }
         self.unsolved.extend(o.unsolved);
+        for (a, b) in self.why.iter_mut().zip(o.why) {
+            for (k, n) in b {
+                *a.entry(k).or_default() += n;
+            }
+        }
         self.solve_times.extend(o.solve_times);
         self.diagnose_times.extend(o.diagnose_times);
         self.worst.extend(o.worst);
@@ -659,6 +747,18 @@ fn print(source: &Source, t: &mut Tally) {
             row.back,
             row.stopped
         );
+    }
+    if t.why.iter().any(|w| !w.is_empty()) {
+        println!(
+            "  met as stored with no conflict, and not solved again, why (amount: why, cases):"
+        );
+        for (a, why) in t.why.iter().enumerate() {
+            let mut why: Vec<_> = why.iter().collect();
+            why.sort_by(|x, y| y.1.cmp(x.1).then(x.0.cmp(y.0)));
+            for (k, n) in why {
+                println!("    {:>5}: {k:<64} {n:>8}", AMOUNTS[a]);
+            }
+        }
     }
     t.unsolved.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));
     println!(

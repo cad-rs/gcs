@@ -438,3 +438,98 @@ fn a_redundant_parallel_does_not_collapse_a_centre_rectangle() {
         }
     }
 }
+
+/// A half disc with a radius drawn from its centre to the top of its arc,
+/// its centre held (C-67). The radius line's end is put on the circle twice
+/// over, by a point-on-circle and by being where the arc ends: a redundancy
+/// that the numbers show and the layout of the equations does not, which
+/// leaves the radius free. Solved block by block, the blocks settled the
+/// arc's ends first and left the vertical diameter only a radius of nothing
+/// to meet; so did the damped solve made again after the collapse (C-66),
+/// also block by block. Solved again whole, it is a half disc of about the
+/// radius it started with.
+#[test]
+fn a_half_disc_with_a_radius_is_not_solved_to_a_point() {
+    use gcs::entity::PointRef::{ArcEnd, ArcStart, Center, LineEnd, LineStart};
+    use std::f64::consts::FRAC_PI_2;
+    let r = 8.0;
+    let mut sk = Sketch::new();
+    let arc = sk.add_arc(0.0, 60.0, r, -FRAC_PI_2, FRAC_PI_2);
+    let radius = sk.add_line(0.0, 60.0, 0.0, 60.0 + r);
+    let diameter = sk.add_line(0.0, 60.0 + r, 0.0, 60.0 - r);
+    let centre = sk.entities[arc].param_start;
+    assert!(sk.fix_param(centre) && sk.fix_param(centre + 1));
+    for c in [
+        Constraint::Coincident(LineStart(radius), Center(arc)),
+        Constraint::Vertical(radius),
+        Constraint::PointOnCircle {
+            point: LineEnd(radius),
+            circle: arc,
+        },
+        Constraint::Coincident(LineStart(diameter), LineEnd(radius)),
+        Constraint::Vertical(diameter),
+        Constraint::Coincident(ArcStart(arc), LineEnd(diameter)),
+        Constraint::Coincident(ArcEnd(arc), LineStart(diameter)),
+    ] {
+        sk.add_constraint(c);
+    }
+    for amount in [0.01, 0.1] {
+        for seed in 0..16 {
+            let mut again = sk.clone();
+            again.drift_free_params(amount * r, seed);
+            let res = again.solve();
+            assert!(res.converged, "{amount} off, seed {seed}: {res:?}");
+            let is = again.entity_params(arc)[2];
+            assert!(
+                (is - r).abs() < 0.5 * r,
+                "{amount} off, seed {seed}: radius {is}"
+            );
+        }
+    }
+}
+
+/// A small rectangle with no dimensions, one corner on a held point, solved
+/// from starts off by about as much as its sides are long (C-67): such a
+/// start says little of where a side goes, and the solve took one side, or
+/// two, to nothing, which is refused, from damped steps too. Solved once
+/// more with what collapsed held at the length it started with, it is a
+/// rectangle; its sides are free, so the holds are met with the rest.
+#[test]
+fn a_free_rectangle_from_a_start_off_by_its_size_keeps_its_sides() {
+    use gcs::entity::PointRef::{LineEnd, LineStart, Point};
+    let mut sk = Sketch::new();
+    let corner = sk.add_point(0.0, 0.0);
+    let at = sk.entities[corner].param_start;
+    assert!(sk.fix_param(at) && sk.fix_param(at + 1));
+    let top = sk.add_line(0.0, 0.0, 0.6, 0.0);
+    let bottom = sk.add_line(0.0, -0.7, 0.6, -0.7);
+    let left = sk.add_line(0.0, 0.0, 0.0, -0.7);
+    let right = sk.add_line(0.6, 0.0, 0.6, -0.7);
+    for c in [
+        Constraint::Coincident(LineStart(top), Point(corner)),
+        Constraint::Perpendicular(bottom, left),
+        Constraint::Parallel(top, bottom),
+        Constraint::Parallel(left, right),
+        Constraint::Horizontal(bottom),
+        Constraint::Coincident(LineStart(top), LineStart(left)),
+        Constraint::Coincident(LineEnd(top), LineStart(right)),
+        Constraint::Coincident(LineStart(bottom), LineEnd(left)),
+        Constraint::Coincident(LineEnd(bottom), LineEnd(right)),
+    ] {
+        sk.add_constraint(c);
+    }
+    let length = |sk: &Sketch, line: usize| {
+        let p = sk.entity_params(line);
+        (p[2] - p[0]).hypot(p[3] - p[1])
+    };
+    // (Before the holds, the start of seed 28 was refused: `Stalled`.)
+    for seed in 0..32 {
+        let mut again = sk.clone();
+        again.drift_free_params(0.5, seed);
+        let res = again.solve();
+        assert!(res.converged, "seed {seed}: {res:?}");
+        for line in [top, bottom, left, right] {
+            assert!(length(&again, line) > 1e-3, "seed {seed}: line {line}");
+        }
+    }
+}
