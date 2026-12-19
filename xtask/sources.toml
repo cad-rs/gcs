@@ -1,0 +1,66 @@
+# The real corpora `cargo xtask corpus` fetches, converts and measures gcs on.
+#
+# Each file is pinned: where it is, how large, its SHA-256. A source changes
+# here only by hand, with what it changes in the measurements
+# (`cargo xtask corpus update` says what upstream has now). The files are kept
+# outside the repository (`GCS_CORPUS_DIR`, or a `gcs-corpus` folder in the
+# user's cache); only a source with `redistribute = true` may have cases
+# copied into it (`sample`), and one with `commercial = false` is used only
+# with `--non-commercial-research`.
+#
+# Left out on purpose: the Fusion 360 Gallery (non-commercial research only,
+# not to be redistributed), DeepCAD and ABC (no sketch constraints known to
+# be kept), CPTSketchGraphs (perturbed copies of SketchGraphs, no licence
+# stated).
+
+[[source]]
+name = "automate"
+title = "AutoMate: assemblies of public Onshape documents, their mates and poses"
+homepage = "https://zenodo.org/records/7776208"
+licence = "CC0-1.0"
+redistribute = true
+commercial = true
+attribution = "Jones, Hildreth, Chen, Baran, Kim, Schulz: AutoMate: a dataset and learning approach for automatic mating of CAD assemblies. ACM Transactions on Graphics 40(6), 2021, doi:10.1145/3478513.3480562. Data: doi:10.5061/dryad.2547d7wvw (CC0)."
+upstream = { kind = "zenodo", record = 7776208 }
+format = "automate"
+
+[[source.file]]
+name = "assemblies.zip"
+url = "https://zenodo.org/records/7776208/files/assemblies.zip?download=1"
+size = 911443736
+sha256 = "3f2ca78871e3f4cb67e36be91582bda101da7972afdab348d55b894cd83a7576"
+
+[[source]]
+name = "sketchgraphs"
+title = "SketchGraphs: sketches of public Onshape documents with their constraints (the test split, shards 125 to 128)"
+homepage = "https://github.com/PrincetonLIPS/SketchGraphs"
+licence = "The sketches' creators hold the copyright; Onshape Terms of Use 1.g.ii (a public document of a free plan, from 7 August 2018 on, is licensed to anyone without restriction; older ones, or with a LICENSE tab, may reserve more)"
+redistribute = false
+commercial = true
+attribution = "Seff, Ovadia, Zhou, Adams: SketchGraphs: a large-scale dataset for modeling relational geometry in computer-aided design. arXiv:2007.08506, 2020."
+upstream = { kind = "http" }
+format = "sketchgraphs"
+
+[[source.file]]
+name = "shard_125_of_128.tar.zst"
+url = "https://sketchgraphs.cs.princeton.edu/shards/shard_125_of_128.tar.zst"
+size = 356347326
+sha256 = "dbff9dd84776cb7db80d7144750d7eb3a3907bb532e4b7650b4ab30f26fce061"
+
+[[source.file]]
+name = "shard_126_of_128.tar.zst"
+url = "https://sketchgraphs.cs.princeton.edu/shards/shard_126_of_128.tar.zst"
+size = 355637966
+sha256 = "2ff201b9434d8ff335601df6c7845200c2c4413a8c617e82b86cf2d35280a890"
+
+[[source.file]]
+name = "shard_127_of_128.tar.zst"
+url = "https://sketchgraphs.cs.princeton.edu/shards/shard_127_of_128.tar.zst"
+size = 355739798
+sha256 = "9a3954e9845dc49046c1d3881ac2e034d494935d07fb51c1a769988f29a56147"
+
+[[source.file]]
+name = "shard_128_of_128.tar.zst"
+url = "https://sketchgraphs.cs.princeton.edu/shards/shard_128_of_128.tar.zst"
+size = 354958003
+sha256 = "a4f3d9ee3626b0703736b0ece61e82ac470aaa08fe0f2837be8921a179884441"

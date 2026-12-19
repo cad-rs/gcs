@@ -977,7 +977,8 @@ assemblies, each drawn off its solution and labelled (solves, can still move,
 conflicts, repeats itself), written out as documents with
 
 ```sh
-GCS_BENCHMARK=out cargo test --release --all-features \n    --test corpus --test space3d_corpus --test assembly_corpus export_benchmark -- --ignored
+GCS_BENCHMARK=out cargo test --release --all-features \
+    --test corpus --test space3d_corpus --test assembly_corpus export_benchmark -- --ignored
 ```
 
 (about 16 MB; `out/<family>/<id>.json` and `out/<family>/manifest.json`).
@@ -988,6 +989,28 @@ fully defined; and, against a reference, how like it a 2D sketch is by the names
 they share, after the rigid motion that fits them best
 (`interchange::evaluate`). For a model that writes sketches from words, that is
 what its sketches are to be judged by.
+
+### Models people made: `cargo xtask corpus`
+
+Those corpora are made here. Public corpora of models people made in a CAD
+system are fetched, checked against the sizes and SHA-256 sums pinned in
+`xtask/sources.toml`, converted into gcs documents and measured by
+
+```sh
+cargo xtask corpus list               # the sources, their licences and terms
+cargo xtask corpus fetch automate     # download and check (0.9 GB)
+cargo xtask corpus update             # what upstream has now; pins change only by hand
+cargo xtask corpus convert automate   # into gzipped JSON Lines, one case a line
+cargo xtask corpus report automate    # as stored, the diagnosis, solved again, time
+```
+
+The data stays outside the repository (`GCS_CORPUS_DIR`, or `gcs-corpus` in
+the user's cache folder). The sources so far are AutoMate's 255 211 Onshape
+assemblies (CC0) and four shards of SketchGraphs' Onshape sketches (Onshape's
+terms: used here, not passed on). A source for non-commercial research only is
+fetched only with `--non-commercial-research`. `cargo xtask corpus sample
+automate 40` writes a small sample of the CC0 assemblies into
+`tests/real_assemblies/`, which `tests/real_assemblies.rs` holds gcs to.
 
 ## Development
 

@@ -569,6 +569,18 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   of faces, gears and limits are not given to OndselSolver (it has no such
   joints, or not the same); the 3D sketch family has no counterpart; none of
   it runs in CI.
+- **Models people made.** `cargo xtask corpus` fetches public corpora (pinned
+  in `xtask/sources.toml`), converts them and reports gcs on them; the data
+  stays outside the repository. AutoMate's 244 117 converted Onshape
+  assemblies are measured (`benches/BASELINE.md`), and 40 of them are a test
+  (`tests/real_assemblies.rs`). What they found is open: 359 assemblies met as
+  stored with no conflict that do not solve again from 0.01 off; a solve that
+  does not stop at the time it is given (115 s for 10 s) and a diagnosis that
+  cannot be stopped (375 s); in SketchGraphs, a centre-point rectangle with its
+  redundant parallel that the first step collapses to a point. Left: the
+  SketchGraphs sketches in full and the share of their constraints converted
+  (P6's ≥ 99%); FreeCAD's parts library and SolveSpace's tests; none of it in
+  CI.
 - **Fuzzing** the residual/Jacobian paths with degenerate geometry beyond the
   property tests' degenerate sketches (`cargo-fuzz` wants nightly and libFuzzer).
 

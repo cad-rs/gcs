@@ -1335,6 +1335,103 @@ redundant a link), from its solution drawn off by 0.1:
 before, with the harness then.) Doubling the chain multiplies OndselSolver's
 time by 38 (50 to 100) and 27 (100 to 200). That was not profiled.
 
+## Assemblies people made: AutoMate (2026-12-19)
+
+Every corpus above is made by gcs's own code. `cargo xtask corpus` (C-47;
+`xtask/`, a workspace of its own, not in the package) fetches public corpora
+of models people made in a CAD system, checks them against the sizes and
+SHA-256 sums pinned in `xtask/sources.toml`, converts them into gcs documents
+and measures gcs on them; the data stays outside the repository. The first is
+AutoMate (Jones et al., 2021; Zenodo record 7776208, CC0): 255 211
+assemblies of public Onshape documents, each its part occurrences at the poses
+Onshape solved them to, and its mates between them at two mate connector
+frames.
+
+`corpus convert automate` (`xtask/src/automate.rs`) makes each a gcs
+assembly: a fastened mate a `Lock`; revolute, slider, cylindrical, planar and
+ball that `Joint`; a pin slot a planar joint from the second frame with its Y
+driven to nothing; parallel `Parallel` of the two Z axes; a fixed occurrence
+`Fixed` where it is; a mate group `Lock`s. What Onshape's mate dialog adds and
+the frames do not carry (the primary axis flipped, the secondary axis turned
+by quarter turns, an offset along Z) is read back from the poses, within what
+that option can do and only for a mate it does something to: 6 010 fastened
+mates had an offset, 2 258 quarter turns, 538 a flip; 3 312 revolute and
+3 039 planar an offset; 933 more of the others. 244 117 assemblies
+are converted (8 478 318 bodies, 5 034 563 constraints). The 11 094 that are
+not have a mate relation (gear 10 189, rack and pinion 4 219, screw 3 176,
+linear 824, counted by relation) or a mate that names no two occurrences
+(1 785), or (2) an occurrence that is no rigid motion.
+
+`corpus report automate` measures gcs at `ce57bba` on all of them, twelve at a
+time on this machine (24 threads), in 35 minutes. Each case: the residual at
+the poses as stored, of all its constraints and of each alone; the diagnosis
+there; solved again from those poses drawn off (each body that is not fixed
+moved by up to 0.01 or 0.1 of the assembly's size and turned by as many
+radians about each axis), counted as solved where the residual comes to 1e-9
+of the size, or to the solver's tolerance (1e-10) where that is more, and
+called off after 10 s.
+
+| As stored, residual / size | Assemblies |
+|---|---:|
+| ≤ 1e-12 | 238 355 |
+| 1e-12 to 1e-9 | 1 130 |
+| 1e-9 to 1e-6 | 1 842 |
+| 1e-6 to 1e-3 | 573 |
+| > 1e-3 | 2 217 |
+
+| Each constraint alone, as stored | Constraints | Met to 1e-9 of the size | To 1e-6 |
+|---|---:|---:|---:|
+| `Lock` | 3 471 868 | 3 466 435 (99.84%) | 3 467 514 |
+| planar `Joint` | 606 200 | 605 401 (99.87%) | 605 432 |
+| revolute | 309 423 | 305 929 (98.87%) | 308 121 |
+| `Fixed` | 238 556 | 238 556 | 238 556 |
+| cylindrical | 172 109 | 170 418 (99.02%) | 171 071 |
+| prismatic | 167 476 | 166 848 (99.62%) | 167 014 |
+| `Parallel` | 46 246 | 46 096 (99.68%) | 46 100 |
+| ball | 16 711 | 16 658 (99.68%) | 16 669 |
+| `Drive` (pin slots) | 5 974 | 5 908 (98.90%) | 5 912 |
+| all | 5 034 563 | 5 022 249 (99.76%) | 5 026 389 |
+
+- **The mates are read as Onshape meant them.** Where one is not met at the
+  poses as stored, the data has it so. In the worst ones looked at, the two
+  frames are off by whole quarter turns (90° between the Z axes, 120° about a
+  diagonal), which no option of the dialog makes; in one
+  (`0208a975…_d79a0d41…`) a fastened mate names occurrences 9 and 4 with the
+  frames of another that names 11 and 4. Onshape shows such a mate in error
+  and leaves the parts where they were. Others are off by less than a
+  millimetre (a cylindrical joint 0.4 mm to the side).
+- **A fifth of the pin slots were read wrong at first** (80.3% met): the slot
+  is along the X axis of the second frame, not the first (in each pin slot
+  not met that was looked at, the offset of the second frame in the first is
+  along the second's X axis). Taken from the second frame, 98.9%.
+- **Diagnosis as stored**: a conflict in 2 445 (1.0%), all but 38 among
+  those not met as stored; redundancy in 53 872 (22%); nothing left free in 23 427.
+- **Solved again.** Of the 239 447 met as stored (to 1e-9 of the size) with
+  no conflict, 239 088 solve from 0.01 off (99.85%) and 239 081 from 0.1. Of
+  those with nothing left free, 23 307 of 23 427 come back where they were.
+  359 do not solve from 0.01 off; the smallest has four bodies. (At first 12
+  of two bodies were counted as not solved: in an assembly of a few
+  millimetres 1e-9 of the size is under the solver's tolerance, which they had
+  met.)
+- **Time**, each case on one thread with eleven others busy: the solve from
+  0.01 off, median 0.120 ms, 90% 3.3 ms, 99% 27.5 ms; the diagnosis, median
+  0.079 ms, 90% 2.3 ms, 99% 17.5 ms.
+- **But a stop is not kept**: a solve given 10 s (`Stop::after`) ran 115 s
+  (1 313 bodies; the five slowest, of 1 285 to 1 313 bodies, all ran 110 s or
+  more), 123 solves from 0.01 off and 143 from 0.1 were called off, the
+  slowest diagnosis took 375 s, and 139 cases kept a thread for more than a
+  minute. Iterations of a few hundred bodies take milliseconds each (a
+  556-body assembly met as stored, 250 iterations from 0.1 off in 2.1 s,
+  unsolved).
+
+`corpus sample automate 40` writes 40 of them (2 to 60 bodies and at least
+one constraint, met as stored, no conflict; one from each of the 40 commonest
+mixes of constraint kinds, of 324) into `tests/real_assemblies/manifest.json`
+with their diagnosis (175 KB: 426 bodies, 486 constraints, 3 with nothing
+left free, 21 redundant), and `tests/real_assemblies.rs` holds gcs to it: met
+as stored, the same freedoms and redundancy and no conflict, solved again
+from 0.01 off and back where nothing is free.
+
 ## What a re-solve keeps, beyond 2D (2026-12-17)
 
 A 3D sketch and an assembly now keep their components and plans from one

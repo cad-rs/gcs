@@ -1,0 +1,26 @@
+# `cargo xtask corpus …`: the real corpora gcs is measured on, which are not
+# in the repository (see src/main.rs and sources.toml). A workspace of its own,
+# like the tools in tools/: its HTTP, archive and decompression crates stay out
+# of gcs's dependencies and out of the offline build and test of the
+# workspace. Not published, not built by CI.
+[package]
+name = "xtask"
+version = "0.0.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+flate2 = "1"
+gcs = { path = "..", features = ["serde"] }
+glam = "0.29"
+ruzstd = "0.9"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
+sha2 = "0.11"
+tar = "0.4"
+toml = "1"
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[workspace]
