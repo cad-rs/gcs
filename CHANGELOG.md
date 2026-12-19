@@ -9,6 +9,15 @@ are allowed with an entry here).
 
 ### Fixed
 
+- A 2D solve whose first step met a redundant relation by collapsing the
+  geometry is made again, for the components that collapsed, by damped
+  steps from where they started. A centre-point rectangle as Onshape draws
+  one (its opposite corners symmetric about the centre, and its opposite
+  sides parallel as well, which the symmetry already makes them) was taken
+  to its centre by the first Gauss–Newton step from any start a hundredth of
+  its size off; the collapse was refused, so the solve said `Stalled` every
+  time. It solves now in five iterations. Found in SketchGraphs' sketches
+  (C-66); a 3D rectangle drawn the same way did not collapse.
 - A constraint that refers to what is not there no longer gets into a model
   through its methods, nor makes a later solve or query panic. Added to a
   sketch of any family with `add_constraint`, one naming an entity, a body or

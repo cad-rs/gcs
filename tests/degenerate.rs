@@ -370,3 +370,71 @@ fn a_radius_turned_negative_says_so_and_an_arc_of_no_radius_solves() {
     assert!(sk.solve().converged);
     assert!((sk.entity_params(arc)[2] - 2.0).abs() < 1e-9);
 }
+
+/// A centre-point rectangle as Onshape draws one, from a SketchGraphs
+/// sketch (C-66), in metres: its opposite corners symmetric about the
+/// centre, so its opposite sides are parallel twice over, by the symmetry
+/// and by a constraint of their own. From starts a hundredth of its size
+/// off, the first Gauss–Newton step met that redundant parallel by taking
+/// the whole rectangle to its centre; the collapse was refused and the solve
+/// said it had stalled, from every start. Solved again by damped steps from
+/// where it started, it is a rectangle of about the size it was.
+#[test]
+fn a_redundant_parallel_does_not_collapse_a_centre_rectangle() {
+    use gcs::entity::PointRef::{LineEnd, LineStart, Point};
+    let (x0, x1) = (0.004_526_465_199_887_753, 0.007_929_533_720_016_48);
+    let (y0, y1) = (-0.003_948_410_041_630_268, 0.015_193_857_252_597_809);
+    let mut sk = Sketch::new();
+    let top = sk.add_line(x1, y1, x0, y1);
+    let bottom = sk.add_line(x1, y0, x0, y0);
+    let right = sk.add_line(x1, y1, x1, y0);
+    let left = sk.add_line(x0, y1, x0, y0);
+    let centre = sk.add_point((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+    for c in [
+        Constraint::SymmetricPoint {
+            p1: LineStart(bottom),
+            p2: LineEnd(top),
+            about: Point(centre),
+        },
+        Constraint::SymmetricPoint {
+            p1: LineEnd(bottom),
+            p2: LineStart(top),
+            about: Point(centre),
+        },
+        Constraint::Perpendicular(bottom, right),
+        Constraint::Parallel(top, bottom),
+        Constraint::Parallel(right, left),
+        Constraint::Horizontal(bottom),
+        Constraint::Coincident(LineStart(top), LineStart(right)),
+        Constraint::Coincident(LineEnd(top), LineStart(left)),
+        Constraint::Coincident(LineStart(bottom), LineEnd(right)),
+        Constraint::Coincident(LineEnd(bottom), LineEnd(left)),
+    ] {
+        sk.add_constraint(c);
+    }
+    let length = |sk: &Sketch, line: usize| {
+        let p = sk.params_snapshot();
+        let k = sk.entities[line].param_start;
+        (p[k + 2] - p[k]).hypot(p[k + 3] - p[k + 1])
+    };
+    let size = (x1 - x0).hypot(y1 - y0) / 2.0;
+    for amount in [0.01, 0.1] {
+        for seed in 0..8 {
+            let mut again = sk.clone();
+            again.drift_free_params(amount * size, seed);
+            let r = again.solve();
+            assert_eq!(
+                r.status,
+                SolveStatus::Converged,
+                "{amount} off, seed {seed}: {r:?}"
+            );
+            for line in [top, bottom, right, left] {
+                let (was, is) = (length(&sk, line), length(&again, line));
+                assert!(
+                    is > 0.5 * was,
+                    "{amount} off, seed {seed}: line {line} {was} to {is}"
+                );
+            }
+        }
+    }
+}

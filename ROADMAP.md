@@ -576,8 +576,10 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   (`tests/real_assemblies.rs`). What they found is open: 359 assemblies met as
   stored with no conflict that do not solve again from 0.01 off; a solve that
   does not stop at the time it is given (115 s for 10 s) and a diagnosis that
-  cannot be stopped (375 s); in SketchGraphs, a centre-point rectangle with its
-  redundant parallel that the first step collapses to a point. Left: the
+  cannot be stopped (375 s); SketchGraphs sketches that the first step
+  collapses from starts a tenth of their size off, and damped steps do not
+  save (C-67; a centre-point rectangle that collapsed from any start is
+  solved now, C-66). Left: the
   SketchGraphs sketches in full and the share of their constraints converted
   (P6's ≥ 99%); FreeCAD's parts library and SolveSpace's tests; none of it in
   CI.

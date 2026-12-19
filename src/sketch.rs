@@ -1974,9 +1974,21 @@ impl Sketch {
                 }
             }
         }
-        if self.reject_collapsed(&before, size, &mut result, options) {
-            // What was asked for is still to be met.
-            self.pending = pending;
+        let first = result.clone();
+        if let Some(collapsed) = self.reject_collapsed(&before, size, &mut result, options) {
+            let again = Again {
+                before: &before,
+                size,
+                met: &pending,
+                first: &first,
+            };
+            self.again_damped(&collapsed, again, &mut result, options);
+            if crate::jump::arrived(&result) {
+                self.pending.clear();
+            } else {
+                // What was asked for is still to be met.
+                self.pending = pending;
+            }
         }
         result
     }
@@ -2063,7 +2075,7 @@ impl Sketch {
     fn solve_levels(&mut self, options: &SolveOptions, met: &[(usize, f64)]) -> SolveResult {
         let levels = self.soft_levels();
         if levels.is_empty() {
-            return self.solve_selected_inner(None, options, met);
+            return self.solve_selected_inner(None, &CoreOptions::from(options), met);
         }
         let signature = self.branch_signature(met);
         // The constraints that have to hold, first and on their own.
@@ -2986,17 +2998,17 @@ impl Sketch {
     /// Geometry that was collapsed before, as the host drew it, does not
     /// count, nor does a piece of an offset, which can come to nothing as its
     /// curve bends (that is told by [`crate::SolveStatus::BranchFlip`]).
-    /// Whether it did.
+    /// What did, or `None`.
     fn reject_collapsed(
         &mut self,
         before: &[f64],
         size: f64,
         result: &mut SolveResult,
         options: &SolveOptions,
-    ) -> bool {
+    ) -> Option<Collapsed> {
         let now = self.collapsed(size);
         if !now.contains(&true) {
-            return false;
+            return None;
         }
         let after = std::mem::replace(&mut self.params, before.to_vec());
         let was = self.collapsed(size);
@@ -3012,31 +3024,100 @@ impl Sketch {
             .filter(|&e| now[e] && !was[e] && !offset(e))
             .collect();
         if broke.is_empty() {
-            return false;
+            return None;
         }
         result.converged = false;
         result.status = result.status.max(crate::SolveStatus::Stalled);
-        if options.on_failure == crate::FailurePolicy::Restore {
-            // (Taken as they were at the start: what has collapsed can have
-            // lost the terms that tied it to the rest.)
-            let eqs = self.equations();
-            let mut restore: Vec<usize> = Vec::new();
-            for group in system::components(&eqs, before) {
-                let touched = system::touched_params(&eqs, &group, before);
-                let hit = |e: &EntityId| {
-                    let mut params = self.entities[*e].params();
-                    params.any(|p| touched.binary_search(&p).is_ok())
-                };
-                if broke.iter().any(hit) {
-                    restore.extend(touched);
-                }
+        // (Taken as they were at the start: what has collapsed can have lost
+        // the terms that tied it to the rest.)
+        let eqs = self.equations();
+        let mut collapsed = Collapsed::default();
+        for (ordinal, group) in system::components(&eqs, before).into_iter().enumerate() {
+            let touched = system::touched_params(&eqs, &group, before);
+            let hit = |e: &EntityId| {
+                let mut params = self.entities[*e].params();
+                params.any(|p| touched.binary_search(&p).is_ok())
+            };
+            if broke.iter().any(hit) {
+                collapsed.components.push(ordinal);
+                collapsed.params.extend(touched);
             }
-            for p in restore {
+        }
+        if options.on_failure == crate::FailurePolicy::Restore {
+            for &p in &collapsed.params {
                 self.params[p] = before[p];
             }
         }
         result.residual = system::residual_rms(&self.equations(), &self.params);
-        true
+        Some(collapsed)
+    }
+
+    /// After a solve that collapsed geometry ([`Sketch::reject_collapsed`]):
+    /// the components that did, again from where they started, by
+    /// Levenberg–Marquardt steps.
+    ///
+    /// An equation that others imply (a redundant one) is met where they are
+    /// met, and away from there only nearly: what is left of it is of second
+    /// order. A Gauss–Newton step meets that too, and can do so along the one
+    /// direction the other equations hardly hold, which scales the drawing:
+    /// one full step took a centre-point rectangle (its corners symmetric
+    /// about the centre, so its sides parallel twice over) to a point, from
+    /// starts a hundredth of its size off (C-66). Damped steps do not go far
+    /// along so weak a direction. What they come to is kept where it
+    /// converges and collapses nothing, and the solve has then converged if
+    /// the first had but for the collapse, turned over or not as the whole
+    /// now is against where it started (a collapse turns over what it
+    /// collapses); else the first solve's failure stands. Not for a sketch
+    /// with soft constraints, whose levels are solved in turn.
+    fn again_damped(
+        &mut self,
+        collapsed: &Collapsed,
+        again: Again<'_>,
+        result: &mut SolveResult,
+        options: &SolveOptions,
+    ) {
+        let Again {
+            before,
+            size,
+            met,
+            first,
+        } = again;
+        if !self.soft_levels().is_empty() || collapsed.components.is_empty() {
+            return;
+        }
+        let mut t = self.clone();
+        for &p in &collapsed.params {
+            t.params[p] = before[p];
+        }
+        let damped = CoreOptions {
+            damped_first: true,
+            ..CoreOptions::from(options)
+        };
+        let pending = t.pending.clone();
+        let again = t.solve_selected_inner(Some(&collapsed.components), &damped, &pending);
+        result.iterations += again.iterations;
+        let mut check = again.clone();
+        if !again.converged
+            || t.reject_collapsed(before, size, &mut check, options)
+                .is_some()
+        {
+            return;
+        }
+        self.params = t.params;
+        if first.converged {
+            let unturned = |status| match status {
+                crate::SolveStatus::BranchFlip => crate::SolveStatus::Converged,
+                status => status,
+            };
+            let mut status = unturned(first.status).max(unturned(again.status));
+            let mut start = self.clone();
+            start.params = before.to_vec();
+            let signature = start.branch_signature(met);
+            crate::branch::flag_turn_over(&self.equations(), &self.params, &signature, &mut status);
+            result.converged = true;
+            result.status = status;
+        }
+        result.residual = system::residual_rms(&self.equations(), &self.params);
     }
 
     /// Whether some entity has collapsed (see [`Sketch::collapsed`]).
@@ -3189,8 +3270,17 @@ impl Sketch {
     ) -> SolveResult {
         let met = self.pending.clone();
         let (before, size) = (self.params.clone(), self.drawing_size());
-        let mut result = self.solve_selected_inner(only, options, &met);
-        let _ = self.reject_collapsed(&before, size, &mut result, options);
+        let mut result = self.solve_selected_inner(only, &CoreOptions::from(options), &met);
+        let first = result.clone();
+        if let Some(collapsed) = self.reject_collapsed(&before, size, &mut result, options) {
+            let again = Again {
+                before: &before,
+                size,
+                met: &met,
+                first: &first,
+            };
+            self.again_damped(&collapsed, again, &mut result, options);
+        }
         if crate::jump::arrived(&result) {
             // Whatever a host changed has been met: nothing to walk.
             self.pending.clear();
@@ -3203,7 +3293,7 @@ impl Sketch {
     fn solve_selected_inner(
         &mut self,
         only: Option<&[usize]>,
-        options: &SolveOptions,
+        options: &CoreOptions,
         met: &[(usize, f64)],
     ) -> SolveResult {
         let signature = self.branch_signature(met);
@@ -3215,14 +3305,7 @@ impl Sketch {
             &self.ranges,
             &self.expressions,
         );
-        let mut result = solve_within(
-            &eqs,
-            &mut self.params,
-            &self.fixed,
-            &plans,
-            only,
-            &CoreOptions::from(options),
-        );
+        let mut result = solve_within(&eqs, &mut self.params, &self.fixed, &plans, only, options);
         crate::branch::flag_turn_over(&eqs, &self.params, &signature, &mut result.status);
         result
     }
@@ -3890,6 +3973,27 @@ struct Transit {
     extra: Vec<(Constraint, Option<f64>)>,
     to: f64,
     back: Option<f64>,
+}
+
+/// What [`Sketch::again_damped`] goes by: where the solve started, the size
+/// of the drawing, the dimensions it met there (see
+/// [`Sketch::branch_signature`]) and what the solve said before its collapse
+/// was found.
+#[derive(Clone, Copy)]
+struct Again<'a> {
+    before: &'a [f64],
+    size: f64,
+    met: &'a [(usize, f64)],
+    first: &'a SolveResult,
+}
+
+/// What a solve collapsed ([`Sketch::reject_collapsed`]): the components
+/// that did (ordinals into [`Sketch::components`]) and the parameters they
+/// touch.
+#[derive(Default)]
+struct Collapsed {
+    components: Vec<usize>,
+    params: Vec<usize>,
 }
 
 /// A what-if probe of a [`Sketch`] as it stands (see [`crate::whatif`]):
