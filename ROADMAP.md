@@ -573,16 +573,17 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   in `xtask/sources.toml`), converts them and reports gcs on them; the data
   stays outside the repository. AutoMate's 244 117 converted Onshape
   assemblies are measured (`benches/BASELINE.md`), and 40 of them are a test
-  (`tests/real_assemblies.rs`). What they found is open: 359 assemblies met as
-  stored with no conflict that do not solve again from 0.01 off; a solve that
-  does not stop at the time it is given (115 s for 10 s) and a diagnosis that
-  cannot be stopped (375 s); SketchGraphs sketches that the first step
-  collapses from starts a tenth of their size off, and damped steps do not
-  save (C-67; a centre-point rectangle that collapsed from any start is
-  solved now, C-66). Left: the
-  SketchGraphs sketches in full and the share of their constraints converted
-  (P6's ≥ 99%); FreeCAD's parts library and SolveSpace's tests; none of it in
-  CI.
+  (`tests/real_assemblies.rs`); so are 364 774 of SketchGraphs' Onshape
+  sketches, whose constraints gcs's vocabulary has 99.47% of (P6 asked for
+  99%). What they found is open: 359 assemblies and 910 sketches met as
+  stored with no conflict that do not solve again from 0.01 off, the sketches
+  mostly by collapsing geometry that damped steps collapse again (C-64, C-67);
+  a solve that does not stop at the time it is given (115 s for 10 s; 204 s
+  in 2D) and a diagnosis that cannot be stopped (C-65); distances to the far
+  side of a circle and Onshape's conics, which gcs has not (C-68). Left:
+  offsets, patterns, splines and ellipses of SketchGraphs are not converted;
+  FreeCAD's parts library and SolveSpace's tests; no real sketch is a test
+  (SketchGraphs' may not be passed on); none of it in CI.
 - **Fuzzing** the residual/Jacobian paths with degenerate geometry beyond the
   property tests' degenerate sketches (`cargo-fuzz` wants nightly and libFuzzer).
 

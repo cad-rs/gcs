@@ -1432,6 +1432,100 @@ left free, 21 redundant), and `tests/real_assemblies.rs` holds gcs to it: met
 as stored, the same freedoms and redundancy and no conflict, solved again
 from 0.01 off and back where nothing is free.
 
+## Sketches people made: SketchGraphs (2026-12-19)
+
+The second source of `cargo xtask corpus`: SketchGraphs' test split (Seff
+et al., 2020), shards 125 to 128, the raw JSON of 505 382 sketch features of
+public Onshape documents (Onshape's terms: used here, not passed on).
+`corpus convert sketchgraphs` (`xtask/src/onshape.rs`) makes each a gcs
+sketch: points, segments, circles and arcs at the geometry Onshape solved them
+to; each constraint its gcs counterpart (the module's docs have the table);
+what is projected, intersected, pierced or silhouetted from the model held
+where it is, and what a constraint on geometry outside the sketch is on
+held where it is too (the data has not that geometry: such a sketch has
+fewer freedoms than it had in Onshape). A dimension's value is its
+expression where that is a number and a unit (1 043 982 of them), else what
+the geometry measures (197 249).
+
+364 774 sketches are converted (3 062 205 entities, 6 143 177 constraints),
+57 124 have no constraint, and 83 484 are left out, by the first thing in
+each that is not converted: an offset (17 686), a circular pattern (15 741)
+or a linear one (6 621); a constraint on an ellipse, a spline, a conic, text
+or an image (30 883 in all); a centre line dimension (3 133); a line of no
+length (a fillet or a trim leaves one; Onshape keeps its direction, which a
+line of gcs, from its ends, has not) or a circle of no radius (5 379);
+a distance to the far side of a circle (1 472). Of the 11 299 912 constraints
+of all the sketches, 95.1% are converted.
+
+**The vocabulary (P6).** Whether gcs has what each constraint asks for,
+converted here or not, is counted apart (`vocabulary` in the converter): of
+the 11 239 420 that are not reference dimensions, 11 179 388 (99.47%). The
+60 032 it has not: on text or an image 41 777; on an Onshape conic (its rho,
+a point or a tangent on one) 8 737; between two splines 4 530; to the far
+side of a circle 2 251 (Onshape measures a distance to either side of a
+circle; gcs's are to the near side or the centre); references to nothing in
+the sketch 2 579; a centre line dimension of a circle 158. Without text and
+images, 99.86%. P6 asked for 99%.
+
+`corpus report sketchgraphs` measures gcs at `6a4e88d` on all of them,
+twelve at a time on this machine, in 8 minutes, as for AutoMate (each number
+of a sketch that is not held drawn off by up to 0.01 or 0.1 of its size).
+
+| As stored, residual / size | Sketches |
+|---|---:|
+| ≤ 1e-12 | 361 720 |
+| 1e-12 to 1e-9 | 412 |
+| 1e-9 to 1e-6 | 346 |
+| 1e-6 to 1e-3 | 381 |
+| > 1e-3 | 1 915 |
+
+| Each constraint alone, as stored | Constraints | Met to 1e-9 of the size |
+|---|---:|---:|
+| `Coincident` | 2 212 243 | 2 208 792 (99.84%) |
+| `Parallel` | 638 869 | 638 830 (99.99%) |
+| `Symmetric` | 395 603 | 394 319 (99.68%) |
+| `Horizontal` | 366 685 | 366 578 (99.97%) |
+| `Perpendicular` | 301 503 | 301 482 (99.99%) |
+| `LineLength` | 300 626 | 300 433 (99.94%) |
+| `PointOnLine` | 289 395 | 289 158 (99.92%) |
+| `Diameter` | 205 515 | 205 449 (99.97%) |
+| `PointLineDistance` | 202 111 | 201 931 (99.91%) |
+| `Vertical` | 171 609 | 171 527 (99.95%) |
+| `Tangent` (a line and a circle) | 140 441 | 140 382 (99.96%) |
+| 20 other kinds | 918 577 | 917 627 (99.90%) |
+| all | 6 143 177 | 6 136 508 (99.89%) |
+
+- **The constraints are read as Onshape meant them.** Three readings were
+  wrong at first, and the as-stored check found each: a line Onshape has cut
+  down to nothing still has its direction there, and a tangency to it was
+  not met (2.6% of the line–circle tangencies); a distance to a circle was
+  read as one to the near side, where Onshape measures to either (`halfSpace`)
+  — one inside the other is the near side too, and only a far side is not in
+  gcs's vocabulary (circle–circle distances 89.4% met, line–circle 85.0%,
+  now all but 2 and 0); the ends a projection names (`USE_END`, a point of a
+  projected edge) were looked up as entities, which left 341 064
+  projections unconverted. What is still not met is in sketches Onshape did not solve
+  either: in the ones looked at, two points a coincidence names 25 mm apart
+  in the data; the symmetric ones not met are a few to a sketch.
+- **Diagnosis as stored**: a conflict in 2 068 (0.57%); redundancy in
+  182 784 (50%); nothing left free in 253 785 (70%, more than in Onshape:
+  what is tied to geometry outside is held).
+- **Solved again.** Of the 361 537 met as stored with no conflict, 360 627
+  solve from 0.01 off (99.75%) and 356 348 from 0.1 (98.56%); of those with
+  nothing left free, 251 832 of 253 785 come back. The 910 that do not solve
+  from 0.01 off have 22 entities at the median. Their 1 820 solves (both
+  amounts), counted in a build that says so: 1 263 collapsed geometry and
+  were made again by damped steps (C-66), and 982 of those collapsed it
+  again, 169 ran out of iterations (C-67). (Before lines of no length and
+  circles of no radius were left out, 3 735 did not solve: drawn off, such a
+  piece has a size, and the solve that takes it back to none is refused as a
+  collapse.)
+- **Time**: the solve from 0.01 off, median 0.048 ms, 90% 0.29 ms, 99%
+  4.3 ms; the diagnosis, median 0.030 ms, 99% 2.4 ms.
+- **And a stop is not kept in 2D either** (C-65): a solve given 10 s ran
+  204 s (1 028 entities), 41 from 0.01 off and 111 from 0.1 were called
+  off, and the slowest diagnosis took 389 s.
+
 ## What a re-solve keeps, beyond 2D (2026-12-17)
 
 A 3D sketch and an assembly now keep their components and plans from one

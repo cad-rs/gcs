@@ -669,6 +669,16 @@ fn print(source: &Source, t: &mut Tally) {
     for (id, n) in t.unsolved.iter().take(12) {
         println!("    {id} ({n})");
     }
+    if let Some(path) = std::env::var_os("XTASK_UNSOLVED") {
+        let lines: Vec<String> = t
+            .unsolved
+            .iter()
+            .map(|(id, n)| format!("{id} {n}\n"))
+            .collect();
+        if let Err(e) = std::fs::write(&path, lines.concat()) {
+            eprintln!("  {}: {e}", std::path::Path::new(&path).display());
+        }
+    }
     println!(
         "  solve from drawn off by {}: {}",
         AMOUNTS[0],

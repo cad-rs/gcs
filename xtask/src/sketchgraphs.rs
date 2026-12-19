@@ -58,6 +58,20 @@ pub fn each_file(
     limit: Option<usize>,
     mut each: impl FnMut(&str, Value),
 ) -> Result<usize, String> {
+    each_text(source, limit, |name, text| {
+        // Some are empty, or not JSON: counted, as none.
+        each(name, serde_json::from_str(text).unwrap_or(Value::Null));
+        true
+    })
+}
+
+/// [`each_file`] with the text of each file, unread, for as long as `each`
+/// says to go on.
+fn each_text(
+    source: &Source,
+    limit: Option<usize>,
+    mut each: impl FnMut(&str, &str) -> bool,
+) -> Result<usize, String> {
     let mut done = 0;
     let here: Vec<_> = (source.files.iter())
         .filter(|f| source.downloads().join(&f.name).exists())
@@ -98,13 +112,39 @@ pub fn each_file(
             entry
                 .read_to_string(&mut text)
                 .map_err(|e| format!("{name}: {e}"))?;
-            // Some are empty, or not JSON: counted, as none.
-            let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
-            each(&name, value);
             done += 1;
+            if !each(&name, &text) {
+                return Ok(done);
+            }
         }
     }
     Ok(done)
+}
+
+/// The sketch a case was converted from (`<file>_<k>`, as `convert` names
+/// it), as SketchGraphs has it, written out.
+pub fn show(source: &Source, id: &str) -> Result<(), String> {
+    let usage = || format!("{id}: an id is <file>_<k>");
+    let (stem, k) = id.rsplit_once('_').ok_or_else(usage)?;
+    let k: usize = k.parse().map_err(|_| usage())?;
+    let mut found = None;
+    each_text(source, None, |name, text| {
+        let s = name.rsplit(['/', '\\']).next().unwrap_or(name);
+        if s.trim_end_matches(".json") != stem {
+            return true;
+        }
+        found = Some(serde_json::from_str::<Value>(text).unwrap_or(Value::Null));
+        false
+    })?;
+    let file = found.ok_or_else(|| format!("{id}: no such file here"))?;
+    let sketch = file
+        .get(k)
+        .ok_or_else(|| format!("{id}: the file has no sketch {k}"))?;
+    println!(
+        "{}",
+        serde_json::to_string_pretty(sketch).map_err(|e| e.to_string())?
+    );
+    Ok(())
 }
 
 fn bump(map: &mut BTreeMap<String, usize>, key: impl Into<String>) {

@@ -1010,7 +1010,10 @@ assemblies (CC0) and four shards of SketchGraphs' Onshape sketches (Onshape's
 terms: used here, not passed on). A source for non-commercial research only is
 fetched only with `--non-commercial-research`. `cargo xtask corpus sample
 automate 40` writes a small sample of the CC0 assemblies into
-`tests/real_assemblies/`, which `tests/real_assemblies.rs` holds gcs to.
+`tests/real_assemblies/`, which `tests/real_assemblies.rs` holds gcs to. Of
+the constraints in SketchGraphs' sketches, gcs's vocabulary has 99.47%
+(`benches/BASELINE.md`); `cargo xtask corpus show sketchgraphs <id>` writes
+out the sketch a case was converted from.
 
 ## Development
 

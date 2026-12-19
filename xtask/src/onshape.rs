@@ -8,12 +8,21 @@
 //! for gcs; a clockwise arc of Onshape's has its ends the other way round).
 //! Ellipses, splines, conics, text and images are not converted: a sketch
 //! with a constraint on one is left out, and one is dropped where nothing
-//! refers to it.
+//! refers to it. A sketch with a line of no length or a circle of no radius
+//! (a fillet or a trim leaves one) is left out: drawn off, such a piece has a
+//! size, and the solve that takes it back to none is refused as a collapse,
+//! so the sketch would not solve again from near where it was. (Onshape keeps
+//! such a line's direction, which a line of gcs, from its ends, has not.)
 //!
-//! **References outside the sketch.** A `PROJECTED` entity is model geometry
-//! brought into the sketch, which the sketch cannot move: it is held where it
-//! is. Any other constraint on something outside the sketch (the origin, a
-//! model edge) leaves the sketch out: the data does not have that geometry.
+//! **References outside the sketch.** What is projected, intersected,
+//! pierced or silhouetted is model geometry brought into the sketch, which the
+//! sketch cannot move: it is held where it is (a projected end, the point; a
+//! projected edge, the curve). The data has not the geometry outside the
+//! sketch (the origin, a model edge), so a constraint on it holds what it is
+//! on in the sketch where it is: more than the constraint does (a point on an
+//! edge could slide along it), so such a sketch has fewer freedoms than it had
+//! in Onshape. A point is held by its own numbers, an arc's end (which has
+//! none) by `Fixed`.
 //!
 //! **Constraints.**
 //!
@@ -38,7 +47,13 @@
 //! - `DISTANCE` (to the nearest, along X, along Y): of two points,
 //!   `PointDistance`, `DistanceX`, `DistanceY`; of a point and a line,
 //!   `PointLineDistance`; of two lines, `Parallel` and the distance of the
-//!   first's start from the second;
+//!   first's start from the second; of a point and a circle,
+//!   `PointCircleDistance` (or `PointDistance` to its centre); of a line and
+//!   a circle, `CircleLineDistance` on the side the centre is; of two
+//!   circles, `CircleCircleDistance`, outside one another or one inside the
+//!   other. Onshape measures to either side of a circle; which one is read
+//!   from what the expression and the geometry agree on, and one to the far
+//!   side (which gcs has not) leaves the sketch out;
 //! - `LENGTH` of a line, `DIAMETER` and `RADIUS` of a circle, `ANGLE` of two
 //!   lines.
 //!
@@ -52,6 +67,10 @@
 //! read otherwise than Onshape meant it.
 //!
 //! Other constraints (offsets, patterns, conics, …) leave the sketch out.
+//!
+//! **Vocabulary.** Whether gcs has what each constraint asks for, converted
+//! here or not, is counted apart (`vocabulary`): the coverage of real
+//! sketches' constraints that P6 asks for.
 
 use std::collections::{BTreeMap, HashMap};
 use std::f64::consts::{PI, TAU};
@@ -68,6 +87,25 @@ enum R {
     P(PointRef, DVec2),
     L(EntityId, DVec2, DVec2),
     C(EntityId, DVec2, f64, bool),
+}
+
+/// What a reference is on, for the vocabulary (`vocabulary`): of every
+/// entity, converted or not.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+enum Geo {
+    Point,
+    Line,
+    Circle,
+    Arc,
+    Ellipse,
+    Spline,
+    Conic,
+    /// Text, an image.
+    Other,
+    /// Something outside the sketch.
+    Outside,
+    /// A reference to nothing of the sketch.
+    Unknown,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -113,6 +151,10 @@ pub struct Converted {
 struct Builder {
     sketch: Sketch,
     entities: HashMap<String, Entity>,
+    /// What every entity is, converted or not.
+    kinds: HashMap<String, Geo>,
+    /// The derived points held by `Fixed` (`Builder::hold`).
+    held: Vec<PointRef>,
     counts: BTreeMap<String, usize>,
     constraints: usize,
 }
@@ -165,6 +207,17 @@ impl Builder {
         let t = e["typeName"].as_str().unwrap_or("");
         let g = &m["geometry"]["message"];
         let gt = m["geometry"]["typeName"].as_str().unwrap_or("");
+        let geo = match (t, gt) {
+            ("BTMSketchPoint", _) => Geo::Point,
+            (_, "BTCurveGeometryLine") => Geo::Line,
+            ("BTMSketchCurve", "BTCurveGeometryCircle") => Geo::Circle,
+            (_, "BTCurveGeometryCircle") => Geo::Arc,
+            (_, "BTCurveGeometryEllipse") => Geo::Ellipse,
+            (_, g) if g.contains("Spline") => Geo::Spline,
+            (_, "BTCurveGeometryConic") => Geo::Conic,
+            _ => Geo::Other,
+        };
+        self.kinds.insert(key.clone(), geo);
         let entity = match (t, gt) {
             ("BTMSketchPoint", _) => {
                 let p = DVec2::new(f(m, "x"), f(m, "y"));
@@ -266,6 +319,71 @@ impl Builder {
         })
     }
 
+    /// What a reference of the sketch is on: an entity's kind, or a point of
+    /// one (an end, a centre, a spline's inner point `<id>.<k>.internal`; a
+    /// part of text or of an image is of that).
+    fn geo(&self, reference: &str) -> Geo {
+        let mut base = reference;
+        loop {
+            if let Some(&g) = self.kinds.get(base) {
+                return if base.len() == reference.len() || g == Geo::Other {
+                    g
+                } else {
+                    Geo::Point
+                };
+            }
+            match base.rsplit_once('.') {
+                Some((shorter, _)) => base = shorter,
+                None => return Geo::Unknown,
+            }
+        }
+    }
+
+    /// Holds what a reference is where it is: a point by its own numbers (an
+    /// arc's end, which has none, by `Fixed`), a curve whole.
+    fn hold(&mut self, r: R) {
+        match r {
+            R::P(p, at) => match p.stored(&self.sketch.entities) {
+                Some((x, y)) => {
+                    self.sketch.fix_param(x);
+                    self.sketch.fix_param(y);
+                }
+                None if !self.held.contains(&p) => {
+                    self.held.push(p);
+                    self.add(K::Fixed {
+                        point: p,
+                        x: at.x,
+                        y: at.y,
+                    });
+                }
+                None => {}
+            },
+            R::L(id, ..) | R::C(id, ..) => {
+                self.sketch.fix_entity(id);
+            }
+        }
+    }
+
+    /// Which of the distances `candidates` gcs has for a dimension to a circle
+    /// the expression is (by magnitude); the first where it says no number.
+    /// `Err` where it is none of them: a distance to the far side of a
+    /// circle, which gcs has not (counted out of the vocabulary).
+    fn side(&mut self, expression: Option<&str>, candidates: &[f64]) -> Result<usize, String> {
+        let Some(v) = expression.and_then(|x| quantity(x, false)) else {
+            self.bump("DISTANCE to a circle: no number, the near side taken");
+            return Ok(0);
+        };
+        let near = |c: &f64| (c.abs() - v.abs()).abs() <= 1e-6 * v.abs().max(1e-3);
+        match candidates.iter().position(near) {
+            Some(k) => Ok(k),
+            None => {
+                *self.counts.entry("in gcs's vocabulary".into()).or_default() -= 1;
+                self.bump("not in gcs's vocabulary: DISTANCE to the far side of a circle");
+                Err("a DISTANCE to the far side of a circle".into())
+            }
+        }
+    }
+
     /// The value of a dimension: its expression where that says, else what
     /// the geometry measures (`measured`, which also gives the sign); counted
     /// either way, and where the two disagree.
@@ -317,19 +435,48 @@ impl Builder {
             self.bump("driven dimensions (for reference)");
             return Ok(());
         }
-        if kind == "PROJECTED" {
-            let entity = locals
-                .first()
-                .and_then(|(_, r)| self.entities.get(r).copied());
-            let Some(e) = entity else {
-                return Err("a PROJECTED entity of no kind converted".into());
-            };
-            self.sketch.fix_entity(e.id);
-            self.bump("PROJECTED: held where it is");
-            return Ok(());
-        }
+        let direction = params
+            .get("direction")
+            .and_then(|p| p["value"].as_str())
+            .unwrap_or("MINIMUM")
+            .to_string();
+        let mut on: Vec<Geo> = locals.iter().map(|(_, r)| self.geo(r)).collect();
         if external {
-            return Err(format!("a {kind} on something outside the sketch"));
+            on.push(Geo::Outside);
+        }
+        on.sort();
+        on.dedup();
+        match vocabulary(&kind, &on, &direction) {
+            Ok(()) => self.bump("in gcs's vocabulary"),
+            Err(why) => self.bump(format!("not in gcs's vocabulary: {kind} {why}")),
+        }
+        let brought = matches!(
+            kind.as_str(),
+            "PROJECTED" | "INTERSECTED" | "PIERCE" | "SILHOUETTED"
+        );
+        if brought || external {
+            // What the sketch takes from outside itself is held where it is:
+            // the data has not that geometry, and it moves with none of the
+            // sketch's. The geometry of the sketch a constraint ties to it is
+            // held too (more than the constraint holds it: a point on an edge
+            // can slide along it).
+            let mut resolved = Vec::new();
+            for (_, r) in &locals {
+                let what = (self.resolve(r))
+                    .ok_or_else(|| format!("a {kind} on an entity of no kind converted"))?;
+                resolved.push(what);
+            }
+            for r in resolved {
+                self.hold(r);
+            }
+            if brought {
+                self.bump(format!("{kind}: held where it is"));
+            } else {
+                self.bump(format!(
+                    "{kind} on something outside the sketch: what it is on in the sketch held"
+                ));
+            }
+            return Ok(());
         }
         let named = |name: &str| {
             locals
@@ -337,6 +484,16 @@ impl Builder {
                 .find(|(id, _)| id == name)
                 .map(|(_, r)| r.as_str())
         };
+        // A line Onshape has cut down to nothing (a fillet takes all of it)
+        // still has its direction there; a line of gcs, from its ends, has
+        // none. What asks for that direction cannot be converted.
+        let no_length =
+            |r: &str| matches!(self.resolve(r), Some(R::L(_, s, e)) if s.distance(e) <= 1e-9);
+        if locals.iter().any(|(_, r)| no_length(r)) {
+            return Err(format!(
+                "a {kind} on a line of no length (its direction is Onshape's alone)"
+            ));
+        }
         let refs: Vec<R> = {
             let order = [
                 "localFirst",
@@ -503,12 +660,8 @@ impl Builder {
                 self.sketch.fix_entity(*l);
             }
             ("DISTANCE", [a, b]) => {
-                let direction = params
-                    .get("direction")
-                    .and_then(|p| p["value"].as_str())
-                    .unwrap_or("MINIMUM");
                 let x = expression("length");
-                match (direction, *a, *b) {
+                match (direction.as_str(), *a, *b) {
                     ("MINIMUM", P(p, pa), P(q, qa)) => {
                         let d = self.value("DISTANCE", x.as_deref(), pa.distance(qa), false);
                         self.add(K::PointDistance {
@@ -548,6 +701,65 @@ impl Builder {
                             point: PointRef::LineStart(l1),
                             line: l2,
                             distance: d,
+                        });
+                    }
+                    // Onshape measures to either side of a circle (its
+                    // `halfSpace` parameters, which say it relative to the
+                    // dimension, not read here): the side is the one the
+                    // expression and the geometry agree on. gcs's distances
+                    // are to the near side, or to the centre; one to the far
+                    // side is not in its vocabulary. Where the expression
+                    // says no number, every side agrees: the near one.
+                    ("MINIMUM", P(p, pa), C(c, ca, r, _))
+                    | ("MINIMUM", C(c, ca, r, _), P(p, pa)) => {
+                        let (centre, gap) = (pa.distance(ca), pa.distance(ca) - r);
+                        match self.side(x.as_deref(), &[centre, gap])? {
+                            0 => {
+                                let d = self.value("DISTANCE", x.as_deref(), centre, false);
+                                self.add(K::PointDistance {
+                                    p1: p,
+                                    p2: PointRef::Center(c),
+                                    distance: d.abs(),
+                                });
+                            }
+                            _ => {
+                                let d = self.value("DISTANCE", x.as_deref(), gap, false);
+                                self.add(K::PointCircleDistance {
+                                    point: p,
+                                    circle: c,
+                                    distance: d,
+                                });
+                            }
+                        }
+                    }
+                    ("MINIMUM", L(l, s, e), C(c, ca, r, _))
+                    | ("MINIMUM", C(c, ca, r, _), L(l, s, e)) => {
+                        let off = left(ca, s, e);
+                        self.side(x.as_deref(), &[off.abs() - r])?;
+                        let d = self.value("DISTANCE", x.as_deref(), off.abs() - r, false);
+                        self.add(K::CircleLineDistance {
+                            circle: c,
+                            line: l,
+                            distance: d,
+                            left: off > 0.0,
+                        });
+                    }
+                    ("MINIMUM", C(c1, a1, r1, _), C(c2, a2, r2, _)) => {
+                        let d = a1.distance(a2);
+                        let (outside, inside) = (d - r1 - r2, (r1 - r2).abs() - d);
+                        // Where the expression says nothing, as they are drawn.
+                        let drawn = if d >= r1.max(r2) { 0 } else { 1 };
+                        let which = match x.as_deref().and_then(|x| quantity(x, false)) {
+                            Some(_) => self.side(x.as_deref(), &[outside, inside])?,
+                            None => drawn,
+                        };
+                        let gap = if which == 0 { outside } else { inside };
+                        let v = self.value("DISTANCE", x.as_deref(), gap, false);
+                        self.add(K::CircleCircleDistance {
+                            c1,
+                            c2,
+                            distance: v,
+                            external: which == 0,
                         });
                     }
                     _ => {
@@ -621,6 +833,65 @@ impl Builder {
     }
 }
 
+/// Whether gcs's 2D vocabulary has what a constraint of Onshape's `kind`
+/// on such geometry (`on`, each kind once) asks for, converted here or not:
+/// the coverage of P6. Geometry outside the sketch is geometry gcs holds; a
+/// conic (Onshape's, with its rho), text and an image are what gcs has not.
+/// With what, by kind:
+///
+/// - held geometry (`fix_entity`, `Fixed`): what is projected, intersected,
+///   pierced or silhouetted, and `FIX`;
+/// - `Offset`; a `Copy` by `Turn`, `Move` or `Mirror`: offsets, circular
+///   and linear patterns, mirrors;
+/// - coincidence, tangency, a normal, equal curvature, concentricity, of
+///   points, lines, circles, arcs, ellipses and splines (through a contact
+///   where a curve is not a line or a circle), but two splines made one;
+/// - horizontal, vertical, of lines and points (an ellipse's axis through
+///   its major end); parallel, perpendicular and an angle of lines, an arc's
+///   angle (`ArcAngle`);
+/// - a midpoint of a line or an arc, or of two points (`SymmetricPoint`);
+/// - equal lines, circles and arcs, ellipses (both radii);
+/// - a distance between points, lines, circles and arcs (along X or Y,
+///   between points), to the near side of a circle or its centre (one to
+///   the far side, which gcs has not, is taken out where it is converted:
+///   `Builder::side`); a length of a line or of a curve (`CurveLength`); a
+///   diameter or a radius of a circle or an arc, an ellipse's major or minor
+///   diameter;
+/// - a centre line dimension (twice the distance from the centre line), a
+///   quadrant (on the circle, level with its centre; an ellipse's major or
+///   minor end).
+fn vocabulary(kind: &str, on: &[Geo], direction: &str) -> Result<(), String> {
+    use Geo::*;
+    let all = |allowed: &[Geo]| on.iter().all(|g| allowed.contains(g));
+    let curves = [Point, Line, Circle, Arc, Ellipse, Spline, Outside];
+    let ok = match kind {
+        "PROJECTED" | "INTERSECTED" | "PIERCE" | "SILHOUETTED" | "FIX" => {
+            all(&[Point, Line, Circle, Arc, Ellipse, Spline, Conic, Outside])
+        }
+        "OFFSET" | "CIRCULAR_PATTERN" | "LINEAR_PATTERN" | "MIRROR" => all(&curves),
+        "COINCIDENT" => all(&curves) && on != [Spline],
+        "TANGENT" | "NORMAL" | "EQUAL_CURVATURE" | "CONCENTRIC" => all(&curves),
+        "HORIZONTAL" | "VERTICAL" => all(&[Point, Line, Ellipse, Outside]),
+        "PARALLEL" | "PERPENDICULAR" => all(&[Line, Outside]),
+        "ANGLE" => all(&[Line, Outside]) || on == [Arc],
+        "MIDPOINT" => all(&[Point, Line, Arc, Outside]),
+        "EQUAL" => all(&[Line, Circle, Arc, Ellipse, Outside]),
+        "DISTANCE" if direction == "MINIMUM" => all(&[Point, Line, Circle, Arc, Outside]),
+        "DISTANCE" => all(&[Point, Outside]),
+        "LENGTH" => all(&[Line, Arc, Ellipse, Spline]),
+        "DIAMETER" | "RADIUS" => all(&[Circle, Arc]),
+        "MAJOR_DIAMETER" | "MINOR_DIAMETER" => all(&[Ellipse]),
+        "CENTERLINE_DIMENSION" => all(&[Point, Line, Outside]),
+        "QUADRANT" => all(&[Point, Circle, Arc, Ellipse, Outside]),
+        _ => false,
+    };
+    if ok {
+        Ok(())
+    } else {
+        Err(format!("on {on:?}"))
+    }
+}
+
 /// An angle modulo π, in (−π/2, π/2].
 fn wrap(a: f64) -> f64 {
     let r = a.rem_euclid(PI);
@@ -657,6 +928,8 @@ pub fn convert(feature: &Value) -> Converted {
     let mut b = Builder {
         sketch: Sketch::new(),
         entities: HashMap::new(),
+        kinds: HashMap::new(),
+        held: Vec::new(),
         counts: BTreeMap::new(),
         constraints: 0,
     };
@@ -684,6 +957,19 @@ pub fn convert(feature: &Value) -> Converted {
         }
     }
     let _ = dropped;
+    // A line of no length or a circle of no radius, as a fillet or a trim
+    // leaves one: drawn off, it has a size, and the solve that takes it back
+    // to none is refused as a collapse (`Sketch::reject_collapsed`), so that
+    // the sketch does not solve again from near where it was.
+    let none = (b.entities.values()).any(|e| match e.kind {
+        Kind::Line => e.a.distance(e.b) <= 1e-9,
+        Kind::Circle | Kind::Arc => e.radius.abs() <= 1e-9,
+        Kind::Point => false,
+    });
+    if none && left.is_none() {
+        b.bump("left out: a line of no length or a circle of no radius");
+        left = Some("geometry of no size".into());
+    }
     let constraints = b.constraints;
     let entities = b.entities.len();
     let points: Vec<DVec2> = (b.entities.values())

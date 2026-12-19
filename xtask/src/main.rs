@@ -24,13 +24,16 @@
 //!                                             measure gcs on the converted cases
 //! cargo xtask corpus sample <source> <n>      copy n cases into tests/ (only a
 //!                                             source that may be redistributed)
+//! cargo xtask corpus show <source> <id>       a sketch a case was converted from,
+//!                                             as the source has it
 //! ```
 //!
 //! The report takes half as many cases at a time as the machine has threads.
 //! `XTASK_ONLY=<id>[,<id>…]` reports only the cases whose ids contain one of
 //! those; `XTASK_DETAIL=1` prints each constraint the case as stored does not
-//! meet and each solve again that failed; `XTASK_PARAMETERS=1` has the census
-//! print the parameter ids too.
+//! meet and each solve again that failed; `XTASK_UNSOLVED=<file>` writes the
+//! ids of all the cases met as stored that did not solve again;
+//! `XTASK_PARAMETERS=1` has the census print the parameter ids too.
 //!
 //! With no source named, every one. A source that may be used only for
 //! non-commercial research is fetched and converted only with
@@ -209,6 +212,21 @@ fn run() -> Result<(), String> {
                 .ok_or_else(|| format!("{name}: no such source"))?;
             println!("{}", source.name);
             sample::sample(source, n)?;
+        }
+        "show" => {
+            let [name, id] = &options.names[..] else {
+                return Err("usage: cargo xtask corpus show <source> <id>".into());
+            };
+            let source = (all.iter().find(|s| &s.name == name))
+                .ok_or_else(|| format!("{name}: no such source"))?;
+            match source.format {
+                Format::Sketchgraphs => sketchgraphs::show(source, id)?,
+                Format::Automate => {
+                    return Err(format!(
+                        "{name}: show is for sketches (its convert says more)"
+                    ))
+                }
+            }
         }
         "help" | "--help" | "-h" => {
             let docs = include_str!("main.rs");
