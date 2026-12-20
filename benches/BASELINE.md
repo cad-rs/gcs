@@ -1409,8 +1409,8 @@ called off after 10 s.
 - **Solved again.** Of the 239 447 met as stored (to 1e-9 of the size) with
   no conflict, 239 088 solve from 0.01 off (99.85%) and 239 081 from 0.1. Of
   those with nothing left free, 23 307 of 23 427 come back where they were.
-  359 do not solve from 0.01 off (332 since: C-70, below); the smallest has
-  four bodies. (At first 12
+  359 do not solve from 0.01 off (332 since C-70, 6 since C-64: both below);
+  the smallest has four bodies. (At first 12
   of two bodies were counted as not solved: in an assembly of a few
   millimetres 1e-9 of the size is under the solver's tolerance, which they had
   met.)
@@ -1518,7 +1518,7 @@ of a sketch that is not held drawn off by up to 0.01 or 0.1 of its size).
   amounts), counted in a build that says so: 1 263 collapsed geometry and
   were made again by damped steps (C-66), and 982 of those collapsed it
   again, 169 ran out of iterations (C-67; 400 and 3 967 since, below; 383
-  from 0.01 off since C-70). (Before lines of no length and
+  from 0.01 off since C-70, 326 since C-64). (Before lines of no length and
   circles of no radius were left out, 3 735 did not solve: drawn off, such a
   piece has a size, and the solve that takes it back to none is refused as a
   collapse.)
@@ -1732,6 +1732,91 @@ Left: of the sketches still called off (15 and 27), the slowest are large,
 a dense step: on the one of 1 028 entities the radius went from 52 to 0.003
 in 20 iterations and the residual down by 10–40% a step, the same with a
 ridge of 1e-10 or 1e-14 (C-69). The slowest assembly solves are of 4 828–4 920 bodies, 6–10 s.
+
+## Redundant constraints that disagree a little (C-64, 2026-12-20)
+
+Of AutoMate's assemblies met as stored (to 1e-9 of the size) with no
+conflict, 332 did not solve again from 0.01 off (above). Taken one by one
+with a probe that draws them off as the report does:
+
+- **They are not met to gcs's tolerance as stored.** Solved from the poses
+  they were stored in, 322 stall and 5 run out of iterations; from 0.01 off,
+  the last iterate of 327 comes to within twice the residual they were
+  stored with. Their redundant mates disagree there: in the smallest, of
+  four bodies, two cylindrical joints between the same two parts have axes
+  9e-10 m apart; 210 of them are copies of two assemblies of 1 254 and
+  1 266 bodies, 3 m across, whose equations are left at about 2e-8 m. Per
+  equation, in its unit, what is left at the stall is 1e-10 to 1e-7. The
+  diagnosis reads every one of the 332 as partially redundant, with no
+  conflict. gcs holds a component smaller than a metre to 1e-10 of its size
+  (and a larger one to 1e-10), the report's "met as stored" is 1e-9 of the
+  size, and the diagnosis takes a dependent row to agree within 1e-9
+  (`CONSIST_TOL`) and to be in the gray band up to 1e-6 (`PARTIAL_TOL`):
+  the solve stalled and put the parts back where the diagnosis saw no
+  conflict.
+- **Of the other five**, four have a part tens to thousands of kilometres
+  away (a part a planar mate let slide 83 km, 230 km, 2 766 km): the size of
+  the assembly is its alone, and 0.01 of it moves millimetre parts by
+  kilometres. Drawn off by 1 mm or 1 m instead, they solve; by 1 km, two
+  of the three do not, by 30 km none does.
+  The fifth, of 23 bodies, is met as stored to 1e-15 and stalls from 0.01
+  off at 5e-10 of the size: 21 locks and two hinges, one lock between two
+  parts that the hinges place as well, where the dogleg goes down 1–5% a
+  step for 100 steps and the damped steps stop at 2.1e-10 (in units).
+
+So a solve that comes to rest where no step lowers the residual, with
+every equation within `PARTIAL_TOL` of its unit, ends there as
+`SolveStatus::ConvergedRedundant`, which counts as converged; one where
+nothing can move, within `CONSIST_TOL`, as the diagnosis holds it. A dogleg
+that runs out of iterations creeping (a part in ten thousand a step) while
+the damped steps came to such a rest gives way to them. The precision
+allowance far from the origin excuses none of it: a conflict of 0.01 a
+billion units out would otherwise pass (`tests/scale.rs`).
+
+On SketchGraphs that first made things worse: from 0.01 off, 383 not solved
+became 438, 123 new among them. Their solves came to rest at 1e-8 to 1e-6 of
+the size in a block of their component, short of a constraint the others
+allow only at an extreme (a line as far from another as a half arc's
+diameter, met only where the arc stands upright), where the component whole
+meets them all. A block that comes to rest so now counts as not converged
+(the component is solved whole, as when a block fails), and the component
+over its alias classes that does is solved again whole and the nearer rest
+kept: of the 123, 117 come back by the first and 6 by the second, and none
+is lost. An assembly's motion still takes the least disagreement for a step
+past a limit (it finds a limit by halving the step until the solve fails).
+Tried and not kept: a few unregularised steps from such a rest (as after
+converging), which would take a rest at an extreme on to a solution: two of
+the 123 sketches collapsed, no assembly came nearer.
+
+| | Before | After |
+|---|---:|---:|
+| AutoMate, met as stored, no conflict, not solved from 0.01 / 0.1 off | 332 / 338 | 6 / 13 |
+| AutoMate, solved again, 0.01 / 0.1 | 240 223 / 240 205 | 240 612 / 240 595 |
+| AutoMate, a solve from 0.01 off, median / 99% | 0.127 / 21.5 ms | 0.130 / 22.6 ms |
+| AutoMate, the report | 171 s | 177 s |
+| SketchGraphs, met as stored, no conflict, not solved from 0.01 / 0.1 off | 383 / 3 962 | 326 / 3 828 |
+| SketchGraphs, solved again, 0.01 / 0.1 | 362 783 / 359 140 | 362 873 / 359 308 |
+| SketchGraphs, not met to gcs's tolerance as stored, 0.01 / 0.1 | 24 / 22 | 0 / 0 |
+| SketchGraphs, stalled within 1e-9 of the size, 0.01 / 0.1 | 44 / 203 | 17 / 101 |
+| SketchGraphs, a solve from 0.01 off, median / 99% | 0.048 / 4.54 ms | 0.043 / 4.00 ms |
+| SketchGraphs, the report | 257 s | 236 s |
+
+(Before is `31cc69b`, run again today; a few of the largest cases are
+called off at 10 s or not from run to run, twelve at a time.) The report
+now says why an assembly was not solved again, as it does for a sketch: of
+AutoMate's 6, four have a part far out and two came to rest as above a
+little over the report's 1e-9 of the size. The diagnosis counts eleven
+fewer conflicts (2 444 to 2 433): it solves a cluster that reads as
+conflicting, and these now solve.
+
+Left: a rest short of a constraint met only at an extreme counts as
+converged where the component whole comes to it too (the assembly of 23
+bodies): what is left there falls with the square of how far the geometry
+still is, so it can be off by the square root of what is left. And probing
+the D above, drawn as a sketch of its own without what Onshape held:
+from 300 starts 0.01 off, a D 0.375 m wide (or more) solves from every
+one, and 0.0375 m wide from 124, the rest running out of iterations,
+whether or not blocks may rest (C-71).
 
 ## What a re-solve keeps, beyond 2D (2026-12-17)
 

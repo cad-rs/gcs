@@ -48,7 +48,11 @@ Each family reduces to `F(x) = 0` over a parameter vector:
    `tolerance` of `SolveOptions` and of `PoseSolveOptions` alike). Far from the origin, where
    that is finer than the coordinates are stored, each equation is held to
    a few rounding units of its own numbers instead, and the solve reports
-   `ConvergedToPrecision`.
+   `ConvergedToPrecision`. Where no step lowers the residual any more and
+   every equation is within what the diagnosis reads as no conflict
+   (redundant constraints that disagree a little: numbers saved by another
+   system to its own precision, a dimension typed in rounded), the solve
+   reports `ConvergedRedundant` and keeps that geometry;
 
 A solve that does not converge reports why in `SolveResult::status`
 (`MaxIterations`, `Stalled`, `Singular`, `Diverged`) and, by default, puts

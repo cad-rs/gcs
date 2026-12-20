@@ -244,8 +244,11 @@ impl Motion {
                 max_iterations: core.max_iterations.min(ITERATIONS),
                 on_failure: Default::default(),
                 // A step that runs out of iterations is too long: it is
-                // shortened, not tried again another way.
+                // shortened, not tried again another way. So is one that
+                // comes to rest with what it asks disagreeing a little with
+                // a limit.
                 damped_retry: false,
+                rest_converges: false,
                 ..core
             },
             fixed: system.held_columns(),

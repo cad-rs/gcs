@@ -90,8 +90,8 @@ export type EntityKind =
   | "Point" | "Line" | "Circle" | "Arc" | "Ellipse" | "EllipseArc" | "HyperbolaArc"
   | "ParabolaArc" | "Spline" | "Offset" | "Contact" | "Variable";
 export type SolveStatus =
-  | "Converged" | "ConvergedToPrecision" | "BranchFlip" | "MaxIterations" | "Interrupted"
-  | "Stalled" | "Singular" | "Diverged";
+  | "Converged" | "ConvergedToPrecision" | "ConvergedRedundant" | "BranchFlip"
+  | "MaxIterations" | "Interrupted" | "Stalled" | "Singular" | "Diverged";
 /** What is not given is the default: 1e-10, 100, "Restore", 0. */
 export interface SolveOptions {
   tolerance?: number;

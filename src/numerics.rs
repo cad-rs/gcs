@@ -34,6 +34,7 @@ use std::borrow::Cow;
 use std::sync::OnceLock;
 
 use crate::cholesky::{Cholesky, Symbolic};
+use crate::diagnosis::{CONSIST_TOL, PARTIAL_TOL};
 use crate::sparse_step::{self, Steps};
 use std::cmp::Ordering;
 
@@ -46,7 +47,9 @@ pub struct SolveResult {
     /// residual below the tolerance ([`SolveOptions::tolerance`],
     /// [`RESIDUAL_TOL`] by default), or with every equation as exact as the
     /// numbers it is computed from allow
-    /// ([`SolveStatus::ConvergedToPrecision`]). A component with no free
+    /// ([`SolveStatus::ConvergedToPrecision`]), or as nearly as redundant
+    /// constraints that disagree a little let it be
+    /// ([`SolveStatus::ConvergedRedundant`]). A component with no free
     /// parameter is judged on the residual it has.
     ///
     /// [`SolveStatus::BranchFlip`] also leaves this `true`: the geometry
@@ -58,8 +61,9 @@ pub struct SolveResult {
     pub residual: f64,
     /// Number of Newton iterations performed.
     pub iterations: usize,
-    /// Why the solve ended: [`SolveStatus::Converged`] or
-    /// [`SolveStatus::ConvergedToPrecision`] exactly when `converged` is
+    /// Why the solve ended: [`SolveStatus::Converged`],
+    /// [`SolveStatus::ConvergedToPrecision`] or
+    /// [`SolveStatus::ConvergedRedundant`] exactly when `converged` is
     /// `true`.
     pub status: SolveStatus,
     /// The highest priority level whose constraints the solve left
@@ -107,6 +111,30 @@ pub enum SolveStatus {
     /// solve counts as converged. To see this status less often, keep
     /// coordinates near the origin or pass a tolerance that fits the model.
     ConvergedToPrecision,
+    /// The residual is above the tolerance and no step lowers it, but every
+    /// equation holds to within what the diagnosis reads as no conflict:
+    /// some constraints are redundant, and they disagree by that little. The
+    /// geometry is where they are met as nearly as they agree. The solve
+    /// counts as converged.
+    ///
+    /// A model saved by another system has its numbers to that system's
+    /// precision: a bore mated twice to two shafts, a part locked to one
+    /// that two hinges already place, agree there to a few billionths of
+    /// their size, and no geometry meets all of them to 1e-10. So do
+    /// dimensions typed in rounded. Where none of them can move, the
+    /// equations are held to [`CONSIST_TOL`] of their unit, as the diagnosis
+    /// holds them; otherwise to [`PARTIAL_TOL`], the most by which the
+    /// diagnosis takes a constraint that is implied by others to be
+    /// partially redundant rather than in conflict (it lists them).
+    ///
+    /// A solve also comes to rest so short of a constraint that the others
+    /// allow only at an extreme (a distance as long as a chord can be): what
+    /// is left there falls with the square of how far the geometry still
+    /// is from it, so the geometry can be off by about the square root of
+    /// what is left. Where a block of a component, or the component over
+    /// the classes its aliases leave, comes to rest so, the component is
+    /// solved again whole and the nearer rest kept.
+    ConvergedRedundant,
     /// The constraints are satisfied, but the configuration is not the one
     /// that was asked for: it is on another branch of the solution set, or
     /// it stopped at the edge of the one it started on.
@@ -460,6 +488,12 @@ pub(crate) struct CoreOptions {
     /// that a solve took to collapsed geometry, made again from where it
     /// started (see `Sketch::again_damped`).
     pub(crate) damped_whole: bool,
+    /// Whether a solve that comes to rest with redundant equations that
+    /// disagree a little has converged ([`SolveStatus::ConvergedRedundant`]).
+    /// Off where whether a solve converges is how a step is found to go
+    /// past what the constraints allow (a drive into a limit, in an
+    /// assembly's motion): there the least disagreement is a step too far.
+    pub(crate) rest_converges: bool,
 }
 
 impl From<&SolveOptions> for CoreOptions {
@@ -476,6 +510,7 @@ impl From<&SolveOptions> for CoreOptions {
             polish_singular: false,
             damped_retry: true,
             damped_whole: false,
+            rest_converges: true,
         }
     }
 }
@@ -1191,6 +1226,7 @@ where
         // satisfied or not. Report which (0.1.0 called both converged).
         let f = eval_vec(&mut eval_residuals, params, n_eq);
         let residual = rms(&f);
+        let nearly = options.rest_converges && within_in_units(&f, None, units, CONSIST_TOL);
         // Judged in the units of the equations and as far as their numbers
         // go: met as stated, met to the precision of the numbers, or unmet.
         let mut weighed = f;
@@ -1209,11 +1245,13 @@ where
             }
         } else if !residual.is_finite() {
             SolveStatus::Diverged
+        } else if nearly {
+            SolveStatus::ConvergedRedundant
         } else {
             SolveStatus::Stalled
         };
         return SolveResult {
-            converged: status <= SolveStatus::ConvergedToPrecision,
+            converged: status <= SolveStatus::ConvergedRedundant,
             residual,
             iterations: 0,
             status,
@@ -1423,7 +1461,9 @@ where
     }
 
     // Of a dogleg and damped steps that both failed, the end nearer to a
-    // solution, by the equations as stated.
+    // solution, by the equations as stated. Damped steps that came to rest
+    // where redundant equations disagree a little have converged: the dogleg
+    // can still be creeping there, a part in ten thousand an iteration.
     if let Some(end) = dogleg_end {
         let stated = |f: &[f64], weights: &[f64], weighted: bool| {
             if weighted {
@@ -1432,7 +1472,9 @@ where
                 rms(f)
             }
         };
-        let converged = rms(&f) < tolerance;
+        let rest = options.rest_converges
+            && redundant_rest(failure, &f, weighted.then_some(&weights[..]), units);
+        let converged = rms(&f) < tolerance || rest;
         let nearer = stated(&f, &weights, weighted) < stated(&end.f, &end.weights, end.weighted);
         if !converged && !nearer {
             restore(params, storage, &end.stored);
@@ -1528,10 +1570,14 @@ where
         }
     } else if !residual.is_finite() {
         SolveStatus::Diverged
+    } else if options.rest_converges
+        && redundant_rest(failure, &f_final, weighted.then_some(&weights[..]), units)
+    {
+        SolveStatus::ConvergedRedundant
     } else {
         failure
     };
-    let converged = status <= SolveStatus::ConvergedToPrecision;
+    let converged = status <= SolveStatus::ConvergedRedundant;
     residual = stated;
     if !converged && options.on_failure == FailurePolicy::Restore {
         restore(params, storage, &initial);
@@ -1545,6 +1591,31 @@ where
         status,
         satisfied_level: 0,
     }
+}
+
+/// Whether every residual of `f`, divided by `weights` where it was, is at
+/// most `most` in the unit of its equation: the precision of its numbers
+/// excuses none of it (see [`SolveStatus::ConvergedRedundant`]).
+fn within_in_units(f: &[f64], weights: Option<&[f64]>, units: Units<'_>, most: f64) -> bool {
+    f.iter().enumerate().all(|(i, v)| {
+        let stated = weights.map_or(*v, |w| v * w[i]);
+        (stated / units.of(i)).abs() <= most
+    })
+}
+
+/// Whether a solve that ended for `failure` with the residuals `f` (divided
+/// by `weights` where it was) came to rest where redundant equations
+/// disagree by no more than the diagnosis takes for no conflict
+/// ([`SolveStatus::ConvergedRedundant`]). Where no step lowers what is left,
+/// the equations left are not independent (`Jᵀf` is nothing while `f` is
+/// not): redundant ones that do not quite agree.
+fn redundant_rest(
+    failure: SolveStatus,
+    f: &[f64],
+    weights: Option<&[f64]>,
+    units: Units<'_>,
+) -> bool {
+    failure == SolveStatus::Stalled && within_in_units(f, weights, units, PARTIAL_TOL)
 }
 
 pub(crate) fn dot(a: &[f64], b: &[f64]) -> f64 {

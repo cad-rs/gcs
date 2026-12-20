@@ -49,8 +49,8 @@ EntityKind = Literal[
     "Spline", "Offset", "Contact", "Variable",
 ]
 SolveStatus = Literal[
-    "Converged", "ConvergedToPrecision", "BranchFlip", "MaxIterations", "Interrupted", "Stalled",
-    "Singular", "Diverged",
+    "Converged", "ConvergedToPrecision", "ConvergedRedundant", "BranchFlip", "MaxIterations",
+    "Interrupted", "Stalled", "Singular", "Diverged",
 ]
 ConstraintStatus = Literal[
     "Met", "Singular", "Redundant", "PartiallyRedundant", "Unmet", "Conflicting",

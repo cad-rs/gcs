@@ -14,7 +14,7 @@
 //!   them where nothing is left free; counted apart for the cases met as
 //!   stored with no conflict, which are the ones that have to solve, and
 //!   those of them that did not listed; a solve is called off at `LIMIT`;
-//!   of a sketch, why those did not, by amount (see `why_not`);
+//!   why those did not, by amount (see `why_not_assembly`, `why_not`);
 //! - **time**: the solve from the poses drawn off by the least amount, and
 //!   the diagnosis, each case on one thread with others busy beside it; a
 //!   diagnosis is called off at `LIMIT` too, and its case is then not solved
@@ -242,8 +242,8 @@ struct Tally {
     /// Cases met as stored with no conflict that a solve from the least
     /// amount off did not bring back to that: id, bodies or entities.
     unsolved: Vec<(String, usize)>,
-    /// by amount: why sketches met as stored with no conflict were not
-    /// solved again (`why_not`), and how many
+    /// by amount: why cases met as stored with no conflict were not solved
+    /// again (`why_not_assembly`, `why_not`), and how many
     why: [BTreeMap<String, usize>; AMOUNTS.len()],
     solve_times: Vec<Duration>,
     diagnose_times: Vec<Duration>,
@@ -522,6 +522,56 @@ impl Tally {
     }
 }
 
+/// Why an assembly of size `s` met as stored with no conflict was not solved
+/// again from `start` (its poses drawn off):
+///
+/// - not met to gcs's own tolerance as stored: solved from where it was
+///   stored, it does not converge;
+/// - a part far out: the size is more than a thousand times the median
+///   distance of a body from where most of them are (the median of each
+///   coordinate), so it is that of a part alone, and the start
+///   moves the rest by up to the amount times that (a part that a planar
+///   mate let slide 83 km away puts millimetre parts kilometres off);
+/// - else how the solve ended, and whether it was as near as the report
+///   asks (`solved_to`) where it stopped.
+fn why_not_assembly(
+    system: &ConstraintSystem,
+    stored: (&[DVec3], &[DQuat]),
+    start: (&[DVec3], &[DQuat]),
+    s: f64,
+) -> String {
+    let solve = |options: PoseSolveOptions, (p, q): (&[DVec3], &[DQuat])| {
+        Stop::after(LIMIT).during(|| {
+            ConstraintSolver::with_options(options).solve_from(system, p.to_vec(), q.to_vec())
+        })
+    };
+    if !solve(PoseSolveOptions::default(), stored).is_some_and(|r| r.converged) {
+        return "not met to gcs's tolerance as stored".into();
+    }
+    // Of the median body, in each coordinate: where most of the parts are.
+    let median = |values: &mut Vec<f64>| {
+        values.sort_by(f64::total_cmp);
+        values.get(values.len() / 2).copied().unwrap_or(0.0)
+    };
+    let coordinate = |k: usize| median(&mut stored.0.iter().map(|p| p[k]).collect());
+    let middle = DVec3::new(coordinate(0), coordinate(1), coordinate(2));
+    let mut out: Vec<f64> = stored.0.iter().map(|p| (*p - middle).length()).collect();
+    if s > 1e3 * median(&mut out).max(1e-3) {
+        return "a part far out: the size is its alone".into();
+    }
+    let options = PoseSolveOptions {
+        on_failure: FailurePolicy::KeepLast,
+        ..PoseSolveOptions::default()
+    };
+    match solve(options, start) {
+        None => "called off".into(),
+        Some(ended) if ended.residual <= solved_to(s) => {
+            format!("{:?}, within 1e-9 of the size", ended.status)
+        }
+        Some(ended) => format!("{:?}", ended.status),
+    }
+}
+
 /// What gcs makes of an assembly (the module's doc says what is measured).
 fn assembly_case(
     tally: &mut Tally,
@@ -586,8 +636,11 @@ fn assembly_case(
                 q[b] = (q[b] * DQuat::from_scaled_axis(rng.vector() * *amount)).normalize();
             }
         }
+        // (The start is kept, for `why_not_assembly`.)
+        let (from_p, from_q) = (p.clone(), q.clone());
         let t = Instant::now();
-        let solved = Stop::after(LIMIT).during(|| ConstraintSolver::new().solve_from(system, p, q));
+        let solved = Stop::after(LIMIT)
+            .during(|| ConstraintSolver::new().solve_from(system, from_p, from_q));
         let took = t.elapsed();
         if a == 0 {
             tally.solve_times.push(took);
@@ -613,6 +666,13 @@ fn assembly_case(
             }
             (met, back((positions, rotations), (&solved.positions, &solved.rotations), s))
         });
+        if clean && !solved.is_some_and(|(met, _)| met) {
+            let why = match solved {
+                Some(_) => why_not_assembly(system, (positions, rotations), (&p, &q), s),
+                None => "called off".into(),
+            };
+            *tally.why[a].entry(why).or_default() += 1;
+        }
         tally.again(a, id, positions.len(), clean, d.dof == 0, solved);
     }
     if whole.elapsed().as_secs_f64() > 1.0 {

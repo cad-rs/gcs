@@ -576,16 +576,18 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   assemblies are measured (`benches/BASELINE.md`), and 40 of them are a test
   (`tests/real_assemblies.rs`); so are 364 774 of SketchGraphs' Onshape
   sketches, whose constraints gcs's vocabulary has 99.47% of (P6 asked for
-  99%). What they found is open: 332 assemblies and 383 sketches met as
-  stored with no conflict that do not solve again from 0.01 off (sketches:
-  910 before the collapses were solved again whole, and with what collapsed
-  held at its size, C-67; both 359 and 399 before the steps of large
-  systems took in columns far apart in size, C-70), the sketches mostly from
+  99%). What they found is open: 6 assemblies and 326 sketches met as
+  stored with no conflict that do not solve again from 0.01 off (332 and
+  383 before redundant constraints that disagree a little were met as
+  nearly as they agree, C-64; 4 of the 6 assemblies have a part kilometres
+  away, so the start puts the rest kilometres off), the sketches mostly from
   starts off by more than the piece that collapses is long; stalls from
-  starts a tenth of the size off, and large sketches whose trust region
-  closes in step by step, 15 of them still at it after 10 s (C-64, C-69);
-  distances to the far
-  side of a circle and Onshape's conics, which gcs has not (C-68). Left:
+  starts a tenth of the size off, large sketches whose trust region closes
+  in step by step, 12 of them still at it after 10 s (C-69); a D of a half
+  arc and two lines as far apart as it is across, which solves from every
+  start 0.01 off at 0.375 m wide and from 124 of 300 at 0.0375 m (C-71);
+  distances to the far side of a circle and Onshape's conics, which gcs has
+  not (C-68). Left:
   offsets, patterns, splines and ellipses of SketchGraphs are not converted;
   FreeCAD's parts library and SolveSpace's tests; no real sketch is a test
   (SketchGraphs' may not be passed on); none of it in CI.

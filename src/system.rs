@@ -1284,6 +1284,11 @@ fn block_plans<E: Equations + ?Sized>(
 /// its own columns with the others held, each from where it stands. Stops
 /// at the first that does not converge and reports it; the caller puts
 /// the parameters back.
+///
+/// A block that comes to rest where its equations disagree a little
+/// ([`SolveStatus::ConvergedRedundant`]) has not converged here: a block
+/// holds what the others solve, and the component whole can still meet
+/// them all.
 fn solve_blocks<E: Equations + ?Sized>(
     eqs: &E,
     group: &[usize],
@@ -1312,9 +1317,10 @@ fn solve_blocks<E: Equations + ?Sized>(
         });
         iterations += result.iterations;
         status = status.max(result.status);
-        if !result.converged {
+        if !result.converged || result.status == SolveStatus::ConvergedRedundant {
             return SolveResult {
                 iterations,
+                converged: false,
                 ..result
             };
         }
@@ -1520,7 +1526,10 @@ fn solve_dense(
 /// those equations say, and the solve runs over one column per class of
 /// parameters still unknown. If that solve does not converge, the
 /// parameters are put back and the component is solved over every
-/// parameter, as without the elimination.
+/// parameter, as without the elimination. So it is too where that solve
+/// comes to rest with redundant equations that disagree a little
+/// ([`SolveStatus::ConvergedRedundant`]): the solve over every parameter is
+/// taken if it meets them, or comes to rest nearer.
 ///
 /// What depends on the structure alone comes from the component's [`Plan`]
 /// in `plans`, made now if it is not there yet; without `plans` it is made
@@ -1576,6 +1585,11 @@ fn solve_one<E: Equations + ?Sized>(
         moved: _moved.to_vec(),
         touched: touched.clone(),
     };
+    // Where the solve over the classes came to rest with redundant equations
+    // disagreeing a little ([`SolveStatus::ConvergedRedundant`]), what it
+    // found and where: the solve over every column may still meet them.
+    let begun = numerics::save(params, &movable);
+    let mut rested: Option<(SolveResult, Vec<f64>)> = None;
     // One way of solving it, from the start with the parameters put where
     // their classes say; one that does not get there leaves no trace.
     let mut attempt = |solve: &mut dyn FnMut(&mut [f64]) -> SolveResult| {
@@ -1626,15 +1640,20 @@ fn solve_one<E: Equations + ?Sized>(
                 options,
             )
         });
-        if let Some(result) = by_classes {
-            return solved(result, &movable);
+        match by_classes {
+            Some(result) if result.status == SolveStatus::ConvergedRedundant => {
+                rested = Some((result, numerics::save(params, &movable)));
+                numerics::restore(params, &movable, &begun);
+            }
+            Some(result) => return solved(result, &movable),
+            None => {}
         }
     }
 
     // Over every free column the constraints touch.
     let (assembly, pattern) = plan.whole(eqs, group, params, fixed, &mut scratch);
     let space = eqs.step_space(&assembly.free);
-    let result = newton_over(
+    let mut result = newton_over(
         eqs,
         group,
         None,
@@ -1645,6 +1664,18 @@ fn solve_one<E: Equations + ?Sized>(
         &mut scratch,
         options,
     );
+    // Of two rests where redundant equations disagree a little, the nearer;
+    // a solve that met them outright wins over either.
+    if let Some((rest, at)) = rested {
+        let met = result.converged && result.status != SolveStatus::ConvergedRedundant;
+        let nearer = result.converged && result.residual < rest.residual;
+        let iterations = rest.iterations + result.iterations;
+        if !met && !nearer {
+            numerics::restore(params, &movable, &at);
+            result = rest;
+        }
+        result.iterations = iterations;
+    }
     solved(result, space.storage())
 }
 

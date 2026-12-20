@@ -9,6 +9,25 @@ are allowed with an entry here).
 
 ### Fixed
 
+- A model whose redundant constraints disagree a little is solved, and says
+  so: `SolveStatus::ConvergedRedundant`, which counts as converged. A model
+  saved by another system has its numbers to that system's precision, and
+  there two shafts in one bore, or a part locked to one that two hinges
+  place, agree to a few billionths of their size; no geometry meets them to
+  1e-10, and the solve stalled and put the parts back, while the diagnosis
+  read them as no conflict. Now a solve that comes to rest where no step
+  lowers the residual, with every equation within the diagnosis's bound for
+  no conflict in its unit (`PARTIAL_TOL`, 1e-6; `CONSIST_TOL` where nothing
+  can move), ends there with that status. The precision of the numbers far
+  from the origin excuses none of it. A block of a component, or the
+  component over its alias classes, that comes to rest so is solved again
+  whole and the nearer rest kept (blocks rest short of a constraint that
+  others allow only at an extreme); an assembly's motion still takes the
+  least disagreement as a step past a limit. Of AutoMate's assemblies met as
+  stored with no conflict, 332 did not solve again from 0.01 off and 6 do
+  not now (4 have a part kilometres away, so the size of the assembly is its
+  alone and the start puts the rest kilometres off); of SketchGraphs'
+  sketches, 383 and 326 (C-64).
 - A large solve whose unknowns are far apart in size steps as a small one
   does. The step of a component of 64 unknowns or more comes from conjugate
   gradients with a sparse factor of `JᵀJ` plus a ridge of 1e-10 of its
@@ -143,6 +162,10 @@ are allowed with an entry here).
 
 ### Changed
 
+- `SolveStatus` has one more variant, `ConvergedRedundant` (see Fixed):
+  matching it exhaustively has one more arm. It sits between
+  `ConvergedToPrecision` and `BranchFlip`, and `converged` is `true` with
+  it.
 - `Sketch::alternatives` offers no solution that reaches a thousand times as
   far out as the sketch, its points on curves included: a solve that gets
   there has run off along a curve with no end towards where it meets another

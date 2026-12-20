@@ -37,15 +37,18 @@ const FD_EPS: f64 = 1e-7;
 #[derive(Debug, Clone)]
 pub struct PoseSolveResult {
     /// Whether every cluster that was solved converged: ended with its RMS
-    /// residual below the tolerance, or as exact as the numbers it is
-    /// computed from allow ([`SolveStatus::ConvergedToPrecision`]).
+    /// residual below the tolerance, as exact as the numbers it is computed
+    /// from allow ([`SolveStatus::ConvergedToPrecision`]), or as nearly as
+    /// redundant mates that disagree a little let it
+    /// ([`SolveStatus::ConvergedRedundant`]).
     ///
     /// [`SolveStatus::BranchFlip`] also leaves this `true`: the poses are a
     /// solution, assembled the other way round from the side a mate was on.
     pub converged: bool,
     /// Why the solve ended: the most severe status among the clusters that
     /// were solved. `converged` exactly when it is [`SolveStatus::Converged`],
-    /// [`SolveStatus::ConvergedToPrecision`] or [`SolveStatus::BranchFlip`].
+    /// [`SolveStatus::ConvergedToPrecision`], [`SolveStatus::ConvergedRedundant`]
+    /// or [`SolveStatus::BranchFlip`].
     pub status: SolveStatus,
     /// RMS residual of the whole system at the returned poses, every
     /// constraint counted, the grounding ones included.
@@ -150,6 +153,7 @@ impl PoseSolveOptions {
             polish_singular: true,
             damped_retry: true,
             damped_whole: false,
+            rest_converges: true,
         }
     }
 }
