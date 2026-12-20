@@ -34,6 +34,15 @@ pub enum Constraint {
 
     // ── Distance / length ────────────────────────────────────────────────────
     /// Euclidean distance between two points equals `distance`. (1 equation)
+    ///
+    /// A distance of nothing is a [`Constraint::Coincident`] said in one
+    /// equation, and better said as one: the length of the gap has no slope
+    /// where it closes (a cone), so one equation takes two freedoms there,
+    /// which the diagnosis counts as one, and a solve comes to it slowly,
+    /// across the cone's tip a step at a time (C-72: ten of the 42
+    /// SketchGraphs sketches that ran out of iterations from starts 0.01 of
+    /// their size off solved once their distances of nothing were
+    /// coincidences).
     PointDistance {
         p1: PointRef,
         p2: PointRef,

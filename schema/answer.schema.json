@@ -140,7 +140,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Euclidean distance between two points equals `distance`. (1 equation)",
+          "description": "Euclidean distance between two points equals `distance`. (1 equation)\n\nA distance of nothing is a [`Constraint::Coincident`] said in one\nequation, and better said as one: the length of the gap has no slope\nwhere it closes (a cone), so one equation takes two freedoms there,\nwhich the diagnosis counts as one, and a solve comes to it slowly,\nacross the cone's tip a step at a time (C-72: ten of the 42\nSketchGraphs sketches that ran out of iterations from starts 0.01 of\ntheir size off solved once their distances of nothing were\ncoincidences).",
           "properties": {
             "PointDistance": {
               "properties": {

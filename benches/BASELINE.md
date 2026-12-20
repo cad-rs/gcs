@@ -1959,6 +1959,55 @@ The 15 and 94 sketches the two faults gave back are what C-69 solved; the
 rest is the valleys a far start falls into, which only another start gets
 out of, and C-72.
 
+## Solves that crawl to where a gap closes (C-72, 2026-12-20)
+
+Of SketchGraphs' sketches met as stored with no conflict, 42 ran out of
+iterations from starts 0.01 of their size off (C-69). Traced with temporary
+probes, most do not crawl to a double root, where a Gauss–Newton step halves
+what is left and is taken whole; they crawl to where an equation has no
+slope: a cone. A distance of nothing between two points (`|p1 − p2| − 0`;
+Onshape lets one be drawn, and a sketch of four hexagons pins each centre so,
+twice over), two circles that a distance holds concentric, the direction of
+a line a thousandth of the drawing long. At a distance `e` from the cone's
+tip, a step `h` across it costs `h²/(2e)` that the linear model does not
+see: the step the dogleg can take shrinks with what is left, and what is
+left falls by a tenth a step. On the hexagons, the Gauss–Newton step was
+twenty times longer than any that lowered the residual; on another, forty.
+
+| Tried (temporary, on the 42; solved by the default solve) | Solved |
+|---|---:|
+| As it was | 0 |
+| A pass whose residual still halves in 20 iterations goes on (up to 3 to 20 times as many) | 8 |
+| The same while it falls by a twentieth in 20 (up to 20 times) | 15 |
+| 200 / 300 / 500 / 1 000 iterations | 11 / 12 / 13 / 18 |
+| A second-order correction after a rejected Gauss–Newton step | 0 |
+| The same after any rejected step | 1 |
+| The trust region in a norm scaled per column (MINPACK's running column norms) | 4 |
+| Damped steps from where the dogleg stopped, when it got within 1e-4 of where it began | 5 |
+| A distance of nothing written as a coincidence | 10 |
+| That and the scaled trust region | 14 |
+
+None of the solver's was kept. The second-order correction is solved with
+the same Jacobian that misled the step, and came out longer than the step;
+more iterations make a solve that fails cost as many times more. A distance
+of nothing is a coincidence said in one equation, which takes two freedoms
+(the diagnosis counts one) and which no single equation can say with a
+slope; as two equations its number of equations would follow its value,
+which a walk to a changed dimension or an expression takes through nothing.
+So `cargo xtask corpus` writes Onshape's distance of nothing between points
+(or to a circle's centre) as `Coincident`, what it says, and the
+documentation of `PointDistance` says what one costs.
+
+| SketchGraphs, met as stored with no conflict | Before | After |
+|---|---:|---:|
+| Run out of iterations from 0.01 / 0.1 off | 38 / 273 | 29 / 258 |
+| Not solved from 0.01 / 0.1 off | 296 / 3 602 | 287 / 3 597 |
+| Distances written as coincidences | | 228 |
+
+(Before is C-69's report.) The 33 left from 0.01 off (4 of them within 1e-9
+of the size) are the other cones and the other singular solutions: C-72
+stays open.
+
 ## What a re-solve keeps, beyond 2D (2026-12-17)
 
 A 3D sketch and an assembly now keep their components and plans from one

@@ -45,7 +45,8 @@
 //!   centres and `EqualRadius`;
 //! - `FIX`: the point, or the entity, held where it is;
 //! - `DISTANCE` (to the nearest, along X, along Y): of two points,
-//!   `PointDistance`, `DistanceX`, `DistanceY`; of a point and a line,
+//!   `PointDistance` (`Coincident` where it is nothing), `DistanceX`,
+//!   `DistanceY`; of a point and a line,
 //!   `PointLineDistance`; of two lines, `Parallel` and the distance of the
 //!   first's start from the second; of a point and a circle,
 //!   `PointCircleDistance` (or `PointDistance` to its centre); of a line and
@@ -664,11 +665,7 @@ impl Builder {
                 match (direction.as_str(), *a, *b) {
                     ("MINIMUM", P(p, pa), P(q, qa)) => {
                         let d = self.value("DISTANCE", x.as_deref(), pa.distance(qa), false);
-                        self.add(K::PointDistance {
-                            p1: p,
-                            p2: q,
-                            distance: d.abs(),
-                        });
+                        self.add(distance_or_coincident(p, q, d));
                     }
                     ("HORIZONTAL", P(p, pa), P(q, qa)) => {
                         let d = self.value("DISTANCE", x.as_deref(), pa.x - qa.x, false);
@@ -716,11 +713,7 @@ impl Builder {
                         match self.side(x.as_deref(), &[centre, gap])? {
                             0 => {
                                 let d = self.value("DISTANCE", x.as_deref(), centre, false);
-                                self.add(K::PointDistance {
-                                    p1: p,
-                                    p2: PointRef::Center(c),
-                                    distance: d.abs(),
-                                });
+                                self.add(distance_or_coincident(p, PointRef::Center(c), d));
                             }
                             _ => {
                                 let d = self.value("DISTANCE", x.as_deref(), gap, false);
@@ -899,6 +892,22 @@ fn wrap(a: f64) -> f64 {
         r - PI
     } else {
         r
+    }
+}
+
+/// A distance `d` between the points `p` and `q`: a `Coincident` where it is
+/// nothing (to 1e-12 m), which is what it says and which gcs solves as two
+/// equations, not as the one of a distance, whose gap has no slope where it
+/// closes (see `Constraint::PointDistance`).
+fn distance_or_coincident(p: PointRef, q: PointRef, d: f64) -> K {
+    if d.abs() <= 1e-12 {
+        K::Coincident(p, q)
+    } else {
+        K::PointDistance {
+            p1: p,
+            p2: q,
+            distance: d.abs(),
+        }
     }
 }
 

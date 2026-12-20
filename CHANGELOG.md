@@ -191,6 +191,14 @@ are allowed with an entry here).
 
 ### Changed
 
+- `cargo xtask corpus` writes an Onshape distance of nothing between two
+  points (or from a point to a circle's centre) as `Coincident`, which is
+  what it says. As a `PointDistance` of 0 it is one equation whose gap has
+  no slope where it closes: it takes two freedoms with one equation, and a
+  solve comes to it slowly; the documentation of `PointDistance` now says
+  so. Of SketchGraphs' sketches met as stored with no conflict, those that
+  ran out of iterations from 0.01 / 0.1 off went from 38 / 273 to 29 / 258,
+  and 287 do not solve again from 0.01 off (296) (C-72).
 - `SolveStatus` has one more variant, `ConvergedRedundant` (see Fixed):
   matching it exhaustively has one more arm. It sits between
   `ConvergedToPrecision` and `BranchFlip`, and `converged` is `true` with
