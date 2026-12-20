@@ -242,6 +242,9 @@ struct Tally {
     /// Cases met as stored with no conflict that a solve from the least
     /// amount off did not bring back to that: id, bodies or entities.
     unsolved: Vec<(String, usize)>,
+    /// Cases met as stored with no conflict that a solve from an amount off
+    /// did not bring back: amount, id, bodies or entities, why.
+    unsolved_why: Vec<(f64, String, usize, String)>,
     /// by amount: why cases met as stored with no conflict were not solved
     /// again (`why_not_assembly`, `why_not`), and how many
     why: [BTreeMap<String, usize>; AMOUNTS.len()],
@@ -345,7 +348,7 @@ fn sketch_case(tally: &mut Tally, id: &str, sketch: Sketch, s: f64, rng: &mut Un
                 Some(_) => why_not(&sketch, &start, s, *amount),
                 None => "called off".into(),
             };
-            *tally.why[a].entry(why).or_default() += 1;
+            tally.not_again(a, id, sketch.entities.len(), why);
         }
         tally.again(a, id, sketch.entities.len(), clean, d.dof == 0, solved);
     }
@@ -482,6 +485,14 @@ impl Tally {
         }
     }
 
+    /// A case met as stored with no conflict that a solve from
+    /// `AMOUNTS[a]` off did not bring back, and why.
+    fn not_again(&mut self, a: usize, id: &str, size: usize, why: String) {
+        *self.why[a].entry(why.clone()).or_default() += 1;
+        self.unsolved_why
+            .push((AMOUNTS[a], id.to_string(), size, why));
+    }
+
     fn merge(&mut self, o: Tally) {
         self.cases += o.cases;
         self.bodies += o.bodies;
@@ -508,6 +519,7 @@ impl Tally {
             a.stopped += b.stopped;
         }
         self.unsolved.extend(o.unsolved);
+        self.unsolved_why.extend(o.unsolved_why);
         for (a, b) in self.why.iter_mut().zip(o.why) {
             for (k, n) in b {
                 *a.entry(k).or_default() += n;
@@ -671,7 +683,7 @@ fn assembly_case(
                 Some(_) => why_not_assembly(system, (positions, rotations), (&p, &q), s),
                 None => "called off".into(),
             };
-            *tally.why[a].entry(why).or_default() += 1;
+            tally.not_again(a, id, positions.len(), why);
         }
         tally.again(a, id, positions.len(), clean, d.dof == 0, solved);
     }
@@ -852,10 +864,15 @@ fn print(source: &Source, t: &mut Tally) {
         println!("    {id} ({n})");
     }
     if let Some(path) = std::env::var_os("XTASK_UNSOLVED") {
+        t.unsolved_why.sort_by(|a, b| {
+            (a.0.total_cmp(&b.0))
+                .then(a.2.cmp(&b.2))
+                .then(a.1.cmp(&b.1))
+        });
         let lines: Vec<String> = t
-            .unsolved
+            .unsolved_why
             .iter()
-            .map(|(id, n)| format!("{id} {n}\n"))
+            .map(|(amount, id, n, why)| format!("{amount} {id} {n} {why}\n"))
             .collect();
         if let Err(e) = std::fs::write(&path, lines.concat()) {
             eprintln!("  {}: {e}", std::path::Path::new(&path).display());

@@ -1876,6 +1876,89 @@ and 29 that did not do; the 60 whose solve ran out of iterations before
 and after it does not help (C-69). AutoMate is not touched (an
 assembly has no parameter along a curve).
 
+## What is left from far starts, by cause (C-69, 2026-12-20)
+
+SketchGraphs' sketches met as stored with no conflict that do not solve
+again, the line or circle that came to nothing aside (C-67), each made
+again with temporary probes from the start the report drew: with 1 and 3
+restarts, with 2 000 iterations, once more from where the first stopped,
+and diagnosed where it stopped. Before C-69, 127 from 0.01 off and 939 from
+0.1 off (those called off at 10 s among them); of them, 20 and 103 had
+stopped within 1e-9 of the size and were said to have stalled or to have
+run out of iterations.
+
+Those were two faults, not the precision of the data. A solve that takes a
+line or circle to nothing is refused, and what collapsed is solved again
+from where it started, held at the size it had there if it collapses again
+(C-67); the solve looked for what collapsed where it stopped. A failed
+solve that put its components back where they started (`Restore`, the
+default) had nothing collapsed left to see, so the retry ran only for one
+that kept what it came to (`KeepLast`); and there, when the retry met
+every constraint, the solve still said the first one had stalled. Now the
+core notes where each component it puts back had come to, the sketch looks
+for what collapsed there, and the whole is judged as a solve of no
+iterations judges it. A self-made fillet's corner (two held lines, a circle
+of given radius tangent to both through their held ends, a short line
+tangent to it at a given angle, its end on it: `tests/degenerate.rs`)
+stalled from 12 of 300 starts 0.3 of its size off, with either policy; 8
+now.
+
+| SketchGraphs, met as stored with no conflict | Before | After |
+|---|---:|---:|
+| Not solved from 0.01 / 0.1 off | 311 / 3 696 | 296 / 3 602 |
+| Of those, stopped within 1e-9 of the size | 20 / 103 | 6 / 9 |
+| Solved again, all, 0.01 / 0.1 | 362 888 / 359 444 | 362 903 / 359 540 |
+| A solve from 0.01 off, median / 99% (the two run back to back) | 0.047 / 4.22 ms | 0.047 / 4.17 ms |
+
+(Before is `61c47ce` with the report's list by cause; a few called off at
+10 s come and go with the machine's speed.) Most of those solved again say
+`BranchFlip`: a short piece the start had pointing the other way, turned
+back.
+
+What is left, after (0.01 / 0.1 off; a restart is brought back if it
+meets the constraints, and back where it was stored if every number is
+within 1e-6 of the size of it; "singular" is a solution where the
+Jacobian has less rank than where the solve stopped, the constraints
+depending on each other only there):
+
+| Ended | Cases | 1 restart | 3 restarts | 2 000 iterations | Again from the end | Singular there |
+|---|---:|---:|---:|---:|---:|---:|
+| Ran out of iterations | 42 / 281 | 14 / 104 | 18 / 154 | 22 / 71 | 9 / 72 | 33 / 155 |
+| Stalled | 43 / 518 | 14 / 209 | 20 / 361 | 4 / 5 | 4 / 32 | 4 / 36 |
+| Converged, above 1e-9 of the size | 16 / 22 | | | | | |
+| Called off at 10 s | 11 / 28 | | | | | |
+
+- **Stalled**: no step lowers what is left, and that is seldom where the
+  constraints come to depend on each other (where the solve stopped the
+  Jacobian has less rank than at the solution for 2 / 51). A start a tenth
+  of the size off says little of where a piece much shorter than that goes
+  (as with what collapses), and the solve ends in a valley of the residual
+  that is not a solution. Restarts find one, but often not the one drawn:
+  of the sketches with nothing left free that three restarts solved, 6 of
+  18 from 0.01 off and 199 of 300 from 0.1 off came back where they were
+  stored. So restarts stay asked for, not done unasked.
+- **Ran out of iterations**: mostly a crawl to a solution where the
+  constraints depend on each other only there, as a line tangent to a
+  circle with its end on it does (33 of 42 from 0.01 off). Traced on one:
+  within 1e-5 of the solution the Gauss–Newton step is forty times longer
+  than any that lowers the residual (it gains −27 times what the linear
+  model promised), the trust radius is halved and then tripled in turn,
+  and the residual falls by a tenth a step, to 1e-8 of the size after 100;
+  the damped steps from the start crawl too. 2 000 iterations bring 22 of
+  42 back. That is C-72.
+- **Converged, above 1e-9 of the size**: gcs says these converged (to the
+  precision of their numbers, at a redundant rest, or turned over), with
+  up to 1.5e-6 of the size left: constraints on the direction of a line
+  whose length the drawing makes very short, which their numbers resolve
+  only that far. The report asks 1e-9 of the size of every sketch; gcs's
+  tolerance is of each equation in its own unit and stays so.
+- **Called off**: the large sketches whose trust region closes in step by
+  step (C-70).
+
+The 15 and 94 sketches the two faults gave back are what C-69 solved; the
+rest is the valleys a far start falls into, which only another start gets
+out of, and C-72.
+
 ## What a re-solve keeps, beyond 2D (2026-12-17)
 
 A 3D sketch and an assembly now keep their components and plans from one

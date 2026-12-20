@@ -9,6 +9,21 @@ are allowed with an entry here).
 
 ### Fixed
 
+- A 2D solve that fails after taking a line or a circle to nothing has
+  what collapsed solved again whatever `SolveOptions::on_failure` says,
+  and says it converged when that meets every constraint. What collapsed
+  is solved again from where it started, held at the size it had there if
+  it collapses again (C-67); but a failed solve that put its components
+  back where they started (`FailurePolicy::Restore`, the default) had
+  nothing collapsed left to see, so only one that kept what it came to
+  (`KeepLast`) tried, and when that met everything the solve still said
+  the first one had stalled. Now the solve notes where each component it
+  puts back had come to, what collapsed there is solved again, and the
+  whole is then judged as a solve of no iterations judges it. Of
+  SketchGraphs' sketches met as stored with no conflict, 296 do not solve
+  again from 0.01 off (311) and 94 more solve from 0.1 off; the
+  converged ones mostly say `BranchFlip`, a short piece the start had
+  pointing the other way turned back (C-69).
 - A 2D drawing smaller than a unit is solved as it is when drawn a unit
   across. A step went along the parameter of a curve (the angle of an arc's
   end, a contact's place) in its own unit and along every other in lengths,

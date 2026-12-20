@@ -31,6 +31,7 @@
 //! ([`FailurePolicy`]).
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use crate::cholesky::{Cholesky, Symbolic};
@@ -494,6 +495,45 @@ pub(crate) struct CoreOptions {
     /// past what the constraints allow (a drive into a limit, in an
     /// assembly's motion): there the least disagreement is a step too far.
     pub(crate) rest_converges: bool,
+    /// Where it is to note what a component that failed came to before it
+    /// was put back ([`FailurePolicy::Restore`]): what collapsed there is
+    /// solved again (see `Sketch::again_damped`), whatever a failure leaves.
+    pub(crate) left: Option<Left>,
+}
+
+/// What the components of a solve that failed came to before they were put
+/// back where they started ([`CoreOptions::left`]): each parameter, and its
+/// value there. A component that converges afterwards, in a later attempt
+/// of the same solve, takes its own out again.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Left(std::sync::Arc<std::sync::Mutex<BTreeMap<usize, f64>>>);
+
+impl Left {
+    /// Note the parameters `storage` as they are in `params`.
+    fn note(&self, storage: &[usize], params: &[f64]) {
+        if let Ok(mut left) = self.0.lock() {
+            left.extend(storage.iter().map(|&p| (p, params[p])));
+        }
+    }
+
+    /// Take the parameters `storage` out: they converged.
+    fn forget(&self, storage: &[usize]) {
+        if let Ok(mut left) = self.0.lock() {
+            if !left.is_empty() {
+                storage.iter().for_each(|p| {
+                    left.remove(p);
+                });
+            }
+        }
+    }
+
+    /// What has been noted.
+    pub(crate) fn take(&self) -> BTreeMap<usize, f64> {
+        self.0
+            .lock()
+            .map(|mut left| std::mem::take(&mut *left))
+            .unwrap_or_default()
+    }
 }
 
 impl From<&SolveOptions> for CoreOptions {
@@ -511,6 +551,7 @@ impl From<&SolveOptions> for CoreOptions {
             damped_retry: true,
             damped_whole: false,
             rest_converges: true,
+            left: None,
         }
     }
 }
@@ -1585,6 +1626,13 @@ where
     };
     let converged = status <= SolveStatus::ConvergedRedundant;
     residual = stated;
+    if let Some(left) = &options.left {
+        if converged {
+            left.forget(storage);
+        } else if options.on_failure == FailurePolicy::Restore {
+            left.note(storage, params);
+        }
+    }
     if !converged && options.on_failure == FailurePolicy::Restore {
         restore(params, storage, &initial);
         residual = rms(&eval_vec(&mut eval_residuals, params, n_eq));

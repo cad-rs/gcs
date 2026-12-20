@@ -154,6 +154,7 @@ impl PoseSolveOptions {
             damped_retry: true,
             damped_whole: false,
             rest_converges: true,
+            left: None,
         }
     }
 }

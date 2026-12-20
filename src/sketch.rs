@@ -119,6 +119,11 @@ pub struct Sketch {
     /// go (see [`Sketch::set_constraint_priority`]).
     #[cfg_attr(feature = "serde", serde(skip))]
     weak_plans: PlanCache,
+    /// What the components the last solve failed came to before they were
+    /// put back where they started (see [`Sketch::collapsed_where_failed`]).
+    /// Not part of what a sketch is worth storing.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    left: BTreeMap<usize, f64>,
 }
 
 impl Sketch {
@@ -142,6 +147,7 @@ impl Sketch {
             drag: None,
             drags: 0,
             weak_plans: PlanCache::default(),
+            left: BTreeMap::new(),
         }
     }
 
@@ -1979,7 +1985,9 @@ impl Sketch {
             }
         }
         let first = result.clone();
-        if let Some(collapsed) = self.reject_collapsed(&before, size, &mut result, options) {
+        let collapsed = self.reject_collapsed(&before, size, &mut result, options);
+        let failed = self.collapsed_where_failed(&before, size, &first, options);
+        if let Some(collapsed) = Collapsed::either(collapsed, failed) {
             let again = Again {
                 before: &before,
                 size,
@@ -3057,6 +3065,44 @@ impl Sketch {
         Some(collapsed)
     }
 
+    /// What a solve that failed, `result`, collapsed where it stopped, in
+    /// the components it then put back where they started (as
+    /// [`crate::FailurePolicy::Restore`] has it): what
+    /// [`Sketch::reject_collapsed`] finds where a failed solve keeps what it
+    /// came to. The sketch and `result` are left as they are; what the solve
+    /// noted of where it stopped is dropped. `None` when it converged, kept
+    /// what it came to, or collapsed nothing.
+    ///
+    /// So whether what collapsed is solved again ([`Sketch::again_damped`])
+    /// is not up to what a failure leaves; before, one that put it back
+    /// never was.
+    fn collapsed_where_failed(
+        &mut self,
+        before: &[f64],
+        size: f64,
+        result: &SolveResult,
+        options: &SolveOptions,
+    ) -> Option<Collapsed> {
+        let left = std::mem::take(&mut self.left);
+        if result.converged
+            || options.on_failure != crate::FailurePolicy::Restore
+            || left.is_empty()
+        {
+            return None;
+        }
+        let restored = self.params.clone();
+        // What was put back where this solve started, as it was before.
+        for (&p, &was) in &left {
+            if self.params[p] == before[p] {
+                self.params[p] = was;
+            }
+        }
+        let mut check = result.clone();
+        let collapsed = self.reject_collapsed(before, size, &mut check, options);
+        self.params = restored;
+        collapsed
+    }
+
     /// After a solve that collapsed geometry ([`Sketch::reject_collapsed`]):
     /// the components that did, again from where they started, whole and by
     /// Levenberg–Marquardt steps; and if that collapses geometry too, once
@@ -3083,11 +3129,15 @@ impl Sketch {
     /// is met with the holds is met without them.
     ///
     /// What the solve comes to is kept where it converges and collapses
-    /// nothing, and the solve has then converged if the first had but for
-    /// the collapse, turned over or not as the whole now is against where it
-    /// started (a collapse turns over what it collapses); else the first
-    /// solve's failure stands. Not for a sketch with soft constraints, whose
-    /// levels are solved in turn.
+    /// nothing, and the solve has then converged if the rest is met: the
+    /// first solve had but for the collapse, or the whole now meets its
+    /// constraints as a solve of no iterations judges them (the first did
+    /// not converge only where it collapsed: about 90 SketchGraphs sketches
+    /// drawn off by a tenth of their size came back so, and were said to
+    /// have stalled). It is turned over or not as the whole now is against
+    /// where it started (a collapse turns over what it collapses); else the
+    /// first solve's failure stands. Not for a sketch with soft constraints,
+    /// whose levels are solved in turn.
     fn again_damped(
         &mut self,
         collapsed: &Collapsed,
@@ -3175,12 +3225,25 @@ impl Sketch {
             return;
         };
         self.params = params;
-        if first.converged {
+        // How the rest of the sketch ended: as the first solve said, where it
+        // converged; where it did not, as a solve of no iterations finds the
+        // whole now (the first can have failed only in what collapsed).
+        let rest = if first.converged {
+            Some(first.status)
+        } else {
+            let judge = CoreOptions {
+                max_iterations: 0,
+                ..CoreOptions::from(options)
+            };
+            let judged = self.clone().solve_selected_inner(None, &judge, met);
+            judged.converged.then_some(judged.status)
+        };
+        if let Some(rest) = rest {
             let unturned = |status| match status {
                 crate::SolveStatus::BranchFlip => crate::SolveStatus::Converged,
                 status => status,
             };
-            let mut status = unturned(first.status).max(unturned(again.status));
+            let mut status = unturned(rest).max(unturned(again.status));
             let mut start = self.clone();
             start.params = before.to_vec();
             let signature = start.branch_signature(met);
@@ -3343,7 +3406,9 @@ impl Sketch {
         let (before, size) = (self.params.clone(), self.drawing_size());
         let mut result = self.solve_selected_inner(only, &CoreOptions::from(options), &met);
         let first = result.clone();
-        if let Some(collapsed) = self.reject_collapsed(&before, size, &mut result, options) {
+        let collapsed = self.reject_collapsed(&before, size, &mut result, options);
+        let failed = self.collapsed_where_failed(&before, size, &first, options);
+        if let Some(collapsed) = Collapsed::either(collapsed, failed) {
             let again = Again {
                 before: &before,
                 size,
@@ -3376,8 +3441,14 @@ impl Sketch {
             &self.ranges,
             &self.expressions,
         );
-        let mut result = solve_within(&eqs, &mut self.params, &self.fixed, &plans, only, options);
+        let left = crate::numerics::Left::default();
+        let options = CoreOptions {
+            left: Some(left.clone()),
+            ..options.clone()
+        };
+        let mut result = solve_within(&eqs, &mut self.params, &self.fixed, &plans, only, &options);
         crate::branch::flag_turn_over(&eqs, &self.params, &signature, &mut result.status);
+        self.left = left.take();
         result
     }
 
@@ -4066,6 +4137,27 @@ struct Collapsed {
     components: Vec<usize>,
     params: Vec<usize>,
     entities: Vec<EntityId>,
+}
+
+impl Collapsed {
+    /// What either collapsed, if either did.
+    fn either(a: Option<Self>, b: Option<Self>) -> Option<Self> {
+        match (a, b) {
+            (Some(mut a), Some(b)) => {
+                a.components.extend(b.components);
+                a.params.extend(b.params);
+                a.entities.extend(b.entities);
+                a.components.sort_unstable();
+                a.components.dedup();
+                a.params.sort_unstable();
+                a.params.dedup();
+                a.entities.sort_unstable();
+                a.entities.dedup();
+                Some(a)
+            }
+            (a, b) => a.or(b),
+        }
+    }
 }
 
 /// A what-if probe of a [`Sketch`] as it stands (see [`crate::whatif`]):

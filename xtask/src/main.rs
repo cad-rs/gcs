@@ -31,8 +31,10 @@
 //! The report takes half as many cases at a time as the machine has threads.
 //! `XTASK_ONLY=<id>[,<id>…]` reports only the cases whose ids contain one of
 //! those; `XTASK_DETAIL=1` prints each constraint the case as stored does not
-//! meet and each solve again that failed; `XTASK_UNSOLVED=<file>` writes the
-//! ids of all the cases met as stored that did not solve again;
+//! meet and each solve again that failed; `XTASK_UNSOLVED=<file>` writes a
+//! line for each case met as stored with no conflict that did not solve
+//! again: the amount it was drawn off by, its id, its bodies or entities and
+//! why;
 //! `XTASK_PARAMETERS=1` has the census print the parameter ids too.
 //!
 //! With no source named, every one. A source that may be used only for

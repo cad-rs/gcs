@@ -533,3 +533,90 @@ fn a_free_rectangle_from_a_start_off_by_its_size_keeps_its_sides() {
         }
     }
 }
+
+/// A fillet's corner as a drawing has it (self-made, after real sketches):
+/// two held lines meeting at a corner, a circle of given radius tangent to
+/// both through their held ends, and a short line from a held point on one
+/// of them, at a given angle to it, tangent to the circle with its end on
+/// it. From some starts off by a third of its size the solve does not
+/// converge and the short line comes to nothing; held at the length it
+/// started with, it is solved (C-67). That is so whether a failed solve
+/// keeps what it came to or puts it back, and the solve then says it
+/// converged: before C-69, one that put it back never looked at what had
+/// collapsed, and one that kept it said it had stalled.
+#[test]
+fn a_collapse_where_a_solve_failed_is_solved_again_whatever_a_failure_leaves() {
+    use gcs::entity::PointRef::{LineEnd, LineStart};
+    use gcs::{FailurePolicy, SolveOptions};
+    let r = 0.004;
+    let mut sk = Sketch::new();
+    let a = sk.add_line(r, 0.0, 0.0, 0.0);
+    let b = sk.add_line(0.0, 0.0, 0.0, r);
+    let circle = sk.add_circle(r, r, r);
+    // From (0.7 r, 0) the other tangent to the circle is at twice the angle
+    // of the way to its centre, and as long as that point is from (r, 0).
+    let from = 0.7 * r;
+    let turn = 2.0 * r.atan2(r - from);
+    let short = sk.add_line(
+        from,
+        0.0,
+        from + (r - from) * turn.cos(),
+        (r - from) * turn.sin(),
+    );
+    for line in [a, b] {
+        let at = sk.entities[line].param_start;
+        assert!((0..4).all(|k| sk.fix_param(at + k)));
+    }
+    let at = sk.entities[short].param_start;
+    assert!(sk.fix_param(at) && sk.fix_param(at + 1));
+    for c in [
+        Constraint::Coincident(LineStart(b), LineEnd(a)),
+        Constraint::Tangent { line: a, circle },
+        Constraint::Tangent { line: b, circle },
+        Constraint::PointOnCircle {
+            point: LineEnd(b),
+            circle,
+        },
+        Constraint::PointOnCircle {
+            point: LineStart(a),
+            circle,
+        },
+        Constraint::Diameter {
+            circle,
+            diameter: 2.0 * r,
+        },
+        Constraint::Tangent {
+            line: short,
+            circle,
+        },
+        Constraint::PointOnCircle {
+            point: LineEnd(short),
+            circle,
+        },
+        // From `a`, which runs toward the corner (−x), to the short line.
+        Constraint::Angle {
+            l1: a,
+            l2: short,
+            angle_rad: turn - std::f64::consts::PI,
+        },
+    ] {
+        sk.add_constraint(c);
+    }
+    assert!(sk.clone().solve().converged);
+    // (Seeds that stalled before C-69 with either policy.)
+    for seed in [229, 237, 265, 281] {
+        for on_failure in [FailurePolicy::Restore, FailurePolicy::KeepLast] {
+            let mut again = sk.clone();
+            again.drift_free_params(0.3 * r, seed);
+            let options = SolveOptions {
+                on_failure,
+                ..SolveOptions::default()
+            };
+            let res = again.solve_with(&options);
+            assert!(res.converged, "seed {seed}, {on_failure:?}: {res:?}");
+            let p = again.entity_params(short);
+            let length = (p[2] - p[0]).hypot(p[3] - p[1]);
+            assert!(length > 0.1 * r, "seed {seed}, {on_failure:?}: {length}");
+        }
+    }
+}

@@ -249,6 +249,7 @@ impl Motion {
                 // a limit.
                 damped_retry: false,
                 rest_converges: false,
+                left: None,
                 ..core
             },
             fixed: system.held_columns(),
