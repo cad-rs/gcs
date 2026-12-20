@@ -14,6 +14,10 @@
 //! from nothing and stay among the combinations of the rows of `J`, where the
 //! shortest solution is. Directions that are well held are right after one
 //! step, and each that is as weak as what was added takes about one more.
+//!
+//! Where they run out of steps first, a system of up to [`DENSE_MOST`] columns
+//! has its step from the dense factorisations after all; a larger one takes
+//! what they got to, as a dense factorisation of it takes seconds to minutes.
 
 use crate::cholesky::{Cholesky, Symbolic};
 use crate::numerics::{dot, SparseJacobian};
@@ -21,8 +25,12 @@ use crate::numerics::{dot, SparseJacobian};
 /// From how many columns on a step is worth analysing a pattern for.
 const MANY_COLUMNS: usize = 64;
 
-/// What is added to the diagonal of `JᵀJ`, over the largest entry there.
+/// What is added to the diagonal of `JᵀJ` ([`ridge`]): at most `RIDGE` of
+/// the largest entry there and `UNDER_SMALLEST` of the smallest that is not
+/// nothing, and at least `RIDGE_LEAST` of the largest.
 const RIDGE: f64 = 1.0e-10;
+const UNDER_SMALLEST: f64 = 1.0e-2;
+const RIDGE_LEAST: f64 = 1.0e-14;
 
 /// How small the part of the residual that a step could still take is, over
 /// all that it takes, when the step is done. (Much closer, and what is left of
@@ -49,6 +57,14 @@ const WEAK: f64 = 1.0e-9;
 /// longer sparse.
 const FILLED: f64 = 0.25;
 
+/// Of how many columns at most a step is found by the dense factorisations
+/// where conjugate gradients run out of steps before they get to it. Those
+/// take a third of a second at about a thousand columns, and go with the cube
+/// of the columns: 17 s at 2370 and 76 s at 3071, a step that a stop cannot
+/// come before the end of more than once (C-65) and without one is minutes of
+/// a solve (C-70). Past it, the step is where the steps got to.
+pub(crate) const DENSE_MOST: usize = 1000;
+
 /// The analysis of the pattern of `j` for [`Steps`], when it is a large one and
 /// its factor is sparse.
 pub(crate) fn analyse(j: &SparseJacobian) -> Option<Symbolic> {
@@ -59,6 +75,41 @@ pub(crate) fn analyse(j: &SparseJacobian) -> Option<Symbolic> {
     let symbolic = Symbolic::of(j);
     let all = 0.5 * (n * n) as f64;
     (symbolic.below_diagonal() as f64 <= FILLED * all).then_some(symbolic)
+}
+
+/// What is added to the diagonal of `JᵀJ`, from its largest and its smallest
+/// entries that are not nothing, the squares of the columns of `J`.
+///
+/// A direction held more weakly than what is added is left out of the
+/// preconditioner, and out of what the end of the steps is measured by
+/// ([`CLOSE`], through the preconditioner): it takes a step of its own, if the
+/// steps get to it. And where a direction is held by nothing, what the factor
+/// rounds to is over what is added there, so that the less is added, the more
+/// the steps go along it although nothing is to be gained: `RIDGE` keeps the
+/// shortest step to a millionth.
+///
+/// So `RIDGE` of the largest, unless that would leave out the smallest
+/// columns: the columns of a model in real units can be far apart. Those of
+/// the turns of the bodies of an assembly go with how far from them their
+/// mates are, and on AutoMate's assemblies the squares of the columns of one
+/// component span thirteen decades. With `RIDGE` the steps left most of the
+/// small ones out: the Gauss–Newton steps fell short, a solve went down a few
+/// times over at each step instead of squaring what was left, and where the
+/// steps ran out a dense factorisation of 17 s was taken (2370 columns). Every
+/// column is now held a hundred times as well as what is added, but not below
+/// `RIDGE_LEAST`: from 1e-12 to 1e-15 for all columns solved that corpus as
+/// well, and at 1e-16 the rounding of the factor is near what is added, and
+/// the steps run out twice as often (C-70, 2026-12-20).
+fn ridge(squares: &[f64]) -> f64 {
+    let largest = squares.iter().copied().fold(0.0, f64::max);
+    let smallest = squares
+        .iter()
+        .copied()
+        .filter(|&s| s > 0.0)
+        .fold(f64::INFINITY, f64::min);
+    (UNDER_SMALLEST * smallest)
+        .min(RIDGE * largest)
+        .max(RIDGE_LEAST * largest)
 }
 
 /// Steps from one Jacobian.
@@ -72,8 +123,9 @@ pub(crate) struct Steps<'a> {
 impl<'a> Steps<'a> {
     /// `None` where `j` has no such factor: it is nothing, or not a number.
     pub(crate) fn new(symbolic: &'a Symbolic, j: &'a SparseJacobian) -> Option<Self> {
-        let largest = j.column_squares().into_iter().fold(0.0, f64::max);
-        let factors = Cholesky::factor(symbolic, j, RIDGE * largest)?;
+        let squares = j.column_squares();
+        let largest = squares.iter().copied().fold(0.0, f64::max);
+        let factors = Cholesky::factor(symbolic, j, ridge(&squares))?;
         Some(Self {
             j,
             factors,
@@ -84,6 +136,14 @@ impl<'a> Steps<'a> {
     /// The shortest `h` with the smallest `‖f + J·h‖`; `None` where it is not
     /// found, because too many directions are held weakly.
     pub(crate) fn step(&self, f: &[f64]) -> Option<Vec<f64>> {
+        self.toward(f).and_then(|(h, found)| found.then_some(h))
+    }
+
+    /// [`Steps::step`], and whether it was found; where it was not, the steps
+    /// ran out, and `h` is where they got to. `None` where there is nothing to
+    /// go on: what the steps come to is not a number, or the solve has been
+    /// stopped.
+    pub(crate) fn toward(&self, f: &[f64]) -> Option<(Vec<f64>, bool)> {
         let j = self.j;
         let mut h = vec![0.0_f64; j.n_cols()];
         // What is left of the residual, taken the other way.
@@ -94,7 +154,7 @@ impl<'a> Steps<'a> {
         let mut rest = dot(&r, &z);
         let all = rest;
         if all == 0.0 {
-            return Some(h);
+            return Some((h, true));
         }
         if !all.is_finite() {
             return None;
@@ -108,7 +168,7 @@ impl<'a> Steps<'a> {
             let q = j.times(&p);
             let qq = dot(&q, &q);
             if qq <= WEAK * WEAK * self.largest * dot(&p, &p) {
-                return Some(h);
+                return Some((h, true));
             }
             let by = rest / qq;
             h.iter_mut().zip(&p).for_each(|(h, p)| *h += by * p);
@@ -120,13 +180,13 @@ impl<'a> Steps<'a> {
                 return None;
             }
             if next <= CLOSE * CLOSE * all {
-                return Some(h);
+                return Some((h, true));
             }
             let keep = next / rest;
             p.iter_mut().zip(&z).for_each(|(p, z)| *p = z + keep * *p);
             rest = next;
         }
-        (rest <= ROUGH * ROUGH * all).then_some(h)
+        Some((h, rest <= ROUGH * ROUGH * all))
     }
 }
 
@@ -212,6 +272,57 @@ mod tests {
         );
         assert_eq!(steps.step(&vec![0.0; n]), Some(vec![0.0; n]));
         assert_eq!(steps.step(&vec![f64::NAN; n]), None);
+    }
+
+    /// Columns whose squares are thirteen decades apart, as those of the turns
+    /// and the moves of the bodies of an assembly in real units are (C-70):
+    /// the step is the one the dense factorisations find all the same.
+    #[test]
+    fn columns_far_apart_in_size_are_stepped_along() {
+        let n = 150;
+        for seed in 0..4 {
+            let mut dense = banded(n, n, 20 + seed);
+            for row in dense.iter_mut() {
+                for (c, v) in row.iter_mut().enumerate() {
+                    *v *= 10.0_f64.powf(-3.25 * (c % 3) as f64);
+                }
+            }
+            let j = sparse(&dense);
+            let mut next = uniform(30 + seed);
+            let f: Vec<f64> = (0..n).map(|_| next() - 0.5).collect();
+            let symbolic = analyse(&j).unwrap();
+            let steps = Steps::new(&symbolic, &j).unwrap();
+            let h = steps.step(&f).expect("found");
+            let want = min_norm_step(&j, &f).unwrap();
+            let off: Vec<f64> = h.iter().zip(&want).map(|(a, b)| a - b).collect();
+            let close = norm(&off) / norm(&want);
+            assert!(close < 1e-6, "{seed}: {close}");
+            let across = norm(&j.times(&off)) / norm(&f);
+            assert!(across < 1e-8, "{seed}: {across}");
+        }
+    }
+
+    /// Half the equations held from a ten millionth to a thousandth as well as
+    /// the rest, more different strengths than there are steps for: the step
+    /// is not found, and where the steps got to is still most of the way.
+    #[test]
+    fn where_the_steps_run_out_they_have_got_somewhere() {
+        let n = 150;
+        let mut dense = banded(n, n, 7);
+        for (k, row) in dense.iter_mut().enumerate().filter(|(k, _)| k % 2 == 1) {
+            let weak = 10.0_f64.powf(-5.0 + 2.0 * (7.0 * k as f64).sin());
+            row.iter_mut().for_each(|v| *v *= weak);
+        }
+        let j = sparse(&dense);
+        let mut next = uniform(8);
+        let f: Vec<f64> = (0..n).map(|_| next() - 0.5).collect();
+        let symbolic = analyse(&j).unwrap();
+        let steps = Steps::new(&symbolic, &j).unwrap();
+        let (h, found) = steps.toward(&f).unwrap();
+        assert!(!found);
+        assert_eq!(steps.step(&f), None);
+        let left: Vec<f64> = f.iter().zip(j.times(&h)).map(|(f, jh)| f + jh).collect();
+        assert!(norm(&left) < 0.2 * norm(&f), "{}", norm(&left) / norm(&f));
     }
 
     /// Two equations that are one but for a rounding, and contradict each other:

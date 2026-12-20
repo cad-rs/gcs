@@ -23,7 +23,8 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   elimination (`src/elimination.rs`), and from 64 columns in a component on
   steps come from conjugate gradients with a sparse Cholesky factor
   (`src/sparse_step.rs`), which leave what fills in to the dense
-  factorisations, whose cost is cubic. The factor's order is minimum degree,
+  factorisations, whose cost is cubic, and up to 1 000 columns what they do
+  not get to (past that, where they got to is the step, C-70). The factor's order is minimum degree,
   found on the quotient graph (columns that go together taken as one) where
   joining neighbours edge by edge would cost much, and it is factored by
   supernodes (C-02: a grid of 5000 parameters held by distances is solved
@@ -575,15 +576,15 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   assemblies are measured (`benches/BASELINE.md`), and 40 of them are a test
   (`tests/real_assemblies.rs`); so are 364 774 of SketchGraphs' Onshape
   sketches, whose constraints gcs's vocabulary has 99.47% of (P6 asked for
-  99%). What they found is open: 359 assemblies and 400 sketches met as
-  stored with no conflict that do not solve again from 0.01 off (910 before
-  the collapses were solved again whole, and with what collapsed held at its
-  size, C-67), the sketches mostly from starts off by more than the piece
-  that collapses is long; stalls from starts a tenth of the size off (C-64,
-  C-69);
-  large systems whose conjugate gradients do not get there, which then take
-  dense steps of seconds to a minute (an assembly of 1 297 bodies unsolved in
-  ten minutes; a time given is kept, C-65, C-70); distances to the far
+  99%). What they found is open: 332 assemblies and 383 sketches met as
+  stored with no conflict that do not solve again from 0.01 off (sketches:
+  910 before the collapses were solved again whole, and with what collapsed
+  held at its size, C-67; both 359 and 399 before the steps of large
+  systems took in columns far apart in size, C-70), the sketches mostly from
+  starts off by more than the piece that collapses is long; stalls from
+  starts a tenth of the size off, and large sketches whose trust region
+  closes in step by step, 15 of them still at it after 10 s (C-64, C-69);
+  distances to the far
   side of a circle and Onshape's conics, which gcs has not (C-68). Left:
   offsets, patterns, splines and ellipses of SketchGraphs are not converted;
   FreeCAD's parts library and SolveSpace's tests; no real sketch is a test

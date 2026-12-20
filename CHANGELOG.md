@@ -9,6 +9,24 @@ are allowed with an entry here).
 
 ### Fixed
 
+- A large solve whose unknowns are far apart in size steps as a small one
+  does. The step of a component of 64 unknowns or more comes from conjugate
+  gradients with a sparse factor of `JᵀJ` plus a ridge of 1e-10 of its
+  largest entry, and the squares of the columns of one of AutoMate's
+  assemblies span thirteen decades (the turns of its bodies go with how far
+  their mates are): the ridge left most of the small columns out, the steps
+  fell short, a solve went down a few times over each step instead of
+  squaring what was left, and where the conjugate gradients ran out, a dense
+  factorisation of 17 s to 76 s was taken. The ridge is now at most a
+  hundredth of the smallest column, down to 1e-14 of the largest (well-scaled
+  systems keep 1e-10, and the same steps); and past 1 000 unknowns a step is
+  never taken by the dense factorisations: where the conjugate gradients run
+  out, the step is where they got to. An assembly of 1 297 bodies from a
+  start a hundredth of its size off solves in 87 ms, where ten minutes did
+  not; of AutoMate's, solves given 10 s called off from 0.01 off and 0.1 off
+  went from 115 and 135 to 1 and 0, and 332 met as stored do not solve
+  again (359); of SketchGraphs', from 32 and 95 to 15 and 27, and 383 do not
+  solve again (399) (C-70).
 - A solve given a time (`SolveOptions::stop`, `PoseSolveOptions::stop`, or
   `Stop::during` over it) ends within the step it is in. The stop was looked
   at between steps only, and a step of a large system can be long: where the

@@ -37,7 +37,8 @@ Each family reduces to `F(x) = 0` over a parameter vector:
    near-singular geometry), from a rank-truncated QR of `J`: the
    minimum-norm step (the rigid-pose family adds a small Tikhonov term,
    `PoseSolveOptions::lm_lambda`); in a component of 64 unknowns or more it
-   is that step by conjugate gradients and a sparse Cholesky factor;
+   is that step by conjugate gradients and a sparse Cholesky factor (and
+   where those do not get to it, past 1 000 unknowns, where they got to);
 5. the step is taken inside a trust radius (Powell's dogleg): whole while
    it fits, otherwise bent toward steepest descent; a step that does not
    lower the residual is discarded and the radius shrunk. A solve whose

@@ -2081,10 +2081,24 @@ impl<'a> LinearModel<'a> {
 
         // (Not by the dense factorisations once the stop has come: on a
         // large system they take seconds to minutes, 76 s on one of 3071
-        // columns, C-65.)
-        let solved = symbolic
-            .and_then(|symbolic| Steps::new(symbolic, j)?.step(f))
-            .or_else(|| (!interrupted()).then(|| gauss_newton_step(j, f, options.lambda))?);
+        // columns, C-65. Nor ever past `DENSE_MOST` columns where there are
+        // sparse steps, C-70: there what they got to is the step, and a
+        // Jacobian that is not a number makes one that is not either, as the
+        // dense factorisations would.)
+        let steps = symbolic.and_then(|symbolic| Steps::new(symbolic, j));
+        let solved = if symbolic.is_some() && j.n_cols > sparse_step::DENSE_MOST {
+            steps
+                .and_then(|steps| steps.toward(f))
+                .map(|(h, _)| h)
+                .or_else(|| {
+                    let lost = j.vals.iter().any(|v| !v.is_finite());
+                    lost.then(|| vec![f64::NAN; j.n_cols])
+                })
+        } else {
+            steps
+                .and_then(|steps| steps.step(f))
+                .or_else(|| (!interrupted()).then(|| gauss_newton_step(j, f, options.lambda))?)
+        };
         let non_finite = solved
             .as_ref()
             .is_some_and(|h| h.iter().any(|d| !d.is_finite()));
@@ -3072,6 +3086,46 @@ mod tests {
         assert!(Stop::default().watched().is_none());
         let _watched = Stop::new().watched();
         assert!(!interrupted(), "not called off");
+    }
+
+    /// Of a system of more than `DENSE_MOST` columns whose conjugate gradients
+    /// run out of steps, the Gauss–Newton step is where they got to, not the
+    /// dense factorisations' (C-70); and a Jacobian that is not a number makes
+    /// a step that is not one either, as the dense factorisations' does.
+    #[test]
+    fn a_large_system_takes_no_dense_step() {
+        let n = sparse_step::DENSE_MOST + 50;
+        let mut next = uniform(3);
+        let mut rows: Vec<Vec<f64>> = (0..n)
+            .map(|r| {
+                let mut row = vec![0.0; n];
+                (0..5).for_each(|k| row[(r + k) % n] += next() - 0.5);
+                row[r] += 2.0;
+                if r % 2 == 1 {
+                    let weak = 10.0_f64.powf(-5.0 + 2.0 * (7.0 * r as f64).sin());
+                    row.iter_mut().for_each(|v| *v *= weak);
+                }
+                row
+            })
+            .collect();
+        let f: Vec<f64> = (0..n).map(|_| next() - 0.5).collect();
+        let j = SparseJacobian::from_dense(&rows, n);
+        let symbolic = sparse_step::analyse(&j).expect("a sparse factor");
+        let (h, found) = Steps::new(&symbolic, &j).unwrap().toward(&f).unwrap();
+        assert!(!found);
+        let options = CoreOptions::from(&SolveOptions::default());
+        let model = LinearModel::new(&j, &f, Some(&symbolic), &options, Control::DOGLEG);
+        let want: Vec<f64> = h.iter().map(|d| options.initial_step * d).collect();
+        assert!(
+            model.newton.as_deref() == Some(&want[..]),
+            "not where the steps got to"
+        );
+        assert!(!model.non_finite);
+
+        rows[10][10] = f64::NAN;
+        let lost = SparseJacobian::from_dense(&rows, n);
+        let model = LinearModel::new(&lost, &f, Some(&symbolic), &options, Control::DOGLEG);
+        assert!(model.non_finite && model.newton.is_none());
     }
 
     /// The dense factorisations, the long steps of a large system, give up

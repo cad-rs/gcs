@@ -1409,7 +1409,8 @@ called off after 10 s.
 - **Solved again.** Of the 239 447 met as stored (to 1e-9 of the size) with
   no conflict, 239 088 solve from 0.01 off (99.85%) and 239 081 from 0.1. Of
   those with nothing left free, 23 307 of 23 427 come back where they were.
-  359 do not solve from 0.01 off; the smallest has four bodies. (At first 12
+  359 do not solve from 0.01 off (332 since: C-70, below); the smallest has
+  four bodies. (At first 12
   of two bodies were counted as not solved: in an assembly of a few
   millimetres 1e-9 of the size is under the solver's tolerance, which they had
   met.)
@@ -1516,7 +1517,8 @@ of a sketch that is not held drawn off by up to 0.01 or 0.1 of its size).
   from 0.01 off have 22 entities at the median. Their 1 820 solves (both
   amounts), counted in a build that says so: 1 263 collapsed geometry and
   were made again by damped steps (C-66), and 982 of those collapsed it
-  again, 169 ran out of iterations (C-67; 400 and 3 967 since, below). (Before lines of no length and
+  again, 169 ran out of iterations (C-67; 400 and 3 967 since, below; 383
+  from 0.01 off since C-70). (Before lines of no length and
   circles of no radius were left out, 3 735 did not solve: drawn off, such a
   piece has a size, and the solve that takes it back to none is refused as a
   collapse.)
@@ -1642,7 +1644,94 @@ not solve from 0.01 (400). Medians did not move (0.125 ms and 0.043 ms).
 
 Not changed: a large system whose conjugate gradients do not get there
 still takes the dense step when it has the time; given ten minutes, the
-assembly of 1 297 bodies from 0.01 off did not solve (C-70).
+assembly of 1 297 bodies from 0.01 off did not solve (C-70). (Since: C-70,
+below.)
+
+## Steps of large systems whose columns are far apart (C-70, 2026-12-20)
+
+Given no time, a large solve could still take a dense step of seconds to a
+minute where its conjugate gradients did not get there (above): the assembly
+of 1 297 bodies (2 370 columns) from 0.01 off was not solved in ten minutes.
+Taken apart with temporary probes, that assembly alone:
+
+- **The steps fell short.** Every iteration's conjugate gradients took all
+  the 782 steps they are allowed and ended on the measure of what is left
+  (through the preconditioner) at 1e-10 to 1e-12 of where it began, going up
+  and down from about the thirty-second step on; three times in 18
+  iterations not even that, and the dense step followed, 17–20 s each.
+  Against the dense step at the same iterate, the conjugate gradients' step
+  left 196 of the linear model's 1.1e11 (squared), the dense one 1e-7, and
+  the two differed by half their length. The solve went down three or four
+  times over a step (residual 8 295, 2 294, 903, 435, ...); with dense steps
+  only, it squares what is left (8 295, 57, 0.039, 1.6e-4, 2.6e-8), 25 s a
+  step.
+- **Why: the columns.** The squares of the columns of that component span
+  thirteen decades: 365 of the 2 370 are about 1e-13 of the largest, 1 042
+  about 1e-10 (the turns of bodies whose mates are near their middles,
+  against those of bodies with many mates far off). The ridge added to
+  `JᵀJ` for its factor, 1e-10 of the largest, was as much as those columns
+  or a thousand times more: the preconditioner left them out, and so did the
+  measure the steps end on. A 2D sketch of 3 071 columns spans eleven.
+
+The ridge, the same for all columns, on `corpus report automate` (dense
+steps of 64 columns or more counted by a probe, their time summed over the
+twelve threads):
+
+| Ridge, of the largest | Called off at 10 s, from 0.01 / 0.1 off | Met as stored, not solved again | Dense steps (of 1 000 columns or more) | Their time | Report |
+|---|---:|---:|---:|---:|---:|
+| 1e-10 (before) | 115 / 135 | 359 | 1 162 (243) | 1 689 s | 395 s |
+| 1e-12 | 1 / 1 | 333 | 884 (11) | 40 s | 163 s |
+| 1e-13 | 2 / 1 | 332 | 1 016 (8) | 36 s | 160 s |
+| 1e-14 | 1 / 2 | 332 | 858 (10) | 37 s | 152 s |
+| 1e-15 | 0 / 0 | 332 | 851 (12) | 12 s | 135 s |
+| 1e-16 | 6 / 9 | 337 | 1 812 (17) | 183 s | 374 s |
+
+At 1e-16 the rounding of the factor is near the ridge. But so small a ridge
+for every system undoes what the steps are for where a direction is held by
+nothing: the factor's rounding there is more than the ridge, the steps go
+along it, and in the unit tests the shortest step of an under-constrained
+system was off by 0.24% (it is to be within 1e-6) and a direction held only
+by a rounding was stepped along. So the ridge is 1e-10 of the largest
+column as before, unless that is more than a hundredth of the smallest, and
+then a hundredth of the smallest, but not less than 1e-14 of the largest: a
+system the squares of whose columns are within eight decades of each other
+has the same steps, to the bit.
+
+And past 1 000 columns, where the conjugate gradients run out, the step is
+where they got to, not a dense one: that takes a third of a second at 1 074
+columns, 6 s at 2 094 and 10 s (called off) at 2 886, twelve at a time.
+(That alone, on top of a ridge of 1e-14: called off 1 / 2 to 0 / 1, the
+rest the same; on SketchGraphs 13 / 30 to 11 / 26, 384 not solved again to
+382.) Keeping the best of their steps rather than the last was tried as
+well: nothing more solved, and slower (median 0.147 ms, against 0.131), not
+kept.
+
+| | Before | After |
+|---|---:|---:|
+| AutoMate, called off at 10 s, from 0.01 / 0.1 off | 115 / 135 | 1 / 0 |
+| AutoMate, solved again, 0.01 / 0.1 | 240 108 / 240 088 | 240 223 / 240 205 |
+| AutoMate, met as stored, no conflict, not solved from 0.01 off | 359 | 332 |
+| AutoMate, a solve from 0.01 off, median / 99% | 0.139 / 25.6 ms | 0.128 / 24.1 ms |
+| AutoMate, the report | 395 s | 185 s |
+| SketchGraphs, called off, from 0.01 / 0.1 off | 32 / 95 | 15 / 27 |
+| SketchGraphs, solved again, 0.01 / 0.1 | 362 767 / 359 135 | 362 783 / 359 141 |
+| SketchGraphs, met as stored, no conflict, not solved from 0.01 off | 399 | 383 |
+| SketchGraphs, a solve from 0.01 off, median / 99% | 0.045 / 4.05 ms | 0.044 / 4.29 ms |
+| SketchGraphs, the report | 378 s | 245 s |
+
+(Before is `a76f547`, run again today. Diagnoses called off at 10 s, whose
+cases are not solved again: 10 and 6 before, 2 and 2 after.) Alone, on one
+thread: the assembly of 1 297 bodies from 0.01 off solves in 87 ms (424
+iterations, its small components counted), and from 0.1 off fails in
+0.28 s after 678 (C-64), where it was called off; the sketch of 1 028
+entities (3 071 columns) ends in 3.3 s, a branch flip, where it was called
+off after 200 s.
+
+Left: of the sketches still called off (15 and 27), the slowest are large,
+227 to 1 437 entities, and their trust region closes in step by step without
+a dense step: on the one of 1 028 entities the radius went from 52 to 0.003
+in 20 iterations and the residual down by 10–40% a step, the same with a
+ridge of 1e-10 or 1e-14 (C-69). The slowest assembly solves are of 4 828–4 920 bodies, 6–10 s.
 
 ## What a re-solve keeps, beyond 2D (2026-12-17)
 
