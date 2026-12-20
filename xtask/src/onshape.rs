@@ -53,8 +53,8 @@
 //!   a circle, `CircleLineDistance` on the side the centre is; of two
 //!   circles, `CircleCircleDistance`, outside one another or one inside the
 //!   other. Onshape measures to either side of a circle; which one is read
-//!   from what the expression and the geometry agree on, and one to the far
-//!   side (which gcs has not) leaves the sketch out;
+//!   from what the expression and the geometry agree on (the near one where
+//!   none does), and a far one is the constraint's `far`;
 //! - `LENGTH` of a line, `DIAMETER` and `RADIUS` of a circle, `ANGLE` of two
 //!   lines.
 //!
@@ -365,22 +365,28 @@ impl Builder {
         }
     }
 
-    /// Which of the distances `candidates` gcs has for a dimension to a circle
-    /// the expression is (by magnitude); the first where it says no number.
-    /// `Err` where it is none of them: a distance to the far side of a
-    /// circle, which gcs has not (counted out of the vocabulary).
-    fn side(&mut self, expression: Option<&str>, candidates: &[f64]) -> Result<usize, String> {
+    /// Which of the distances `candidates` (what the geometry measures to one
+    /// side or the other of each circle) the expression is, by magnitude; the
+    /// first where it says no number, and where it is none of them (a sketch
+    /// Onshape did not leave solved), counted.
+    fn side(&mut self, expression: Option<&str>, candidates: &[f64]) -> usize {
         let Some(v) = expression.and_then(|x| quantity(x, false)) else {
             self.bump("DISTANCE to a circle: no number, the near side taken");
-            return Ok(0);
+            return 0;
         };
         let near = |c: &f64| (c.abs() - v.abs()).abs() <= 1e-6 * v.abs().max(1e-3);
         match candidates.iter().position(near) {
-            Some(k) => Ok(k),
+            Some(k) => {
+                if k > 0 && candidates.len() > 1 {
+                    self.bump("DISTANCE to a circle: not the first side");
+                }
+                k
+            }
             None => {
-                *self.counts.entry("in gcs's vocabulary".into()).or_default() -= 1;
-                self.bump("not in gcs's vocabulary: DISTANCE to the far side of a circle");
-                Err("a DISTANCE to the far side of a circle".into())
+                self.bump(
+                    "DISTANCE to a circle: no side is what the expression says, the first taken",
+                );
+                0
             }
         }
     }
@@ -704,23 +710,25 @@ impl Builder {
                     // `halfSpace` parameters, which say it relative to the
                     // dimension, not read here): the side is the one the
                     // expression and the geometry agree on. gcs's distances
-                    // are to the near side, or to the centre; one to the far
-                    // side is not in its vocabulary. Where the expression
-                    // says no number, every side agrees: the near one.
+                    // are to the near or the far side of each circle, or to
+                    // the centre. Where the expression says no number, every
+                    // side agrees: the near one.
                     ("MINIMUM", P(p, pa), C(c, ca, r, _))
                     | ("MINIMUM", C(c, ca, r, _), P(p, pa)) => {
-                        let (centre, gap) = (pa.distance(ca), pa.distance(ca) - r);
-                        match self.side(x.as_deref(), &[centre, gap])? {
+                        let centre = pa.distance(ca);
+                        let sides = [centre, centre - r, centre + r];
+                        match self.side(x.as_deref(), &sides) {
                             0 => {
                                 let d = self.value("DISTANCE", x.as_deref(), centre, false);
                                 self.add(distance_or_coincident(p, PointRef::Center(c), d));
                             }
-                            _ => {
-                                let d = self.value("DISTANCE", x.as_deref(), gap, false);
+                            k => {
+                                let d = self.value("DISTANCE", x.as_deref(), sides[k], false);
                                 self.add(K::PointCircleDistance {
                                     point: p,
                                     circle: c,
                                     distance: d,
+                                    far: k == 2,
                                 });
                             }
                         }
@@ -728,31 +736,48 @@ impl Builder {
                     ("MINIMUM", L(l, s, e), C(c, ca, r, _))
                     | ("MINIMUM", C(c, ca, r, _), L(l, s, e)) => {
                         let off = left(ca, s, e);
-                        self.side(x.as_deref(), &[off.abs() - r])?;
-                        let d = self.value("DISTANCE", x.as_deref(), off.abs() - r, false);
+                        let sides = [off.abs() - r, off.abs() + r];
+                        let k = self.side(x.as_deref(), &sides);
+                        let d = self.value("DISTANCE", x.as_deref(), sides[k], false);
                         self.add(K::CircleLineDistance {
                             circle: c,
                             line: l,
                             distance: d,
                             left: off > 0.0,
+                            far: k == 1,
                         });
                     }
                     ("MINIMUM", C(c1, a1, r1, _), C(c2, a2, r2, _)) => {
                         let d = a1.distance(a2);
-                        let (outside, inside) = (d - r1 - r2, (r1 - r2).abs() - d);
+                        let apart = d >= r1.max(r2);
+                        // The near sides either way (one inside the other
+                        // is the near side too, as the signs have it), then
+                        // the far sides as the circles are drawn.
+                        let mut sides = vec![
+                            (true, false, false, d - r1 - r2),
+                            (false, false, false, (r1 - r2).abs() - d),
+                        ];
+                        for far in [[true, false], [false, true], [true, true]] {
+                            let gap = circle_gap(apart, far, d, r1, r2);
+                            sides.push((apart, far[0], far[1], gap));
+                        }
                         // Where the expression says nothing, as they are drawn.
-                        let drawn = if d >= r1.max(r2) { 0 } else { 1 };
                         let which = match x.as_deref().and_then(|x| quantity(x, false)) {
-                            Some(_) => self.side(x.as_deref(), &[outside, inside])?,
-                            None => drawn,
+                            Some(_) => {
+                                let gaps: Vec<f64> = sides.iter().map(|s| s.3).collect();
+                                self.side(x.as_deref(), &gaps)
+                            }
+                            None => usize::from(!apart),
                         };
-                        let gap = if which == 0 { outside } else { inside };
+                        let (external, far1, far2, gap) = sides[which];
                         let v = self.value("DISTANCE", x.as_deref(), gap, false);
                         self.add(K::CircleCircleDistance {
                             c1,
                             c2,
                             distance: v,
-                            external: which == 0,
+                            external,
+                            far1,
+                            far2,
                         });
                     }
                     _ => {
@@ -856,13 +881,16 @@ impl Builder {
 fn vocabulary(kind: &str, on: &[Geo], direction: &str) -> Result<(), String> {
     use Geo::*;
     let all = |allowed: &[Geo]| on.iter().all(|g| allowed.contains(g));
-    let curves = [Point, Line, Circle, Arc, Ellipse, Spline, Outside];
+    // An Onshape conic is a rational quadratic Bézier, which gcs has as a
+    // spline of degree two whose middle weight is `rho / (1 − rho)`: a given
+    // `rho` is that weight (a solve does not change it).
+    let curves = [Point, Line, Circle, Arc, Ellipse, Spline, Conic, Outside];
     let ok = match kind {
         "PROJECTED" | "INTERSECTED" | "PIERCE" | "SILHOUETTED" | "FIX" => {
             all(&[Point, Line, Circle, Arc, Ellipse, Spline, Conic, Outside])
         }
         "OFFSET" | "CIRCULAR_PATTERN" | "LINEAR_PATTERN" | "MIRROR" => all(&curves),
-        "COINCIDENT" => all(&curves) && on != [Spline],
+        "COINCIDENT" => all(&curves) && on != [Spline] && on != [Conic],
         "TANGENT" | "NORMAL" | "EQUAL_CURVATURE" | "CONCENTRIC" => all(&curves),
         "HORIZONTAL" | "VERTICAL" => all(&[Point, Line, Ellipse, Outside]),
         "PARALLEL" | "PERPENDICULAR" => all(&[Line, Outside]),
@@ -871,7 +899,8 @@ fn vocabulary(kind: &str, on: &[Geo], direction: &str) -> Result<(), String> {
         "EQUAL" => all(&[Line, Circle, Arc, Ellipse, Outside]),
         "DISTANCE" if direction == "MINIMUM" => all(&[Point, Line, Circle, Arc, Outside]),
         "DISTANCE" => all(&[Point, Outside]),
-        "LENGTH" => all(&[Line, Arc, Ellipse, Spline]),
+        "LENGTH" => all(&[Line, Arc, Ellipse, Spline, Conic]),
+        "RHO" => on == [Conic],
         "DIAMETER" | "RADIUS" => all(&[Circle, Arc]),
         "MAJOR_DIAMETER" | "MINOR_DIAMETER" => all(&[Ellipse]),
         "CENTERLINE_DIMENSION" => all(&[Point, Line, Outside]),
@@ -909,6 +938,24 @@ fn distance_or_coincident(p: PointRef, q: PointRef, d: f64) -> K {
             distance: d.abs(),
         }
     }
+}
+
+/// The gap `Constraint::CircleCircleDistance` measures to the far side of
+/// either circle (`far`) of circles of radii `r1` and `r2` whose centres are
+/// `d` apart, outside one another or not (as its documentation has it): of
+/// each circle the point on the line of the centres, the near one turned
+/// round where it is to the far side.
+fn circle_gap(external: bool, far: [bool; 2], d: f64, r1: f64, r2: f64) -> f64 {
+    let turn = |a: f64, far: bool| if far { -a } else { a };
+    let ([a1, a2], sign) = if external {
+        ([turn(1.0, far[0]), turn(-1.0, far[1])], 1.0)
+    } else {
+        let k = if r1 >= r2 { 1.0 } else { -1.0 };
+        let outer_far = if k > 0.0 { far[0] } else { far[1] };
+        let sign = if outer_far { 1.0 } else { -1.0 };
+        ([turn(k, far[0]), turn(k, far[1])], sign)
+    };
+    sign * (d + a2 * r2 - a1 * r1)
 }
 
 /// How far `p` is on the left of the line from `s` to `e`.

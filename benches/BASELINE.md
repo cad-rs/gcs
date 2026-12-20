@@ -2008,6 +2008,50 @@ documentation of `PointDistance` says what one costs.
 of the size) are the other cones and the other singular solutions: C-72
 stays open.
 
+## Far sides of circles, and Onshape's conics (C-68, 2026-12-20)
+
+Of SketchGraphs' constraints, 2 251 are distances to the far side of a
+circle, which gcs had not, and 8 737 are on Onshape's conics. Which far
+side each distance is was counted with a temporary probe in the converter
+(the value of the dimension against what each side measures): a line to a
+circle 1 028, a point to a circle 274, two circles 915 (outside one another,
+to the far side of both 718, of one 16; one inside the other 181), and 34
+match no side (the data disagrees with itself). Every one between two
+circles is between two points on the line through the centres, each on one
+side of its circle.
+
+`PointCircleDistance` and `CircleLineDistance` take `far`, and
+`CircleCircleDistance` takes `far1` and `far2`, written only where true: a
+document of before reads and writes as it did, and a near side solves as it
+did, to the bit. The converter takes the side the value and the geometry
+agree on (the near one where none does, counted).
+
+| SketchGraphs | Before | After |
+|---|---:|---:|
+| Far-side distances converted | 0 | 2 217 |
+| Of them, not met as stored to 1e-9 of the size | | 1 (2e-7) |
+| Sketches converted | 364 774 | 366 042 |
+| Met as stored with no conflict | 361 535 | 362 749 |
+| Not solved from 0.01 / 0.1 off | 287 / 3 597 | 290 / 3 645 |
+| In gcs's vocabulary, of 11 239 420 | 11 179 388 (99.47%) | 11 190 240 (99.56%) |
+| The same without text, images and references to nothing | 99.86% | 99.96% |
+
+(The 1 214 sketches more that are met as stored with no conflict solve
+again much as the rest: 3 more do not from 0.01 off, stalled on a
+horizontal, a parallel or a point on a line, not on a far side.)
+
+An Onshape conic is a rational quadratic Bézier: its two ends, the point
+where their tangents meet, and `rho`, which is the middle weight
+`rho / (1 − rho)` with the others one. gcs's splines take weights, and a
+spline of degree two with those is that curve (`tests/conics.rs`: a quarter
+circle at `rho = √2 − 1`, a parabola at a half, a line tangent at a point
+on it). So a point or a tangent on a conic, its length and its `rho` are
+counted in gcs's vocabulary: of the 8 737, 133 are not (a distance between
+a spline and a conic, a coincidence on a conic alone). Not done: converting
+them (no spline is converted yet), and a `rho` that a solve is to find (a
+spline's weights are data). Nor are lines a fillet has cut down to nothing,
+which keep a direction in Onshape (5 379 sketches).
+
 ## What a re-solve keeps, beyond 2D (2026-12-17)
 
 A 3D sketch and an assembly now keep their components and plans from one

@@ -350,6 +350,7 @@ fn a_radius_and_a_side_are_ranges_with_one_end() {
         point: PointRef::Point(q),
         circle,
         distance: 2.0,
+        far: false,
     });
     for (distance, at_the_end) in [(1.0, false), (2.4, false), (2.9, true)] {
         sk.set_constraint_value(gap, distance);

@@ -731,7 +731,8 @@ tells which of each body's six coordinates can still move.
 
 - **2D** (53): Coincident, Fixed, PointDistance, DistanceX, DistanceY,
   PointLineDistance, PointCircleDistance, CircleLineDistance,
-  CircleCircleDistance, HorizontalPoints, VerticalPoints, LineLength,
+  CircleCircleDistance (the three to the near or the far side of each
+  circle), HorizontalPoints, VerticalPoints, LineLength,
   Horizontal, Vertical, LineAngle, Parallel, Perpendicular, Collinear,
   EqualLength, LengthRatio, Angle, PointAngle (at a vertex, between the
   directions to two points), EqualAngle, ArcAngle (an arc's central angle),

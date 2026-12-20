@@ -1476,6 +1476,7 @@ fn push_vocabulary_families(cases: &mut Vec<Case>) {
                     line,
                     left: side > 0.0,
                     distance: 1.5,
+                    far: false,
                 });
                 sk.add_constraint(Constraint::distance_x(
                     PointRef::Center(circle),
@@ -1527,6 +1528,7 @@ fn push_vocabulary_families(cases: &mut Vec<Case>) {
                 point: PointRef::Point(p),
                 circle,
                 distance: side * 1.2,
+                far: false,
             });
             sk.add_constraint(HorizontalPoints(
                 PointRef::Point(p),
@@ -1553,6 +1555,8 @@ fn push_vocabulary_families(cases: &mut Vec<Case>) {
                 c2: other,
                 external: side > 0.0,
                 distance: 1.0,
+                far1: false,
+                far2: false,
             });
             sk.add_constraint(VerticalPoints(
                 PointRef::Center(one),
@@ -4269,6 +4273,7 @@ fn what_if_candidates(sk: &Sketch) -> Vec<Constraint> {
                         line: l,
                         left,
                         distance,
+                        far: false,
                     },
                     0.0,
                 ));
@@ -4282,6 +4287,7 @@ fn what_if_candidates(sk: &Sketch) -> Vec<Constraint> {
                     point: p,
                     circle,
                     distance,
+                    far: false,
                 },
                 0.4,
             ));
@@ -4299,6 +4305,8 @@ fn what_if_candidates(sk: &Sketch) -> Vec<Constraint> {
                     c2: d,
                     external,
                     distance,
+                    far1: false,
+                    far2: false,
                 },
                 0.0,
             ));

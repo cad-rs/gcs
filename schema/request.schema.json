@@ -401,7 +401,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "The gap between a circle (or arc circle) and a line (infinite\nextension) equals `distance`, with the circle on the line's left or on\nits right. (1 equation)\n\nIt is how far the nearest point of the circle is from the line. At\nzero the two are tangent (as with [`Constraint::Tangent`], which has\nthe circle on whichever side it is), and a negative gap is an overlap.",
+          "description": "The gap between a circle (or arc circle) and a line (infinite\nextension) equals `distance`, with the circle on the line's left or on\nits right. (1 equation)\n\nIt is how far the nearest point of the circle is from the line. At\nzero the two are tangent (as with [`Constraint::Tangent`], which has\nthe circle on whichever side it is), and a negative gap is an overlap.\nWith `far`, how far its farthest point is: the centre's distance and\nthe radius (as a drawing may measure to the far side of a hole).",
           "properties": {
             "CircleLineDistance": {
               "properties": {
@@ -413,6 +413,9 @@
                 "distance": {
                   "format": "double",
                   "type": "number"
+                },
+                "far": {
+                  "type": "boolean"
                 },
                 "left": {
                   "type": "boolean"
@@ -439,7 +442,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Distance of a point from a circle (or arc circle) equals `distance`:\npositive outside it, negative inside. (1 equation)",
+          "description": "Distance of a point from a circle (or arc circle) equals `distance`:\npositive outside it, negative inside. (1 equation) With `far`, the\ndistance to its farthest point: from the centre, and the radius.",
           "properties": {
             "PointCircleDistance": {
               "properties": {
@@ -451,6 +454,9 @@
                 "distance": {
                   "format": "double",
                   "type": "number"
+                },
+                "far": {
+                  "type": "boolean"
                 },
                 "point": {
                   "$ref": "#/$defs/PointRef"
@@ -471,7 +477,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "The gap between two circles (or arc circles) equals `distance`. (1\nequation)\n\nOutside one another (`external: true`) it is what is between them on\nthe line through their centres, dist(c1, c2) − r1 − r2; one inside the\nother, |r1 − r2| − dist(c1, c2). At zero they are tangent\n([`Constraint::CircleCircleTangent`]), and a negative gap is an\noverlap. Concentric circles a distance apart are\n[`Constraint::Concentric`] and the inner gap.",
+          "description": "The gap between two circles (or arc circles) equals `distance`. (1\nequation)\n\nOutside one another (`external: true`) it is what is between them on\nthe line through their centres, dist(c1, c2) − r1 − r2; one inside the\nother, |r1 − r2| − dist(c1, c2). At zero they are tangent\n([`Constraint::CircleCircleTangent`]), and a negative gap is an\noverlap. Concentric circles a distance apart are\n[`Constraint::Concentric`] and the inner gap.\n\nA drawing may measure to the far side of either circle instead\n(`far1`, `far2`): the gap is between two points on the line through\nthe centres, one on each circle, and the far side of a circle is its\npoint opposite the one the gap above is measured from. Outside one\nanother, so, dist(c1, c2) − r1 − r2 and twice the radius of each\ncircle measured to its far side. One inside the other, the distance\nfrom the inner circle's point to the outer's: from the near or the\nfar side of the inner one to the wall of the outer one nearer it, or\nacross to the wall opposite; either is positive where the inner one\nis inside.",
           "properties": {
             "CircleCircleDistance": {
               "properties": {
@@ -490,6 +496,12 @@
                   "type": "number"
                 },
                 "external": {
+                  "type": "boolean"
+                },
+                "far1": {
+                  "type": "boolean"
+                },
+                "far2": {
                   "type": "boolean"
                 }
               },

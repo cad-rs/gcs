@@ -191,6 +191,15 @@ are allowed with an entry here).
 
 ### Changed
 
+- `PointCircleDistance`, `CircleLineDistance` and `CircleCircleDistance`
+  have fields more (`far`; `far1`, `far2`; see Added): a struct literal of
+  one names them. `cargo xtask corpus` counts an Onshape conic as gcs's
+  spline of degree two whose middle weight is `rho / (1 − rho)` (a test
+  shows it is the same curve): a point or a tangent on one, its length and
+  its `rho` (a weight, which a solve does not change) are in gcs's
+  vocabulary, though conics are not converted yet (no spline is). Of
+  SketchGraphs' constraints, gcs's vocabulary has 99.56% (99.47%); without
+  text and images, and references to nothing, 99.96% (99.86%) (C-68).
 - `cargo xtask corpus` writes an Onshape distance of nothing between two
   points (or from a point to a circle's centre) as `Coincident`, which is
   what it says. As a `PointDistance` of 0 it is one equation whose gap has
@@ -308,6 +317,20 @@ are allowed with an entry here).
 
 ### Added
 
+- **Distances to the far side of a circle** (C-68). A drawing measures a
+  distance to either side of a hole, and Onshape's dimensions do:
+  `PointCircleDistance` and `CircleLineDistance` take `far` (the point's or
+  the line's distance from the circle's farthest point, the centre's and
+  the radius), and `CircleCircleDistance` takes `far1` and `far2` (the gap
+  between two points on the line through the centres, each on the side of
+  its circle asked for: outside one another the near sides face each other,
+  and the far side of a circle is its point opposite; one inside the other,
+  from the near or far side of the inner circle to the outer wall nearer it
+  or across to the one opposite). They are written only when true, so a
+  document of before reads and writes as it did, and a near side is solved
+  as it was, to the bit. Of SketchGraphs' 2 251 distances to a far side,
+  2 217 are converted (34 match no side and are read as the near one), and
+  all but one are met as stored (to 2e-7 of the size).
 - **Hyperbolas, parabolas, foci and weighted means** (C-13): what planegcs
   solves beside the ellipse. `Sketch::add_hyperbola_arc(centre, vertex,
   minor_radius, start, end)` is a piece of one branch,

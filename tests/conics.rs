@@ -752,3 +752,79 @@ fn hyperbolas_parabolas_and_means_are_stored_and_read_back() {
     let read: Constraint = serde_json::from_value(unweighted).unwrap();
     assert!(matches!(read, Centroid { ref weights, .. } if weights.is_empty()));
 }
+
+/// An Onshape conic (C-68) is a rational quadratic Bézier: its ends, the
+/// point its end tangents meet at, and `rho`, which is the middle weight
+/// `rho / (1 − rho)` with the others one. A spline of degree two with those
+/// weights is that curve: below a half an ellipse (here a quarter circle,
+/// whose `rho` is `√2 − 1`), at a half a parabola. A point on it and a line
+/// tangent to it are what they are on any spline; a given `rho` is the
+/// weight, which a solve does not change.
+#[test]
+fn an_onshape_conic_is_a_rational_quadratic_spline() {
+    use gcs::Spline;
+    let conic = |sk: &mut Sketch, ends: [DVec2; 3], rho: f64| {
+        let mut shape = Spline::clamped(2, 3);
+        shape.weights = vec![1.0, rho / (1.0 - rho), 1.0];
+        sk.add_nurbs(shape, &ends)
+    };
+    let mut sk = Sketch::new();
+    let rho = std::f64::consts::SQRT_2 - 1.0;
+    let quarter = conic(
+        &mut sk,
+        [
+            DVec2::new(1.0, 0.0),
+            DVec2::new(1.0, 1.0),
+            DVec2::new(0.0, 1.0),
+        ],
+        rho,
+    );
+    let parabola = conic(
+        &mut sk,
+        [
+            DVec2::new(-1.0, 1.0),
+            DVec2::new(0.0, -1.0),
+            DVec2::new(1.0, 1.0),
+        ],
+        0.5,
+    );
+    for k in 1..10 {
+        let t = f64::from(k) / 10.0;
+        let on = sk.add_contact(quarter, DVec2::from_angle(t * std::f64::consts::FRAC_PI_2));
+        let p = sk.point_coords(PointRef::OnCurve(on));
+        assert!((p.length() - 1.0).abs() < 1e-12, "{p}");
+        let on = sk.add_contact(parabola, DVec2::new(2.0 * t - 1.0, 0.0));
+        let p = sk.point_coords(PointRef::OnCurve(on));
+        assert!((p.y - p.x * p.x).abs() < 1e-12, "{p}");
+    }
+    // A line tangent to the quarter at a point on it is as far from the
+    // centre of the circle as its radius.
+    let mut sk = Sketch::new();
+    let quarter = conic(
+        &mut sk,
+        [
+            DVec2::new(1.0, 0.0),
+            DVec2::new(1.0, 1.0),
+            DVec2::new(0.0, 1.0),
+        ],
+        rho,
+    );
+    sk.fix_entity(quarter);
+    let line = sk.add_line(0.5, 1.2, 1.4, 0.4);
+    let touch = sk.add_contact(quarter, (0.7, 0.7));
+    sk.add_constraint(Coincident(
+        PointRef::OnCurve(touch),
+        PointRef::LineStart(line),
+    ));
+    sk.add_constraint(TangentAt {
+        a: PointRef::OnCurve(touch),
+        b: PointRef::LineStart(line),
+    });
+    assert!(sk.solve().converged);
+    let (s, e) = (
+        sk.point_coords(PointRef::LineStart(line)),
+        sk.point_coords(PointRef::LineEnd(line)),
+    );
+    let reach = (e - s).perp_dot(-s).abs() / (e - s).length();
+    assert!((reach - 1.0).abs() < 1e-9, "{reach}");
+}

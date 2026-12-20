@@ -103,6 +103,7 @@ fn a_circle_keeps_its_gap_from_a_line_on_its_side() {
             line,
             left,
             distance: 2.0,
+            far: false,
         });
         // A larger circle has its centre further off; a gap of less than
         // nothing is an overlap.
@@ -123,6 +124,7 @@ fn a_circle_keeps_its_gap_from_a_line_on_its_side() {
         line,
         left: false,
         distance: 0.0,
+        far: false,
     });
     assert!(sk.solve().converged);
     let tangent = sk.what_if().would_add(&Tangent { circle, line });
@@ -140,6 +142,7 @@ fn a_point_is_outside_or_inside_a_circle_by_a_distance() {
         point: PointRef::Point(p),
         circle,
         distance: 2.0,
+        far: false,
     });
     for distance in [2.0, 0.0, -3.0, 1.0] {
         sk.set_constraint_value(c, distance);
@@ -173,6 +176,8 @@ fn circles_keep_their_gap_outside_and_inside_one_another() {
         c2: other,
         external: true,
         distance: 0.5,
+        far1: false,
+        far2: false,
     });
     for (r, d) in [(1.0, 0.5), (3.0, 0.5), (3.0, 0.0)] {
         sk.set_constraint_value(radius, r);
@@ -197,6 +202,8 @@ fn circles_keep_their_gap_outside_and_inside_one_another() {
             c2: other,
             external: false,
             distance: 0.5,
+            far1: false,
+            far2: false,
         });
         solve(&mut sk, 5, &format!("wall from {drawn}"));
         let p = sk.entity_params(other);
@@ -477,6 +484,8 @@ fn what_is_turned_round_is_on_another_branch() {
         c2: other,
         external: false,
         distance: 0.5,
+        far1: false,
+        far2: false,
     });
     let bore = sk.add_constraint(Radius {
         circle: other,
@@ -504,18 +513,22 @@ fn the_model_check_knows_what_they_are_between() {
             point,
             circle,
             distance: 0.0,
+            far: false,
         },
         CircleLineDistance {
             circle,
             line,
             left: true,
             distance: 0.0,
+            far: false,
         },
         CircleCircleDistance {
             c1: circle,
             c2: circle,
             external: true,
             distance: 0.0,
+            far1: false,
+            far2: false,
         },
         HorizontalPoints(point, PointRef::Center(ellipse)),
         VerticalPoints(point, PointRef::Center(circle)),
@@ -557,6 +570,7 @@ fn the_model_check_knows_what_they_are_between() {
                 point,
                 circle: line,
                 distance: 0.0,
+                far: false,
             },
             line,
         ),
@@ -566,6 +580,7 @@ fn the_model_check_knows_what_they_are_between() {
                 line,
                 left: true,
                 distance: 0.0,
+                far: false,
             },
             ellipse,
         ),

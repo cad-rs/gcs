@@ -576,13 +576,16 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   assemblies are measured (`benches/BASELINE.md`), and 40 of them are a test
   (`tests/real_assemblies.rs`); so are 364 774 of SketchGraphs' Onshape
   sketches, whose constraints gcs's vocabulary has 99.47% of (P6 asked for
-  99%). What they found is open: 6 assemblies and 287 sketches met as
+  99%; 99.56% since distances to the far side of a circle are in it and a
+  conic is counted as the spline it is, C-68). What they found is open: 6
+  assemblies and 290 sketches met as
   stored with no conflict that do not solve again from 0.01 off (332 and
   383 before redundant constraints that disagree a little were met as
   nearly as they agree, C-64, 326 sketches before a small drawing was
   solved as one a unit across, C-71, and 311 before what collapsed was
-  solved again whatever a failure leaves, C-69, and 296 before a distance
-  of nothing was read as a coincidence, C-72; 4 of the 6 assemblies have
+  solved again whatever a failure leaves, C-69, 296 before a distance of
+  nothing was read as a coincidence, C-72, and 287, of 1 214 fewer
+  sketches, before far sides were read, C-68; 4 of the 6 assemblies have
   a part kilometres away, so the start puts the rest kilometres off), the
   sketches mostly from starts off by more than the piece that collapses is
   long; then solves that stall where no step lowers what is left, from
@@ -595,8 +598,11 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   C-72; neither more iterations, a second-order correction, a trust region
   scaled per column nor damped steps from where the dogleg stopped solve
   half of them); large sketches whose trust region closes in step by
-  step, 11 of them still at it after 10 s; distances to the far side of a
-  circle and Onshape's conics, which gcs has not (C-68).
+  step, 11 of them still at it after 10 s. Onshape's conics are gcs's
+  rational quadratic splines, but are not converted (no spline is), and a
+  conic whose `rho` is to be solved for is not one (a spline's weights are
+  data); a line a fillet has cut down to nothing keeps its direction in
+  Onshape, which a line of gcs, from its ends, has not (C-68).
   A 3D sketch smaller than a unit still takes its numbers of no unit (the
   angles of its arcs, a cone's angle, the directions of normals and axes)
   in their own unit (C-71 did the 2D ones). Left:

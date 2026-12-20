@@ -99,19 +99,32 @@ pub enum Constraint {
     /// It is how far the nearest point of the circle is from the line. At
     /// zero the two are tangent (as with [`Constraint::Tangent`], which has
     /// the circle on whichever side it is), and a negative gap is an overlap.
+    /// With `far`, how far its farthest point is: the centre's distance and
+    /// the radius (as a drawing may measure to the far side of a hole).
     CircleLineDistance {
         circle: EntityId,
         line: EntityId,
         left: bool,
         distance: f64,
+        #[cfg_attr(
+            feature = "serde",
+            serde(default, skip_serializing_if = "std::ops::Not::not")
+        )]
+        far: bool,
     },
 
     /// Distance of a point from a circle (or arc circle) equals `distance`:
-    /// positive outside it, negative inside. (1 equation)
+    /// positive outside it, negative inside. (1 equation) With `far`, the
+    /// distance to its farthest point: from the centre, and the radius.
     PointCircleDistance {
         point: PointRef,
         circle: EntityId,
         distance: f64,
+        #[cfg_attr(
+            feature = "serde",
+            serde(default, skip_serializing_if = "std::ops::Not::not")
+        )]
+        far: bool,
     },
 
     /// The gap between two circles (or arc circles) equals `distance`. (1
@@ -123,11 +136,32 @@ pub enum Constraint {
     /// ([`Constraint::CircleCircleTangent`]), and a negative gap is an
     /// overlap. Concentric circles a distance apart are
     /// [`Constraint::Concentric`] and the inner gap.
+    ///
+    /// A drawing may measure to the far side of either circle instead
+    /// (`far1`, `far2`): the gap is between two points on the line through
+    /// the centres, one on each circle, and the far side of a circle is its
+    /// point opposite the one the gap above is measured from. Outside one
+    /// another, so, dist(c1, c2) − r1 − r2 and twice the radius of each
+    /// circle measured to its far side. One inside the other, the distance
+    /// from the inner circle's point to the outer's: from the near or the
+    /// far side of the inner one to the wall of the outer one nearer it, or
+    /// across to the wall opposite; either is positive where the inner one
+    /// is inside.
     CircleCircleDistance {
         c1: EntityId,
         c2: EntityId,
         external: bool,
         distance: f64,
+        #[cfg_attr(
+            feature = "serde",
+            serde(default, skip_serializing_if = "std::ops::Not::not")
+        )]
+        far1: bool,
+        #[cfg_attr(
+            feature = "serde",
+            serde(default, skip_serializing_if = "std::ops::Not::not")
+        )]
+        far2: bool,
     },
 
     // ── Line orientation ─────────────────────────────────────────────────────
@@ -719,6 +753,14 @@ impl Constraint {
                 let (left, ..) = line_distance(pair(circle, 0) - start, pair(line, 2) - start);
                 out[0] = left.abs() - radius(circle);
             }
+            Constraint::CircleCircleDistance {
+                far1,
+                far2,
+                distance,
+                ..
+            } if *far1 || *far2 => {
+                out[0] = self.measure(params, entities).unwrap_or(0.0) - distance;
+            }
             Constraint::CircleCircleTangent { c1, c2, external }
             | Constraint::CircleCircleDistance {
                 c1, c2, external, ..
@@ -1003,7 +1045,8 @@ impl Constraint {
                 let u = d / d.length().max(SOLVER_NORM_TOL);
                 push_point(&mut out[0], u, &moves(point));
                 push(&mut out[0], index(circle, 0), -u);
-                out[0].push((index(circle, 2), -1.0));
+                let far = matches!(self, Constraint::PointCircleDistance { far: true, .. });
+                out[0].push((index(circle, 2), if far { 1.0 } else { -1.0 }));
             }
             Constraint::Tangent { circle, line }
             | Constraint::CircleLineDistance { circle, line, .. } => {
@@ -1015,10 +1058,27 @@ impl Constraint {
                     // Whichever side the centre is on; on the line, the right.
                     _ => side(left > 0.0),
                 };
-                out[0].push((index(circle, 2), -1.0));
+                let far = matches!(self, Constraint::CircleLineDistance { far: true, .. });
+                out[0].push((index(circle, 2), if far { 1.0 } else { -1.0 }));
                 push(&mut out[0], index(circle, 0), by_centre * side);
                 push(&mut out[0], index(line, 0), by_start * side);
                 push(&mut out[0], index(line, 2), by_end * side);
+            }
+            Constraint::CircleCircleDistance {
+                c1,
+                c2,
+                external,
+                far1,
+                far2,
+                ..
+            } if *far1 || *far2 => {
+                let d = pair(c2, 0) - pair(c1, 0);
+                let u = d / d.length().max(SOLVER_NORM_TOL);
+                let (r1, r2) = (params[index(c1, 2)], params[index(c2, 2)]);
+                let ([a1, a2], sign) = circle_sides(*external, [*far1, *far2], r1, r2);
+                push(&mut out[0], index(c1, 0), -sign * u);
+                push(&mut out[0], index(c2, 0), sign * u);
+                out[0].extend([(index(c1, 2), -sign * a1), (index(c2, 2), sign * a2)]);
             }
             Constraint::CircleCircleTangent { c1, c2, external }
             | Constraint::CircleCircleDistance {
@@ -1093,7 +1153,10 @@ impl Constraint {
         match self {
             Constraint::Diameter { .. } => -0.5,
             Constraint::CircleCircleDistance {
-                external: false, ..
+                external: false,
+                far1: false,
+                far2: false,
+                ..
             } => 1.0,
             Constraint::LengthRatio { l2, .. } => -direction(l2).length,
             Constraint::LineAngle { line, angle_rad } => {
@@ -1924,19 +1987,46 @@ impl Constraint {
             Constraint::LengthRatio { l1, l2, .. } => Some(along(l1).length() / along(l2).length()),
             Constraint::PointLineDistance { point, line, .. } => Some(left_of(at(point), line)),
             Constraint::CircleLineDistance {
-                circle, line, left, ..
-            } => Some(side(*left) * left_of(centre(circle), line) - radius(circle)),
-            Constraint::PointCircleDistance { point, circle, .. } => {
-                Some((at(point) - centre(circle)).length() - radius(circle))
+                circle,
+                line,
+                left,
+                far,
+                ..
+            } => {
+                let r = if *far {
+                    -radius(circle)
+                } else {
+                    radius(circle)
+                };
+                Some(side(*left) * left_of(centre(circle), line) - r)
+            }
+            Constraint::PointCircleDistance {
+                point, circle, far, ..
+            } => {
+                let r = if *far {
+                    -radius(circle)
+                } else {
+                    radius(circle)
+                };
+                Some((at(point) - centre(circle)).length() - r)
             }
             Constraint::CircleCircleDistance {
-                c1, c2, external, ..
+                c1,
+                c2,
+                external,
+                far1,
+                far2,
+                ..
             } => {
                 let apart = (centre(c2) - centre(c1)).length();
-                Some(if *external {
-                    apart - (radius(c1) + radius(c2))
+                let (r1, r2) = (radius(c1), radius(c2));
+                Some(if *far1 || *far2 {
+                    let ([a1, a2], sign) = circle_sides(*external, [*far1, *far2], r1, r2);
+                    sign * (apart + a2 * r2 - a1 * r1)
+                } else if *external {
+                    apart - (r1 + r2)
                 } else {
-                    (radius(c1) - radius(c2)).abs() - apart
+                    (r1 - r2).abs() - apart
                 })
             }
             Constraint::AngleAt { a, b, .. } => Some(angle(
@@ -1973,6 +2063,33 @@ impl Constraint {
             },
             _ => None,
         }
+    }
+}
+
+/// What a [`Constraint::CircleCircleDistance`] measures to the far side of
+/// either circle is between, of circles of radii `r1` and `r2`: of each, the
+/// point on the line from the first centre to the second at `a·r` from its
+/// centre along it (`a` one or minus one), and which way round along it the
+/// gap is (one, or minus one). The gap is `sign · (dist + a2·r2 − a1·r1)`.
+///
+/// Outside one another the near sides face each other (`a1 = 1`,
+/// `a2 = −1`), and the gap runs from the first to the second. One inside the
+/// other (the inner one has the smaller radius), the near sides are the
+/// inner circle's side away from the outer centre and the outer wall beyond
+/// it (both `a` the sign of `r1 − r2`); the gap runs from the outer wall in,
+/// unless the outer circle is measured to the wall opposite. The far side of
+/// a circle turns its `a` round.
+fn circle_sides(external: bool, far: [bool; 2], r1: f64, r2: f64) -> ([f64; 2], f64) {
+    let turn = |a: f64, far: bool| if far { -a } else { a };
+    if external {
+        ([turn(1.0, far[0]), turn(-1.0, far[1])], 1.0)
+    } else {
+        let k = if r1 >= r2 { 1.0 } else { -1.0 };
+        let outer_far = if k > 0.0 { far[0] } else { far[1] };
+        (
+            [turn(k, far[0]), turn(k, far[1])],
+            if outer_far { 1.0 } else { -1.0 },
+        )
     }
 }
 
@@ -2491,6 +2608,7 @@ mod tests {
                     point: PointRef::ArcEnd(7),
                     circle: 6,
                     distance: 0.5,
+                    far: false,
                 },
             ),
             (
@@ -2500,6 +2618,7 @@ mod tests {
                     line: 4,
                     left: true,
                     distance: 0.5,
+                    far: false,
                 },
             ),
             (
@@ -2509,6 +2628,7 @@ mod tests {
                     line: 3,
                     left: false,
                     distance: 0.5,
+                    far: false,
                 },
             ),
             (
@@ -2518,6 +2638,8 @@ mod tests {
                     c2: 8,
                     external: true,
                     distance: 0.5,
+                    far1: false,
+                    far2: false,
                 },
             ),
             (
@@ -2527,6 +2649,71 @@ mod tests {
                     c2: 6,
                     external: false,
                     distance: 0.5,
+                    far1: false,
+                    far2: false,
+                },
+            ),
+            (
+                "PointCircleDistance-far",
+                Constraint::PointCircleDistance {
+                    point: PointRef::ArcEnd(7),
+                    circle: 6,
+                    distance: 0.5,
+                    far: true,
+                },
+            ),
+            (
+                "CircleLineDistance-far",
+                Constraint::CircleLineDistance {
+                    circle: 6,
+                    line: 4,
+                    left: true,
+                    distance: 0.5,
+                    far: true,
+                },
+            ),
+            (
+                "CircleCircleDistance-ext-far1",
+                Constraint::CircleCircleDistance {
+                    c1: 5,
+                    c2: 8,
+                    external: true,
+                    distance: 0.5,
+                    far1: true,
+                    far2: false,
+                },
+            ),
+            (
+                "CircleCircleDistance-ext-far-both",
+                Constraint::CircleCircleDistance {
+                    c1: 5,
+                    c2: 8,
+                    external: true,
+                    distance: 0.5,
+                    far1: true,
+                    far2: true,
+                },
+            ),
+            (
+                "CircleCircleDistance-int-far1",
+                Constraint::CircleCircleDistance {
+                    c1: 5,
+                    c2: 6,
+                    external: false,
+                    distance: 0.5,
+                    far1: true,
+                    far2: false,
+                },
+            ),
+            (
+                "CircleCircleDistance-int-far2",
+                Constraint::CircleCircleDistance {
+                    c1: 5,
+                    c2: 6,
+                    external: false,
+                    distance: 0.5,
+                    far1: false,
+                    far2: true,
                 },
             ),
             (

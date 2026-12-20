@@ -1138,6 +1138,7 @@ fn shrinking_circles(turn: f64) -> Vec<(&'static str, Sketch, EntityId, DVec2, D
                 line: line(sk),
                 left: true,
                 distance: 0.5,
+                far: false,
             }
         }),
         case("a gap from a point", 2.5, -2.0, &|sk, circle| {
@@ -1147,6 +1148,7 @@ fn shrinking_circles(turn: f64) -> Vec<(&'static str, Sketch, EntityId, DVec2, D
                 point: PointRef::Point(point),
                 circle,
                 distance: 0.5,
+                far: false,
             }
         }),
         case("tangent outside", 5.0, -2.0, &|sk, c2| {
@@ -1166,12 +1168,16 @@ fn shrinking_circles(turn: f64) -> Vec<(&'static str, Sketch, EntityId, DVec2, D
             c2: disc(sk),
             external: true,
             distance: 0.5,
+            far1: false,
+            far2: false,
         }),
         case("a gap inside", 0.7, 2.0, &|sk, c2| CircleCircleDistance {
             c1: disc(sk),
             c2,
             external: false,
             distance: 0.3,
+            far1: false,
+            far2: false,
         }),
     ]
 }
