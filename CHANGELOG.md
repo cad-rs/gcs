@@ -9,6 +9,20 @@ are allowed with an entry here).
 
 ### Fixed
 
+- A 2D drawing smaller than a unit is solved as it is when drawn a unit
+  across. A step went along the parameter of a curve (the angle of an arc's
+  end, a contact's place) in its own unit and along every other in lengths,
+  so a small drawing weighed a turn of an arc's end as much as a length
+  many times its size: the steps along a turn came out too short, and the
+  trust radius, cut back once, stayed too small for them. A D of a half arc
+  and two lines as far apart as it is across, 0.0375 m wide, ran out of
+  iterations from 176 of 300 starts 0.01 off and 286 of 300 starts 0.1 off,
+  where one ten times as large solved from all; it solves from all now.
+  Below a unit those parameters are taken in units of the component's size
+  (as its equations are), and how far one may turn in a step with them;
+  a drawing a unit across or larger is solved as before. Of SketchGraphs'
+  sketches (in metres) met as stored with no conflict, 310 do not solve
+  again from 0.01 off (326) and 130 more solve from 0.1 off (C-71).
 - A model whose redundant constraints disagree a little is solved, and says
   so: `SolveStatus::ConvergedRedundant`, which counts as converged. A model
   saved by another system has its numbers to that system's precision, and

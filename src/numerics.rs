@@ -898,6 +898,12 @@ pub(crate) trait StepSpace {
         None
     }
 
+    /// How far one unit of coordinate `k` moves what it stands for (see
+    /// `Equations::step_scales`): one but where the space is scaled.
+    fn scale(&self, _k: usize) -> f64 {
+        1.0
+    }
+
     /// Per coordinate, the size of what it moves, into `out`: `size` gives it
     /// for a column of the family, and `columns` are those the coordinates
     /// stand for, in order.

@@ -576,18 +576,20 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   assemblies are measured (`benches/BASELINE.md`), and 40 of them are a test
   (`tests/real_assemblies.rs`); so are 364 774 of SketchGraphs' Onshape
   sketches, whose constraints gcs's vocabulary has 99.47% of (P6 asked for
-  99%). What they found is open: 6 assemblies and 326 sketches met as
+  99%). What they found is open: 6 assemblies and 310 sketches met as
   stored with no conflict that do not solve again from 0.01 off (332 and
   383 before redundant constraints that disagree a little were met as
-  nearly as they agree, C-64; 4 of the 6 assemblies have a part kilometres
-  away, so the start puts the rest kilometres off), the sketches mostly from
-  starts off by more than the piece that collapses is long; stalls from
+  nearly as they agree, C-64, and 326 sketches before a small drawing was
+  solved as one a unit across, C-71; 4 of the 6 assemblies have a part
+  kilometres away, so the start puts the rest kilometres off), the sketches
+  mostly from starts off by more than the piece that collapses is long;
+  stalls and runs out of iterations from
   starts a tenth of the size off, large sketches whose trust region closes
-  in step by step, 12 of them still at it after 10 s (C-69); a D of a half
-  arc and two lines as far apart as it is across, which solves from every
-  start 0.01 off at 0.375 m wide and from 124 of 300 at 0.0375 m (C-71);
-  distances to the far side of a circle and Onshape's conics, which gcs has
-  not (C-68). Left:
+  in step by step, 12 of them still at it after 10 s (C-69); distances to
+  the far side of a circle and Onshape's conics, which gcs has not (C-68).
+  A 3D sketch smaller than a unit still takes its numbers of no unit (the
+  angles of its arcs, a cone's angle, the directions of normals and axes)
+  in their own unit (C-71 did the 2D ones). Left:
   offsets, patterns, splines and ellipses of SketchGraphs are not converted;
   FreeCAD's parts library and SolveSpace's tests; no real sketch is a test
   (SketchGraphs' may not be passed on); none of it in CI.

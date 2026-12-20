@@ -119,6 +119,15 @@ pub(crate) trait Equations: SharedAcrossThreads {
         &[]
     }
 
+    /// The parameters that say where on a curve a point is, in ascending
+    /// order: numbers of no unit (an angle, a fraction of a line), where the
+    /// other parameters are lengths. A solve of a component smaller than a
+    /// unit takes them in units of its size (see [`along_curves`]). None by
+    /// default.
+    fn curve_parameters(&self) -> &[usize] {
+        &[]
+    }
+
     /// How far one unit of a step of a solve of the constraints `group` takes
     /// each of the columns `columns`, from where `params` is. Of the steps
     /// that meet the equations a solve takes the shortest, so a column with a
@@ -1344,7 +1353,8 @@ fn limits_in<E: Equations + ?Sized>(eqs: &E, space: &dyn StepSpace) -> Vec<(usiz
     storage
         .filter_map(|(at, p)| {
             let found = limits.binary_search_by_key(p, |&(limited, _)| limited);
-            Some((space.coordinate(at)?, limits[found.ok()?].1))
+            let k = space.coordinate(at)?;
+            Some((k, limits[found.ok()?].1 / space.scale(k)))
         })
         .collect()
 }
@@ -1696,8 +1706,11 @@ impl StepSpace for ScaledSpace<'_> {
     }
 
     fn coordinate(&self, at: usize) -> Option<usize> {
-        // Only what is not scaled is limited in how far it may go.
-        (self.space.coordinate(at)).filter(|&k| self.scales[k] == 1.0)
+        self.space.coordinate(at)
+    }
+
+    fn scale(&self, k: usize) -> f64 {
+        self.scales[k]
     }
 
     fn sizes(&self, free: &[usize], size: &dyn Fn(usize) -> f64, out: &mut [f64]) {
@@ -1709,6 +1722,37 @@ impl StepSpace for ScaledSpace<'_> {
         let step: Vec<f64> = step.iter().zip(self.scales).map(|(v, s)| v * s).collect();
         self.space.apply(params, saved, &step);
     }
+}
+
+/// The scales of the step over `columns` ([`Equations::step_scales`]), with
+/// a parameter along a curve ([`Equations::curve_parameters`]) taken in units
+/// of `unit`, the size of a component smaller than one, rather than in its
+/// own: a step's length, the trust radius and the shortest of the steps
+/// that meet the equations then weigh a turn of an arc's end as a length of
+/// that size, as they do at a size of one. Otherwise a small drawing
+/// weighed a turn as much as a length many times its size, and the steps
+/// along a turn came out too short: a D 0.0375 m wide, its two lines as far
+/// apart as its arc across, ran out of iterations from more than half the
+/// starts 0.01 off that a D ten times as large solves from (C-71). So a
+/// component smaller than a unit is solved as it is drawn a unit across, to
+/// the roundings; one larger is solved as before.
+fn along_curves<E: Equations + ?Sized>(
+    eqs: &E,
+    columns: &[usize],
+    unit: f64,
+    scales: Option<Vec<f64>>,
+) -> Option<Vec<f64>> {
+    let along = eqs.curve_parameters();
+    if along.is_empty() || !(unit > 0.0 && unit < 1.0) {
+        return scales;
+    }
+    let mut scales = scales;
+    for (k, column) in columns.iter().enumerate() {
+        if along.binary_search(column).is_ok() {
+            scales.get_or_insert_with(|| vec![1.0; columns.len()])[k] /= unit;
+        }
+    }
+    scales
 }
 
 /// The Newton solve of the constraints `group` over the columns of
@@ -1728,6 +1772,7 @@ fn newton_over<E: Equations + ?Sized>(
 ) -> SolveResult {
     let (assembly, pattern, analysis) = layout;
     let scales = eqs.step_scales(group, &assembly.free, params);
+    let scales = along_curves(eqs, &assembly.free, unit, scales);
     let scaled = scales.as_ref().map(|scales| ScaledSpace { space, scales });
     let space = scaled.as_ref().map_or(space, |scaled| scaled);
     // With `keep`, every equation of the constraints is evaluated and the

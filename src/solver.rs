@@ -70,6 +70,9 @@ pub(crate) struct SketchEquations<'a> {
     /// along their curve ([`curve::stride`]); found the first time a solve
     /// asks.
     strides: OnceLock<Vec<(usize, f64)>>,
+    /// Every parameter that says where on a curve a point is, in order (see
+    /// [`Equations::curve_parameters`]); found the first time a solve asks.
+    along: OnceLock<Vec<usize>>,
 }
 
 impl<'a> SketchEquations<'a> {
@@ -109,6 +112,7 @@ impl<'a> SketchEquations<'a> {
             limited: false,
             contacts: OnceLock::new(),
             strides: OnceLock::new(),
+            along: OnceLock::new(),
         };
         if expressions.iter().any(Option::is_some) {
             eqs.put_in(expressions);
@@ -639,6 +643,23 @@ impl Equations for SketchEquations<'_> {
             }
             limits.sort_unstable_by_key(|&(param, _)| param);
             limits
+        })
+    }
+
+    /// The ends of an arc of a circle, an ellipse, a hyperbola or a parabola,
+    /// or of an offset, on it, and a contact's place on what it touches.
+    fn curve_parameters(&self) -> &[usize] {
+        self.along.get_or_init(|| {
+            let mut along: Vec<usize> = Vec::new();
+            for e in self.entities {
+                match (e.kind, e.kind.ends()) {
+                    (EntityKind::Contact, _) => along.push(e.param(0)),
+                    (_, Some(start)) => along.extend((start..start + 2).map(|k| e.param(k))),
+                    _ => {}
+                }
+            }
+            along.sort_unstable();
+            along
         })
     }
 

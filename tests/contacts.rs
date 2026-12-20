@@ -557,74 +557,87 @@ fn a_line_turned_round_at_its_contact_is_another_branch() {
 fn a_contact_taken_to_the_top_of_its_circle_comes_back_the_way_it_went() {
     // Its height at most the radius: at the top the height does not change
     // to first order, and the plain Newton step back down is tens of
-    // thousands of radians.
-    let mut sk = Sketch::new();
-    let circle = sk.add_circle(0.0, 0.0, 2.0);
-    sk.fix_entity(circle);
-    let c = sk.add_contact(circle, (3.0, 1.0));
-    let height = sk.add_constraint(DistanceY {
-        p1: PointRef::OnCurve(c),
-        p2: PointRef::Center(circle),
-        distance: 1.0,
-    });
-    assert!(sk.solve().converged);
-    let start = sk.params_snapshot();
-    assert!((sk.entity_params(c)[0] - PI / 6.0).abs() < 1e-12);
-    for path in [vec![2.0], vec![1.5, 1.9, 2.0, 1.9], vec![2.0, -2.0]] {
-        for &value in path.iter().chain([&1.0]) {
-            sk.set_constraint_value(height, value);
-            let r = sk.solve();
-            assert!(r.converged, "{path:?} at {value}");
-            let t = sk.entity_params(c)[0];
-            assert!(t.abs() < PI, "{path:?} at {value}: turned to {t}");
+    // thousands of radians. The same a thousand times smaller, where a
+    // step along the contact is taken in units of the drawing's size
+    // (C-71), and the most it may turn by with it.
+    for s in [1.0, 1e-3] {
+        let mut sk = Sketch::new();
+        let circle = sk.add_circle(0.0, 0.0, 2.0 * s);
+        sk.fix_entity(circle);
+        let c = sk.add_contact(circle, (3.0 * s, s));
+        let height = sk.add_constraint(DistanceY {
+            p1: PointRef::OnCurve(c),
+            p2: PointRef::Center(circle),
+            distance: s,
+        });
+        assert!(sk.solve().converged);
+        let start = sk.params_snapshot();
+        assert!((sk.entity_params(c)[0] - PI / 6.0).abs() < 1e-12);
+        for path in [vec![2.0], vec![1.5, 1.9, 2.0, 1.9], vec![2.0, -2.0]] {
+            for &value in path.iter().chain([&1.0]) {
+                sk.set_constraint_value(height, value * s);
+                let r = sk.solve();
+                assert!(r.converged, "{s}: {path:?} at {value}");
+                let t = sk.entity_params(c)[0];
+                assert!(t.abs() < PI, "{s}: {path:?} at {value}: turned to {t}");
+            }
+            let drift = (sk.params_snapshot()[3] - start[3]).abs();
+            assert!(drift < 1e-9, "{s}: {path:?}: back off by {drift}");
         }
-        let drift = (sk.params_snapshot()[3] - start[3]).abs();
-        assert!(drift < 1e-9, "{path:?}: back off by {drift}");
     }
+}
+
+/// Each size (one, and a thousandth: see the test above) and each end and way
+/// of an arc.
+fn sizes_and_sides() -> impl Iterator<Item = (f64, bool, bool)> {
+    [1.0, 1e-3].into_iter().flat_map(|s| {
+        [false, true]
+            .into_iter()
+            .flat_map(move |at_end| [false, true].map(|upright| (s, at_end, upright)))
+    })
 }
 
 /// The same of the ends of an arc, which stores their angles.
 #[test]
 fn an_arc_end_taken_to_the_top_of_its_circle_comes_back_the_way_it_went() {
-    for at_end in [false, true] {
-        for upright in [false, true] {
-            let mut sk = Sketch::new();
-            let angles = if at_end { (-2.0, 0.6) } else { (0.6, 3.5) };
-            let arc = sk.add_arc(1.0, -3.0, 2.0, angles.0, angles.1);
-            for k in [0, 1, 2, if at_end { 3 } else { 4 }] {
-                sk.fix_param(sk.entities[arc].param(k));
-            }
-            let (p1, p2, angle) = if at_end {
-                (PointRef::ArcEnd(arc), PointRef::Center(arc), 4)
-            } else {
-                (PointRef::ArcStart(arc), PointRef::Center(arc), 3)
-            };
-            let (distance, driven) = if upright {
-                let distance = 2.0 * 0.6f64.sin();
-                (distance, DistanceY { p1, p2, distance })
-            } else {
-                let distance = 2.0 * 0.6f64.cos();
-                (distance, DistanceX { p1, p2, distance })
-            };
-            let driven = sk.add_constraint(driven);
-            assert!(sk.solve().converged);
-            for path in [vec![2.0], vec![1.9, 2.0, 1.9], vec![2.0, -2.0]] {
-                for &value in path.iter().chain([&distance]) {
-                    let what = format!("at_end {at_end}, upright {upright}, {path:?} at {value}");
-                    sk.set_constraint_value(driven, value);
-                    assert!(sk.solve().converged, "{what}");
-                    let t = sk.entity_params(arc)[angle];
-                    assert!(t.abs() < 4.0, "{what}: turned to {t}");
-                }
+    for (s, at_end, upright) in sizes_and_sides() {
+        let mut sk = Sketch::new();
+        let angles = if at_end { (-2.0, 0.6) } else { (0.6, 3.5) };
+        let arc = sk.add_arc(s, -3.0 * s, 2.0 * s, angles.0, angles.1);
+        for k in [0, 1, 2, if at_end { 3 } else { 4 }] {
+            sk.fix_param(sk.entities[arc].param(k));
+        }
+        let (p1, p2, angle) = if at_end {
+            (PointRef::ArcEnd(arc), PointRef::Center(arc), 4)
+        } else {
+            (PointRef::ArcStart(arc), PointRef::Center(arc), 3)
+        };
+        let (distance, driven) = if upright {
+            let distance = 2.0 * s * 0.6f64.sin();
+            (distance, DistanceY { p1, p2, distance })
+        } else {
+            let distance = 2.0 * s * 0.6f64.cos();
+            (distance, DistanceX { p1, p2, distance })
+        };
+        let driven = sk.add_constraint(driven);
+        assert!(sk.solve().converged);
+        for path in [vec![2.0], vec![1.9, 2.0, 1.9], vec![2.0, -2.0]] {
+            let path: Vec<f64> = path.iter().map(|v| v * s).collect();
+            for &value in path.iter().chain([&distance]) {
+                let what = format!("{s}: at_end {at_end}, upright {upright}, {path:?} at {value}");
+                sk.set_constraint_value(driven, value);
+                assert!(sk.solve().converged, "{what}");
                 let t = sk.entity_params(arc)[angle];
-                // Over the top the place with the same height, or x, on the
-                // other side is as good; a full turn on is not.
-                let mirrored = if upright { PI - 0.6 } else { -0.6 };
-                assert!(
-                    (t - 0.6).abs() < 1e-9 || (t - mirrored).abs() < 1e-9,
-                    "at_end {at_end}, upright {upright}, {path:?}: back at {t}"
-                );
+                assert!(t.abs() < 4.0, "{what}: turned to {t}");
             }
+            let t = sk.entity_params(arc)[angle];
+            // Over the top the place with the same height, or x, on the
+            // other side is as good; a full turn on is not.
+            let mirrored = if upright { PI - 0.6 } else { -0.6 };
+            assert!(
+                (t - 0.6).abs() < 1e-9 || (t - mirrored).abs() < 1e-9,
+                "{s}: at_end {at_end}, upright {upright}, {path:?}: back at {t}"
+            );
         }
     }
 }

@@ -965,3 +965,79 @@ fn a_small_assembly_is_dragged_alike_at_any_size() {
         assert_eq!(iterations, its, "size {s:e}");
     }
 }
+
+/// A D `k` across, as tests/redundant_rest.rs draws one, with nothing held: a
+/// half arc and two lines from its ends, parallel, as far apart as the arc is
+/// across, which its ends meet only where the arc stands upright. Then every
+/// length drawn off by `k` times, and every angle by, the numbers `next`
+/// gives.
+fn d_drawn_off(k: f64, next: &mut impl FnMut() -> f64) -> Sketch {
+    use gcs::constraint::Constraint::*;
+    use std::f64::consts::FRAC_PI_2;
+    let (r, x) = (7.5 * k, -37.5 * k);
+    let mut sk = Sketch::new();
+    let arc = sk.add_arc(x, r, r, FRAC_PI_2, 3.0 * FRAC_PI_2);
+    let low = sk.add_line(x, 0.0, 0.0, 0.0);
+    let high = sk.add_line(x, 2.0 * r, 0.0, 2.0 * r);
+    sk.add_constraint(Diameter {
+        circle: arc,
+        diameter: 2.0 * r,
+    });
+    sk.add_constraint(Parallel(low, high));
+    sk.add_constraint(PointLineDistance {
+        point: PointRef::LineStart(high),
+        line: low,
+        distance: 2.0 * r,
+    });
+    sk.add_constraint(Coincident(
+        PointRef::ArcStart(arc),
+        PointRef::LineStart(high),
+    ));
+    sk.add_constraint(Coincident(PointRef::ArcEnd(arc), PointRef::LineStart(low)));
+    let angles = [3, 4].map(|k| sk.entities[arc].param_start + k);
+    let mut params = sk.params_snapshot();
+    for (p, v) in params.iter_mut().enumerate() {
+        let off = 0.4 * next() - 0.2;
+        *v += if angles.contains(&p) { off } else { k * off };
+    }
+    sk.set_params(params);
+    sk
+}
+
+/// A drawing smaller than a unit is solved as it is when drawn a unit
+/// across: a turn of an arc's end is weighed against a length of its size,
+/// not of one (C-71). Before, a D 0.0375 across that one ten times as
+/// large solves ran out of iterations from more than half the starts a
+/// hundredth of it off.
+#[test]
+fn a_drawing_smaller_than_a_unit_is_solved_as_one_a_unit_across() {
+    for seed in 0..40u64 {
+        let draw = |k: f64| {
+            let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+            let mut next = || {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                (state >> 11) as f64 / (1u64 << 53) as f64
+            };
+            d_drawn_off(k, &mut next)
+        };
+        // 0.0375 and 0.375 across: both below a unit, the same solve.
+        let (mut small, mut larger) = (draw(0.001), draw(0.01));
+        let (a, b) = (small.solve(), larger.solve());
+        assert_eq!(a.status, SolveStatus::Converged, "seed {seed}: {a:?}");
+        assert_eq!(b.status, SolveStatus::Converged, "seed {seed}: {b:?}");
+        assert_eq!(a.iterations, b.iterations, "seed {seed}");
+        let (pa, pb) = (small.params_snapshot(), larger.params_snapshot());
+        let arc = &small.entities[0];
+        let angles = [3, 4].map(|k| arc.param_start + k);
+        for (p, (x, y)) in pa.iter().zip(&pb).enumerate() {
+            let (x, y) = if angles.contains(&p) {
+                (*x, *y)
+            } else {
+                (*x / 0.001, *y / 0.01)
+            };
+            assert!((x - y).abs() < 1e-9, "seed {seed}, parameter {p}: {x} {y}");
+        }
+    }
+}

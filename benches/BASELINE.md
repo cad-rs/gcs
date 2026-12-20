@@ -1816,7 +1816,65 @@ still is, so it can be off by the square root of what is left. And probing
 the D above, drawn as a sketch of its own without what Onshape held:
 from 300 starts 0.01 off, a D 0.375 m wide (or more) solves from every
 one, and 0.0375 m wide from 124, the rest running out of iterations,
-whether or not blocks may rest (C-71).
+whether or not blocks may rest (C-71; since, from all of them: below).
+
+## A drawing smaller than a unit, solved as one a unit across (C-71, 2026-12-20)
+
+The D above, drawn as a sketch of its own with nothing held (a half arc,
+two lines from its ends, parallel, as far apart as it is across), from 300
+starts drawn off by 0.01 and 0.1 of its width, all of its numbers:
+
+| Width | 0.01 off, before | 0.1 off, before | 0.01 off, after | 0.1 off, after |
+|---:|---:|---:|---:|---:|
+| 0.0375 | 124 | 14 | 300 | 300 |
+| 0.375 | 300 | 300 | 300 | 300 |
+| 37.5 | 300 | 300 | 300 | 300 |
+
+Traced at 0.0375 (with temporary probes): five steps bring the residual to
+1e-9 of the size, and then the Gauss–Newton step grows longer as it nears
+the solution (5e-4 to 1.4e-3, on a drawing of 0.0375), the arc's ends
+having to turn toward upright where the distance is met only at its most;
+it is rejected, the trust radius is cut to 1.2e-5, and every step after
+gains between a quarter and three quarters of what the linear model
+promised, so the radius neither grows nor shrinks: a few parts in a
+thousand a step, 100 steps, and then the damped steps the same. The radius
+and the shortest step are measured in the parameters as they are, and an
+arc's ends are angles: at 0.0375 a turn moving an end by a length costs
+133 times that length (one over the radius), at 37.5 a 7.5th of it. So
+whether a solve gets there depended on the size the drawing was made at.
+
+Below a unit, gcs already measures a component's equations in units of its
+size. The parameters along a curve (the ends of arcs of circles, ellipses,
+hyperbolas and parabolas, of offsets, a contact's place: numbers of no
+unit) are now taken in that unit too, and the most a step may turn one by
+with them; every other parameter is a length. A drawing smaller than a
+unit is then solved as it is drawn a unit across, step for step (a test
+compares a D 0.0375 and one 0.375 across, drawn off alike: the same
+iterations, the same shape to 1e-9); one a unit across or larger is solved
+as before, to the bit (the generated corpora are of that size and nothing
+of them moved).
+
+Tried first and not kept: each such parameter in units of how far the
+curve moves the point (an arc's radius). That makes every size the same
+too, but it makes a turn of a larger arc dearer than it was: the half disc
+of `tests/degenerate.rs` (a radius of 8) solved from 143 of 200 starts 0.1
+off instead of 200, and SketchGraphs gained 16 sketches from 0.01 off and
+lost 6 from 0.1.
+
+| SketchGraphs, met as stored with no conflict | Before | After |
+|---|---:|---:|
+| Not solved from 0.01 / 0.1 off | 326 / 3 828 | 310 / 3 696 |
+| Of those, run out of iterations | 40 / 287 | 38 / 273 |
+| Of those, a line or circle came to nothing | 196 / 2 869 | 184 / 2 756 |
+| Solved again, all, 0.01 / 0.1 | 362 873 / 359 308 | 362 889 / 359 444 |
+| A solve from 0.01 off, median / 99% | 0.043 / 4.00 ms | 0.044 / 4.03 ms |
+
+(Before is `151eadc`; the diagnosis reads two more sketches as
+conflicting, which solves a cluster that does first, so 361 535 are met as
+stored with no conflict, two fewer.) From 0.01 off, 13 that solved do not
+and 29 that did not do; the 60 whose solve ran out of iterations before
+and after it does not help (C-69). AutoMate is not touched (an
+assembly has no parameter along a curve).
 
 ## What a re-solve keeps, beyond 2D (2026-12-17)
 
