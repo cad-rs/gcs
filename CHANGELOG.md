@@ -363,6 +363,28 @@ are allowed with an entry here).
 
 ### Added
 
+- **Rigid groups and sub-assemblies** (C-19). `ConstraintSystem::add_rigid_group`
+  makes bodies one rigid body: each keeps the pose it has against the
+  others, the bodies stay bodies (ids, names, poses, the constraints on
+  them as added), and a solve takes the group as one body, six unknowns
+  however many it has, every constraint on another of its bodies carried
+  onto the one that stands for it, the others put where the group has them
+  (`place_members`). The diagnosis, `status`, `conflicts`, `what_if`,
+  `advise`, `auto_dimensions`, `sensitivities` read it as one body;
+  `mobility`, `freedoms` and `derivatives` say what each of its bodies does
+  with it; a `Motion` drives and drags it, by any of its bodies. A mate
+  between two bodies of a group is redundant where it holds.
+  `ConstraintSystem::add_subassembly` puts another assembly in, placed by a
+  frame, its names under its own (`crank/pin`): rigid, as one group with its
+  constraints suppressed; flexible, with its constraints enforced, what it
+  grounds in full a group of its own (its base) and free here.
+  `subassemblies`, `subassembly_of_body` and `subassembly_of_constraint`
+  read a report back into it. Ten rigid sub-assemblies of fifty bodies each,
+  in an assembly of 501, solve from 0.01 off in 0.85 ms and are diagnosed in
+  0.55 ms; put in flexible, 6.8 ms and 8.9 ms (`tests/subassembly.rs`,
+  `report_rigid_subassemblies`). The requests have `group`, `ungroup` and
+  `insert` (a model of an assembly), and `describe` lists the groups and
+  sub-assemblies. Saved in a document, both come back as they were.
 - **SolveSpace's own test models, read** (C-47, second phase). `cargo
   xtask corpus` takes the 256 `.slvs` files of SolveSpace's tests
   (`solvespace-tests`, GPL: used here, not passed on), pinned by a commit,

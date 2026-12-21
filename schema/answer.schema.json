@@ -2521,11 +2521,28 @@
           "minimum": 0,
           "type": "integer"
         },
+        "rigid_groups": {
+          "description": "The rigid groups, by number: the bodies of each with their poses in\nits frame; empty for one taken apart (see\n[`ConstraintSystem::add_rigid_group`]).",
+          "items": {
+            "items": {
+              "$ref": "#/$defs/Member"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
         "states": {
           "default": [],
           "description": "The state of each constraint slot (a missing entry means active).",
           "items": {
             "$ref": "#/$defs/ConstraintState"
+          },
+          "type": "array"
+        },
+        "subassemblies": {
+          "description": "The sub-assemblies put in (see [`ConstraintSystem::add_subassembly`]).",
+          "items": {
+            "$ref": "#/$defs/SubAssembly"
           },
           "type": "array"
         }
@@ -3226,6 +3243,43 @@
           "type": "object"
         }
       ]
+    },
+    "Member": {
+      "description": "A body of a rigid group, and its pose in the group's frame.",
+      "properties": {
+        "body": {
+          "description": "The body.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "position": {
+          "description": "Where its origin is in the group's frame.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "rotation": {
+          "description": "How it is turned in the group's frame.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        }
+      },
+      "required": [
+        "body",
+        "position",
+        "rotation"
+      ],
+      "type": "object"
     },
     "Model": {
       "description": "One system of one family (see the [module docs](self)).",
@@ -6201,6 +6255,59 @@
         "entities",
         "constraints",
         "dependency_groups"
+      ],
+      "type": "object"
+    },
+    "SubAssembly": {
+      "description": "What a sub-assembly put in with [`ConstraintSystem::add_subassembly`]\nbecame.",
+      "properties": {
+        "bodies": {
+          "description": "Per body of it, by its id there: the body it became (`None` for one\nthat was removed there, or has been here since).",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "constraints": {
+          "description": "Per constraint of it, by its slot there: the constraint it became\n(`None` for one that was removed there, or has been here since).",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "group": {
+          "description": "The rigid group it is (rigid), or its base is (flexible): `None` for a\nflexible one that grounds fewer than two bodies.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Its name; the names of its bodies and constraints are under it.",
+          "type": "string"
+        },
+        "rigid": {
+          "description": "Whether it came in rigid.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "rigid",
+        "bodies",
+        "constraints"
       ],
       "type": "object"
     },

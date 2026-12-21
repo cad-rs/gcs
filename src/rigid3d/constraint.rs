@@ -1135,6 +1135,15 @@ pub enum AssemblyError {
         /// The slot.
         constraint: usize,
     },
+    /// A `Fixed` without an orientation holds the origin of a body of a
+    /// rigid group whose origin of another body another one holds already:
+    /// a group is carried on one body (see [`crate::rigid3d::group`]).
+    OriginHeldInGroup {
+        /// Index of the constraint.
+        constraint: usize,
+        /// The constraint that holds the other origin.
+        other: usize,
+    },
 }
 
 impl std::fmt::Display for AssemblyError {
@@ -1167,6 +1176,11 @@ impl std::fmt::Display for AssemblyError {
             AssemblyError::ConstraintOutOfRange { constraint } => {
                 write!(f, "there is no constraint {constraint}")
             }
+            AssemblyError::OriginHeldInGroup { constraint, other } => write!(
+                f,
+                "constraint {constraint} holds the origin of a body of a rigid group \
+                 whose other body's origin constraint {other} holds"
+            ),
             AssemblyError::NoSuchMate { constraint } => {
                 write!(f, "constraint {constraint} is no mate of two such faces")
             }
@@ -1209,20 +1223,39 @@ pub struct ConstraintSystem {
     pub num_components: usize,
     /// The state of each constraint slot (a missing entry means active).
     #[cfg_attr(feature = "serde", serde(default))]
-    states: Vec<ConstraintState>,
+    pub(super) states: Vec<ConstraintState>,
     /// Per component: removed (a missing entry means present).
     #[cfg_attr(feature = "serde", serde(default))]
-    removed: Vec<bool>,
+    pub(super) removed: Vec<bool>,
     /// See [`ConstraintSystem::topology_revision`].
     #[cfg_attr(feature = "serde", serde(default))]
-    revision: u64,
+    pub(super) revision: u64,
     /// What the host calls its bodies and constraints (see
     /// [`ConstraintSystem::set_component_name`]).
     #[cfg_attr(
         feature = "serde",
         serde(default, skip_serializing_if = "Names::is_empty")
     )]
-    names: Names,
+    pub(super) names: Names,
+    /// The rigid groups, by number: the bodies of each with their poses in
+    /// its frame; empty for one taken apart (see
+    /// [`ConstraintSystem::add_rigid_group`]).
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Vec::is_empty")
+    )]
+    pub(super) rigid_groups: Vec<Vec<super::group::Member>>,
+    /// The sub-assemblies put in (see [`ConstraintSystem::add_subassembly`]).
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Vec::is_empty")
+    )]
+    pub(super) subassemblies: Vec<super::group::SubAssembly>,
+    /// In the system as it is solved ([`ConstraintSystem::solved_form`]):
+    /// per component, carried by another of its rigid group, so no unknown.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    #[cfg_attr(feature = "schema", schemars(skip))]
+    pub(super) riding: Vec<bool>,
     /// What the last solve kept of the structure (see
     /// [`ConstraintSystem::kept_plans`]).
     #[cfg_attr(feature = "serde", serde(skip))]
@@ -1562,6 +1595,13 @@ impl ConstraintSystem {
         self.states[index] = state;
         if state == ConstraintState::Removed {
             self.names.forget_constraint(index);
+            for sub in &mut self.subassemblies {
+                for c in &mut sub.constraints {
+                    if *c == Some(index) {
+                        *c = None;
+                    }
+                }
+            }
         }
         self.revision += 1;
         true
@@ -1581,6 +1621,16 @@ impl ConstraintSystem {
         }
         self.removed[id] = true;
         self.names.forget_entity(id);
+        for members in &mut self.rigid_groups {
+            members.retain(|m| m.body != id);
+        }
+        for sub in &mut self.subassemblies {
+            for b in &mut sub.bodies {
+                if *b == Some(id) {
+                    *b = None;
+                }
+            }
+        }
         self.revision += 1;
 
         let dependents: Vec<usize> = (0..self.constraints.len())
@@ -1610,6 +1660,13 @@ impl ConstraintSystem {
         ]
         .into_iter()
         .flatten()
+        .chain(
+            (self.rigid_groups.iter().enumerate()).flat_map(|(g, members)| {
+                (members.iter().filter(move |m| m.body >= components)).map(move |m| {
+                    format!("rigid group {g} has component {}, of {components}", m.body)
+                })
+            }),
+        )
         .chain(self.names.misfits(
             |body| body < components && !self.is_component_removed(body),
             |index| index < constraints && self.constraint_state(index) != ConstraintState::Removed,
@@ -1710,6 +1767,21 @@ impl ConstraintSystem {
         (self.constraints, self.states) = (constraints, states);
         self.num_components = bodies;
         self.removed.clear();
+        self.riding.clear();
+        for members in &mut self.rigid_groups {
+            members.retain(|m| body_of.get(m.body).copied().flatten().is_some());
+            for m in members.iter_mut() {
+                m.body = body_of[m.body].expect("kept");
+            }
+        }
+        for sub in &mut self.subassemblies {
+            for b in &mut sub.bodies {
+                *b = b.and_then(|b| body_of.get(b).copied().flatten());
+            }
+            for c in &mut sub.constraints {
+                *c = c.and_then(|c| constraint_of.get(c).copied().flatten());
+            }
+        }
         self.revision += 1;
         let renumbering = crate::edit::Renumbering {
             entities: body_of,
@@ -1801,6 +1873,24 @@ impl ConstraintSystem {
         if no_range {
             errors.push(AssemblyError::NoRange { constraint });
         }
+        // A group is carried on one body: the origin of one of its bodies
+        // may be held without its orientation.
+        if let ConstraintKind::Fixed {
+            body,
+            orientation: None,
+            ..
+        } = c.kind
+        {
+            let group = self.rigid_group_of(body).map(|g| self.rigid_group(g));
+            let other = (self.active_constraints()).find(|&(index, other)| {
+                index != constraint
+                    && matches!(other.kind, ConstraintKind::Fixed { body: b, orientation: None, .. }
+                        if b != body && group.is_some_and(|g| g.iter().any(|m| m.body == b)))
+            });
+            if let Some((other, _)) = other {
+                errors.push(AssemblyError::OriginHeldInGroup { constraint, other });
+            }
+        }
         let finite = c.kind.has_finite_values();
         let mate = matches!(c.kind, ConstraintKind::Mate { .. });
         let mirror = matches!(c.kind, ConstraintKind::Symmetric { .. });
@@ -1829,10 +1919,14 @@ impl ConstraintSystem {
     }
 
     /// Per column of the pose parameterization (six per component slot):
-    /// held, because its component has been removed.
+    /// held, because its component has been removed, or (in the system as it
+    /// is solved) another of its rigid group carries it.
     pub(crate) fn held_columns(&self) -> Vec<bool> {
         (0..self.num_components)
-            .flat_map(|id| [self.is_component_removed(id); 6])
+            .flat_map(|id| {
+                let riding = self.riding.get(id).copied().unwrap_or(false);
+                [self.is_component_removed(id) || riding; 6]
+            })
             .collect()
     }
 }

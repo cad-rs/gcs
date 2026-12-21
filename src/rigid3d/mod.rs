@@ -29,6 +29,7 @@ mod centred;
 mod constraint;
 pub mod diagnosis;
 mod equations;
+pub mod group;
 mod joint;
 mod mate;
 mod mirror;
@@ -47,6 +48,7 @@ pub use diagnosis::{
     what_if as assembly_what_if, AssemblyWhatIf, CONSIST_TOL, PARTIAL_TOL, RANK_REL_TOL,
 };
 pub(crate) use equations::pack as pack_poses;
+pub use group::{GroupError, Inserted, Member, SubAssembly};
 pub use joint::{Coordinate, Frame, Joint};
 pub use mate::{Face, Relation};
 pub use motion::{Cursor, DriveFrame, Grip, Motion};

@@ -83,7 +83,7 @@ pub(crate) fn rotation(params: &[f64], body: usize) -> DQuat {
 
 /// An assembly's constraints as the pipeline's [`Equations`].
 pub(crate) struct RigidEquations<'a> {
-    system: &'a ConstraintSystem,
+    system: std::borrow::Cow<'a, ConstraintSystem>,
     /// Per body: grounded, so not an unknown (see [`RigidEquations::grounded`]).
     held: Vec<bool>,
     /// Per constraint: the `Fixed` that defines a grounded body.
@@ -183,6 +183,11 @@ impl<'a> RigidEquations<'a> {
     /// Every body is an unknown and every constraint an equation — the
     /// view the diagnosis takes.
     pub(crate) fn new(system: &'a ConstraintSystem) -> Self {
+        Self::of(std::borrow::Cow::Borrowed(system))
+    }
+
+    /// [`RigidEquations::new`] of a system it may own.
+    pub(crate) fn of(system: std::borrow::Cow<'a, ConstraintSystem>) -> Self {
         let alone: Vec<Alone> = system
             .constraints
             .iter()
@@ -200,7 +205,7 @@ impl<'a> RigidEquations<'a> {
                 let count = count.max(1);
                 let local = |body: usize| bodies[..count].iter().position(|b| *b == body);
                 let local = |body: usize| local(body).unwrap_or(0);
-                let rule = Rule::of(system, index, &local)
+                let rule = Rule::of(&system, index, &local)
                     .unwrap_or_else(|| Rule::Own(Box::new(constraint.kind.map_bodies(local))));
                 Alone {
                     rule,
@@ -233,9 +238,9 @@ impl<'a> RigidEquations<'a> {
         followed.sort_unstable_by_key(|&(column, _)| column);
         followed.dedup_by_key(|&mut (column, _)| column);
         Self {
-            system,
             held: vec![false; system.num_components],
             definition: vec![false; system.constraints.len()],
+            system,
             alone,
             last,
             followed,
@@ -286,7 +291,7 @@ impl<'a> RigidEquations<'a> {
     }
 
     pub(crate) fn system(&self) -> &ConstraintSystem {
-        self.system
+        &self.system
     }
 
     /// Whether a body is grounded.

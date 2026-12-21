@@ -57,6 +57,9 @@ pub fn diagnose(
     rots: &[DQuat],
 ) -> crate::Diagnosis {
     system.assert_poses(positions.len(), rots.len());
+    // A rigid group is one body (see [`crate::rigid3d::group`]).
+    let solved = system.solved_form();
+    let system = &*solved;
     let params = pack(positions, rots);
     let fixed = system.held_columns();
     let settle = |d: &crate::Diagnosis| settled(system, positions, rots, d);
@@ -88,6 +91,11 @@ pub fn status(
     rots: &[DQuat],
 ) -> crate::status::Status {
     system.assert_poses(positions.len(), rots.len());
+    // A rigid group is one body, and each of its bodies is as defined as it
+    // is (see [`crate::rigid3d::group`]).
+    let stands = system.stands_for();
+    let solved = system.solved_form();
+    let system = &*solved;
     let params = pack(positions, rots);
     let fixed = system.held_columns();
     let eqs = RigidEquations::new(system);
@@ -133,6 +141,11 @@ pub fn status(
             crate::ConstraintStatus::Unmet
         };
     }
+    for (body, stands) in stands.into_iter().enumerate() {
+        if let Some(stands) = stands {
+            status.entities[body] = status.entities[stands];
+        }
+    }
     status
 }
 
@@ -154,6 +167,10 @@ pub fn freedoms(
     rots: &[DQuat],
 ) -> Vec<Option<crate::freedom::EntityFreedom<crate::freedom::Motion3>>> {
     system.assert_poses(positions.len(), rots.len());
+    // Each body of a rigid group where the group has it, locked to it.
+    let (positions, rots) = &placed(system, positions, rots);
+    let locked = system.locked_form();
+    let system = &*locked;
     let params = pack(positions, rots);
     let fixed = system.held_columns();
     let spaces = crate::status::motion_spaces(
@@ -189,6 +206,8 @@ pub fn conflicts(
     rots: &[DQuat],
 ) -> Vec<crate::conflict::Conflict> {
     system.assert_poses(positions.len(), rots.len());
+    let solved = system.solved_form();
+    let system = &*solved;
     let params = pack(positions, rots);
     let fixed = system.held_columns();
     let eqs = RigidEquations::new(system);
@@ -319,6 +338,9 @@ pub fn auto_dimensions(
 ) -> Vec<crate::rigid3d::Constraint> {
     use crate::rigid3d::{Constraint, ConstraintKind};
     system.assert_poses(positions.len(), rots.len());
+    // Of a rigid group, of the body that stands for it.
+    let solved = system.solved_form();
+    let system = &*solved;
     let params = pack(positions, rots);
     let fixed = system.held_columns();
     let mut space =
@@ -365,7 +387,7 @@ pub fn auto_dimensions(
     }
     // Bodies held where they are.
     let live: Vec<usize> = (0..count)
-        .filter(|&b| !system.is_component_removed(b))
+        .filter(|&b| !system.is_component_removed(b) && !system.rides(b))
         .collect();
     let moves = |b: usize, space: &crate::autodim::NullBasis| {
         (b * COLUMNS_PER_BODY..(b + 1) * COLUMNS_PER_BODY).any(|c| space.moves(c))
@@ -458,6 +480,17 @@ fn value_that_mends(
 /// from `positions` and `rots` gives the clusters that hold a constraint
 /// `diagnosis` names conflicting (see [`crate::diagnosis`]); `None` when
 /// there are none, or the solve moved nothing.
+/// The poses with each body of a rigid group where the group has it.
+fn placed(
+    system: &ConstraintSystem,
+    positions: &[Point3],
+    rots: &[DQuat],
+) -> (Vec<Point3>, Vec<DQuat>) {
+    let (mut positions, mut rots) = (positions.to_vec(), rots.to_vec());
+    system.place_members(&mut positions, &mut rots);
+    (positions, rots)
+}
+
 fn settled(
     system: &ConstraintSystem,
     positions: &[Point3],
@@ -588,6 +621,9 @@ pub fn sensitivities(
 ) -> Option<Vec<(usize, f64)>> {
     system.assert_poses(positions.len(), rots.len());
     system.check_constraint(driven).ok()?;
+    let driven = &system.carry_constraint(driven);
+    let solved = system.solved_form();
+    let system = &*solved;
     let params = pack(positions, rots);
     let fixed = system.held_columns();
     // The diagnosis's view: a full `Fixed` is six equations on its body,
@@ -627,6 +663,10 @@ pub fn derivatives(
     rots: &[DQuat],
 ) -> crate::Derivatives {
     system.assert_poses(positions.len(), rots.len());
+    // Each body of a rigid group where the group has it, locked to it.
+    let (positions, rots) = &placed(system, positions, rots);
+    let locked = system.locked_form();
+    let system = &*locked;
     let params = pack(positions, rots);
     let fixed = system.held_columns();
     let eqs = RigidEquations::new(system);
@@ -652,22 +692,29 @@ pub fn what_if<'a>(
     rots: &[DQuat],
 ) -> AssemblyWhatIf<'a> {
     system.assert_poses(positions.len(), rots.len());
+    // A rigid group is one body (see [`crate::rigid3d::group`]).
+    let solved = system.solved_form();
+    let held = solved.held_columns();
     AssemblyWhatIf {
-        system,
+        host: system,
         positions: positions.to_vec(),
         rots: rots.to_vec(),
         probe: crate::whatif::Probe::new(
-            RigidEquations::new(system),
+            RigidEquations::of(solved.clone()),
             pack(positions, rots),
-            system.held_columns(),
+            held,
             NoGauge,
         ),
+        system: solved,
     }
 }
 
 /// A what-if probe of an assembly (see [`what_if`]).
 pub struct AssemblyWhatIf<'a> {
-    system: &'a ConstraintSystem,
+    /// The system as given.
+    host: &'a ConstraintSystem,
+    /// As it is solved.
+    system: std::borrow::Cow<'a, ConstraintSystem>,
     positions: Vec<Point3>,
     rots: Vec<DQuat>,
     probe: crate::whatif::Probe<RigidEquations<'a>, NoGauge>,
@@ -685,14 +732,14 @@ impl AssemblyWhatIf<'_> {
     /// [`ConstraintSystem::add_constraint`] panics: ask
     /// [`ConstraintSystem::check_constraint`] first.
     pub fn would_add(&self, constraint: &crate::rigid3d::Constraint) -> crate::whatif::Addition {
-        if let Err(errors) = self.system.check_constraint(constraint) {
+        if let Err(errors) = self.host.check_constraint(constraint) {
             panic!("{}", crate::edit::listed(&errors));
         }
-        let mut with = self.system.clone();
-        let slot = with.add_constraint(*constraint);
+        let mut with = self.system.clone().into_owned();
+        let slot = with.add_constraint(self.host.carry_constraint(constraint));
         let eqs = RigidEquations::new(&with);
         let (positions, rots) = (&self.positions, &self.rots);
-        let settle = |d: &crate::Diagnosis| settled(self.system, positions, rots, d);
+        let settle = |d: &crate::Diagnosis| settled(&self.system, positions, rots, d);
         let settle_with = |d: &crate::Diagnosis| settled(&with, positions, rots, d);
         let held = with.held_columns();
         self.probe
@@ -720,6 +767,10 @@ impl AssemblyWhatIf<'_> {
 /// removed ones included: [`ConstraintSystem::num_components`](crate::rigid3d::ConstraintSystem::num_components)).
 pub fn mobility(system: &ConstraintSystem, positions: &[Point3], rots: &[DQuat]) -> Vec<[bool; 6]> {
     system.assert_poses(positions.len(), rots.len());
+    // Each body of a rigid group where the group has it, locked to it.
+    let (positions, rots) = &placed(system, positions, rots);
+    let locked = system.locked_form();
+    let system = &*locked;
     let params = pack(positions, rots);
     let fixed = system.held_columns();
     let movable = crate::mobility::mobility_of(&RigidEquations::new(system), &params, &fixed);

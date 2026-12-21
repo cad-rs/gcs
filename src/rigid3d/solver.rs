@@ -281,6 +281,8 @@ impl ConstraintSolver {
     /// Groups of constraint indices, ordered by first appearance.
     /// Suppressed and removed constraints join nothing and are in no group.
     pub fn components(system: &ConstraintSystem) -> Vec<Vec<usize>> {
+        // (A rigid group joins its bodies.)
+        let system = &*system.solved_form();
         let mut partition = crate::system::Partition::new(system.num_components);
         for (index, _) in system.active_constraints() {
             partition.add(index, system.bodies_of(index));
@@ -337,6 +339,10 @@ impl ConstraintSolver {
         rots: Vec<DQuat>,
     ) -> PoseSolveResult {
         system.assert_poses(positions.len(), rots.len());
+        // A rigid group is one body (see [`crate::rigid3d::group`]).
+        let host = system;
+        let solved = system.solved_form();
+        let system = &*solved;
         // Grounded bodies are known, not unknowns: place them, and let the
         // clusters that hang off them come apart.
         let eqs = RigidEquations::grounded(system);
@@ -477,7 +483,8 @@ impl ConstraintSolver {
         // The reported error counts every constraint as an equation again,
         // the grounding ones included.
         let residual = eqs.residual_of_every_constraint(&params);
-        let (positions, rots) = unpack(&params);
+        let (mut positions, mut rots) = unpack(&params);
+        host.place_members(&mut positions, &mut rots);
         PoseSolveResult {
             converged: result.converged,
             status: result.status,

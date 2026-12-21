@@ -134,6 +134,29 @@ pub(super) enum AssemblyEdit {
         count: Option<usize>,
         tries: Option<usize>,
     },
+    /// Make bodies one rigid body: from now on they keep the poses they have
+    /// to each other now, and a solve takes them as one body (six unknowns
+    /// for all of them). The answer has the group's number.
+    Group { bodies: Vec<Ref> },
+    /// Let the bodies of rigid group `group` move apart again.
+    Ungroup { group: usize },
+    /// Put another assembly into this one as a sub-assembly named `name`:
+    /// `assembly` is the model of an assembly (as the answer of an edit
+    /// gives one), its bodies and constraints new ones here, its names
+    /// under `name` (`"crank/hinge"`), placed by the frame `at` (`{"origin":
+    /// [x, y, z], "rotation": [x, y, z, w]}`, none for where it is). Rigid
+    /// (the default), it is one rigid group and its constraints come in
+    /// suppressed: it is solved as it stands. Flexible, its constraints are
+    /// enforced. Either way it comes in free: what it grounds holds its
+    /// bodies to each other, and the constraints here place it. The answer
+    /// has its bodies here, by name or number.
+    Insert {
+        name: String,
+        #[cfg_attr(feature = "schema", schemars(with = "serde_json::Map<String, Value>"))]
+        assembly: Value,
+        at: Option<gcs::rigid3d::Frame>,
+        rigid: Option<bool>,
+    },
     /// Take out what was removed and number the rest anew (names stay).
     Compact,
 }
@@ -630,6 +653,55 @@ impl Assembly {
                 (self.positions, self.rotations) = poses(&taken.params);
                 json!({ "distance": taken.distance })
             }
+            AssemblyEdit::Group { bodies } => {
+                let ids = (bodies.iter().map(|b| self.body_of(b))).collect::<Result<Vec<_>>>()?;
+                let (positions, rotations) = (&self.positions, &self.rotations);
+                let group = self.system.add_rigid_group(&ids, positions, rotations);
+                let group = group.map_err(|e| Error::new(format!("no rigid group: {e}")))?;
+                json!({ "group": group })
+            }
+            AssemblyEdit::Ungroup { group } => {
+                if !self.system.remove_rigid_group(group) {
+                    return Err(Error::new(format!("there is no rigid group {group}")));
+                }
+                done
+            }
+            AssemblyEdit::Insert {
+                name,
+                assembly,
+                at,
+                rigid,
+            } => {
+                let read = super::model_of(assembly)
+                    .map_err(|e| Error::new(format!("not an assembly: {e}")))?;
+                let gcs::interchange::Model::Assembly {
+                    system,
+                    positions,
+                    rotations,
+                } = read
+                else {
+                    return Err(Error::new("not an assembly: another kind of model"));
+                };
+                let at = at.unwrap_or(gcs::rigid3d::Frame::new(DVec3::ZERO, DQuat::IDENTITY));
+                finite("a frame", &at.origin.to_array())?;
+                let at = gcs::rigid3d::Frame::new(at.origin, turn(at.rotation.to_array())?);
+                let first = self.system.num_components;
+                let inserted = self.system.add_subassembly(
+                    &name,
+                    &system,
+                    &positions,
+                    &rotations,
+                    at,
+                    rigid.unwrap_or(true),
+                );
+                let inserted = inserted.map_err(|e| Error::new(format!("no sub-assembly: {e}")))?;
+                self.positions.extend(&inserted.positions);
+                self.rotations.extend(&inserted.rotations);
+                let bodies: Vec<Value> = (first..self.system.num_components)
+                    .map(|b| self.entity_ref(b))
+                    .collect();
+                json!({ "subassembly": inserted.subassembly, "bodies": bodies })
+            }
             AssemblyEdit::Compact => {
                 let r = self.system.compact();
                 let kept = |b: &usize| r.entity(*b).is_some();
@@ -670,10 +742,33 @@ impl Assembly {
                 }
                 d
             });
-        json!({
+        let groups = (0..sys.rigid_group_count())
+            .filter(|&g| !sys.rigid_group(g).is_empty())
+            .map(|g| {
+                let bodies: Vec<Value> = (sys.rigid_group(g).iter())
+                    .map(|m| self.entity_ref(m.body))
+                    .collect();
+                json!({ "group": g, "bodies": bodies })
+            });
+        let subassemblies = sys.subassemblies().iter().map(|sub| {
+            let bodies: Vec<Value> = (sub.bodies.iter().flatten())
+                .map(|&b| self.entity_ref(b))
+                .collect();
+            json!({ "name": sub.name, "rigid": sub.rigid, "bodies": bodies })
+        });
+        let mut out = json!({
             "bodies": bodies.collect::<Vec<_>>(),
             "constraints": constraints.collect::<Vec<_>>(),
-        })
+        });
+        let groups: Vec<Value> = groups.collect();
+        if !groups.is_empty() {
+            out["groups"] = groups.into();
+        }
+        let subassemblies: Vec<Value> = subassemblies.collect();
+        if !subassemblies.is_empty() {
+            out["subassemblies"] = subassemblies.into();
+        }
+        out
     }
 }
 

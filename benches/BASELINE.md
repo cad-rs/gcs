@@ -2377,6 +2377,42 @@ gated (`middle-arc-h1`, drawn off by 3) solving to another solution 5 away,
 and, of the 30 394 constraints `what_if` adds, one read as conflicting that
 read as redundant, as the diagnosis reads it too.
 
+## Rigid groups and sub-assemblies (C-19, 2026-12-21)
+
+A rigid group is bodies that move as one (`ConstraintSystem::add_rigid_group`).
+They stay bodies of the system, and the constraints on them stay as they were
+added; a solve and a diagnosis take the system with every constraint on a
+body of a group carried onto the body that stands for it (its points,
+directions, frames and faces put in that body's frame, exactly), and the
+other bodies of the group no unknowns. A sub-assembly
+(`ConstraintSystem::add_subassembly`) put in rigid is one such group, its
+constraints suppressed; put in flexible, its constraints are solved with the
+rest.
+
+Ten sub-assemblies of fifty bodies each (a base and a chain of forty-nine,
+each hinged on the one before with its hinge driven), each locked to a
+grounded body where it is put: 501 bodies. Every body moved off by up to
+0.01 and turned by up to 0.01 radians (and 0.1), solved and then diagnosed,
+the median of seven, two runs (`tests/subassembly.rs`,
+`report_rigid_subassemblies`, release):
+
+| | Rigid | Flexible (laid out flat) |
+|---|---:|---:|
+| Solve from 0.01 off | 0.85 ms, 10 iterations | 6.7–6.9 ms, 30 iterations |
+| Solve from 0.1 off | 0.74–0.82 ms, 10 iterations | 7.2–7.6 ms, 40 iterations |
+| Diagnosis at the solution | 0.51–0.59 ms | 8.4–9.2 ms |
+
+Both come out with nothing left free. Rigid, an assembly of 501 bodies is
+solved as one of 11, and its sub-assemblies' 980 constraints are not
+equations; flat, each chain is 300 unknowns.
+
+The other queries read a group as one body too (`status`, `conflicts`,
+`what_if`, `advise`, `auto_dimensions`, `sensitivities`); what each body of
+it does (`mobility`, `freedoms`, `derivatives`) is read off the system with
+each of them locked to the body that stands for its group, so it is exact
+for each. A system with no group is solved and diagnosed as before, to the
+bit: the full test suite is unchanged.
+
 ## What a re-solve keeps, beyond 2D (2026-12-17)
 
 A 3D sketch and an assembly now keep their components and plans from one

@@ -378,8 +378,12 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
 - **Rigid pose (`rigid3d`):** cams, two cylinders that touch crosswise, a cone
   or a torus touching a cylinder or each other (but for two cones as wide, one
   in the other), the off-axis line contact of two cones as wide,
-  sub-assemblies, interference. A symmetric mate whose mirror is the free body
-  between two planes comes together from 98% of random starts within the
+  interference. A sub-assembly is a copy: an edit of the assembly it was
+  taken from does not reach it, and its own sub-assemblies come in as its
+  bodies (their names under its name), not as sub-assemblies of their own;
+  a body of a rigid group stands where the group has it, and a pose given
+  to it otherwise is overwritten at the next solve. A symmetric mate whose
+  mirror is the free body between two planes comes together from 98% of random starts within the
   default 100 iterations (all of them within 2000); with a face's body free it
   is all of them, as it is for points. A width mate is the middle of two faces mated to the middle of
   two others (`Face::middle`); an edge is a cylinder of no radius and a vertex

@@ -834,6 +834,91 @@ fn an_assembly_is_built_and_asked_about_by_name() {
     assert_eq!(after["constraints"][0]["constraint"], "held");
 }
 
+/// The hinge put into another assembly as a sub-assembly, rigid and
+/// flexible, by name; and two bodies made one rigid group.
+#[test]
+fn a_subassembly_and_a_rigid_group_are_made_by_name() {
+    let built = edit("assembly", None, hinge());
+    let crank = &built["model"];
+    let parent = json!([
+        { "edit": "add_body", "name": "ground" },
+        { "edit": "ground", "body": "ground" },
+        { "edit": "insert", "name": "crank", "assembly": crank,
+          "at": { "origin": [0, 3, 0], "rotation": [0, 0, 0, 1] } },
+        { "edit": "constrain", "name": "mount", "constraint": { "Lock": {
+            "body1": "ground", "body2": "crank/base", "translation": [0, 3, 0],
+            "rotation": [0, 0, 0, 1] } } },
+        { "edit": "solve" }
+    ]);
+    let rigid = edit("assembly", None, parent.clone());
+    assert_eq!(rigid["answer"], "edited", "{rigid}");
+    assert_eq!(
+        rigid["results"][2],
+        json!({ "subassembly": 0, "bodies": ["crank/base", "crank/arm"] })
+    );
+    let answers = query(
+        &rigid["model"],
+        json!([{ "query": "describe" }, { "query": "dof" }]),
+    );
+    assert_eq!(answers[1], 0, "{answers}");
+    assert_eq!(
+        answers[0]["subassemblies"],
+        json!([{ "name": "crank", "rigid": true, "bodies": ["crank/base", "crank/arm"] }])
+    );
+    assert_eq!(
+        answers[0]["groups"][0]["bodies"],
+        json!(["crank/base", "crank/arm"])
+    );
+    let turn = (answers[0]["constraints"].as_array().unwrap().iter())
+        .find(|c| c["constraint"] == "crank/turn")
+        .unwrap();
+    assert_eq!(turn["state"], "Suppressed");
+
+    // Flexible, its drive is enforced and can be changed from here.
+    let mut flexible = parent;
+    flexible[2]["rigid"] = false.into();
+    let flexible = edit("assembly", None, flexible);
+    assert_eq!(flexible["answer"], "edited", "{flexible}");
+    let on = edit(
+        "assembly",
+        Some(&flexible["model"]),
+        json!([{ "edit": "set_value", "constraint": "crank/turn", "value": 1.0 }, { "edit": "solve" }]),
+    );
+    let turned = &query(
+        &on["model"],
+        json!([{ "query": "measure", "constraint": "crank/turn" }, { "query": "dof" }]),
+    );
+    assert!((turned[0].as_f64().unwrap() - 1.0).abs() < 1e-7, "{turned}");
+    assert_eq!(turned[1], 0);
+
+    // Two loose bodies made one: six freedoms for the two.
+    let grouped = edit(
+        "assembly",
+        None,
+        json!([
+            { "edit": "add_body", "name": "a" },
+            { "edit": "add_body", "name": "b", "position": [1, 0, 0] },
+            { "edit": "group", "bodies": ["a", "b"] }
+        ]),
+    );
+    assert_eq!(grouped["results"][2], json!({ "group": 0 }), "{grouped}");
+    let dof = &query(&grouped["model"], json!([{ "query": "dof" }]))[0];
+    assert_eq!(dof, &json!(6));
+    let apart = edit(
+        "assembly",
+        Some(&grouped["model"]),
+        json!([{ "edit": "ungroup", "group": 0 }]),
+    );
+    let dof = &query(&apart["model"], json!([{ "query": "dof" }]))[0];
+    assert_eq!(dof, &json!(12));
+    let wrong = edit(
+        "assembly",
+        Some(&grouped["model"]),
+        json!([{ "edit": "insert", "name": "x", "assembly": { "family": "sketch" } }]),
+    );
+    assert_eq!(wrong["answer"], "error", "{wrong}");
+}
+
 #[test]
 fn what_cannot_be_made_in_an_assembly_makes_nothing() {
     let built = edit("assembly", None, hinge());
