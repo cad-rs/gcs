@@ -1017,8 +1017,9 @@ cargo xtask corpus report automate    # as stored, the diagnosis, solved again, 
 The data stays outside the repository (`GCS_CORPUS_DIR`, or `gcs-corpus` in
 the user's cache folder). The sources so far are AutoMate's 255 211 Onshape
 assemblies (CC0), four shards of SketchGraphs' Onshape sketches (Onshape's
-terms: used here, not passed on) and the FreeCAD parts library's 3 237
-FreeCAD documents (CC-BY 3.0, 8 372 sketches). A source for non-commercial
+terms: used here, not passed on), the FreeCAD parts library's 3 237
+FreeCAD documents (CC-BY 3.0, 8 372 sketches) and SolveSpace's 256 test
+models (GPL, used here, not passed on). A source for non-commercial
 research only is fetched only with `--non-commercial-research`. `cargo xtask
 corpus sample automate 40` writes a small sample of the CC0 assemblies into
 `tests/real_assemblies/`, which `tests/real_assemblies.rs` holds gcs to, and

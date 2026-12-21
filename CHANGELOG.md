@@ -346,6 +346,16 @@ are allowed with an entry here).
 
 ### Added
 
+- **SolveSpace's own test models, read** (C-47, second phase). `cargo
+  xtask corpus` takes the 256 `.slvs` files of SolveSpace's tests
+  (`solvespace-tests`, GPL: used here, not passed on), pinned by a commit,
+  and reads each group drawn in a workplane as a gcs sketch
+  (`xtask/src/slvsketch.rs`): 652 of their 680 constraints are converted,
+  the ones that tie two measures by a value (a difference of lengths, a
+  line as long as an arc) by way of a variable and expressions; the rest
+  are on a plane or a face, which a 2D sketch has not, or a distance along
+  a line's direction. All 171 met as stored solve again from 0.01 and 0.1
+  off. The groups free in 3D (46) are counted, not converted.
 - **Sketches people drew in FreeCAD, and a gate on them** (C-47, second
   phase). `cargo xtask corpus` takes the FreeCAD parts library
   (`freecad-library`, CC-BY 3.0), pinned by a commit of its git repository:

@@ -2238,6 +2238,42 @@ of the 2D corpus drawn off by 3 (1 560 starts): with arcs slid, six do not
 converge, five restarts solve five of them, and two run the dogleg out and
 are solved by the damped steps.
 
+## SolveSpace's own tests (C-47, 2026-12-21)
+
+The other half of the second phase: the models SolveSpace's tests load
+(`solvespace-tests`: `test/` of its repository at `bce2a5c`, 256 `.slvs`
+files, 4 MB, GPL — used here, not passed on). Each is a small model, most
+of them one constraint or one request drawn in a workplane, many saved by
+three versions of SolveSpace. SolveSpace solves a model a group at a time,
+with what earlier groups made held, so a case is a group with constraints:
+271 of them.
+
+`xtask/src/slvsketch.rs` reads a group drawn in a workplane as a gcs sketch
+in the workplane's coordinates: its lines, circles, arcs, cubics (a spline
+of degree three over the four points) and datum points where SolveSpace
+solved them, and what a constraint names of earlier groups (the origin, an
+edge of an extrusion) held. Of the 680 constraints of those groups (27 more
+are for reference), 652 are converted; the ones that tie two measures by a
+value — a difference of lengths, a line as long as an arc, a line as long
+as a point is from another, two points as far from two lines — go by way of
+a variable, each measure a dimension whose expression is in it. Not
+converted: 25 on a plane or a face (a point in a plane, at a distance from
+one, symmetric about one, a line's middle on one), which a 2D sketch has
+not, and 3 distances along a line's direction (`PROJ_PT_DISTANCE`), which
+gcs's 2D sketch has not (its 3D sketch has `PointDistanceAlongDir`).
+Groups left out: 46 drawn free in 3D (their 52 constraints are counted, 45
+of them of kinds gcs's 3D sketch has, not converted), 30 of solids (an
+extrusion's constraints on its faces, a link, a rotation), 21 with a
+constraint not converted, one with a circle of no radius; 173 written.
+
+`corpus report solvespace-tests`: 171 of the 173 are met as stored; the
+other two SolveSpace saved unsolved on purpose (`core/sketch/stale`, and
+`constraint/large_dimensions/perpendicular_4m`, which it solves when it
+loads it). No conflict, no redundancy; 19 have nothing left free. Drawn off
+by 0.01 and by 0.1 of the size, all 171 solve again, and the 19 come back.
+The solve from 0.01 off takes 0.02 ms at the median and 0.2 to 0.7 ms at
+most (two runs).
+
 ## What a re-solve keeps, beyond 2D (2026-12-17)
 
 A 3D sketch and an assembly now keep their components and plans from one

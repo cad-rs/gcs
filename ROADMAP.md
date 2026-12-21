@@ -580,7 +580,10 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   from 0.01 off 4 of those met as stored do not solve again, and 329 of the
   7 679 with nothing left free do not come back, 149 of them because the
   start turned over a piece shorter than it is off, which says nothing of
-  which way the piece goes); and so are 366 042 of SketchGraphs' Onshape
+  which way the piece goes); so are the groups of SolveSpace's own test
+  models drawn in a workplane (173; those free in 3D are counted, not
+  converted, though gcs's 3D sketch has most of what they ask for); and so
+  are 366 042 of SketchGraphs' Onshape
   sketches, whose constraints gcs's vocabulary has 99.47% of (P6 asked for
   99%; 99.56% since distances to the far side of a circle are in it and a
   conic is counted as the spline it is, C-68). What they found is open: 6

@@ -77,3 +77,14 @@ commercial = true
 attribution = "The FreeCAD parts library, https://github.com/FreeCAD/FreeCAD-library, under CC-BY 3.0 (https://creativecommons.org/licenses/by/3.0/): each part is by its author, named in the repository's git history and, where given, in the document's properties."
 upstream = { kind = "github", repo = "FreeCAD/FreeCAD-library", commit = "abe9eaf5243196137c68b25dda740b30dae6a423", take = ".FCStd" }
 format = "freecad"
+
+[[source]]
+name = "solvespace-tests"
+title = "SolveSpace's own tests: small models, a constraint or a request each, as SolveSpace saves them"
+homepage = "https://github.com/solvespace/solvespace/tree/master/test"
+licence = "GPL-3.0-or-later (SolveSpace's repository; used here, not passed on)"
+redistribute = false
+commercial = true
+attribution = "SolveSpace, https://github.com/solvespace/solvespace, its test models (test/), GPL-3.0-or-later."
+upstream = { kind = "github", repo = "solvespace/solvespace", commit = "bce2a5c8bd9a552c5efe8380f12d13c47a54559d", take = ".slvs", under = "test/" }
+format = "solvespace"

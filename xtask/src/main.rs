@@ -58,6 +58,8 @@ mod onshape;
 mod report;
 mod sample;
 mod sketchgraphs;
+mod slvsketch;
+mod solvespace;
 mod sources;
 
 use std::process::ExitCode;
@@ -197,6 +199,7 @@ fn run() -> Result<(), String> {
                     Format::Automate => automate::convert(s, options.limit, options.files)?,
                     Format::Sketchgraphs => sketchgraphs::convert(s, options.limit, options.files)?,
                     Format::Freecad => freecad::convert(s, options.limit, options.files)?,
+                    Format::Solvespace => solvespace::convert(s, options.limit, options.files)?,
                 }
             }
         }
@@ -206,6 +209,7 @@ fn run() -> Result<(), String> {
                 match s.format {
                     Format::Sketchgraphs => sketchgraphs::census(s, options.limit)?,
                     Format::Freecad => freecad::census(s, options.limit)?,
+                    Format::Solvespace => solvespace::census(s, options.limit)?,
                     Format::Automate => {
                         println!("  (convert says what its assemblies are made of)")
                     }
@@ -237,6 +241,7 @@ fn run() -> Result<(), String> {
             match source.format {
                 Format::Sketchgraphs => sketchgraphs::show(source, id)?,
                 Format::Freecad => freecad::show(source, id)?,
+                Format::Solvespace => solvespace::show(source, id)?,
                 Format::Automate => {
                     return Err(format!(
                         "{name}: show is for sketches (its convert says more)"

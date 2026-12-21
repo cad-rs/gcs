@@ -72,6 +72,8 @@ pub enum Format {
     Sketchgraphs,
     /// FreeCAD documents (`.FCStd`), their sketches.
     Freecad,
+    /// SolveSpace models (`.slvs`), each sketch group of them.
+    Solvespace,
 }
 
 /// One file of a source, pinned.
