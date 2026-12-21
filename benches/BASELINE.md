@@ -2274,6 +2274,109 @@ by 0.01 and by 0.1 of the size, all 171 solve again, and the 19 come back.
 The solve from 0.01 off takes 0.02 ms at the median and 0.2 to 0.7 ms at
 most (two runs).
 
+## An arc's ends weighed by the length they sweep (C-74, 2026-12-21)
+
+With an arc's ends drawn off along it (C-73), 240 of SketchGraphs' sketches
+that did not solve again from 0.01 off had an arc or a line longer than the
+start is off come to nothing. The smallest: a slot, two half circles of
+radius 9 mm and two lines from their ends, each tangent to the arc it
+leaves, the centres one above the other and nothing dimensioned, in a
+drawing whose size is 0.41 m, drawn off by 4 mm. The solve took both radii
+to nothing in 93 iterations; so did the damped re-solve (C-66), and holding
+the two radii at the sizes they started with (C-67) could not converge: the
+lines tie them to be equal, and they started unequal.
+
+What a step weighed a turn of an arc's end as did it. Of the steps that meet
+the equations a solve takes the shortest, measured in the parameters; an
+arc's ends are angles, the rest lengths. A component smaller than a unit
+took the angles in units of its size (C-71), so a radian of the slot's ends
+weighed as 0.41 m, where it moves an end by 9 mm: the shortest step turned
+the ends little and moved the lines and the radii instead, until the radii
+were nothing, where every equation of a slot is met (its tangencies, taken
+at the point where they touch, are the radius times the line's turn there,
+`ρθ`, and are met at no radius too). In millimetres, at a size above one, a
+radian weighed as a millimetre, the ends were cheap, and the slot solved.
+
+Now an end of an arc (of a circle, an ellipse, a hyperbola or a parabola)
+is taken in units of how far it moves along the arc where the solve
+starts: a turn weighs as the length of arc it sweeps, at any size of arc
+and of drawing (a speed below a millionth of the component's unit counts as
+that). The slot of `tests/degenerate.rs`, from 32 starts off by half its
+radius:
+
+| Slot 18 across | Before: kept its radii / iterations | After |
+|---|---:|---:|
+| In millimetres (radius 9) | 32 / 524 | 32 / 498 |
+| In metres (radius 0.009) | 0 / 3 490 | 32 / 389 |
+
+C-71 tried this weighing first (by an arc's radius) and did not keep it:
+the half disc of `tests/degenerate.rs` solved from 143 of 200 starts 0.1 off
+instead of 200. Its arcs' ends were then drawn off by an angle, by up to 0.8
+radians there; drawn off along the arc, the half disc and the D of C-71
+solve from every start, before and after:
+
+| From 0.01 / 0.1 off | Before | After |
+|---|---:|---:|
+| Half disc, radius 8 / 0.008 (of 200) | 200 / 200, 200 / 200 | 200 / 200, 200 / 200 |
+| D 0.0375, 0.375 and 37.5 wide (of 300) | 300 / 300 each | 300 / 300 each |
+
+The corpora, against the tree of the entry on arcs drawn off along them:
+
+| | Before | After |
+|---|---:|---:|
+| SketchGraphs: met as stored with no conflict | 362 407 | 362 406 |
+| not solved again from 0.01 / 0.1 off | 715 / 4 985 | 344 / 4 471 |
+| of those, an arc or a line longer than the start is off came to nothing | 240 / 219 | 9 / 69 |
+| one no longer than the start is off came to nothing | 324 / 3 507 | 208 / 3 121 |
+| from 0.01: out of iterations, stalled, called off at 10 s | 57, 55, 15 | 46, 48, 7 |
+| nothing left free, back from 0.01 / 0.1 off (of 254 441) | 253 009 / 247 299 | 253 012 / 247 285 |
+| a solve from 0.01 off, median / 99% | 0.044 / 4.38 ms | 0.044 / 3.97 ms |
+| FreeCAD library: not solved again from 0.01 / 0.1 off (of 8 313) | 4 / 44 | 5 / 44 |
+| nothing left free, back from 0.01 / 0.1 off (of 7 679) | 7 350 / 7 027 | 7 349 / 7 024 |
+| SolveSpace's tests | all solve, all back | the same |
+
+From 0.01 off 400 SketchGraphs sketches solve that did not, and 29 do not
+that did: 16 with a piece no longer than the start is off come to nothing, 9
+out of iterations (4 of them within 1e-9 of the size), 2 with a longer one,
+one stalled and one called off; from 0.1 off, 828 and 314. The one more of
+the FreeCAD library runs out of iterations within 1e-9 of its size: an arc
+of radius 80 tangent inside it to two of radius 2, which converged in 69
+iterations and takes 190. Of the 9 left where a longer piece collapses, 7
+were among the 715: in five a line 10 to 69 times as long as the start is
+off comes to nothing (a line's length is a length, and weighed as one), in
+two arcs about 4 and 13 times as long (one with a line).
+
+The diagnosis weighs no steps, but where it reads a component as conflicting
+it solves that first, on a copy, and reads it where the solve leaves it
+(since 0.2.0). Three SketchGraphs sketches read otherwise, each with a
+dependent constraint met as stored to 1e-16 of the size that reads as
+conflicting or not as a solve moves the sketch by 1e-13 of it: one more
+reads as conflicting (so one fewer is met as stored with no conflict), one
+fewer does, and one has one more constraint redundant.
+
+Tried and not kept: a contact's place and an offset's ends weighed by how
+far they move along their curves as well. The corpora measured the same,
+but a point dragged by a contact on a circle followed it less like a point
+held on the circle (2.9e-6 apart at most over a drag of 40 frames, 5.8e-7
+before; `tests/contacts.rs` asks for 1e-6), and a flip of the tangency at a
+contact on an ellipse's offset (`offset-band-j0` of the 2D corpus) was no
+longer undone by a flip back, which ended 2.7 away. They are weighed as C-71
+has them.
+
+Tests: the far starts of `tests/corpus.rs` swept again (1 560 starts drawn
+off by 3): four do not converge (six before), restarts solve three of them
+(`length-span-a240-j10` from seed 2 still stalls in every restart), and
+`offset-round-j10` from seeds 1 and 2 converge by damped steps.
+`tests/offset.rs`: at a size of 1e4 the bulging outline's offset half a
+unit in now ends `ConvergedToPrecision` at 2.4e-10 after 3 iterations,
+where it came to 1.1e-11 in 4; its arcs, of radius 1.3e5, place their ends
+to some 6e-11, and the test takes a solve to the precision of the numbers
+as converged at that size. The 2D corpus of the gate is as it was but for
+`alternatives` finding 744 (741), a far start of the probe that is not
+gated (`middle-arc-h1`, drawn off by 3) solving to another solution 5 away,
+and, of the 30 394 constraints `what_if` adds, one read as conflicting that
+read as redundant, as the diagnosis reads it too.
+
 ## What a re-solve keeps, beyond 2D (2026-12-17)
 
 A 3D sketch and an assembly now keep their components and plans from one

@@ -9,6 +9,23 @@ are allowed with an entry here).
 
 ### Fixed
 
+- A 2D solve weighs a turn of an arc's end as the length of arc it sweeps,
+  whatever the size of the arc and of the drawing (C-74). It weighed it as
+  a length of the drawing's size below a unit (C-71), and as a length of
+  one above: a turn of the ends of an arc much smaller than the drawing was
+  dear, and of the steps that meet the equations the shortest shrank the
+  arc rather than turn its ends. A slot drawn in metres, two half circles
+  of 9 mm and two lines tangent to them with nothing dimensioned, had both
+  radii taken to nothing from every one of 32 starts off by half its radius
+  (in millimetres from none); it keeps them now (`tests/degenerate.rs`). Of
+  SketchGraphs' sketches met as stored with no conflict, 344 do not solve
+  again from 0.01 off (715) and 4 471 from 0.1 off (4 985); in 9 of the
+  344 an arc or a line longer than the start is off collapses (240). Of the
+  FreeCAD parts library's, 5 / 44 (4 / 44), the one more running out of
+  iterations within 1e-9 of its size. A contact's place and an offset's
+  ends are weighed as before. Two tests of far starts name the ones that
+  fail now, and a test of offsets at a size of 1e4 takes a solve that ends
+  at the precision of its numbers as converged.
 - `Sketch::drift_free_params(amp, seed)` draws an arc's ends off along the
   arc by up to `amp`, as it does a contact and the ends of an offset (C-73).
   It turned them by up to `amp` radians, where every length moves by up to

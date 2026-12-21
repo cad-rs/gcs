@@ -587,12 +587,13 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   sketches, whose constraints gcs's vocabulary has 99.47% of (P6 asked for
   99%; 99.56% since distances to the far side of a circle are in it and a
   conic is counted as the spline it is, C-68). What they found is open: 6
-  assemblies and 715 sketches met as
-  stored with no conflict that do not solve again from 0.01 off (298
-  before an arc's ends were drawn off along it, by a length, where they
-  were turned by it as an angle, which in metres hardly moved them, C-73:
-  most of the more are arcs longer than the start is off that collapse,
-  slots and fillets, C-74; 290 before the report judged a sketch as stored
+  assemblies and 344 sketches met as
+  stored with no conflict that do not solve again from 0.01 off (715
+  before a turn of an arc's end was weighed as the length of arc it sweeps,
+  C-74, most of the more arcs longer than the start is off that collapsed,
+  slots and fillets; 298 before an arc's ends were drawn off along it, by
+  a length, where they were turned by it as an angle, which in metres
+  hardly moved them, C-73; 290 before the report judged a sketch as stored
   without a solve, which had read eight as not met, C-47; 332 and
   383 before redundant constraints that disagree a little were met as
   nearly as they agree, C-64, 326 sketches before a small drawing was
@@ -607,19 +608,21 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   of them, often not as drawn), and solves that crawl to a solution where
   an equation has no slope, a gap that closes (two circles held
   concentric by a distance) or the direction of a line a thousandth of the
-  drawing long (33 run out of iterations from 0.01 off; ten more did
-  before a distance of nothing between points was read as a coincidence,
-  C-72; neither more iterations, a second-order correction, a trust region
-  scaled per column nor damped steps from where the dogleg stopped solve
-  half of them); large sketches whose trust region closes in step by
-  step, 11 of them still at it after 10 s. Onshape's conics are gcs's
-  rational quadratic splines, but are not converted (no spline is), and a
+  drawing long (46 run out of iterations from 0.01 off with arcs drawn off
+  along them, C-73, C-74; a distance of nothing between points read as a
+  coincidence took ten off, C-72; neither more iterations, a second-order
+  correction, a trust region scaled per column nor damped steps from where
+  the dogleg stopped solve half of them); large sketches whose trust
+  region closes in step by step, 7 of them still at it after 10 s.
+  Onshape's conics are gcs's rational quadratic splines, but are not
+  converted (no spline is), and a
   conic whose `rho` is to be solved for is not one (a spline's weights are
   data); a line a fillet has cut down to nothing keeps its direction in
   Onshape, which a line of gcs, from its ends, has not (C-68).
   A 3D sketch smaller than a unit still takes its numbers of no unit (the
   angles of its arcs, a cone's angle, the directions of normals and axes)
-  in their own unit (C-71 did the 2D ones). Left:
+  in their own unit (C-71 did the 2D ones; C-74 weighs a 2D arc's end by
+  the length it sweeps). Left:
   offsets, patterns, splines and ellipses of SketchGraphs are not converted;
   FreeCAD's parts library and SolveSpace's tests; no real sketch is a test
   (SketchGraphs' may not be passed on); none of it in CI.

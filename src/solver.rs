@@ -70,9 +70,10 @@ pub(crate) struct SketchEquations<'a> {
     /// along their curve ([`curve::stride`]); found the first time a solve
     /// asks.
     strides: OnceLock<Vec<(usize, f64)>>,
-    /// Every parameter that says where on a curve a point is, in order (see
-    /// [`Equations::curve_parameters`]); found the first time a solve asks.
-    along: OnceLock<Vec<usize>>,
+    /// Every parameter that says where on a curve a point is, in order, with
+    /// the point it places and whether that is an end of an arc (see
+    /// [`Equations::along_curve`]); found the first time a solve asks.
+    along: OnceLock<Vec<(usize, PointRef, bool)>>,
 }
 
 impl<'a> SketchEquations<'a> {
@@ -646,20 +647,37 @@ impl Equations for SketchEquations<'_> {
         })
     }
 
-    /// The ends of an arc of a circle, an ellipse, a hyperbola or a parabola,
-    /// or of an offset, on it, and a contact's place on what it touches.
-    fn curve_parameters(&self) -> &[usize] {
-        self.along.get_or_init(|| {
-            let mut along: Vec<usize> = Vec::new();
-            for e in self.entities {
+    /// The ends of an arc of a circle, an ellipse, a hyperbola or a parabola
+    /// (with how fast they move along it), or of an offset, on it, and a
+    /// contact's place on what it touches.
+    fn along_curve(&self, param: usize, params: &[f64]) -> Option<system::Along> {
+        let along = self.along.get_or_init(|| {
+            let mut along: Vec<(usize, PointRef, bool)> = Vec::new();
+            for (id, e) in self.entities.iter().enumerate() {
                 match (e.kind, e.kind.ends()) {
-                    (EntityKind::Contact, _) => along.push(e.param(0)),
-                    (_, Some(start)) => along.extend((start..start + 2).map(|k| e.param(k))),
+                    (EntityKind::Contact, _) => {
+                        along.push((e.param(0), PointRef::OnCurve(id), false));
+                    }
+                    (kind, Some(start)) => {
+                        let arc = kind != EntityKind::Offset;
+                        along.extend([
+                            (e.param(start), PointRef::ArcStart(id), arc),
+                            (e.param(start + 1), PointRef::ArcEnd(id), arc),
+                        ]);
+                    }
                     _ => {}
                 }
             }
-            along.sort_unstable();
+            along.sort_unstable_by_key(|&(param, ..)| param);
             along
+        });
+        let at = along.binary_search_by_key(&param, |&(p, ..)| p).ok()?;
+        let (_, place, arc) = along[at];
+        Some(if arc {
+            let speed = curve::jet_at(place, params, self.entities).d1.length();
+            system::Along::ArcEnd(speed)
+        } else {
+            system::Along::Place
         })
     }
 

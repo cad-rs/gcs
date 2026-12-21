@@ -620,3 +620,55 @@ fn a_collapse_where_a_solve_failed_is_solved_again_whatever_a_failure_leaves() {
         }
     }
 }
+
+/// A slot as a sketcher draws one (self-made, after real sketches): two half
+/// circles and two lines between them, each line tangent to the arc it
+/// starts from and ending where the other arc starts, the centres one above
+/// the other, and nothing dimensioned. Drawn off by half its radius, its
+/// arcs' ends slid along them by as much, the solve took both radii to
+/// nothing in metres (C-74): a turn of an arc's end was weighed as a length
+/// of the drawing's size rather than of the arc's, so the steps that meet
+/// the equations turned the ends little and shrank the radii instead. Now
+/// alike in millimetres and in metres.
+#[test]
+fn a_slot_drawn_off_by_half_its_radius_keeps_its_radii() {
+    use gcs::entity::PointRef::{ArcEnd, ArcStart, Center, LineEnd, LineStart};
+    use std::f64::consts::PI;
+    for k in [1.0, 0.001] {
+        let (r, h) = (9.0 * k, 97.0 * k);
+        let mut sk = Sketch::new();
+        let low = sk.add_arc(0.0, 0.0, r, -PI, 0.0);
+        let right = sk.add_line(r, 0.0, r, h);
+        let high = sk.add_arc(0.0, h, r, 0.0, PI);
+        let left = sk.add_line(-r, h, -r, 0.0);
+        for c in [
+            Constraint::Vertical(right),
+            Constraint::Vertical(left),
+            Constraint::Tangent {
+                circle: low,
+                line: right,
+            },
+            Constraint::Tangent {
+                circle: high,
+                line: left,
+            },
+            Constraint::Coincident(ArcEnd(low), LineStart(right)),
+            Constraint::Coincident(LineEnd(right), ArcStart(high)),
+            Constraint::Coincident(ArcEnd(high), LineStart(left)),
+            Constraint::Coincident(LineEnd(left), ArcStart(low)),
+            Constraint::VerticalPoints(Center(low), Center(high)),
+        ] {
+            sk.add_constraint(c);
+        }
+        for seed in 0..32 {
+            let mut again = sk.clone();
+            again.drift_free_params(0.45 * r, seed);
+            let res = again.solve();
+            assert!(res.converged, "{k}, seed {seed}: {res:?}");
+            for arc in [low, high] {
+                let is = again.entity_params(arc)[2].abs();
+                assert!(is > 0.5 * r, "{k}, seed {seed}: radius {is}");
+            }
+        }
+    }
+}

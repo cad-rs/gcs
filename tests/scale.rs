@@ -1005,10 +1005,10 @@ fn d_drawn_off(k: f64, next: &mut impl FnMut() -> f64) -> Sketch {
 }
 
 /// A drawing smaller than a unit is solved as it is when drawn a unit
-/// across: a turn of an arc's end is weighed against a length of its size,
-/// not of one (C-71). Before, a D 0.0375 across that one ten times as
-/// large solves ran out of iterations from more than half the starts a
-/// hundredth of it off.
+/// across: a turn of an arc's end is weighed as a length, not as a number of
+/// radians (C-71), the length of arc it sweeps (C-74). Before, a D 0.0375
+/// across that one ten times as large solves ran out of iterations from
+/// more than half the starts a hundredth of it off.
 #[test]
 fn a_drawing_smaller_than_a_unit_is_solved_as_one_a_unit_across() {
     for seed in 0..40u64 {

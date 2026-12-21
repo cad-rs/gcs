@@ -4857,18 +4857,19 @@ fn every_case_replays_from_its_log() {
 
 /// A start drawn far off that does not converge is solved by restarts
 /// (`SolveOptions::restarts`). Of the solvable cases drawn off by 3 (three
-/// seeds each, 1560 starts; an arc's ends slid along it, C-73) six do not
+/// seeds each, 1560 starts; an arc's ends slid along it, C-73) four do not
 /// converge, stalling or running out of iterations and then out of damped
-/// ones; with five restarts these five do (`length-span-a240-j10` from seed
+/// ones; with five restarts these three do (`length-span-a240-j10` from seed
 /// 2 stalls in every restart). (Before an arc's ends were slid, they were
-/// turned by 3 radians, and the five were others.)
+/// turned by 3 radians, and the ones that failed were others; before a turn
+/// of an arc's end was weighed as the length of arc it sweeps, C-74, six
+/// failed, `offset-round-j10` from seeds 1 and 2 too, which damped steps
+/// now solve.)
 #[test]
 fn a_far_start_that_fails_is_solved_by_restarts() {
     let failing = [
         ("length-span-a60-j0", 0u64),
         ("offset-round-j0", 1),
-        ("offset-round-j10", 1),
-        ("offset-round-j10", 2),
         ("offset-mixed-j10", 2),
     ];
     let cases = generate_all();
@@ -4891,7 +4892,8 @@ fn a_far_start_that_fails_is_solved_by_restarts() {
 
 /// A start drawn far off whose dogleg runs out of iterations is solved without
 /// a restart by the damped steps that start over: of the 1560 starts above,
-/// these two converge past the dogleg's iterations.
+/// these two converge past the dogleg's iterations (and `offset-round-j10`
+/// from seeds 1 and 2, on the other branch of a tangency).
 #[test]
 fn a_far_start_the_dogleg_does_not_finish_is_solved_by_damped_steps() {
     let cases = generate_all();

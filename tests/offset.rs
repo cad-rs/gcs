@@ -257,7 +257,17 @@ fn an_outline_has_an_offset_at_any_distance() {
                         }
                         continue;
                     }
-                    assert_eq!(r.status, SolveStatus::Converged, "{name}, {s}, {to}");
+                    // At 1e4 the tolerance asks for about what the numbers
+                    // hold: an arc of radius 1.3e5 places its ends to some
+                    // 6e-11, and a solve can end a step short of 1e-10 there
+                    // (the bulging one 0.5 in did once an arc's ends were
+                    // weighed by the length they sweep, C-74), which is
+                    // converged too.
+                    let to_precision = s > 1.0 && r.status == SolveStatus::ConvergedToPrecision;
+                    assert!(
+                        r.status == SolveStatus::Converged || to_precision,
+                        "{name}, {s}, {to}: {r:?}"
+                    );
                     assert!(r.iterations <= 5 * of.len(), "{name}, {to}: {r:?}");
                     // (An outline that is free can come to meet its offset.)
                     if held {

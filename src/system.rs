@@ -119,13 +119,14 @@ pub(crate) trait Equations: SharedAcrossThreads {
         &[]
     }
 
-    /// The parameters that say where on a curve a point is, in ascending
-    /// order: numbers of no unit (an angle, a fraction of a line), where the
-    /// other parameters are lengths. A solve of a component smaller than a
-    /// unit takes them in units of its size (see [`along_curves`]). None by
-    /// default.
-    fn curve_parameters(&self) -> &[usize] {
-        &[]
+    /// Whether parameter `param` says where on a curve a point is: a number
+    /// of no unit (an angle, a fraction of a line), where the other
+    /// parameters are lengths; for the end of an arc, with how far the end
+    /// moves along the arc, where `params` is, as it changes by one. A solve
+    /// weighs it so (see [`along_curves`]). `None` for any other
+    /// parameter, and for all by default.
+    fn along_curve(&self, _param: usize, _params: &[f64]) -> Option<Along> {
+        None
     }
 
     /// How far one unit of a step of a solve of the constraints `group` takes
@@ -1724,32 +1725,59 @@ impl StepSpace for ScaledSpace<'_> {
     }
 }
 
+/// A parameter that says where on a curve a point is
+/// ([`Equations::along_curve`]).
+pub(crate) enum Along {
+    /// An end of an arc (of a circle, an ellipse, a hyperbola or a
+    /// parabola), with how far it moves along the arc as the parameter
+    /// changes by one.
+    ArcEnd(f64),
+    /// A contact's place on what it touches, an end of an offset on it.
+    Place,
+}
+
 /// The scales of the step over `columns` ([`Equations::step_scales`]), with
-/// a parameter along a curve ([`Equations::curve_parameters`]) taken in units
-/// of `unit`, the size of a component smaller than one, rather than in its
-/// own: a step's length, the trust radius and the shortest of the steps
-/// that meet the equations then weigh a turn of an arc's end as a length of
-/// that size, as they do at a size of one. Otherwise a small drawing
-/// weighed a turn as much as a length many times its size, and the steps
-/// along a turn came out too short: a D 0.0375 m wide, its two lines as far
-/// apart as its arc across, ran out of iterations from more than half the
-/// starts 0.01 off that a D ten times as large solves from (C-71). So a
-/// component smaller than a unit is solved as it is drawn a unit across, to
-/// the roundings; one larger is solved as before.
+/// the parameters that say where on a curve a point is
+/// ([`Equations::along_curve`]) taken in lengths: an end of an arc in units
+/// of how far it moves along the arc, where `params` is (at least a
+/// millionth of `unit`), and a contact's place or an end of an offset, in a
+/// component smaller than a unit, in units of `unit`, its size. A step's
+/// length, the trust radius and the shortest of the steps that meet the
+/// equations then weigh a turn of an arc's end as the length of arc it
+/// sweeps, whatever the size of the arc and of the drawing.
+///
+/// Weighed in its own unit, a turn was as dear as a length many times the
+/// size of a small drawing, and the steps along a turn came out too short:
+/// a D 0.0375 m wide, its two lines as far apart as its arc across, ran out
+/// of iterations from more than half the starts 0.01 off that a D ten times
+/// as large solves from (C-71). Weighed as a length of the drawing's size,
+/// a turn of an arc much smaller than the drawing was still dear: of the
+/// steps that meet the equations the shortest shrank the arc rather than
+/// turn its ends, and a slot 0.018 m across (two half circles, two lines
+/// tangent to them, nothing dimensioned) drawn off by half its radius had
+/// both radii taken to nothing from every start (C-74). A contact's place
+/// and an offset's ends are weighed as before. Weighed by how far they move
+/// too, they changed nothing the corpora measure, but a point dragged by a
+/// contact followed its curve less closely than one held on the curve
+/// itself, and a flip of a tangency at a contact on an ellipse's offset was
+/// no longer undone by a flip back.
 fn along_curves<E: Equations + ?Sized>(
     eqs: &E,
     columns: &[usize],
     unit: f64,
     scales: Option<Vec<f64>>,
+    params: &[f64],
 ) -> Option<Vec<f64>> {
-    let along = eqs.curve_parameters();
-    if along.is_empty() || !(unit > 0.0 && unit < 1.0) {
-        return scales;
-    }
+    let small = unit > 0.0 && unit < 1.0;
     let mut scales = scales;
-    for (k, column) in columns.iter().enumerate() {
-        if along.binary_search(column).is_ok() {
-            scales.get_or_insert_with(|| vec![1.0; columns.len()])[k] /= unit;
+    for (k, &column) in columns.iter().enumerate() {
+        let by = match eqs.along_curve(column, params) {
+            Some(Along::ArcEnd(speed)) => speed.max(1e-6 * unit),
+            Some(Along::Place) if small => unit,
+            _ => continue,
+        };
+        if by.is_finite() && by > 0.0 {
+            scales.get_or_insert_with(|| vec![1.0; columns.len()])[k] /= by;
         }
     }
     scales
@@ -1772,7 +1800,7 @@ fn newton_over<E: Equations + ?Sized>(
 ) -> SolveResult {
     let (assembly, pattern, analysis) = layout;
     let scales = eqs.step_scales(group, &assembly.free, params);
-    let scales = along_curves(eqs, &assembly.free, unit, scales);
+    let scales = along_curves(eqs, &assembly.free, unit, scales, params);
     let scaled = scales.as_ref().map(|scales| ScaledSpace { space, scales });
     let space = scaled.as_ref().map_or(space, |scaled| scaled);
     // With `keep`, every equation of the constraints is evaluated and the
