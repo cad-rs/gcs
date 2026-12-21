@@ -2052,6 +2052,132 @@ them (no spline is converted yet), and a `rho` that a solve is to find (a
 spline's weights are data). Nor are lines a fillet has cut down to nothing,
 which keep a direction in Onshape (5 379 sketches).
 
+## Sketches people drew in FreeCAD (C-47, 2026-12-21)
+
+The second phase of the real corpora: the FreeCAD parts library
+(`freecad-library` in `xtask/sources.toml`), parts people drew in FreeCAD and
+gave to the library under CC-BY 3.0. It is a git repository, so the source is
+pinned by a commit (`abe9eaf`, 2026-11-21) rather than by a file's SHA-256:
+`cargo xtask corpus fetch` lists the commit's tree once, takes the 3 237
+FreeCAD documents in it (876 MB; 346 of their paths are not ASCII, so each is
+kept under its git object id) and checks each against the tree's size and
+object id. Eight at a time, from `raw.githubusercontent.com`, it took under
+an hour.
+
+`corpus census freecad-library`: 3 237 documents, written by FreeCAD 0.14 to
+1.1 (1 512 by 0.15, 592 by 0.18, 481 by 0.19, 90 by 1.0 and 1.1); 2 643 hold
+sketches, 8 372 in all (geometry a sketch: median 5, 99% 35, most 513): lines
+44 061, arcs 8 564, circles 6 056, B-splines 1 630, points 1 187, ellipses
+and arcs of them 12. 2 714 sketches have expressions on their constraints
+(7 285; the value the document keeps is the expression's), 1 215 link
+geometry outside the sketch, and 828 keep that geometry (`ExternalGeo`,
+FreeCAD 1.0 on: the two axes, then what is linked). The licence each
+document states: 1 778 FreeCAD's default "All rights reserved", 411 "same
+license as FreeCAD", 762 Creative Commons Attribution of some wording, 249
+with ShareAlike or NonCommercial, 15 CC0 or the public domain; 1 487 name
+who made them.
+
+`corpus convert freecad-library` (`xtask/src/fcsketch.rs`) takes each sketch
+where FreeCAD solved it (millimetres); the axes and the origin are two lines
+held, external geometry the document keeps is held, and what a constraint
+ties to geometry it does not keep is held where it is (2 463 constraints).
+
+| | |
+|---|---:|
+| Sketches | 8 372 |
+| Converted | 8 324 (35 have no constraint; 13 are left out: a line of no length, a circle of no radius, a coincidence or a point on a curve naming a point the geometry has not, an angle of two arcs' ends) |
+| Constraints, driving and switched on | 160 419 (75 more are for reference) |
+| Converted | 160 397 (99.99%) |
+
+All of FreeCAD's kinds but refraction (`SnellsLaw`, none in the library) are
+in gcs's vocabulary: tangency and perpendicularity edge to edge, at an end on
+a curve, end to end and by way of a point; distances of points, lines and
+circles; the internal alignment of an ellipse's axes and foci and of a
+B-spline's poles and knots. A pole's circle has the pole's weight for its
+radius from FreeCAD 0.20 on, and is held so (gcs holds weights as data); 27
+older ones are drawn otherwise and keep their radius free. A tangency at a
+circle's centre (one) is FreeCAD's angle there, of no direction: what holds
+is the centre on the curve.
+
+`corpus report freecad-library`, at the tree of this entry:
+
+| As stored, residual / size | Sketches |
+|---|---:|
+| ≤ 1e-12 | 8 127 |
+| 1e-12 to 1e-9 | 187 |
+| 1e-9 to 1e-6 | 5 |
+| 1e-6 to 1e-3 | 2 |
+| > 1e-3 | 3 |
+
+- **As stored**, 172 088 of the 172 118 gcs constraints are met to 1e-9 of
+  the size (99.98%). The three sketches beyond 1e-3 have a radius
+  dimensioned 22.5 drawn at 20: FreeCAD saved them without solving after
+  the dimension changed. The rest are within FreeCAD's own tolerance
+  (3e-5 of the size at most, a tangency's contact off by the square root of
+  it).
+- **Diagnosis as stored**: nothing left free in 7 679 (92%), redundancy in
+  1 855 (22%), a conflict in 1.
+- **Solved again.** Of the 8 313 met as stored with no conflict, 8 306 solve
+  from 0.01 off (99.92%) and 8 147 from 0.1 (98.0%). The seven from 0.01:
+  three stalled, three collapsed a piece no longer than the start is off,
+  one ran out of iterations. Of the 7 679 with nothing left free, 7 417
+  come back from 0.01 off (96.6%) and 6 078 from 0.1 (79.2%), against
+  99.5% and 97.8% of SketchGraphs' sketches. Most of the difference is not
+  the sketches': `Sketch::drift_free_params` draws an arc's ends off by the
+  amount as an angle, in radians, where every length is drawn off by it in
+  the drawing's unit, so an arc of a sketch 300 mm across is turned by up to
+  3 radians at 0.01 off, and one in metres (SketchGraphs) by 0.003. Of the
+  262 from 0.01 off, 231 say `BranchFlip` (an end-to-end tangency gone the
+  other way round, which FreeCAD's tangency, holding the angle at 0 or a
+  half turn, would not allow). That is C-73.
+- **Time**: the solve from 0.01 off, median 0.042 ms, 99% 0.68 ms, most
+  38 ms; the diagnosis, median 0.044 ms, 99% 0.38 ms.
+
+**A gate.** `cargo xtask corpus sample freecad-library 40` writes 40 of the
+sketches into `tests/real_sketches/manifest.json`, one a document, from the
+documents that name who made them and state a licence that lets them be
+copied with credit (an Attribution licence without ShareAlike,
+NonCommercial or NoDerivatives, CC0, the public domain), met as stored with
+no conflict, of 3 to 80 entities; taken in turn from each of the 239 mixes
+of constraint kinds among the 1 099 that qualify. Who drew each, what it is
+and where, and what was changed, are in `tests/real_sketches/README.md`.
+`tests/real_sketches.rs` holds gcs to what it made of them: met as stored,
+the same freedoms and redundancy and no conflict, and drawn off by 0.01 of
+the size (seeded by the id), solved, and back where a solve from as stored
+goes where it was (26 of the 40; 27 have nothing left free). Real sketches
+are now in the gate; SketchGraphs' may not be passed on.
+
+**The report, corrected.** Two things it measured of every sketch were not
+what it said:
+
+- *As stored* was the residual of a solve of no iterations, and a solve sets
+  first what one equation alone fixes (the radius of a circle with one
+  dimension and nothing else): the three sketches FreeCAD did not solve read
+  as met. It is now the residual of every equation where the sketch is,
+  computed without a solve.
+- *Back* compared every number with the one stored: an arc's end a whole
+  turn on counted as somewhere else, and so did geometry FreeCAD left within
+  its tolerance of the solution (a tangency's contact as far off as the
+  square root of that). It is now where a solve from as stored goes, each
+  angle once round.
+
+On SketchGraphs (the same tree but for the report):
+
+| SketchGraphs | Report before | Corrected |
+|---|---:|---:|
+| As stored ≤ 1e-12 / 1e-12–1e-9 / 1e-9–1e-6 / 1e-6–1e-3 / > 1e-3 | 362 936 / 416 / 356 / 388 / 1 946 | 362 486 / 526 / 393 / 393 / 2 244 |
+| Met as stored with no conflict | 362 749 | 362 407 |
+| Not solved from 0.01 / 0.1 off | 290 / 3 645 | 298 / 3 649 |
+| Nothing left free, back from 0.01 / 0.1 off (of 254 441) | 252 508 / 248 131 | 253 111 / 248 715 |
+
+The 8 more that do not solve from 0.01 off were read before as not met:
+the solve of no iterations set one of a few redundant dimensions that
+disagree a little (C-64), and put the rest off by more than 1e-9. Seven of
+them converge now with `ConvergedRedundant` a little above 1e-9 of the size,
+one runs out of iterations.
+
+The SolveSpace tests (the second half of the phase) are not done yet.
+
 ## What a re-solve keeps, beyond 2D (2026-12-17)
 
 A 3D sketch and an assembly now keep their components and plans from one

@@ -4,8 +4,9 @@
 //! Every corpus gcs's tests generate is made by gcs's own code. These are
 //! not: assemblies and sketches people drew in a CAD system, published by
 //! others. `sources.toml` pins each (where its files are, how large, their
-//! SHA-256, its licence, whether its cases may be put in this repository and
-//! whether it may be used commercially). The files, and the cases converted
+//! SHA-256, or the commit of the git repository they are in; its licence,
+//! whether its cases may be put in this repository and whether it may be
+//! used commercially). The files, and the cases converted
 //! from them, are kept outside the repository: `GCS_CORPUS_DIR`, or a
 //! `gcs-corpus` folder in the user's cache.
 //!
@@ -49,7 +50,10 @@
 
 mod automate;
 mod cases;
+mod fcsketch;
 mod fetch;
+mod freecad;
+mod github;
 mod onshape;
 mod report;
 mod sample;
@@ -141,16 +145,23 @@ fn run() -> Result<(), String> {
         "list" => {
             println!("corpora in {}", sources::cache_dir().display());
             for s in all {
-                let here = s
-                    .files
-                    .iter()
-                    .filter(|f| s.downloads().join(&f.name).exists())
-                    .count();
+                let (files, here) = match github::pin(s) {
+                    Some(_) => match github::here(s) {
+                        Some((n, here)) => (n.to_string(), here),
+                        None => ("?".into(), 0),
+                    },
+                    None => (
+                        s.files.len().to_string(),
+                        (s.files.iter())
+                            .filter(|f| s.downloads().join(&f.name).exists())
+                            .count(),
+                    ),
+                };
                 let converted = s.converted().join("manifest.json").exists();
                 println!(
-                    "{:<14} {} files, {} here; converted: {}\n               {} ({})\n               licence: {}; into the repository: {}; commercial use: {}",
+                    "{:<16} {} files, {} here; converted: {}\n                 {} ({})\n                 licence: {}; into the repository: {}; commercial use: {}",
                     s.name,
-                    s.files.len(),
+                    files,
                     here,
                     if converted { "yes" } else { "no" },
                     s.title,
@@ -185,6 +196,7 @@ fn run() -> Result<(), String> {
                 match s.format {
                     Format::Automate => automate::convert(s, options.limit, options.files)?,
                     Format::Sketchgraphs => sketchgraphs::convert(s, options.limit, options.files)?,
+                    Format::Freecad => freecad::convert(s, options.limit, options.files)?,
                 }
             }
         }
@@ -193,6 +205,7 @@ fn run() -> Result<(), String> {
                 println!("{}", s.name);
                 match s.format {
                     Format::Sketchgraphs => sketchgraphs::census(s, options.limit)?,
+                    Format::Freecad => freecad::census(s, options.limit)?,
                     Format::Automate => {
                         println!("  (convert says what its assemblies are made of)")
                     }
@@ -223,6 +236,7 @@ fn run() -> Result<(), String> {
                 .ok_or_else(|| format!("{name}: no such source"))?;
             match source.format {
                 Format::Sketchgraphs => sketchgraphs::show(source, id)?,
+                Format::Freecad => freecad::show(source, id)?,
                 Format::Automate => {
                     return Err(format!(
                         "{name}: show is for sketches (its convert says more)"

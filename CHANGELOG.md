@@ -191,6 +191,18 @@ are allowed with an entry here).
 
 ### Changed
 
+- `cargo xtask corpus report` judges a sketch as stored by the residual of
+  its equations where it is. It took the residual of a solve of no
+  iterations, which sets first what one equation alone fixes, and so read a
+  sketch whose circle is drawn at 20 and dimensioned 22.5 as met. And a
+  sketch with nothing left free comes back if it goes where a solve from as
+  stored goes, each angle once round, not to the very numbers stored: an
+  arc's end a turn on, and geometry within FreeCAD's tolerance of the
+  solution, counted as somewhere else. Of SketchGraphs' sketches, 362 407
+  are met as stored with no conflict (362 749), 298 / 3 649 of them do not
+  solve again from 0.01 / 0.1 off (290 / 3 645: eight were read as not met,
+  redundant dimensions that disagree a little), and 253 111 of the 254 441
+  with nothing left free come back from 0.01 off (252 508) (C-47).
 - `PointCircleDistance`, `CircleLineDistance` and `CircleCircleDistance`
   have fields more (`far`; `far1`, `far2`; see Added): a struct literal of
   one names them. `cargo xtask corpus` counts an Onshape conic as gcs's
@@ -317,6 +329,23 @@ are allowed with an entry here).
 
 ### Added
 
+- **Sketches people drew in FreeCAD, and a gate on them** (C-47, second
+  phase). `cargo xtask corpus` takes the FreeCAD parts library
+  (`freecad-library`, CC-BY 3.0), pinned by a commit of its git repository:
+  each of the 3 237 FreeCAD documents is checked against the commit's tree
+  (its size and git object id). The converter (`xtask/src/fcsketch.rs`)
+  reads FreeCAD's sketches, its geometry from points to B-splines and all
+  its kinds of constraint but refraction: 160 397 of the 160 419 driving
+  constraints of 8 372 sketches are converted (99.99%), and 172 088 of the
+  172 118 gcs constraints they make are met as stored to 1e-9 of the size
+  (the three sketches not met had a dimension changed and were saved
+  unsolved). Of the 8 313 met as stored with no conflict, 8 306 solve again
+  from 0.01 off and 8 147 from 0.1. `cargo xtask corpus sample
+  freecad-library 40` writes 40 of them, from documents that name who made
+  them and state a licence that lets them be copied with credit, into
+  `tests/real_sketches/` with that credit (`README.md`), and
+  `tests/real_sketches.rs` holds gcs to what it made of them: real sketches
+  in the tests, which SketchGraphs' may not be.
 - **Distances to the far side of a circle** (C-68). A drawing measures a
   distance to either side of a hole, and Onshape's dimensions do:
   `PointCircleDistance` and `CircleLineDistance` take `far` (the point's or

@@ -7,12 +7,13 @@ use std::path::Path;
 
 use sha2::{Digest, Sha256};
 
+use crate::github;
 use crate::sources::{File, Source, Upstream};
 
 /// What every request goes through: the proxy of the environment as curl
 /// picks it, the one for HTTPS before `ALL_PROXY` (ureq's own order is the
 /// other way round).
-fn agent() -> ureq::Agent {
+pub fn agent() -> ureq::Agent {
     const ORDER: [&str; 6] = [
         "HTTPS_PROXY",
         "https_proxy",
@@ -71,6 +72,9 @@ fn check(file: &File, sha256: &str, size: u64) -> Result<(), String> {
 /// Downloads the files of `source` that are not there yet, each through a
 /// `.part` file that becomes it once it is checked.
 pub fn fetch(source: &Source) -> Result<(), String> {
+    if github::pin(source).is_some() {
+        return github::fetch(source);
+    }
     let dir = source.downloads();
     fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     for file in &source.files {
@@ -107,6 +111,9 @@ pub fn fetch(source: &Source) -> Result<(), String> {
 
 /// Checks again the files of `source` that are there.
 pub fn verify(source: &Source) -> Result<(), String> {
+    if github::pin(source).is_some() {
+        return github::verify(source);
+    }
     for file in &source.files {
         let path = source.downloads().join(&file.name);
         if !path.exists() {
@@ -129,6 +136,7 @@ pub fn update(source: &Source) -> Result<(), String> {
     match source.upstream {
         Upstream::Zenodo { record } => zenodo(source, record),
         Upstream::Http => http(source),
+        Upstream::Github { .. } => github::update(source),
     }
 }
 

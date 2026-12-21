@@ -1002,8 +1002,9 @@ what its sketches are to be judged by.
 ### Models people made: `cargo xtask corpus`
 
 Those corpora are made here. Public corpora of models people made in a CAD
-system are fetched, checked against the sizes and SHA-256 sums pinned in
-`xtask/sources.toml`, converted into gcs documents and measured by
+system are fetched, checked against the sizes and SHA-256 sums (or the git
+commit) pinned in `xtask/sources.toml`, converted into gcs documents and
+measured by
 
 ```sh
 cargo xtask corpus list               # the sources, their licences and terms
@@ -1015,14 +1016,18 @@ cargo xtask corpus report automate    # as stored, the diagnosis, solved again, 
 
 The data stays outside the repository (`GCS_CORPUS_DIR`, or `gcs-corpus` in
 the user's cache folder). The sources so far are AutoMate's 255 211 Onshape
-assemblies (CC0) and four shards of SketchGraphs' Onshape sketches (Onshape's
-terms: used here, not passed on). A source for non-commercial research only is
-fetched only with `--non-commercial-research`. `cargo xtask corpus sample
-automate 40` writes a small sample of the CC0 assemblies into
-`tests/real_assemblies/`, which `tests/real_assemblies.rs` holds gcs to. Of
-the constraints in SketchGraphs' sketches, gcs's vocabulary has 99.47%
-(`benches/BASELINE.md`); `cargo xtask corpus show sketchgraphs <id>` writes
-out the sketch a case was converted from.
+assemblies (CC0), four shards of SketchGraphs' Onshape sketches (Onshape's
+terms: used here, not passed on) and the FreeCAD parts library's 3 237
+FreeCAD documents (CC-BY 3.0, 8 372 sketches). A source for non-commercial
+research only is fetched only with `--non-commercial-research`. `cargo xtask
+corpus sample automate 40` writes a small sample of the CC0 assemblies into
+`tests/real_assemblies/`, which `tests/real_assemblies.rs` holds gcs to, and
+`cargo xtask corpus sample freecad-library 40` a sample of the FreeCAD
+sketches, with who drew them, into `tests/real_sketches/`, which
+`tests/real_sketches.rs` holds gcs to. Of the constraints in SketchGraphs'
+sketches, gcs's vocabulary has 99.56%, and of FreeCAD's it converts 99.99%
+(`benches/BASELINE.md`); `cargo xtask corpus show <source> <id>` writes out
+the sketch a case was converted from.
 
 ## Development
 

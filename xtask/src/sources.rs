@@ -33,7 +33,9 @@ pub struct Source {
     pub upstream: Upstream,
     /// Which converter reads it.
     pub format: Format,
-    #[serde(rename = "file")]
+    /// Its files, each pinned; none for a source in a git repository, whose
+    /// commit pins them (`Upstream::Github`).
+    #[serde(rename = "file", default)]
     pub files: Vec<File>,
 }
 
@@ -45,6 +47,19 @@ pub enum Upstream {
     Zenodo { record: u64 },
     /// Files at fixed addresses: whether each is still there, as large.
     Http,
+    /// The files of a GitHub repository at a commit, which pins them: those
+    /// whose path ends with `take` (in any case) under `under`. Each is
+    /// checked against the commit's tree (its size, and its git object id, a
+    /// SHA-1 of what it holds); the tree is kept with them (`tree.json`).
+    /// `update` says how far the default branch is past the commit, and
+    /// which of the files taken it has changed.
+    Github {
+        repo: String,
+        commit: String,
+        take: String,
+        #[serde(default)]
+        under: String,
+    },
 }
 
 /// Which converter reads a source.
@@ -55,6 +70,8 @@ pub enum Format {
     Automate,
     /// SketchGraphs' raw Onshape sketches (`shard_*.tar.zst`).
     Sketchgraphs,
+    /// FreeCAD documents (`.FCStd`), their sketches.
+    Freecad,
 }
 
 /// One file of a source, pinned.

@@ -263,19 +263,69 @@ struct Tally {
 /// diagnosis; then solved again from it drawn off (every number not held
 /// moved by up to the amount times the size), and back where nothing is left
 /// free.
+/// Whether two sets of a sketch's numbers put it in the same place, each to
+/// `tol`: an angle (an arc's ends, an ellipse's arc's, a contact's place on
+/// a circle or an ellipse) the same once round or more.
+pub fn same_place(sketch: &Sketch, a: &[f64], b: &[f64], tol: f64) -> bool {
+    let mut turns = vec![false; a.len()];
+    for e in &sketch.entities {
+        let at: &[usize] = match e.kind {
+            EntityKind::Arc => &[3, 4],
+            EntityKind::EllipseArc => &[5, 6],
+            EntityKind::Contact => {
+                let on = e.on.map(|c| sketch.entities[c].kind);
+                match on {
+                    Some(
+                        EntityKind::Circle
+                        | EntityKind::Arc
+                        | EntityKind::Ellipse
+                        | EntityKind::EllipseArc,
+                    ) => &[0],
+                    _ => &[],
+                }
+            }
+            _ => &[],
+        };
+        for k in at {
+            if let Some(t) = turns.get_mut(e.param_start + k) {
+                *t = true;
+            }
+        }
+    }
+    (a.iter().zip(b).zip(&turns)).all(|((x, y), &turn)| {
+        let d = x - y;
+        let d = if turn {
+            d - (d / std::f64::consts::TAU).round() * std::f64::consts::TAU
+        } else {
+            d
+        };
+        d.abs() <= tol
+    })
+}
+
+/// The residual of a sketch where it is: the root mean square of all its
+/// equations, as a solve reports it. Not a solve of no iterations: that
+/// sets first what one equation alone fixes (a radius dimensioned, say),
+/// and so meets what the sketch as stored does not.
+pub fn at_rest(sketch: &Sketch) -> f64 {
+    let params = sketch.params_snapshot();
+    let (mut sum, mut count) = (0.0, 0usize);
+    let mut out = Vec::new();
+    for c in sketch.constraints() {
+        out.clear();
+        out.resize(c.equation_count(&sketch.entities), 0.0);
+        c.residuals(&params, &sketch.entities, &mut out);
+        sum += out.iter().map(|x| x * x).sum::<f64>();
+        count += out.len();
+    }
+    (sum / count.max(1) as f64).sqrt()
+}
+
 fn sketch_case(tally: &mut Tally, id: &str, sketch: Sketch, s: f64, rng: &mut Uniform) {
     tally.cases += 1;
     tally.bodies += sketch.entities.len();
     let n = sketch.constraints().len();
     tally.constraints += n;
-    let at_rest = |sketch: &Sketch| {
-        let mut probe = sketch.clone();
-        let options = SolveOptions {
-            max_iterations: 0,
-            ..SolveOptions::default()
-        };
-        probe.solve_with(&options).residual
-    };
     let r = at_rest(&sketch) / s;
     let band = BANDS.iter().position(|b| r <= *b).unwrap_or(BANDS.len());
     tally.bands[band] += 1;
@@ -314,7 +364,17 @@ fn sketch_case(tally: &mut Tally, id: &str, sketch: Sketch, s: f64, rng: &mut Un
     tally.redundant += usize::from(!d.redundant.is_empty() || !d.partially_redundant.is_empty());
     tally.conflicting += usize::from(!d.conflicting.is_empty());
     let clean = r <= 1e-9 && d.conflicting.is_empty();
-    let stored = sketch.params_snapshot();
+    // Where nothing is left free, where a solve from as stored goes: the
+    // solution the stored geometry is (FreeCAD's, say, is only as near it as
+    // its solver's tolerance, and a tangency's contact is a double root,
+    // as far off as the square root of that).
+    let stored = if d.dof == 0 {
+        let mut home = sketch.clone();
+        home.solve();
+        home.params_snapshot()
+    } else {
+        sketch.params_snapshot()
+    };
     for (a, amount) in AMOUNTS.iter().enumerate() {
         let mut again = sketch.clone();
         let seed = (rng.next().to_bits()) ^ a as u64;
@@ -331,8 +391,25 @@ fn sketch_case(tally: &mut Tally, id: &str, sketch: Sketch, s: f64, rng: &mut Un
         }
         let solved = solved.map(|solved| {
             let here = again.params_snapshot();
-            let near = (here.iter().zip(&stored)).all(|(x, y)| (x - y).abs() <= 1e-6 * s.max(1.0));
+            let near = same_place(&sketch, &here, &stored, 1e-6 * s.max(1.0));
             let met = solved.residual <= solved_to(s);
+            if met && !near && d.dof == 0 && std::env::var_os("XTASK_DETAIL").is_some() {
+                let (k, _) = (here.iter().zip(&stored))
+                    .map(|(x, y)| (x - y).abs())
+                    .enumerate()
+                    .fold((0, 0.0), |m, (k, v)| if v > m.1 { (k, v) } else { m });
+                let owner = (sketch.entities.iter().enumerate())
+                    .rfind(|(_, e)| e.param_start <= k)
+                    .map(|(i, e)| format!("entity {i} {:?}", e.kind))
+                    .unwrap_or_default();
+                println!(
+                    "    {id}: from {amount} off, solved ({:?}) but not back: parameter {k} of {owner} {} for {} (of {})",
+                    solved.status,
+                    here[k],
+                    stored[k],
+                    here.len()
+                );
+            }
             if !met && std::env::var_os("XTASK_DETAIL").is_some() {
                 println!(
                     "    {id}: from {amount} off, {:?} after {} iterations, residual {:.3e} of the size",

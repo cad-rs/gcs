@@ -1,6 +1,8 @@
 # The real corpora `cargo xtask corpus` fetches, converts and measures gcs on.
 #
-# Each file is pinned: where it is, how large, its SHA-256. A source changes
+# Each file is pinned: where it is, how large, its SHA-256; or, of a source in
+# a git repository, by the commit (its tree says each file's size and object
+# id, which each is checked against). A source changes
 # here only by hand, with what it changes in the measurements
 # (`cargo xtask corpus update` says what upstream has now). The files are kept
 # outside the repository (`GCS_CORPUS_DIR`, or a `gcs-corpus` folder in the
@@ -64,3 +66,14 @@ name = "shard_128_of_128.tar.zst"
 url = "https://sketchgraphs.cs.princeton.edu/shards/shard_128_of_128.tar.zst"
 size = 354958003
 sha256 = "a4f3d9ee3626b0703736b0ece61e82ac470aaa08fe0f2837be8921a179884441"
+
+[[source]]
+name = "freecad-library"
+title = "The FreeCAD parts library: parts people drew in FreeCAD, with their sketches (the FreeCAD documents)"
+homepage = "https://github.com/FreeCAD/FreeCAD-library"
+licence = "CC-BY-3.0 (each part by its author)"
+redistribute = true
+commercial = true
+attribution = "The FreeCAD parts library, https://github.com/FreeCAD/FreeCAD-library, under CC-BY 3.0 (https://creativecommons.org/licenses/by/3.0/): each part is by its author, named in the repository's git history and, where given, in the document's properties."
+upstream = { kind = "github", repo = "FreeCAD/FreeCAD-library", commit = "abe9eaf5243196137c68b25dda740b30dae6a423", take = ".FCStd" }
+format = "freecad"
