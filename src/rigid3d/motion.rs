@@ -573,14 +573,18 @@ impl Motion {
     /// One frame after the other, with the same grips as long as the mouse is down.
     /// Nothing moves when a body is none, or a number is not finite.
     pub fn drag_to(&mut self, drags: &[(Grip, Cursor)]) -> DragFrame {
-        // A body of a rigid group is dragged by the one that stands for it.
+        // A body of a rigid group is dragged by the one that stands for it;
+        // a grip on a scaled body is as far out as the body is large.
         let carriers = self.system.carriers();
-        let carried = |grip: &Grip| match carriers.get(grip.body).copied().flatten() {
-            Some((stands, at)) => Grip {
-                body: stands,
-                point: at.point(grip.point),
-            },
-            None => *grip,
+        let carried = |grip: &Grip| {
+            let point = grip.point * self.system.component_scale(grip.body);
+            match carriers.get(grip.body).copied().flatten() {
+                Some((stands, at)) => Grip {
+                    body: stands,
+                    point: at.point(point),
+                },
+                None => Grip { point, ..*grip },
+            }
         };
         let drags: Vec<(Grip, Cursor)> = (drags.iter())
             .map(|(grip, cursor)| (carried(grip), *cursor))

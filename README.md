@@ -362,6 +362,15 @@ let mirrored = Constraint::symmetric(left, flange_a, right, flange_b, base, midd
 
 Two cylinders also touch across each other (`Relation::Across`): a rod laid on
 a rod, the least distance between their axes the sum of their radii and the gap.
+`Constraint::tangent(base, top, rod, shaft)` is the touching mate with no gap, by
+the name CAD gives it: the radii are those of the faces.
+
+A body can be put in larger or smaller than it is drawn
+(`assembly.set_component_scale(bolt, 2.0)`): what the constraints on it draw in
+its coordinates — points, frames, faces and their radii, the curves of cams — and
+the grips of a drag on it go that many times as far out, while dimensions, gaps,
+drives and the pose a `Fixed` holds it at stay as they are. A part drawn once is
+put in at any size with its constraints as they are.
 
 ### Cams, paths and couplings
 

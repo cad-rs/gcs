@@ -37,13 +37,21 @@ pub(super) struct Assembly {
 #[serde(tag = "edit", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum AssemblyEdit {
     /// Add a body, at `position` (the origin if none), turned by `rotation`
-    /// (not at all if none).
+    /// (not at all if none), `scale` times as large as the constraints on it
+    /// draw it (1 if none: see `scale`).
     AddBody {
         position: Option<[f64; 3]>,
         rotation: Option<[f64; 4]>,
+        scale: Option<f64>,
         /// A name for it, its own in the assembly.
         name: Option<String>,
     },
+    /// Make a body `scale` times as large as the constraints on it draw it: a
+    /// scaled instance of a part. The points, frames, faces and radii, curves
+    /// and grips given in its coordinates go `scale` times as far out;
+    /// directions, angles, dimensions, gaps, drives and the pose it is held at
+    /// stay as they are. A description gives a body's `scale` when it is not 1.
+    Scale { body: Ref, scale: f64 },
     /// Put a body at `position`, turned by `rotation` (what is not given
     /// stays as it is): where the next solve starts from.
     Place {
@@ -444,12 +452,18 @@ impl Assembly {
             AssemblyEdit::AddBody {
                 position,
                 rotation,
+                scale,
                 name,
             } => {
                 let position = position.unwrap_or([0.0; 3]);
                 finite("a position", &position)?;
                 let rotation = turn(rotation.unwrap_or([0.0, 0.0, 0.0, 1.0]))?;
+                let scale = scale.unwrap_or(1.0);
+                if !(scale.is_finite() && scale > 0.0) {
+                    return Err(Error::new(format!("a body {scale} times as large")));
+                }
                 let id = self.system.add_component();
+                self.system.set_component_scale(id, scale);
                 self.positions.push(position.into());
                 self.rotations.push(rotation);
                 if let Some(name) = name {
@@ -459,6 +473,13 @@ impl Assembly {
                     })?;
                 }
                 json!({ "body": self.entity_ref(id) })
+            }
+            AssemblyEdit::Scale { body, scale } => {
+                let id = self.body_of(&body)?;
+                if !self.system.set_component_scale(id, scale) {
+                    return Err(Error::new(format!("a body {scale} times as large")));
+                }
+                done
             }
             AssemblyEdit::Place {
                 body,
@@ -747,11 +768,15 @@ impl Assembly {
         let bodies = (0..sys.num_components)
             .filter(|&b| !sys.is_component_removed(b))
             .map(|b| {
-                json!({
+                let mut d = json!({
                     "body": self.entity_ref(b),
                     "position": self.positions[b].to_array(),
                     "rotation": self.rotations[b].to_array(),
-                })
+                });
+                if sys.component_scale(b) != 1.0 {
+                    d["scale"] = sys.component_scale(b).into();
+                }
+                d
             });
         let constraints = (0..sys.constraints.len())
             .filter(|&c| !self.is_constraint_removed(c))

@@ -377,7 +377,9 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
 - **Which constraint is named.** Of constraints that repeat each other,
   `redundant` and `conflicting` name the one that was added last where it takes
   enough part in the relation to be a pivot: 96% of the time in the test suite.
-- **Rigid pose (`rigid3d`):** a cone or a torus touching a cylinder or each
+- **Rigid pose (`rigid3d`):** a sub-assembly put in at a scale as a whole (its
+  bodies' places with their sizes; each body can be scaled, see
+  `set_component_scale`); a cone or a torus touching a cylinder or each
   other (but for two cones as wide, one in the other), the off-axis line
   contact of two cones as wide, interference. A cam or a path runs on a curve
   in a plane (a 3D curve is not one yet), and a cam's follower is a roller or

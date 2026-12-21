@@ -130,8 +130,8 @@ enum Rule {
     /// A limit, with those of its joint.
     Limit(Box<(Between, Coordinate, Range)>),
     Mate(Box<Mated>),
-    /// A cam or a path, with its curve.
-    Profile(Box<(ConstraintKind, crate::curves::Curve)>),
+    /// A cam or a path, with its curve and how many times as large it is read.
+    Profile(Box<(ConstraintKind, crate::curves::Curve, f64)>),
 }
 
 /// Where the angles of a gear are, at the last evaluation and at the first, and
@@ -151,7 +151,12 @@ impl Rule {
         }
         if let Some(profile) = kind.profile() {
             let curve = system.profiles.get(profile)?.clone();
-            return Some(Rule::Profile(Box::new((kind.map_bodies(local), curve))));
+            let scale = system.profile_scale(profile);
+            return Some(Rule::Profile(Box::new((
+                kind.map_bodies(local),
+                curve,
+                scale,
+            ))));
         }
         kind.joints().next()?;
         let mut of = system.coordinates_of(index)?;
@@ -551,8 +556,8 @@ impl<'a> RigidEquations<'a> {
                     }
                 }
                 Rule::Profile(profiled) => {
-                    let (kind, curve) = &**profiled;
-                    super::profile::hold(kind, curve, positions, rots, &mut seen.rj);
+                    let (kind, curve, scale) = &**profiled;
+                    super::profile::hold(kind, (curve, *scale), positions, rots, &mut seen.rj);
                 }
                 Rule::Couple(couple) => {
                     let inputs = &seen.inputs[..count];

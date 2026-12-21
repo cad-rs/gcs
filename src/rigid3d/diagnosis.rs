@@ -621,7 +621,7 @@ pub fn sensitivities(
 ) -> Option<Vec<(usize, f64)>> {
     system.assert_poses(positions.len(), rots.len());
     system.check_constraint(driven).ok()?;
-    let driven = &system.carry_constraint(driven);
+    let host = system;
     let solved = system.solved_form();
     let system = &*solved;
     let params = pack(positions, rots);
@@ -631,7 +631,7 @@ pub fn sensitivities(
     let eqs = RigidEquations::new(system);
     // Beside the others, set to what it measures.
     let mut with = system.clone();
-    let slot = with.add_constraint(*driven);
+    let slot = host.add_carried(&mut with, driven);
     let value = with.measure(slot, positions, rots)?;
     with.set_constraint_value(slot, value);
     let mut rows: Vec<system::SparseRow> = vec![Vec::new()];
@@ -736,7 +736,7 @@ impl AssemblyWhatIf<'_> {
             panic!("{}", crate::edit::listed(&errors));
         }
         let mut with = self.system.clone().into_owned();
-        let slot = with.add_constraint(self.host.carry_constraint(constraint));
+        let slot = self.host.add_carried(&mut with, constraint);
         let eqs = RigidEquations::new(&with);
         let (positions, rots) = (&self.positions, &self.rots);
         let settle = |d: &crate::Diagnosis| settled(&self.system, positions, rots, d);

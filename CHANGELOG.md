@@ -31,6 +31,20 @@ are allowed with an entry here).
 - Protocol: the 3D edit `free_workplane` (answers with the frame, named if
   asked); `drag` takes handles `{"OnWorkplane": …}` and sketches with
   workplanes; `describe` gives a workplane where it is now, and its `frame`.
+- A body of an assembly put in larger or smaller than it is drawn (issue #7):
+  `ConstraintSystem::set_component_scale` / `component_scale`. What the
+  constraints on it draw in its coordinates (points, the origins of frames,
+  faces and their radii, the curves of cams and paths, the roller of a cam) and
+  the grips of a drag on it go `scale` times as far out; directions, angles,
+  dimensions, gaps, drives, the pose a `Fixed` holds and a `Lock` stay as they
+  are. Every solve, diagnosis, drag, measure and derivative reads it; a
+  compact, a file and a sub-assembly keep it. `Face::scaled` and
+  `Frame::scaled` give the same by hand. Protocol: `add_body` takes a `scale`,
+  the edit `scale` sets one, and `describe` gives a body's when it is not 1.
+- `Constraint::tangent` (issue #8): a face tangent to another, a mate that has
+  them `Touch` with no gap, the radii those of the faces: a cylinder on a plane
+  has its axis its radius from it, a sphere its centre, two cylinders side by
+  side their axes the sum of their radii apart.
 
 ### Changed
 

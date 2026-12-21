@@ -990,3 +990,57 @@ fn a_pin_slides_in_a_slot() {
     let r = solve(&s, DVec3::new(2.0, 0.0, 0.0), DQuat::IDENTITY);
     assert_eq!(diagnose_assembly(&s, &r.positions, &r.rotations).dof, 3);
 }
+
+/// A tangent keeps the radii of its faces (issue #8): a shaft on a plane has
+/// its axis its radius from it, a ball its centre, and two shafts side by
+/// side their axes the sum of their radii apart, from anywhere.
+#[test]
+fn a_tangent_keeps_the_radii() {
+    let mut spread = Spread(8);
+    let floor = plane(O, Z);
+    let shaft = |radius| cylinder(O, X, radius);
+    for other in [floor, shaft(0.3)] {
+        for _ in 0..8 {
+            let (radius, at, turn) = (0.5, spread.vec(3.0), spread.turn(2.5));
+            let mut s = ConstraintSystem::with_components(2);
+            s.add_constraint(Constraint::fixed_with_orientation(0, O, DQuat::IDENTITY));
+            s.add_constraint(Constraint::tangent(0, other, 1, shaft(radius)));
+            let r = solve(&s, at, turn);
+            assert!(r.converged, "{r:?}");
+            let axis = r.rotations[1] * X;
+            let to = r.positions[1];
+            match other {
+                Face::Plane { .. } => {
+                    assert!((to.z.abs() - radius).abs() < 1e-9, "{to}");
+                    assert!(axis.z.abs() < 1e-9, "{axis}");
+                }
+                _ => {
+                    // The axes parallel, 0.3 + 0.5 apart.
+                    assert!(axis.cross(X).length() < 1e-9, "{axis}");
+                    assert!((to.y.hypot(to.z) - 0.8).abs() < 1e-9, "{to}");
+                }
+            }
+        }
+    }
+    let ball = sphere(O, 0.7);
+    for _ in 0..8 {
+        let mut s = ConstraintSystem::with_components(2);
+        s.add_constraint(Constraint::fixed_with_orientation(0, O, DQuat::IDENTITY));
+        s.add_constraint(Constraint::tangent(0, floor, 1, ball));
+        let r = solve(&s, spread.vec(3.0), spread.turn(2.5));
+        assert!(r.converged, "{r:?}");
+        assert!((r.positions[1].z.abs() - 0.7).abs() < 1e-9);
+    }
+    // The same as the mate it is.
+    assert_eq!(
+        Constraint::tangent(0, floor, 1, ball).kind,
+        ConstraintKind::Mate {
+            body1: 0,
+            face1: floor,
+            body2: 1,
+            face2: ball,
+            relation: Relation::Touch { gap: 0.0 },
+            flipped: false,
+        }
+    );
+}

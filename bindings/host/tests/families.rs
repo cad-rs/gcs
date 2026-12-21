@@ -1599,3 +1599,43 @@ fn a_rough_corner_in_space_is_made_what_it_nearly_is() {
         "{bad}"
     );
 }
+
+/// A body put in twice as large as it is drawn (issue #7): a shaft drawn 0.5
+/// across laid on the floor by a tangent mate lies with its axis 1 above it;
+/// a description gives its scale; a scale of nothing is refused.
+#[test]
+fn a_scaled_body_lies_as_large_as_it_is() {
+    let built = edit(
+        "assembly",
+        None,
+        json!([
+            { "edit": "add_body", "name": "floor" },
+            { "edit": "add_body", "name": "shaft", "position": [0.2, 0.1, 2.0], "scale": 2 },
+            { "edit": "ground", "body": "floor" },
+            { "edit": "constrain", "constraint": { "Mate": {
+                "body1": "floor", "face1": { "Plane": { "origin": [0, 0, 0], "normal": [0, 0, 1] } },
+                "body2": "shaft", "face2": { "Cylinder": { "origin": [0, 0, 0], "axis": [1, 0, 0], "radius": 0.5 } },
+                "relation": { "Touch": { "gap": 0 } }, "flipped": false } } },
+            { "edit": "solve" }
+        ]),
+    );
+    assert_eq!(built["answer"], "edited", "{built}");
+    let described = &query(&built["model"], json!([{ "query": "describe" }]))[0];
+    let shaft = &described["bodies"][1];
+    assert_eq!(shaft["scale"], 2.0, "{shaft}");
+    assert!(
+        (shaft["position"][2].as_f64().unwrap() - 1.0).abs() < 1e-7,
+        "{shaft}"
+    );
+    assert!(described["bodies"][0].get("scale").is_none());
+    let wrong = edit(
+        "assembly",
+        Some(&built["model"]),
+        json!([{ "edit": "scale", "body": "shaft", "scale": 0 }]),
+    );
+    assert_eq!(wrong["answer"], "error", "{wrong}");
+    assert!(wrong["message"]
+        .as_str()
+        .unwrap()
+        .contains("0 times as large"));
+}

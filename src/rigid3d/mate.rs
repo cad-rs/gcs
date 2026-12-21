@@ -169,6 +169,54 @@ pub enum Relation {
 }
 
 impl Face {
+    /// The face as it is on a body `by` times as large (see
+    /// [`crate::rigid3d::ConstraintSystem::set_component_scale`]): its points
+    /// `by` times as far from the body's origin, its radii `by` times as
+    /// large; its directions and a cone's angle as they are.
+    pub fn scaled(self, by: f64) -> Face {
+        match self {
+            Face::Plane { origin, normal } => Face::Plane {
+                origin: origin * by,
+                normal,
+            },
+            Face::Cylinder {
+                origin,
+                axis,
+                radius,
+            } => Face::Cylinder {
+                origin: origin * by,
+                axis,
+                radius: radius * by,
+            },
+            Face::Sphere { center, radius } => Face::Sphere {
+                center: center * by,
+                radius: radius * by,
+            },
+            Face::Cone {
+                origin,
+                axis,
+                radius,
+                angle,
+            } => Face::Cone {
+                origin: origin * by,
+                axis,
+                radius: radius * by,
+                angle,
+            },
+            Face::Torus {
+                center,
+                axis,
+                major_radius,
+                minor_radius,
+            } => Face::Torus {
+                center: center * by,
+                axis,
+                major_radius: major_radius * by,
+                minor_radius: minor_radius * by,
+            },
+        }
+    }
+
     /// Where it is, which way it points if it does, and its sizes: its radius
     /// and, for a cone its angle, for a torus the radius of its tube.
     fn parts(&self) -> (Point3, Option<DVec3>, [f64; 2]) {

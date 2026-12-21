@@ -2759,6 +2759,14 @@
           },
           "type": "array"
         },
+        "scales": {
+          "description": "Per component, how many times as large as drawn it is (see\n[`ConstraintSystem::set_component_scale`]); a missing entry means 1.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
         "states": {
           "default": [],
           "description": "The state of each constraint slot (a missing entry means active).",

@@ -1163,6 +1163,49 @@ impl Constraint {
         })
     }
 
+    /// A face of the first component tangent to one of the second: a mate
+    /// that has them [`Relation::Touch`], with no gap. The radii are those of
+    /// the faces, so the tangent is where they say:
+    ///
+    /// | faces | where they touch |
+    /// |---|---|
+    /// | plane, cylinder | the cylinder along the plane, its axis its radius from it |
+    /// | plane, sphere | the centre the radius from the plane |
+    /// | plane, cone or torus | the cone on it by a side; the torus resting on it |
+    /// | cylinder, cylinder | side by side, the axes parallel and the sum of the radii apart |
+    /// | sphere, and a sphere, cylinder, cone or torus | outside of it, its centre its radius from the other's surface |
+    ///
+    /// A cylinder of a radius of nothing is a line, a sphere a point, a torus
+    /// with a tube of nothing a round edge. The other ways round are
+    /// [`ConstraintKind::Mate`] with `flipped` (a shaft against the wall of its
+    /// bore, a ball in its seat) and a `gap`; two cylinders that cross touch
+    /// by [`Relation::Across`], and a roller on a curve is a
+    /// [`Constraint::cam`]. A tangent of faces that do not touch (two cones
+    /// that do not open as wide, a cone or a torus and a cylinder) is no
+    /// constraint: [`ConstraintSystem::check_constraint`] says so.
+    ///
+    /// ```
+    /// use gcs::rigid3d::{Constraint, ConstraintSolver, ConstraintSystem, Face};
+    /// use glam::{DQuat, DVec3};
+    ///
+    /// // A shaft of radius 0.5 laid on the floor: its axis 0.5 above it.
+    /// let mut s = ConstraintSystem::with_components(2);
+    /// s.add_constraint(Constraint::fixed_with_orientation(0, DVec3::ZERO, DQuat::IDENTITY));
+    /// let floor = Face::Plane { origin: DVec3::ZERO, normal: DVec3::Z };
+    /// let shaft = Face::Cylinder { origin: DVec3::ZERO, axis: DVec3::X, radius: 0.5 };
+    /// s.add_constraint(Constraint::tangent(0, floor, 1, shaft));
+    /// let r = ConstraintSolver::new().solve_from(
+    ///     &s,
+    ///     vec![DVec3::ZERO, DVec3::new(0.0, 0.0, 2.0)],
+    ///     vec![DQuat::IDENTITY; 2],
+    /// );
+    /// assert!(r.converged);
+    /// assert!((r.positions[1].z - 0.5).abs() < 1e-9);
+    /// ```
+    pub fn tangent(comp1: ComponentId, face1: Face, comp2: ComponentId, face2: Face) -> Self {
+        Self::mate(comp1, face1, comp2, face2, Relation::Touch { gap: 0.0 })
+    }
+
     /// `coordinate2` of `joint2` `ratio` times `coordinate1` of `joint1`, and
     /// `offset`: see [`ConstraintKind::Coupling`].
     pub fn coupling(
@@ -1481,6 +1524,19 @@ pub struct ConstraintSystem {
     )]
     #[cfg_attr(feature = "schema", schemars(with = "Vec<crate::curves::CurveSchema>"))]
     pub(super) profiles: Vec<crate::curves::Curve>,
+    /// Per component, how many times as large as drawn it is (see
+    /// [`ConstraintSystem::set_component_scale`]); a missing entry means 1.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Vec::is_empty")
+    )]
+    pub(super) scales: Vec<f64>,
+    /// In the system as it is solved: per profile, how many times as large
+    /// as it was drawn it is read (a copy of the curve of a cam or a path on
+    /// a scaled body); a missing entry means 1.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    #[cfg_attr(feature = "schema", schemars(skip))]
+    pub(super) profile_scales: Vec<f64>,
     /// In the system as it is solved ([`ConstraintSystem::solved_form`]):
     /// per component, carried by another of its rigid group, so no unknown.
     #[cfg_attr(feature = "serde", serde(skip))]
@@ -1504,6 +1560,54 @@ impl ConstraintSystem {
             num_components,
             ..Self::default()
         }
+    }
+
+    /// Makes component `id` `scale` times as large as what the constraints
+    /// on it draw: a scaled instance of a part or of a sub-assembly. Where a
+    /// point drawn at `p` in its coordinates is is then its position plus its
+    /// rotation of `scale · p`; the radii of its faces, the origins of its
+    /// frames, the curves of cams and paths drawn on it and its grips in a
+    /// drag go with it, and its directions and angles stay as they are. What
+    /// is no drawing does not: a dimension, a gap, a drive, the position a
+    /// `Fixed` holds it at, a `Lock` (which holds poses). So a part drawn once
+    /// is put in at any size with its constraints as they are, and its mass,
+    /// if the host has one, is the host's to scale. `false`, changing
+    /// nothing, for a component that is not there, or a scale that is not a
+    /// finite number above nothing. Changes no structure: the topology
+    /// revision stays.
+    pub fn set_component_scale(&mut self, id: ComponentId, scale: f64) -> bool {
+        if id >= self.num_components || self.is_component_removed(id) {
+            return false;
+        }
+        if !(scale.is_finite() && scale > 0.0) {
+            return false;
+        }
+        if scale != 1.0 || id < self.scales.len() {
+            self.scales
+                .resize(self.num_components.max(self.scales.len()), 1.0);
+            self.scales[id] = scale;
+        }
+        if self.scales.iter().all(|&s| s == 1.0) {
+            self.scales.clear();
+        }
+        true
+    }
+
+    /// How many times as large as drawn component `id` is: 1 unless
+    /// [`ConstraintSystem::set_component_scale`] says otherwise.
+    pub fn component_scale(&self, id: ComponentId) -> f64 {
+        self.scales.get(id).copied().unwrap_or(1.0)
+    }
+
+    /// Whether some component is scaled.
+    pub(crate) fn is_scaled(&self) -> bool {
+        self.scales.iter().any(|&s| s != 1.0)
+    }
+
+    /// How many times as large as drawn profile `profile` is read: of a copy
+    /// on a scaled body in the system as it is solved.
+    pub(crate) fn profile_scale(&self, profile: usize) -> f64 {
+        self.profile_scales.get(profile).copied().unwrap_or(1.0)
     }
 
     /// Add a component. Returns its id.
@@ -1665,6 +1769,11 @@ impl ConstraintSystem {
         positions: &[Point3],
         rotations: &[DQuat],
     ) -> Option<f64> {
+        if self.is_scaled() {
+            // Of the frames as large as their bodies.
+            let scaled = self.scaled_form();
+            return scaled.joint_coordinate(index, coordinate, positions, rotations);
+        }
         let between = self.joint_with(index, coordinate)?;
         let count = self.num_components;
         if positions.len() != count || rotations.len() != count {
@@ -1802,6 +1911,10 @@ impl ConstraintSystem {
     /// removed ones included: [`ConstraintSystem::num_components`]).
     pub fn measure(&self, index: usize, positions: &[Point3], rotations: &[DQuat]) -> Option<f64> {
         self.assert_poses(positions.len(), rotations.len());
+        if self.is_scaled() {
+            // Of what is drawn as large as its body.
+            return self.scaled_form().measure(index, positions, rotations);
+        }
         match self.constraints.get(index)?.kind {
             ConstraintKind::Drive {
                 joint, coordinate, ..
@@ -1831,7 +1944,10 @@ impl ConstraintSystem {
             }
             kind @ ConstraintKind::Cam { profile, .. } => {
                 let curve = self.profiles.get(profile)?;
-                Some(super::profile::measure(&kind, curve, positions, rotations))
+                let by = self.profile_scale(profile);
+                Some(super::profile::measure(
+                    &kind, curve, by, positions, rotations,
+                ))
             }
             kind => kind.measure(positions, rotations),
         }
@@ -1911,9 +2027,15 @@ impl ConstraintSystem {
                 constraints,
             ),
             longer("removals", self.removed.len(), "components", components),
+            longer("scales", self.scales.len(), "components", components),
         ]
         .into_iter()
         .flatten()
+        .chain(
+            (self.scales.iter().enumerate())
+                .filter(|(_, s)| !(s.is_finite() && **s > 0.0))
+                .map(|(b, s)| format!("component {b} is {s} times as large as drawn")),
+        )
         .chain(
             (self.rigid_groups.iter().enumerate()).flat_map(|(g, members)| {
                 (members.iter().filter(move |m| m.body >= components)).map(move |m| {
@@ -2019,6 +2141,12 @@ impl ConstraintSystem {
             states.push(self.constraint_state(index));
         }
         (self.constraints, self.states) = (constraints, states);
+        if self.is_scaled() {
+            let kept = (body_of.iter().enumerate()).filter(|(_, new)| new.is_some());
+            self.scales = kept.map(|(b, _)| self.component_scale(b)).collect();
+        } else {
+            self.scales.clear();
+        }
         self.num_components = bodies;
         self.removed.clear();
         self.riding.clear();

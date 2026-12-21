@@ -241,14 +241,49 @@ impl Pose {
 /// own.
 pub(crate) type Carriers = Vec<Option<(ComponentId, Pose)>>;
 
-/// `kind` with each body that `carry` moves carried onto the one it names:
-/// what the constraint says of it, in that body's frame.
+/// Where what is drawn on a body goes in the system as it is solved: `scale`
+/// times as far from the body's origin (its scale, see
+/// [`ConstraintSystem::set_component_scale`]), then carried by `pose` onto
+/// the body that stands for its group.
+#[derive(Debug, Clone, Copy)]
+struct Local {
+    pose: Pose,
+    scale: f64,
+}
+
+impl Local {
+    fn point(self, p: Point3) -> Point3 {
+        self.pose.point(p * self.scale)
+    }
+
+    fn dir(self, d: DVec3) -> DVec3 {
+        self.pose.dir(d)
+    }
+
+    fn frame(self, f: Frame) -> Frame {
+        self.pose.frame(f.scaled(self.scale))
+    }
+
+    fn face(self, f: Face) -> Face {
+        self.pose.face(f.scaled(self.scale))
+    }
+}
+
+/// `kind` with what it says of each body `scale` times as large (its scale),
+/// and each body that `carry` moves carried onto the one it names: what the
+/// constraint says of it, in that body's frame. (The curve of a cam or a path
+/// is scaled apart: see [`ConstraintSystem::solved_form`].)
 fn carried(
     kind: ConstraintKind,
     carry: &dyn Fn(ComponentId) -> Option<(ComponentId, Pose)>,
+    scale: &dyn Fn(ComponentId) -> f64,
 ) -> ConstraintKind {
     use ConstraintKind as K;
-    let on = |b: ComponentId| carry(b).unwrap_or((b, Pose::IDENTITY));
+    let on = |b: ComponentId| {
+        let (r, pose) = carry(b).unwrap_or((b, Pose::IDENTITY));
+        let scale = scale(b);
+        (r, Local { pose, scale })
+    };
     match kind {
         K::Fixed {
             body,
@@ -257,7 +292,7 @@ fn carried(
         } => {
             let (r, o) = on(body);
             // The body there is the one it rides on there, then its pose on it.
-            let at = Pose { t: position, q }.then(o.inverse());
+            let at = Pose { t: position, q }.then(o.pose.inverse());
             K::Fixed {
                 body: r,
                 position: at.t,
@@ -286,7 +321,8 @@ fn carried(
                 profile,
                 body2: b2,
                 point: o2.point(point),
-                radius,
+                // (The roller is the second body's.)
+                radius: radius * o2.scale,
             }
         }
         K::Path {
@@ -419,13 +455,14 @@ fn carried(
             translation,
             rotation,
         } => {
-            // pose2 = pose1 · lock; pose_k = pose_rk · o_k.
+            // pose2 = pose1 · lock; pose_k = pose_rk · o_k. (A lock holds
+            // poses, not what is drawn on the bodies: no scale.)
             let ((b1, o1), (b2, o2)) = (on(body1), on(body2));
             let lock = Pose {
                 t: translation,
                 q: rotation,
             };
-            let lock = o1.then(lock).then(o2.inverse());
+            let lock = o1.pose.then(lock).then(o2.pose.inverse());
             K::Lock {
                 body1: b1,
                 body2: b2,
@@ -668,23 +705,63 @@ impl ConstraintSystem {
         out
     }
 
-    /// The system as a solve and a diagnosis take it: every constraint on a
-    /// body of a rigid group carried onto the body that stands for the group,
-    /// and the other bodies of groups no unknowns (see the
-    /// [module docs](crate::rigid3d::group)). The same slots, the same ids.
-    /// Itself when it has no group.
+    /// The system as a solve and a diagnosis take it: what is drawn on each
+    /// body as large as the body is ([`ConstraintSystem::set_component_scale`]),
+    /// every constraint on a body of a rigid group carried onto the body that
+    /// stands for the group, and the other bodies of groups no unknowns (see
+    /// the [module docs](crate::rigid3d::group)). The same slots, the same
+    /// ids. Itself when it has no group and no body is scaled.
     pub(crate) fn solved_form(&self) -> Cow<'_, ConstraintSystem> {
-        let carriers = self.carriers();
-        if carriers.iter().all(Option::is_none) {
+        self.transformed(true)
+    }
+
+    /// The system with what is drawn on each body as large as the body is,
+    /// and nothing carried: what the bodies' own poses are read against.
+    /// Itself when no body is scaled.
+    pub(crate) fn scaled_form(&self) -> Cow<'_, ConstraintSystem> {
+        self.transformed(false)
+    }
+
+    fn transformed(&self, with_groups: bool) -> Cow<'_, ConstraintSystem> {
+        let carriers = if with_groups {
+            self.carriers()
+        } else {
+            Vec::new()
+        };
+        let scaled = self.is_scaled();
+        if carriers.iter().all(Option::is_none) && !scaled {
             return Cow::Borrowed(self);
         }
         let mut s = self.clone();
-        s.rigid_groups.clear();
-        let carry = |b: ComponentId| carriers.get(b).copied().flatten();
-        for c in &mut s.constraints {
-            c.kind = carried(c.kind, &carry);
+        s.scales.clear();
+        if scaled {
+            // The curve of a cam or a path on a scaled body is as large as
+            // the body: a copy of it, read so.
+            s.profile_scales.resize(s.profiles.len(), 1.0);
+            for c in 0..s.constraints.len() {
+                let (ConstraintKind::Cam { body1, profile, .. }
+                | ConstraintKind::Path { body1, profile, .. }) = &mut s.constraints[c].kind
+                else {
+                    continue;
+                };
+                let by = self.component_scale(*body1);
+                let Some(curve) = (by != 1.0).then(|| self.profiles.get(*profile)).flatten() else {
+                    continue;
+                };
+                *profile = s.profiles.len();
+                s.profiles.push(curve.clone());
+                s.profile_scales.push(by);
+            }
         }
-        s.riding = carriers.iter().map(Option::is_some).collect();
+        let carry = |b: ComponentId| carriers.get(b).copied().flatten();
+        let scale = |b: ComponentId| self.component_scale(b);
+        for c in &mut s.constraints {
+            c.kind = carried(c.kind, &carry, &scale);
+        }
+        if with_groups {
+            s.rigid_groups.clear();
+            s.riding = carriers.iter().map(Option::is_some).collect();
+        }
         Cow::Owned(s)
     }
 
@@ -696,7 +773,7 @@ impl ConstraintSystem {
     pub(crate) fn locked_form(&self) -> Cow<'_, ConstraintSystem> {
         let carriers = self.carriers();
         if carriers.iter().all(Option::is_none) {
-            return Cow::Borrowed(self);
+            return self.solved_form();
         }
         let mut s = self.solved_form().into_owned();
         s.riding.clear();
@@ -715,11 +792,31 @@ impl ConstraintSystem {
         Cow::Owned(s)
     }
 
-    /// `constraint` as [`ConstraintSystem::solved_form`] has it.
-    pub(crate) fn carry_constraint(&self, constraint: &Constraint) -> Constraint {
+    /// Adds `constraint` to `solved`, this system's
+    /// [`ConstraintSystem::solved_form`] (or a copy of it), as that has it:
+    /// scaled and carried, the curve of a cam or a path on a scaled body a
+    /// copy of its own. Returns its slot there.
+    pub(crate) fn add_carried(
+        &self,
+        solved: &mut ConstraintSystem,
+        constraint: &Constraint,
+    ) -> usize {
+        let mut kind = constraint.kind;
+        if let ConstraintKind::Cam { body1, profile, .. }
+        | ConstraintKind::Path { body1, profile, .. } = &mut kind
+        {
+            let by = self.component_scale(*body1);
+            if let Some(curve) = (by != 1.0).then(|| self.profiles.get(*profile)).flatten() {
+                solved.profile_scales.resize(solved.profiles.len(), 1.0);
+                *profile = solved.profiles.len();
+                solved.profiles.push(curve.clone());
+                solved.profile_scales.push(by);
+            }
+        }
         let carriers = self.carriers();
         let carry = |b: ComponentId| carriers.get(b).copied().flatten();
-        Constraint::new(carried(constraint.kind, &carry))
+        let scale = |b: ComponentId| self.component_scale(b);
+        solved.add_constraint(Constraint::new(carried(kind, &carry, &scale)))
     }
 
     /// Puts every body of a rigid group where the group has it: at its pose
@@ -879,6 +976,16 @@ impl ConstraintSystem {
         self.profiles.extend(sub.profiles.iter().cloned());
         self.num_components += new_positions.len();
         self.removed.resize(self.num_components, false);
+        // Each body as large as it is there.
+        for (b, new) in body_of.iter().enumerate() {
+            if let Some(new) = *new {
+                let by = sub.component_scale(b);
+                if by != 1.0 {
+                    self.scales.resize(self.num_components, 1.0);
+                    self.scales[new] = by;
+                }
+            }
+        }
         if !self.riding.is_empty() {
             self.riding.resize(self.num_components, false);
         }

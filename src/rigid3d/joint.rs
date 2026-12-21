@@ -40,6 +40,16 @@ pub struct Frame {
 }
 
 impl Frame {
+    /// The frame as it is on a body `by` times as large (see
+    /// [`crate::rigid3d::ConstraintSystem::set_component_scale`]): its origin
+    /// `by` times as far from the body's, turned as it is.
+    pub fn scaled(self, by: f64) -> Frame {
+        Frame {
+            origin: self.origin * by,
+            rotation: self.rotation,
+        }
+    }
+
     /// The frame at `origin` turned by `rotation`.
     pub fn new(origin: Point3, rotation: DQuat) -> Self {
         Self { origin, rotation }

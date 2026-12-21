@@ -42,9 +42,10 @@ struct Against {
 }
 
 impl Against {
+    /// Of `curve` read `scale` times as large as it is drawn.
     fn of(
         frame: &Frame,
-        curve: &Curve,
+        (curve, scale): (&Curve, f64),
         body: (DVec3, DQuat),
         point: Point3,
         other: (DVec3, DQuat),
@@ -54,8 +55,10 @@ impl Against {
         let (x, y) = (turned * DVec3::X, turned * DVec3::Y);
         let point = other.0 + other.1 * point;
         let rel = point - origin;
-        let at = DVec2::new(rel.dot(x), rel.dot(y));
-        let jet = curve.at(curve.nearest(at));
+        let at = DVec2::new(rel.dot(x), rel.dot(y)) / scale;
+        let mut jet = curve.at(curve.nearest(at));
+        jet.point *= scale;
+        let at = at * scale;
         let left = jet.d1.perp();
         let left = if left.length() > 0.0 {
             left.normalize()
@@ -113,7 +116,7 @@ impl Against {
 /// curve's first), at `positions` and `rots`.
 pub(crate) fn hold(
     kind: &ConstraintKind,
-    curve: &Curve,
+    curve: (&Curve, f64),
     positions: &[DVec3],
     rots: &[DQuat],
     out: &mut ResidualJacobian,
@@ -173,6 +176,7 @@ pub(crate) fn hold(
 pub(crate) fn measure(
     kind: &ConstraintKind,
     curve: &Curve,
+    scale: f64,
     positions: &[DVec3],
     rots: &[DQuat],
 ) -> f64 {
@@ -188,7 +192,7 @@ pub(crate) fn measure(
     };
     let against = Against::of(
         &frame,
-        curve,
+        (curve, scale),
         (positions[body1], rots[body1]),
         point,
         (positions[body2], rots[body2]),
@@ -271,18 +275,21 @@ mod tests {
                             point,
                         },
                     ];
-                    for kind in kinds {
-                        let what = format!("{seed}, curve {c}, {kind:?}");
-                        let rows = |p: &[DVec3], q: &[DQuat], out: &mut ResidualJacobian| {
-                            hold(&kind, &curve, p, q, out);
-                        };
-                        check(&what, rows, &positions, &rots);
+                    // As drawn, and on a body 2.5 times as large.
+                    for scale in [1.0, 2.5] {
+                        for kind in kinds {
+                            let what = format!("{seed}, curve {c}, ×{scale}, {kind:?}");
+                            let rows = |p: &[DVec3], q: &[DQuat], out: &mut ResidualJacobian| {
+                                hold(&kind, (&curve, scale), p, q, out);
+                            };
+                            check(&what, rows, &positions, &rots);
+                        }
+                        let cam = kinds[0];
+                        let mut out = ResidualJacobian::default();
+                        hold(&cam, (&curve, scale), &positions, &rots, &mut out);
+                        let is = measure(&cam, &curve, scale, &positions, &rots);
+                        assert!((is - 0.3 - out.r[0]).abs() < 1e-12, "{seed}, curve {c}");
                     }
-                    let cam = kinds[0];
-                    let mut out = ResidualJacobian::default();
-                    hold(&cam, &curve, &positions, &rots, &mut out);
-                    let is = measure(&cam, &curve, &positions, &rots);
-                    assert!((is - 0.3 - out.r[0]).abs() < 1e-12, "{seed}, curve {c}");
                 }
             }
         }
