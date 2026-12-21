@@ -94,7 +94,10 @@ impl Layout {
             EntityKind::Ellipse | EntityKind::EllipseArc | EntityKind::HyperbolaArc => (2, true),
             EntityKind::ParabolaArc => (2, false),
             EntityKind::Spline => (e.param_count() / 2, false),
-            EntityKind::Contact | EntityKind::Variable | EntityKind::Offset => (0, false),
+            EntityKind::Contact
+            | EntityKind::Variable
+            | EntityKind::Offset
+            | EntityKind::HostCurve => (0, false),
         };
         Self {
             points,

@@ -747,8 +747,9 @@ impl Equations for SketchEquations<'_> {
                         let (x, y) = PointRef::OnCurve(id).point_coords(params, self.entities);
                         add(x, y, 0.0)
                     }
-                    // (The curve it is of is there as well.)
-                    EntityKind::Offset | EntityKind::Variable => size,
+                    // (The curve it is of is there as well.) The host's curve
+                    // is where it is: what is on it measures it.
+                    EntityKind::Offset | EntityKind::Variable | EntityKind::HostCurve => size,
                 };
             }
             if size >= enough {

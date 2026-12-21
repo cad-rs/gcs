@@ -123,6 +123,9 @@ pub enum EntityKind {
     /// A number that the values of dimensions are worked out from, no
     /// geometry itself: see [`crate::Sketch::add_variable`].
     Variable,
+    /// A curve the host evaluates, with no parameters of its own: see
+    /// [`crate::Sketch::add_host_curve`].
+    HostCurve,
 }
 
 impl EntityKind {
@@ -137,7 +140,7 @@ impl EntityKind {
     /// [`Entity::param_count`] knows.
     pub fn param_count(self) -> usize {
         match self {
-            EntityKind::Spline => 0,
+            EntityKind::Spline | EntityKind::HostCurve => 0,
             EntityKind::Point => 2,
             EntityKind::Line => 4,
             EntityKind::Circle | EntityKind::Offset => 3,
@@ -188,6 +191,29 @@ pub struct Entity {
     #[cfg_attr(feature = "serde", serde(skip))]
     #[cfg_attr(feature = "schema", schemars(skip))]
     pub(crate) held: bool,
+    /// The curve of a [`EntityKind::HostCurve`], as the host evaluates it;
+    /// `None` for every other kind, and for one read from a file until the
+    /// host gives it back ([`crate::Sketch::set_host_curve`]): a callback is
+    /// not written.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    #[cfg_attr(feature = "schema", schemars(skip))]
+    pub host: Option<crate::curves::HostCurve>,
+    /// Drawn to help, no part of what the sketch makes: a centre line, the
+    /// circle a pattern goes round (see [`crate::Sketch::set_construction`]).
+    /// It is solved as any other.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "std::ops::Not::not")
+    )]
+    pub construction: bool,
+    /// The host's geometry brought in to be referred to, an edge of the model
+    /// projected into the sketch: held where it is (see
+    /// [`crate::Sketch::set_external`]).
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "std::ops::Not::not")
+    )]
+    pub external: bool,
 }
 
 impl Entity {
@@ -200,6 +226,9 @@ impl Entity {
             on: None,
             spline: None,
             held: false,
+            host: None,
+            construction: false,
+            external: false,
         }
     }
 

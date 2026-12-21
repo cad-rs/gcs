@@ -236,6 +236,25 @@ pub(super) enum Edit {
     Fix { entity: Ref },
     /// Let every parameter of an entity move again.
     Unfix { entity: Ref },
+    /// Mark an entity construction (`on`, the default) or not: drawn to help,
+    /// no part of what the sketch makes. It is solved as any other.
+    Construction { entity: Ref, on: Option<bool> },
+    /// Mark an entity external (`on`, the default) or not: the host's
+    /// geometry brought in to be referred to, held where it is; marked back,
+    /// it is let go.
+    External { entity: Ref, on: Option<bool> },
+    /// Where two curves `a` and `b` cross, the crossing nearest `(x, y)`: a
+    /// contact on each, held together. The answer has the point
+    /// (`{"OnCurve": …}`, the first contact, named `name`), the two contacts and
+    /// the constraint that holds them together.
+    Intersect {
+        a: Ref,
+        b: Ref,
+        x: f64,
+        y: f64,
+        /// A name for the point (the first contact).
+        name: Option<String>,
+    },
     /// How reluctant an entity is to move when another is dragged (1 by
     /// default).
     SetWeight { entity: Ref, weight: f64 },
@@ -739,6 +758,24 @@ impl Agent for Sketch {
                 self.unfix_entity(self.entity_of(&entity)?)?;
                 done
             }
+            Edit::Construction { entity, on } => {
+                self.set_construction(self.entity_of(&entity)?, on.unwrap_or(true))?;
+                done
+            }
+            Edit::External { entity, on } => {
+                self.set_external(self.entity_of(&entity)?, on.unwrap_or(true))?;
+                done
+            }
+            Edit::Intersect { a, b, x, y, name } => {
+                let (a, b) = (self.entity_of(&a)?, self.entity_of(&b)?);
+                let ([first, second], constraint) = self.add_intersection(a, b, x, y)?;
+                let named = self.added_entity(first, name)?;
+                json!({
+                    "point": { "OnCurve": named["entity"] },
+                    "contacts": [named["entity"], self.entity_ref(second)],
+                    "constraint": self.constraint_ref(constraint),
+                })
+            }
             Edit::SetWeight { entity, weight } => {
                 self.set_entity_weight(self.entity_of(&entity)?, weight)?;
                 done
@@ -937,6 +974,12 @@ impl Sketch {
                 if let Some(s) = &sk.entities[id].spline {
                     d["degree"] = s.degree.into();
                     d["knots"] = s.knots.clone().into();
+                }
+                if sk.is_construction(id) {
+                    d["construction"] = true.into();
+                }
+                if sk.is_external(id) {
+                    d["external"] = true.into();
                 }
                 d
             });

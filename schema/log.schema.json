@@ -2837,6 +2837,14 @@
     "Entity": {
       "description": "Metadata for a single entity stored in a [`crate::Sketch`].",
       "properties": {
+        "construction": {
+          "description": "Drawn to help, no part of what the sketch makes: a centre line, the\ncircle a pattern goes round (see [`crate::Sketch::set_construction`]).\nIt is solved as any other.",
+          "type": "boolean"
+        },
+        "external": {
+          "description": "The host's geometry brought in to be referred to, an edge of the model\nprojected into the sketch: held where it is (see\n[`crate::Sketch::set_external`]).",
+          "type": "boolean"
+        },
         "kind": {
           "$ref": "#/$defs/EntityKind",
           "description": "What it is."
@@ -2937,6 +2945,11 @@
         {
           "const": "Variable",
           "description": "A number that the values of dimensions are worked out from, no\ngeometry itself: see [`crate::Sketch::add_variable`].",
+          "type": "string"
+        },
+        {
+          "const": "HostCurve",
+          "description": "A curve the host evaluates, with no parameters of its own: see\n[`crate::Sketch::add_host_curve`].",
           "type": "string"
         }
       ]

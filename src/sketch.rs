@@ -678,6 +678,171 @@ impl Sketch {
         id
     }
 
+    /// Add a curve the host evaluates (see [`crate::curves::CurveSource`]):
+    /// an edge of its model, an edge projected into the sketch, a curve of a
+    /// kind gcs has not. It has no parameters: it is where the host has it,
+    /// and a solve moves what is constrained to it. A contact on it
+    /// ([`Sketch::add_contact`]) is a point that slides along it, and takes
+    /// part in every relation at a point (`TangentAt`, `NormalAt`, `AngleAt`,
+    /// a point on it by a coincidence, a curvature). Returns its
+    /// [`EntityId`].
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    /// use gcs::constraint::Constraint::*;
+    /// use gcs::curves::{CurveSource, Jet};
+    /// use gcs::{PointRef, Sketch};
+    /// use glam::DVec2;
+    ///
+    /// /// A parabola y = x² / 4, by x.
+    /// #[derive(Debug)]
+    /// struct Bowl;
+    /// impl CurveSource for Bowl {
+    ///     fn at(&self, t: f64) -> Jet {
+    ///         Jet {
+    ///             point: DVec2::new(t, t * t / 4.0),
+    ///             d1: DVec2::new(1.0, t / 2.0),
+    ///             d2: DVec2::new(0.0, 0.5),
+    ///         }
+    ///     }
+    ///     fn range(&self) -> (f64, f64) {
+    ///         (-5.0, 5.0)
+    ///     }
+    /// }
+    ///
+    /// // A line from (0, -1) tangent to the bowl: it touches it at x = 2.
+    /// let mut sk = Sketch::new();
+    /// let bowl = sk.add_host_curve(Arc::new(Bowl));
+    /// let touch = sk.add_contact(bowl, (1.5, 0.6));
+    /// let line = sk.add_line(0.0, -1.0, 3.0, 1.0);
+    /// sk.add_constraint(Fixed { point: PointRef::LineStart(line), x: 0.0, y: -1.0 });
+    /// sk.add_constraint(PointOnLine { point: PointRef::OnCurve(touch), line });
+    /// sk.add_constraint(TangentAt { a: PointRef::OnCurve(touch), b: PointRef::LineStart(line) });
+    /// assert!(sk.solve().converged);
+    /// let at = sk.point_coords(PointRef::OnCurve(touch));
+    /// assert!((at.x - 2.0).abs() < 1e-9 && (at.y - 1.0).abs() < 1e-9);
+    /// ```
+    pub fn add_host_curve(
+        &mut self,
+        source: std::sync::Arc<dyn crate::curves::CurveSource>,
+    ) -> EntityId {
+        let id = self.push_entity(EntityKind::HostCurve, &[]);
+        self.entities[id].host = Some(crate::curves::HostCurve(source));
+        id
+    }
+
+    /// Give curve `id` of the host's (see [`Sketch::add_host_curve`]) its
+    /// source: another, where the host has moved it or changed it (what is
+    /// on it follows at the next solve), or the one it had, to a sketch read
+    /// from a file, which keeps no callback. `false`, changing nothing, for
+    /// an entity that is no curve of the host's.
+    pub fn set_host_curve(
+        &mut self,
+        id: EntityId,
+        source: std::sync::Arc<dyn crate::curves::CurveSource>,
+    ) -> bool {
+        match self.entities.get_mut(id) {
+            Some(e) if e.kind == EntityKind::HostCurve => {
+                e.host = Some(crate::curves::HostCurve(source));
+                self.revision += 1;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The curves of the host's that have no source: those of a sketch read
+    /// from a file, until [`Sketch::set_host_curve`] gives them theirs. What
+    /// is on one cannot be solved.
+    pub fn host_curves_missing(&self) -> Vec<EntityId> {
+        (0..self.entities.len())
+            .filter(|&id| {
+                let e = &self.entities[id];
+                e.kind == EntityKind::HostCurve && e.host.is_none() && !self.is_entity_removed(id)
+            })
+            .collect()
+    }
+
+    /// Mark entity `id` as construction (`true`): drawn to help, no part of
+    /// what the sketch makes, as a centre line or the circle a pattern goes
+    /// round is. It is solved as any other; the mark is the host's, kept with
+    /// the entity through edits and in a file. `false`, changing nothing, for
+    /// an entity that is not there.
+    pub fn set_construction(&mut self, id: EntityId, on: bool) -> bool {
+        if id >= self.entities.len() || self.is_entity_removed(id) {
+            return false;
+        }
+        self.entities[id].construction = on;
+        true
+    }
+
+    /// Whether entity `id` is construction (see [`Sketch::set_construction`]).
+    pub fn is_construction(&self, id: EntityId) -> bool {
+        self.entities.get(id).is_some_and(|e| e.construction)
+    }
+
+    /// Mark entity `id` as external (`true`): the host's geometry brought in
+    /// to be referred to, an edge of the model projected into the sketch. It
+    /// is held where it is ([`Sketch::fix_entity`]); marked back (`false`),
+    /// it is let go. `false`, changing nothing, for an entity that is not
+    /// there.
+    pub fn set_external(&mut self, id: EntityId, on: bool) -> bool {
+        if id >= self.entities.len() || self.is_entity_removed(id) {
+            return false;
+        }
+        self.entities[id].external = on;
+        if on {
+            self.fix_entity(id);
+        } else {
+            for p in self.entities[id].params() {
+                self.unfix_param(p);
+            }
+        }
+        self.revision += 1;
+        true
+    }
+
+    /// Whether entity `id` is external (see [`Sketch::set_external`]).
+    pub fn is_external(&self, id: EntityId) -> bool {
+        self.entities.get(id).is_some_and(|e| e.external)
+    }
+
+    /// A point where curves `a` and `b` cross, the crossing nearest `near`:
+    /// a contact on each ([`Sketch::add_contact`]) and a coincidence of the
+    /// two. Returns the point (the first contact's), the two contacts, and
+    /// the coincidence's index. Two parameters, two equations: it adds no
+    /// freedom, and where the curves move it moves with them.
+    ///
+    /// ```
+    /// use gcs::{PointRef, Sketch};
+    ///
+    /// let mut sk = Sketch::new();
+    /// let a = sk.add_circle(0.0, 0.0, 5.0);
+    /// let b = sk.add_line(-6.0, 3.0, 6.0, 3.0);
+    /// sk.fix_entity(a);
+    /// sk.fix_entity(b);
+    /// let (at, _, _) = sk.add_intersection(a, b, (3.5, 3.5));
+    /// assert!(sk.solve().converged);
+    /// let p = sk.point_coords(at);
+    /// assert!((p.x - 4.0).abs() < 1e-9 && (p.y - 3.0).abs() < 1e-9);
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// If `a` or `b` is not an entity of this sketch, or not a curve.
+    pub fn add_intersection(
+        &mut self,
+        a: EntityId,
+        b: EntityId,
+        near: impl Into<DVec2>,
+    ) -> (PointRef, [EntityId; 2], usize) {
+        let near = near.into();
+        let (ca, cb) = (self.add_contact(a, near), self.add_contact(b, near));
+        let (pa, pb) = (PointRef::OnCurve(ca), PointRef::OnCurve(cb));
+        let c = self.add_constraint(Constraint::Coincident(pa, pb));
+        (pa, [ca, cb], c)
+    }
+
     /// Add a variable: a number, `value` for now, that dimensions can be
     /// worked out from. Returns its [`EntityId`].
     ///
@@ -3006,7 +3171,8 @@ impl Sketch {
                     EntityKind::Point
                     | EntityKind::Contact
                     | EntityKind::Variable
-                    | EntityKind::Offset => false,
+                    | EntityKind::Offset
+                    | EntityKind::HostCurve => false,
                 }
             })
             .collect()
@@ -3777,6 +3943,13 @@ impl Sketch {
                 self.has_point(*handle),
                 "{handle:?} is no point of the sketch"
             );
+            // (A derived point is pulled by the first point its curve stores,
+            // and a curve of the host's stores none.)
+            let curve = curve::curve_of(*handle, &self.entities);
+            assert!(
+                curve.is_none_or(|c| self.entities[c].kind != EntityKind::HostCurve),
+                "{handle:?} is on a curve of the host's: drag a point held to it"
+            );
         }
         let pulled = self.pulled(handles);
         let id = self.drags + 1;
@@ -4407,7 +4580,7 @@ impl Sketch {
                     .collect(),
                 EntityKind::Contact => vec![PointRef::OnCurve(e)],
                 EntityKind::Offset => vec![PointRef::ArcStart(e), PointRef::ArcEnd(e)],
-                EntityKind::Variable => Vec::new(),
+                EntityKind::Variable | EntityKind::HostCurve => Vec::new(),
             }
         };
         let held = |p: PointRef, space: &crate::autodim::NullBasis| {
@@ -4518,7 +4691,8 @@ impl Sketch {
                 EntityKind::Point
                 | EntityKind::Contact
                 | EntityKind::Spline
-                | EntityKind::Variable => {}
+                | EntityKind::Variable
+                | EntityKind::HostCurve => {}
             }
             for p in points_of(e) {
                 if p == datum {

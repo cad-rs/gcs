@@ -1016,6 +1016,38 @@ it runs across a direction, what a face across it rests on. It is evaluated by
 the code the solver evaluates it by. A cam in a dynamics code takes its profile
 so.
 
+### Curves of the host's, construction and external geometry
+
+```rust
+use std::sync::Arc;
+use gcs::curves::{CurveSource, Jet};
+
+#[derive(Debug)]
+struct Flank { base: f64 }                    // the host's curve
+impl CurveSource for Flank {
+    fn at(&self, t: f64) -> Jet { /* C(t), C'(t), C''(t) */ }
+    fn range(&self) -> (f64, f64) { (0.0, 1.2) }
+}
+
+let flank = sk.add_host_curve(Arc::new(Flank { base: 20.0 }));
+let touch = sk.add_contact(flank, (23.0, 1.5));
+sk.add_constraint(TangentAt { a: PointRef::OnCurve(touch), b: PointRef::LineStart(line) });
+let (crossing, _, _) = sk.add_intersection(flank, pitch_circle, (21.5, 4.0));
+sk.set_construction(pitch_circle, true);
+sk.set_external(model_edge, true);
+```
+
+A curve of the host's is evaluated by the host: an edge of its kernel, an edge
+projected into the sketch, a curve of a kind gcs has not. It has no parameters of
+its own and is where the host has it; a contact on it is a point that slides along
+it, and everything at a point takes it as it takes the sketch's own curves (a point
+on it, a tangency, a normal, an angle, a curvature, an offset of it). The host gives
+its point and first two derivatives at a parameter, its range, and whether it closes.
+A file keeps the entity without the callback, which `set_host_curve` gives back.
+Construction marks what is drawn to help; external what is the host's geometry
+brought in, held where it is; `add_intersection` is where two curves cross. Run
+`cargo run --example host_curve`.
+
 ### Files and solve logs
 
 With the `serde` feature, `gcs::interchange` writes a system as a versioned JSON

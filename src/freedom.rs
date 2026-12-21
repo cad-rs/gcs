@@ -675,7 +675,7 @@ pub(crate) fn frame_2d(kind: crate::EntityKind, p: &[f64]) -> Frame {
         }
         // A contact's one parameter is where it is on its curve; which way
         // that goes is the curve's to say (see `Sketch::freedoms`).
-        Contact | Variable | Offset => Frame {
+        Contact | Variable | Offset | HostCurve => Frame {
             reference: DVec3::ZERO,
             translations: Vec::new(),
             rotations: Vec::new(),

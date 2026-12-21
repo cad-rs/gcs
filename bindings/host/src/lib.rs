@@ -370,6 +370,45 @@ impl Sketch {
         Ok(())
     }
 
+    /// Marks an entity construction or not (see
+    /// [`gcs::Sketch::set_construction`]).
+    pub fn set_construction(&mut self, id: EntityId, on: bool) -> Result<()> {
+        self.entity(id)?;
+        self.sketch.set_construction(id, on);
+        Ok(())
+    }
+
+    /// Marks an entity external, held where it is, or not (see
+    /// [`gcs::Sketch::set_external`]).
+    pub fn set_external(&mut self, id: EntityId, on: bool) -> Result<()> {
+        self.entity(id)?;
+        self.sketch.set_external(id, on);
+        Ok(())
+    }
+
+    /// Where curves `a` and `b` cross, nearest `(x, y)`: a contact on each and
+    /// a coincidence of the two (see [`gcs::Sketch::add_intersection`]); the
+    /// two contacts and the coincidence.
+    pub fn add_intersection(
+        &mut self,
+        a: EntityId,
+        b: EntityId,
+        x: f64,
+        y: f64,
+    ) -> Result<([EntityId; 2], usize)> {
+        finite("an intersection", &[x, y])?;
+        for curve in [a, b] {
+            let kind = self.entity(curve)?;
+            if !kind.is_curve() {
+                return Err(Error::new(format!(
+                    "entity {curve} is a {kind:?}, not a curve"
+                )));
+            }
+        }
+        let (_, contacts, constraint) = self.sketch.add_intersection(a, b, (x, y));
+        Ok((contacts, constraint))
+    }
+
     /// Takes out the slots of the entities and constraints that were removed
     /// and numbers what is left anew (see [`gcs::Sketch::compact`]): the new
     /// id of every old entity and constraint. A drag that is running is

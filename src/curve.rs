@@ -21,6 +21,7 @@
 //! | ParabolaArc | as [`crate::entity`] has it | `vertex + t² d + 2t d⊥`, `d` from the vertex to the focus |
 //! | Spline | what its knots are in           | [`crate::spline`]       |
 //! | Offset | that of the curve it is of      | that curve's point, and the distance to its left |
+//! | HostCurve | the host's                   | what the host's [`crate::curves::CurveSource`] says |
 //!
 //! Neither a line nor an arc stops at its ends here: `t` outside them is a
 //! point of the line, the circle or the ellipse it is a piece of, which is
@@ -45,6 +46,7 @@ pub(crate) const CURVES: &[EntityKind] = &[
     EntityKind::ParabolaArc,
     EntityKind::Spline,
     EntityKind::Offset,
+    EntityKind::HostCurve,
 ];
 
 /// The kinds of curve whose parameter is an angle.
@@ -91,13 +93,21 @@ impl<'a> Curve<'a> {
                 let (start, end) = span(self.e);
                 Some([start, end].map(Place::At))
             }
+            (_, EntityKind::HostCurve) if !is_closed(self.e) => {
+                let (start, end) = span(self.e);
+                Some([start, end].map(Place::At))
+            }
             _ => None,
         }
     }
 
     /// Where it starts and ends, one that has no ends once round from where
-    /// its parameter is nothing.
+    /// its parameter is nothing (a closed curve of the host's: over its range).
     pub(crate) fn places(self) -> [Place; 2] {
+        if self.e.kind == EntityKind::HostCurve {
+            let (start, end) = span(self.e);
+            return [start, end].map(Place::At);
+        }
         self.ends().unwrap_or([0.0, TAU].map(Place::At))
     }
 
@@ -280,6 +290,25 @@ pub(crate) fn jet<'a>(c: impl Into<Curve<'a>>, params: &[f64], t: f64) -> Jet {
 fn jet_of(e: &Entity, params: &[f64], t: f64) -> Jet {
     let p = |k: usize| params[e.param(k)];
     match e.kind {
+        EntityKind::HostCurve => match &e.host {
+            Some(host) => {
+                let at = host.0.at(t);
+                Jet {
+                    point: at.point,
+                    d1: at.d1,
+                    d2: at.d2,
+                    d3: host.0.d3(t),
+                    d4: DVec2::NAN,
+                }
+            }
+            None => Jet {
+                point: DVec2::NAN,
+                d1: DVec2::NAN,
+                d2: DVec2::NAN,
+                d3: DVec2::NAN,
+                d4: DVec2::NAN,
+            },
+        },
         EntityKind::Line => {
             let start = DVec2::new(p(0), p(1));
             let along = DVec2::new(p(2), p(3)) - start;
@@ -513,9 +542,12 @@ fn partials_of(e: &Entity, params: &[f64], t: f64, steady: bool) -> Vec<Partial>
                 })
                 .collect()
         }
-        EntityKind::Point | EntityKind::Contact | EntityKind::Variable | EntityKind::Offset => {
-            Vec::new()
-        }
+        // The host's curve is where the host has it.
+        EntityKind::Point
+        | EntityKind::Contact
+        | EntityKind::Variable
+        | EntityKind::Offset
+        | EntityKind::HostCurve => Vec::new(),
     }
 }
 
@@ -553,6 +585,15 @@ pub(crate) fn nearest<'a>(c: impl Into<Curve<'a>>, params: &[f64], at: DVec2) ->
             let (start, end) = (start.min(end), start.max(end));
             search(c, params, at, start, end).clamp(start, end)
         }
+        EntityKind::HostCurve => {
+            let (start, end) = span(e);
+            let t = search(c, params, at, start, end);
+            if is_closed(e) {
+                t
+            } else {
+                t.clamp(start, end)
+            }
+        }
         EntityKind::Point | EntityKind::Contact | EntityKind::Variable | EntityKind::Offset => 0.0,
     };
     match c.e.kind.ends() {
@@ -587,15 +628,31 @@ fn turn_after(start: f64, t: f64) -> f64 {
     start + (t - start + ENDS).rem_euclid(TAU) - ENDS
 }
 
-/// The parameters the spline `e` starts and ends at, and zero and one for
-/// any other curve.
+/// The parameters the spline `e` starts and ends at, those of the range of
+/// a curve of the host's, and zero and one for any other curve.
 fn span(e: &Entity) -> (f64, f64) {
+    if let Some(host) = &e.host {
+        let (start, end) = host.0.range();
+        return (start.min(end), start.max(end));
+    }
     e.spline.as_ref().map_or((0.0, 1.0), |spline| spline.ends())
 }
 
-/// How many pieces the curve `e` is made of: one, unless it is a spline.
+/// How many pieces the curve `e` is made of: one, unless it is a spline, or
+/// eight of a curve of the host's, which says nothing of where it bends.
 fn pieces(e: &Entity) -> usize {
+    if e.kind == EntityKind::HostCurve {
+        return HOST_PIECES;
+    }
     e.spline.as_ref().map_or(1, |s| s.breaks().len() - 1)
+}
+
+/// How many pieces a curve of the host's is looked at in.
+const HOST_PIECES: usize = 8;
+
+/// Whether `e` is a curve of the host's that closes on itself.
+fn is_closed(e: &Entity) -> bool {
+    e.host.as_ref().is_some_and(|host| host.0.is_closed())
 }
 
 /// How many places along a curve [`search`] looks at before it closes in,
@@ -644,7 +701,7 @@ pub(crate) fn stride<'a>(c: impl Into<Curve<'a>>) -> f64 {
         | EntityKind::EllipseArc
         | EntityKind::HyperbolaArc
         | EntityKind::ParabolaArc => 1.0,
-        EntityKind::Spline => {
+        EntityKind::Spline | EntityKind::HostCurve => {
             let (start, end) = span(e);
             0.5 * (end - start) / pieces(e) as f64
         }
@@ -660,6 +717,9 @@ pub(crate) fn stride<'a>(c: impl Into<Curve<'a>>) -> f64 {
 /// that is no curve.
 pub(crate) fn past<'a>(c: impl Into<Curve<'a>>, params: &[f64], t: f64) -> f64 {
     let c = c.into();
+    if is_closed(c.basis()) {
+        return 0.0 * t;
+    }
     let Some(ends) = c.ends() else {
         return if c.is_round() { 0.0 * t } else { f64::NAN };
     };
@@ -716,7 +776,7 @@ pub(crate) fn ends_of(id: EntityId, entities: &[Entity]) -> Option<[PointRef; 2]
             Some([PointRef::ArcStart(id), PointRef::ArcEnd(id)])
         }
         Spline => Some([PointRef::SplineStart(id), PointRef::SplineEnd(id)]),
-        Circle | Ellipse | Point | Contact | Variable => None,
+        Circle | Ellipse | Point | Contact | Variable | HostCurve => None,
     }
 }
 

@@ -933,3 +933,43 @@ fn conics_by_name() {
         assert_eq!(answer["answer"], "error", "{wrong} → {answer}");
     }
 }
+
+/// Construction and external marks, and where two curves cross, by name
+/// (C-16).
+#[test]
+fn construction_external_and_crossings_by_name() {
+    let built = ask(json!({ "request": "edit", "edits": [
+        { "edit": "add_line", "name": "centre", "x1": 0, "y1": -5, "x2": 0, "y2": 5 },
+        { "edit": "add_circle", "name": "hole", "cx": 0, "cy": 0, "r": 5 },
+        { "edit": "add_line", "name": "edge", "x1": -6, "y1": 3, "x2": 6, "y2": 3 },
+        { "edit": "construction", "entity": "centre" },
+        { "edit": "external", "entity": "edge" },
+        { "edit": "fix", "entity": "hole" },
+        { "edit": "intersect", "a": "hole", "b": "edge", "x": 3.5, "y": 3.5, "name": "corner" },
+        { "edit": "solve" },
+    ] }));
+    assert_eq!(built["answer"], "edited", "{built}");
+    let crossing = &built["results"][6];
+    assert_eq!(
+        crossing["point"],
+        json!({ "OnCurve": "corner" }),
+        "{crossing}"
+    );
+    let answers = ask(
+        json!({ "request": "query", "model": built["model"], "queries": [
+        { "query": "describe" },
+        { "query": "dof" },
+    ] }),
+    );
+    assert_eq!(answers["answer"], "queried", "{answers}");
+    let entities = answers["results"][0]["entities"].as_array().unwrap();
+    let find = |name: &str| entities.iter().find(|e| e["entity"] == name).unwrap();
+    assert_eq!(find("centre")["construction"], true);
+    assert_eq!(find("edge")["external"], true);
+    assert!(find("hole").get("external").is_none());
+    // On the circle at the angle of (4, 3).
+    let t = find("corner")["params"][0].as_f64().unwrap();
+    assert!((t - 3.0_f64.atan2(4.0)).abs() < 1e-9, "{t}");
+    // The centre line is free, four; the rest held.
+    assert_eq!(answers["results"][1], 4);
+}

@@ -56,6 +56,85 @@ pub struct Curve {
     params: Vec<f64>,
 }
 
+/// A curve the host evaluates: an edge of its kernel, an edge projected into
+/// the sketch, a curve of a kind gcs has not. A sketch keeps it
+/// ([`crate::Sketch::add_host_curve`]) as an entity with no parameters of its
+/// own: the curve is where the host has it, and the solve moves what is
+/// constrained to it, not it. A contact on it ([`crate::Sketch::add_contact`])
+/// is a point that slides along it, and every relation at a point takes it as
+/// it takes a curve of its own: a point on it, a line tangent to it there
+/// ([`crate::Constraint::TangentAt`]), an angle or a curvature at it.
+///
+/// What the solve asks of it is its point and its first two derivatives at a
+/// parameter, as [`Curve::at`] gives them of a sketch's own: `d1` must be the
+/// derivative of `point`, and `d2` of `d1`, or the steps go wrong.
+///
+/// ```
+/// use gcs::curves::{CurveSource, Jet};
+/// use glam::DVec2;
+///
+/// /// The sine from 0 to 2π, as high as `amplitude`.
+/// #[derive(Debug)]
+/// struct Wave {
+///     amplitude: f64,
+/// }
+///
+/// impl CurveSource for Wave {
+///     fn at(&self, t: f64) -> Jet {
+///         let a = self.amplitude;
+///         Jet {
+///             point: DVec2::new(t, a * t.sin()),
+///             d1: DVec2::new(1.0, a * t.cos()),
+///             d2: DVec2::new(0.0, -a * t.sin()),
+///         }
+///     }
+///     fn range(&self) -> (f64, f64) {
+///         (0.0, std::f64::consts::TAU)
+///     }
+/// }
+/// ```
+pub trait CurveSource: std::fmt::Debug + Send + Sync {
+    /// Where it is at `t`, which way it runs there and how that turns:
+    /// `C(t)`, `C'(t)`, `C''(t)`. Asked of any `t`, also beyond the range
+    /// (a solve can step there): a closed curve goes round, an open one on.
+    fn at(&self, t: f64) -> Jet;
+
+    /// The parameters it runs over, the first the smaller.
+    fn range(&self) -> (f64, f64);
+
+    /// Whether it closes on itself: where it ends is where it starts, and
+    /// the parameter goes round. Not by default.
+    fn is_closed(&self) -> bool {
+        false
+    }
+
+    /// `C'''(t)`, what a curvature at a point of it changes by along it (a
+    /// join of the same curvature on either side needs it). By default the
+    /// change of `C''` over a hundred-thousandth of its range either side.
+    fn d3(&self, t: f64) -> DVec2 {
+        let (start, end) = self.range();
+        let h = 1.0e-5 * (end - start).abs().max(1.0e-9);
+        (self.at(t + h).d2 - self.at(t - h).d2) / (2.0 * h)
+    }
+}
+
+/// A [`CurveSource`] a sketch keeps: shared, as cheap to copy as a
+/// pointer, and the same as another exactly when it is the same source.
+#[derive(Clone)]
+pub struct HostCurve(pub std::sync::Arc<dyn CurveSource>);
+
+impl std::fmt::Debug for HostCurve {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("HostCurve").field(&self.0).finish()
+    }
+}
+
+impl PartialEq for HostCurve {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 /// A curve at a value of its parameter.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Jet {
@@ -192,6 +271,9 @@ impl Curve {
         let e = &self.entities[self.id()];
         if e.kind == EntityKind::Line {
             return false;
+        }
+        if let Some(host) = &self.basis().host {
+            return host.0.is_closed();
         }
         if CENTRED.contains(&e.kind) && e.kind.ends().is_none() {
             return true;

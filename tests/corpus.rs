@@ -4120,6 +4120,8 @@ fn what_if_candidates(sk: &Sketch) -> Vec<Constraint> {
                 directed.push(PointRef::OnCurve(e));
             }
             EntityKind::Variable => variables.push(e),
+            // (Where the host has it: no point of its own.)
+            EntityKind::HostCurve => {}
         }
     }
     if !directed.is_empty() {

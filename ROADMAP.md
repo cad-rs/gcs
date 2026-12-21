@@ -397,6 +397,11 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   the middle of the walls, and a range from the slot's end. A ball joint has
   no coordinates, so a cone that it stays in cannot be said. A limit is on where a
   solve comes out, not on the way there.
+- **Curves of the host's (2D), beyond what there is:** a contact on one is
+  dragged by a point held to it, not itself (a drag pulls a point by what it
+  stores, and the curve stores nothing); inference does not read the
+  construction mark yet (Fusion's AutoConstrain does), nor does a profile;
+  a curve of the host's in 3D is not there.
 - **Offsets (2D), beyond what there is:** the loops an offset has where its curve
   bends more than one over the distance are not cut off, an arc round a corner is
   the host's to add, and so is leaving out a piece that has vanished; an offset

@@ -363,6 +363,26 @@ are allowed with an entry here).
 
 ### Added
 
+- **Curves the host evaluates; construction and external geometry; where
+  two curves cross** (C-16). `Sketch::add_host_curve` takes a
+  `gcs::curves::CurveSource`, the host's own curve (an edge of its kernel,
+  an edge projected into the sketch), as an entity of no parameters,
+  `EntityKind::HostCurve`: a contact on it slides along it and takes part in
+  every relation at a point (a point on it, `TangentAt`, `NormalAt`,
+  `AngleAt`, a curvature), and it can be offset. The source gives a point and
+  its first two derivatives at a parameter (and, for a curvature that is to
+  change alike, the third, by differences if it does not), its range, and
+  whether it closes; a closed one goes round. A file keeps the entity and not
+  the callback: `host_curves_missing` and `set_host_curve` give it back.
+  `Sketch::set_construction` marks what is drawn to help, `set_external`
+  what is the host's geometry brought in, held where it is; both are kept in
+  a file and through edits. `Sketch::add_intersection` is where two curves
+  cross: a contact on each held together, no freedom added. The requests
+  have `construction`, `external` and `intersect`, and `describe` shows the
+  marks. Tested against the sketch's own curves (a circle the host gives is
+  solved as the sketch's circle is), against differences of solves, round a
+  closed curve, and through a file; `examples/host_curve.rs` crosses an
+  involute with its pitch circle and draws a tangent to it.
 - **Cams, paths, couplings, and rods laid across each other** (C-18). An
   assembly keeps curves for cams and paths to run on
   (`ConstraintSystem::add_profile`, a curve of a 2D sketch,
