@@ -405,6 +405,32 @@ pub(super) enum Query {
         /// The point to measure from; the first held point, if none.
         datum: Option<Value>,
     },
+    /// What the model comes to, solved on a copy from where it stands and
+    /// diagnosed there: whether it converged and how the solve ended, the
+    /// freedoms left, how many constraints are redundant and how many
+    /// conflict, whether it is fully defined; and, of a 2D sketch against a
+    /// `reference` (a model as an answer gives one), how like it it is by the
+    /// names of the entities they share. What a reward for what writes
+    /// models is made of; the model is not touched.
+    Evaluate {
+        /// The model to compare with.
+        reference: Option<Value>,
+        /// The options of the solves; the defaults if none.
+        options: Option<gcs::SolveOptions>,
+    },
+    /// Each of `variants` — dimensions and drives (names or numbers) and the
+    /// values to give them — solved on a copy from where the model stands
+    /// (side by side where the build has threads): for each, how its solve
+    /// ended and, with `geometry`, where everything is then. The model is not
+    /// touched. At most 1000.
+    Variants {
+        /// The variants, each a list of `{"constraint": …, "value": …}`.
+        variants: Vec<Vec<super::Setting>>,
+        /// The options of the solves; the defaults if none.
+        options: Option<gcs::SolveOptions>,
+        /// Whether each answer has where everything is: no if none.
+        geometry: Option<bool>,
+    },
 }
 
 impl Calls for Sketch {
@@ -880,6 +906,39 @@ impl Agent for Sketch {
 
     fn ask(&self, query: Query) -> Result<Value> {
         Ok(match query {
+            Query::Evaluate { reference, options } => {
+                super::evaluated(&self.write(), reference, options)?
+            }
+            Query::Variants {
+                variants,
+                options,
+                geometry,
+            } => {
+                let slot = |c: Value| {
+                    let r: Ref = serde_json::from_value(c).map_err(read_error)?;
+                    self.constraint_of(&r)
+                };
+                let variants = super::variants_of(variants, &slot)?;
+                let options = super::solve_options(options)?;
+                let solved = self.solve_variants(&variants, Some(options))?;
+                let sk = self.sketch();
+                let each = solved.into_iter().map(|(outcome, params)| {
+                    let mut d = json!({ "outcome": outcome });
+                    if geometry == Some(true) {
+                        let entities: Vec<Value> = (0..sk.entities.len())
+                            .filter(|&id| !sk.is_entity_removed(id))
+                            .map(|id| {
+                                let e = &sk.entities[id];
+                                let range = e.param_start..e.param_start + e.param_count();
+                                json!({ "entity": self.entity_ref(id), "params": params[range] })
+                            })
+                            .collect();
+                        d["entities"] = entities.into();
+                    }
+                    d
+                });
+                Value::Array(each.collect())
+            }
             Query::Describe => self.describe()?,
             Query::Dof => self.dof()?.into(),
             Query::Diagnose => super::diagnosis(&self.diagnose()?, self),

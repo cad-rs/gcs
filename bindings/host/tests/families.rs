@@ -1639,3 +1639,129 @@ fn a_scaled_body_lies_as_large_as_it_is() {
         .unwrap()
         .contains("0 times as large"));
 }
+
+/// What a model comes to (`evaluate`) and its variants solved on copies
+/// (`variants`), in every family (C-32): the post, the hinge and a bar.
+#[test]
+fn every_family_is_evaluated_and_varied() {
+    // A 3D post: fully defined; 6 and 7 high.
+    let post = edit("space", None, post());
+    let model = &post["model"];
+    let answers = query(
+        model,
+        json!([
+            { "query": "evaluate" },
+            { "query": "variants", "geometry": true, "variants": [
+                [{ "constraint": "height", "value": 6 }],
+                [{ "constraint": "height", "value": 7 }]
+            ] }
+        ]),
+    );
+    let judged = &answers[0];
+    assert_eq!(judged["family"], "space");
+    assert_eq!(judged["converged"], true, "{judged}");
+    assert_eq!(judged["fully_defined"], true, "{judged}");
+    for (variant, high) in answers[1].as_array().unwrap().iter().zip([6.0, 7.0]) {
+        assert_eq!(variant["outcome"]["converged"], true, "{variant}");
+        let line = (variant["entities"].as_array().unwrap().iter())
+            .find(|e| e["entity"] == "post")
+            .unwrap();
+        assert!(
+            (line["params"][5].as_f64().unwrap() - high).abs() < 1e-7,
+            "{line}"
+        );
+    }
+    // The model as it was.
+    let after = &query(
+        model,
+        json!([{ "query": "measure", "constraint": "height" }]),
+    )[0];
+    assert!((after.as_f64().unwrap() - 5.0).abs() < 1e-7);
+
+    // The hinge, turned to 1 and 2.
+    let hinge = edit("assembly", None, hinge());
+    let answers = query(
+        &hinge["model"],
+        json!([
+            { "query": "evaluate" },
+            { "query": "variants", "geometry": true, "variants": [
+                [{ "constraint": "turn", "value": 1 }],
+                [{ "constraint": "turn", "value": 2 }]
+            ] },
+            { "query": "variants", "variants": [[{ "constraint": "turn", "value": 1 }]] }
+        ]),
+    );
+    assert_eq!(answers[0]["family"], "assembly");
+    assert_eq!(answers[0]["fully_defined"], true, "{}", answers[0]);
+    for (variant, angle) in answers[1].as_array().unwrap().iter().zip([1.0_f64, 2.0]) {
+        assert_eq!(variant["outcome"]["converged"], true, "{variant}");
+        let arm = &variant["bodies"][1];
+        assert_eq!(arm["body"], "arm");
+        // A turn about z by the angle: (0, 0, sin(a/2), cos(a/2)).
+        let w = arm["rotation"][3].as_f64().unwrap();
+        assert!((2.0 * w.acos() - angle).abs() < 1e-7, "{arm}");
+    }
+    assert!(answers[2][0].get("bodies").is_none());
+
+    // A bar 4 long, against itself: every name matched, nothing apart.
+    let bar = edit(
+        "sketch",
+        None,
+        json!([
+            { "edit": "add_line", "name": "bar", "x1": 0, "y1": 0, "x2": 4, "y2": 0.2 },
+            { "edit": "constrain", "constraint": { "Fixed": { "point": { "LineStart": "bar" }, "x": 0, "y": 0 } } },
+            { "edit": "constrain", "constraint": { "Horizontal": "bar" } },
+            { "edit": "constrain", "name": "width", "constraint": { "LineLength": { "line": "bar", "length": 4 } } },
+            { "edit": "solve" }
+        ]),
+    );
+    let model = &bar["model"];
+    let answers = query(
+        model,
+        json!([
+            { "query": "evaluate", "reference": model },
+            { "query": "variants", "geometry": true, "variants": [[{ "constraint": "width", "value": 9 }]] }
+        ]),
+    );
+    let judged = &answers[0];
+    assert_eq!(judged["fully_defined"], true, "{judged}");
+    assert_eq!(judged["reference"]["matched"], 1, "{judged}");
+    assert!(
+        judged["reference"]["worst"].as_f64().unwrap() < 1e-9,
+        "{judged}"
+    );
+    let bar = &answers[1][0]["entities"][0];
+    assert!(close(&bar["params"], &[0.0, 0.0, 9.0, 0.0]), "{bar}");
+
+    // What is not a dimension, or not a number, is refused.
+    for (model, bad, said) in [
+        (
+            model,
+            json!([[{ "constraint": 1, "value": 2 }]]),
+            "no value to give",
+        ),
+        (
+            &post["model"],
+            json!([[{ "constraint": "upright", "value": 2 }]]),
+            "no value to give",
+        ),
+        (
+            &hinge["model"],
+            json!([[{ "constraint": "hinge", "value": 2 }]]),
+            "no value to give",
+        ),
+        (
+            model,
+            json!([[{ "constraint": "width", "value": "x" }]]),
+            "invalid type",
+        ),
+    ] {
+        let queries = json!([{ "query": "variants", "variants": bad }]);
+        let answer = ask(json!({ "request": "query", "model": model, "queries": queries }));
+        assert_eq!(answer["answer"], "error", "{answer}");
+        assert!(
+            answer["message"].as_str().unwrap().contains(said),
+            "{answer}"
+        );
+    }
+}

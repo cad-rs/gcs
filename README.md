@@ -729,6 +729,9 @@ about its own axes per unit change of each dimension and drive.
 `sk.solve_variants(&variants, &options)` solves a batch of dimension values,
 each on a copy (side by side with the `rayon` feature, the same to the last
 bit): for optimising a design, or sampling one for training.
+`SpaceSketch::solve_variants` and `rigid3d::assembly_solve_variants` do the
+same of a 3D sketch and of an assembly, and the query `variants` of a request
+of any family.
 
 `sk.auto_dimensions(None)` suggests dimensions that would define the
 sketch fully as it stands (each set to what it measures, nothing
@@ -947,11 +950,16 @@ rotation, grounded, related by joints and mates whose bodies (and the joint a
 drive works on) are called by name, driven and solved; moved the way it moves
 (`rigid3d::Motion`) by the edits `drive` (values taken frame after frame, one
 motion for all of them) and `drag` (bodies taken by points of them), each frame
-with the poses if asked for. A 3D sketch is dragged the same way. The bindings:
+with the poses if asked for. A 3D sketch is dragged the same way. The query
+`evaluate`, of any family, is what `interchange::evaluate` says of the model
+(converged, the freedoms left, redundant, conflicting, fully defined, and how
+like a reference a 2D sketch is): what a reward for what writes models is
+made of; `variants` solves a batch of dimension values on copies. The bindings:
 
 - **C** (`bindings/c`, `gcs.h`): `char *gcs_request(const char *)` and
-  `void gcs_free(char *)`; `cargo build -p gcs-c --release` makes a shared and a
-  static library.
+  `void gcs_free(char *)`, and `const char *gcs_version(void)` to compare with
+  the header's `GCS_VERSION`; `cargo build -p gcs-c --release` makes a shared
+  and a static library.
 - **WebAssembly** (`bindings/wasm`), for JavaScript and TypeScript, made with
   `wasm-bindgen` (the commands are in `bindings/wasm/src/lib.rs`;
   `bindings/wasm/test.mjs` runs it in Node): a `Sketch` class that is built,

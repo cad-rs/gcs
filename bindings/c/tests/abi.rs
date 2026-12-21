@@ -2,7 +2,7 @@
 
 use std::ffi::{CStr, CString};
 
-use gcs_c::{gcs_free, gcs_request};
+use gcs_c::{gcs_free, gcs_request, gcs_version};
 
 /// The answer to `request`, given back after it is read.
 fn ask(request: &str) -> serde_json::Value {
@@ -56,4 +56,17 @@ fn the_header_declares_the_functions() {
     let header = include_str!("../gcs.h");
     assert!(header.contains("char *gcs_request(const char *request);"));
     assert!(header.contains("void gcs_free(char *answer);"));
+}
+
+/// The library says its version, which is the header's.
+#[test]
+fn the_version_is_the_library_s_and_the_header_s() {
+    // SAFETY: a static NUL-terminated text.
+    let version = unsafe { CStr::from_ptr(gcs_version()) }.to_str().unwrap();
+    assert_eq!(version, env!("CARGO_PKG_VERSION"));
+    let header = include_str!("../gcs.h");
+    assert!(
+        header.contains(&format!("#define GCS_VERSION \"{version}\"")),
+        "gcs.h says another version than {version}"
+    );
 }

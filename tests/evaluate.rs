@@ -181,3 +181,80 @@ fn the_tool_evaluates_files() {
     assert_eq!(line["reference"]["matched"], 4);
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// Variants of a 3D sketch and of an assembly (C-32), as those of a 2D
+/// sketch: each solved on a copy, the model untouched, the same with threads
+/// as without, to the bit (the 2D ones: `tests/derivatives.rs`).
+#[test]
+fn variants_of_every_family() {
+    use gcs::rigid3d::{
+        assembly_solve_variants, Constraint as Rigid, ConstraintSolver, ConstraintSystem,
+        Coordinate, Frame, Joint, PoseSolveOptions,
+    };
+    use gcs::space3d::{SpaceConstraint, SpacePointRef, SpaceSketch};
+    use glam::{DQuat, DVec3};
+
+    // A 3D line from a held point, 3 long, and a line on a workplane 2 long:
+    // each variant lengthens one, by the numbering of the reports.
+    let mut sk = SpaceSketch::new();
+    let line = sk.add_line(0.0, 0.0, 0.0, 1.0, 1.0, 1.0);
+    sk.add_constraint(SpaceConstraint::fix_point(
+        SpacePointRef::LineStart(line),
+        0.0,
+        0.0,
+        0.0,
+    ));
+    let length = sk.add_constraint(SpaceConstraint::LineLength { line, length: 3.0 });
+    let top = sk.add_workplane([0.0, 0.0, 1.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let plane = sk.workplane_mut(top);
+    let bar = plane.add_line(0.0, 0.0, 1.0, 0.0);
+    plane.add_constraint(Constraint::fix_point(PointRef::LineStart(bar), 0.0, 0.0));
+    plane.add_constraint(Constraint::Horizontal(bar));
+    let span = plane.add_constraint(Constraint::LineLength {
+        line: bar,
+        length: 2.0,
+    });
+    let slot = sk.constraints.len() + span;
+    let before = sk.clone();
+    let each = sk.solve_variants(
+        &[
+            vec![(length, 4.0)],
+            vec![(slot, 5.0)],
+            vec![(length, 6.0), (slot, 7.0)],
+        ],
+        &SolveOptions::default(),
+    );
+    assert_eq!(sk.params, before.params);
+    let own = sk.params.len();
+    for ((result, params), (a, b)) in each.iter().zip([(4.0, 2.0), (3.0, 5.0), (6.0, 7.0)]) {
+        assert!(result.converged, "{result:?}");
+        let end = DVec3::new(params[3], params[4], params[5]);
+        assert!((end.length() - a).abs() < 1e-9);
+        assert!((params[own + 2] - b).abs() < 1e-9, "{}", params[own + 2]);
+    }
+
+    // A hinge driven to three angles.
+    let mut s = ConstraintSystem::with_components(2);
+    s.add_constraint(Rigid::fixed_with_orientation(
+        0,
+        DVec3::ZERO,
+        DQuat::IDENTITY,
+    ));
+    let frame = Frame::new(DVec3::ZERO, DQuat::IDENTITY);
+    let hinge = s.add_constraint(Rigid::joint(0, frame, 1, frame, Joint::Revolute));
+    let turn = s.add_constraint(Rigid::drive(hinge, Coordinate::Angle, 0.0));
+    let (at, turned) = (vec![DVec3::ZERO; 2], vec![DQuat::IDENTITY; 2]);
+    let angles = [0.5, 1.5, 3.0];
+    let variants: Vec<Vec<(usize, f64)>> = angles.iter().map(|&a| vec![(turn, a)]).collect();
+    let each = assembly_solve_variants(&s, &at, &turned, &variants, &PoseSolveOptions::default());
+    for (r, angle) in each.iter().zip(angles) {
+        assert!(r.converged, "{r:?}");
+        let x = r.rotations[1] * DVec3::X;
+        assert!((x.y.atan2(x.x) - angle).abs() < 1e-9, "{x}");
+        // As a solve of the system with that value.
+        let mut one = s.clone();
+        one.set_constraint_value(turn, angle);
+        let alone = ConstraintSolver::new().solve_from(&one, at.clone(), turned.clone());
+        assert_eq!(alone.rotations, r.rotations);
+    }
+}

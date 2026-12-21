@@ -5,6 +5,25 @@ All notable changes to `gcs` are recorded here. The format follows
 policy is [Semantic Versioning](https://semver.org/) (0.x: breaking changes
 are allowed with an entry here).
 
+## Unreleased
+
+### Added
+
+- Batches and rewards (C-32). `SpaceSketch::solve_variants` (dimensions by
+  the numbering of the reports, a workplane's too) and
+  `rigid3d::assembly_solve_variants` solve a batch of dimension and drive values
+  on copies, side by side with `rayon`, as `Sketch::solve_variants` does a 2D
+  sketch's. The protocol has, in every family, the query `evaluate` — what
+  `interchange::evaluate` says of the model: converged, the freedoms left,
+  redundant, conflicting, fully defined, and of a 2D sketch how like a
+  `reference` it is by the names they share — and the query `variants`, each a
+  list of `{"constraint": …, "value": …}` solved on a copy, with where
+  everything is if asked (`geometry`), at most 1000 at a time.
+  `cargo xtask corpus throughput` measures both on a corpus, on one thread.
+- The C ABI says its version (C-40): `gcs_version()`, as `GCS_VERSION` in
+  `gcs.h` is written, so that a host sees that it is linked to another library
+  than its header's.
+
 ## 0.6.0 — 2026-12-21
 
 Planes that move and drags across them; bodies at a scale. A workplane of a 3D

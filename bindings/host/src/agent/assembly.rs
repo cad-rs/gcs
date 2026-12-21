@@ -271,6 +271,32 @@ pub(super) enum AssemblyQuery {
         /// `Mate`'s gap or angle, with any value).
         of: Value,
     },
+    /// What the model comes to, solved on a copy from where it stands and
+    /// diagnosed there: whether it converged and how the solve ended, the
+    /// freedoms left, how many constraints are redundant and how many
+    /// conflict, whether it is fully defined; and, of a 2D sketch against a
+    /// `reference` (a model as an answer gives one), how like it it is by the
+    /// names of the entities they share. What a reward for what writes
+    /// models is made of; the model is not touched.
+    Evaluate {
+        /// The model to compare with.
+        reference: Option<Value>,
+        /// The options of the solves; the defaults if none.
+        options: Option<gcs::SolveOptions>,
+    },
+    /// Each of `variants` — dimensions and drives (names or numbers) and the
+    /// values to give them — solved on a copy from where the model stands
+    /// (side by side where the build has threads): for each, how its solve
+    /// ended and, with `geometry`, where everything is then. The model is not
+    /// touched. At most 1000.
+    Variants {
+        /// The variants, each a list of `{"constraint": …, "value": …}`.
+        variants: Vec<Vec<super::Setting>>,
+        /// The options of the solves; the defaults if none.
+        options: Option<gcs::SolveOptions>,
+        /// Whether each answer has where everything is: no if none.
+        geometry: Option<bool>,
+    },
 }
 
 /// The fields of constraint kind `kind` that are a body.
@@ -878,6 +904,54 @@ impl Agent for Assembly {
     fn ask(&self, query: AssemblyQuery) -> Result<Value> {
         let (sys, at, turned) = (&self.system, &self.positions, &self.rotations);
         Ok(match query {
+            AssemblyQuery::Evaluate { reference, options } => {
+                super::evaluated(&self.write(), reference, options)?
+            }
+            AssemblyQuery::Variants {
+                variants,
+                options,
+                geometry,
+            } => {
+                let slot = |c: Value| {
+                    let r: Ref = serde_json::from_value(c).map_err(read_error)?;
+                    let c = self.constraint_of(&r)?;
+                    match sys.constraint_value(c) {
+                        Some(_) => Ok(c),
+                        None => Err(Error::new(format!(
+                            "constraint {c} has no value to give: no dimension or drive"
+                        ))),
+                    }
+                };
+                let variants = super::variants_of(variants, &slot)?;
+                let options = PoseSolveOptions::from(&super::solve_options(options)?);
+                let solved =
+                    gcs::rigid3d::assembly_solve_variants(sys, at, turned, &variants, &options);
+                let each = solved.into_iter().map(|r| {
+                    let mut d = json!({
+                        "outcome": {
+                            "converged": r.converged,
+                            "status": r.status,
+                            "residual": r.residual,
+                            "iterations": r.iterations,
+                        }
+                    });
+                    if geometry == Some(true) {
+                        let bodies: Vec<Value> = (0..sys.num_components)
+                            .filter(|&b| !sys.is_component_removed(b))
+                            .map(|b| {
+                                json!({
+                                    "body": self.entity_ref(b),
+                                    "position": r.positions[b].to_array(),
+                                    "rotation": r.rotations[b].to_array(),
+                                })
+                            })
+                            .collect();
+                        d["bodies"] = bodies.into();
+                    }
+                    d
+                });
+                Value::Array(each.collect())
+            }
             AssemblyQuery::Describe => self.describe(),
             AssemblyQuery::Dof => gcs::rigid3d::diagnose_assembly(sys, at, turned).dof.into(),
             AssemblyQuery::Diagnose => {

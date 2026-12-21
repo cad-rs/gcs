@@ -458,6 +458,74 @@ fn put_priority_and_limits(d: &mut Value, level: u16, limits: Option<(f64, f64)>
     }
 }
 
+/// A dimension or a drive and the value to give it, of a variant (the query
+/// `variants`).
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+struct Setting {
+    /// Its name or number; of a 3D sketch, one of a workplane's is
+    /// `{"workplane": 0, "constraint": …}`.
+    constraint: Value,
+    /// The value to give it.
+    value: f64,
+}
+
+/// The most variants one query solves.
+const MOST_VARIANTS: usize = 1000;
+
+/// The variants `variants`, no more than [`MOST_VARIANTS`], each setting a
+/// finite value, with each constraint the number `slot` gives it.
+fn variants_of(
+    variants: Vec<Vec<Setting>>,
+    slot: &dyn Fn(Value) -> Result<usize>,
+) -> Result<Vec<Vec<(usize, f64)>>> {
+    if variants.len() > MOST_VARIANTS {
+        return Err(Error::new(format!(
+            "{} variants: at most {MOST_VARIANTS} at a time",
+            variants.len()
+        )));
+    }
+    let each = variants.into_iter().map(|settings| {
+        let each = settings.into_iter().map(|s| {
+            if !s.value.is_finite() {
+                return Err(Error::new(format!(
+                    "a value of {}: not a finite number",
+                    s.value
+                )));
+            }
+            Ok((slot(s.constraint)?, s.value))
+        });
+        each.collect::<Result<Vec<_>>>()
+    });
+    each.collect()
+}
+
+/// The options of a query that solves, checked: the defaults if none.
+fn solve_options(options: Option<gcs::SolveOptions>) -> Result<gcs::SolveOptions> {
+    let options = options.unwrap_or_default();
+    if !(options.tolerance.is_finite() && options.tolerance > 0.0) {
+        return Err(Error::new(format!(
+            "a tolerance of {}: a finite number above nothing",
+            options.tolerance
+        )));
+    }
+    Ok(options)
+}
+
+/// What `model` comes to, and how like `reference` it is (the query
+/// `evaluate`).
+fn evaluated(
+    model: &Model,
+    reference: Option<Value>,
+    options: Option<gcs::SolveOptions>,
+) -> Result<Value> {
+    let reference = reference.map(model_of).transpose()?;
+    let options = solve_options(options)?;
+    let e = gcs::interchange::evaluate(model, reference.as_ref(), &options);
+    serde_json::to_value(e).map_err(|e| Error::new(e.to_string()))
+}
+
 /// The model of a document whose `model` is `model`, checked.
 fn model_of(model: Value) -> Result<Model> {
     let text = json!({ "format": FORMAT, "version": VERSION, "model": model }).to_string();

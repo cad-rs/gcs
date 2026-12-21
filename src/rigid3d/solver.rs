@@ -1646,3 +1646,42 @@ mod assembly_acceptance {
         assert_eq!(r.positions[2], lone_before, "untouched cluster moved");
     }
 }
+
+/// Each of `variants` — dimensions and drives of `system` and the values to
+/// give them — solved on a copy of it from `positions` and `rotations`, with
+/// `options`: what each came to, with its poses. The system is not touched;
+/// a constraint that has no value to give is left as it is. With the `rayon`
+/// feature they are solved side by side; each comes out the same either way,
+/// to the last bit. (As [`crate::Sketch::solve_variants`] does a 2D
+/// sketch's.)
+///
+/// # Panics
+///
+/// Unless there is one position and one rotation per component slot (the
+/// removed ones included: [`ConstraintSystem::num_components`]).
+pub fn assembly_solve_variants(
+    system: &ConstraintSystem,
+    positions: &[DVec3],
+    rotations: &[DQuat],
+    variants: &[Vec<(usize, f64)>],
+    options: &PoseSolveOptions,
+) -> Vec<PoseSolveResult> {
+    system.assert_poses(positions.len(), rotations.len());
+    let one = |values: &Vec<(usize, f64)>| {
+        let mut copy = system.clone();
+        for &(c, value) in values {
+            copy.set_constraint_value(c, value);
+        }
+        let solver = ConstraintSolver::with_options(options.clone());
+        solver.solve_from(&copy, positions.to_vec(), rotations.to_vec())
+    };
+    #[cfg(feature = "rayon")]
+    {
+        use rayon::prelude::*;
+        variants.par_iter().map(one).collect()
+    }
+    #[cfg(not(feature = "rayon"))]
+    {
+        variants.iter().map(one).collect()
+    }
+}

@@ -360,6 +360,32 @@ pub(super) enum SpaceQuery {
         /// if none.
         datum: Option<Value>,
     },
+    /// What the model comes to, solved on a copy from where it stands and
+    /// diagnosed there: whether it converged and how the solve ended, the
+    /// freedoms left, how many constraints are redundant and how many
+    /// conflict, whether it is fully defined; and, of a 2D sketch against a
+    /// `reference` (a model as an answer gives one), how like it it is by the
+    /// names of the entities they share. What a reward for what writes
+    /// models is made of; the model is not touched.
+    Evaluate {
+        /// The model to compare with.
+        reference: Option<Value>,
+        /// The options of the solves; the defaults if none.
+        options: Option<gcs::SolveOptions>,
+    },
+    /// Each of `variants` — dimensions and drives (names or numbers) and the
+    /// values to give them — solved on a copy from where the model stands
+    /// (side by side where the build has threads): for each, how its solve
+    /// ended and, with `geometry`, where everything is then. The model is not
+    /// touched. At most 1000.
+    Variants {
+        /// The variants, each a list of `{"constraint": …, "value": …}`.
+        variants: Vec<Vec<super::Setting>>,
+        /// The options of the solves; the defaults if none.
+        options: Option<gcs::SolveOptions>,
+        /// Whether each answer has where everything is: no if none.
+        geometry: Option<bool>,
+    },
 }
 
 /// A constraint of the sketch on a workplane.
@@ -435,6 +461,72 @@ impl Space {
         let id = r.number("entity", |name| self.sketch.names().entity_named(name))?;
         self.entity(id)?;
         Ok(id)
+    }
+
+    /// The dimension `c` names, of the 3D sketch or (`{"workplane": 0,
+    /// "constraint": …}`) of a workplane, by the numbering of the reports:
+    /// one with a value of its own to give.
+    fn valued_slot(&self, c: Value) -> Result<usize> {
+        let sk = &self.sketch;
+        let (slot, valued) = match c {
+            Value::Object(map) if map.contains_key("workplane") => {
+                let on: OnPlane = serde_json::from_value(Value::Object(map)).map_err(read_error)?;
+                let plane = Sketch {
+                    sketch: self.workplane(on.workplane)?.clone(),
+                };
+                let index = plane.constraint_of(&on.constraint)?;
+                let before: usize = (0..on.workplane)
+                    .map(|w| sk.workplane(w).constraints().len())
+                    .sum();
+                let valued = plane.sketch().constraint_value(index).is_some()
+                    && plane.sketch().constraint_expression(index).is_none();
+                (sk.constraints.len() + before + index, valued)
+            }
+            other => {
+                let r: Ref = serde_json::from_value(other).map_err(read_error)?;
+                let c = self.constraint_of(&r)?;
+                let valued =
+                    sk.constraints[c].value().is_some() && sk.constraint_expression(c).is_none();
+                (c, valued)
+            }
+        };
+        if !valued {
+            return Err(Error::new(format!(
+                "constraint {slot} has no value to give: no dimension, or one given by an expression"
+            )));
+        }
+        Ok(slot)
+    }
+
+    /// Every entity there is, of the 3D sketch and of its workplanes, with
+    /// its parameters in `plain` (the 3D sketch's, then each workplane's in
+    /// turn).
+    fn entities_at(&self, plain: &[f64]) -> Vec<Value> {
+        let sk = &self.sketch;
+        let mut out: Vec<Value> = (0..sk.entities.len())
+            .filter(|&id| !sk.is_entity_removed(id))
+            .map(|id| {
+                let e = &sk.entities[id];
+                let range = e.param_start..e.param_start + e.param_count();
+                json!({ "entity": self.space_entity_ref(id), "params": plain[range] })
+            })
+            .collect();
+        let mut offset = sk.params.len();
+        for w in 0..sk.workplanes().len() {
+            let plane = sk.workplane(w);
+            let names = plane.names();
+            for id in (0..plane.entities.len()).filter(|&id| !plane.is_entity_removed(id)) {
+                let e = &plane.entities[id];
+                let range = e.param_start..e.param_start + e.param_count();
+                let called = names.entity(id).map_or_else(|| id.into(), Value::from);
+                out.push(json!({
+                    "entity": { "workplane": w, "entity": called },
+                    "params": plain[offset + range.start..offset + range.end],
+                }));
+            }
+            offset += plane.params_snapshot().len();
+        }
+        out
     }
 
     /// Constraint `r` of the 3D sketch, there and not removed.
@@ -1190,6 +1282,26 @@ impl Agent for Space {
     fn ask(&self, query: SpaceQuery) -> Result<Value> {
         let sk = &self.sketch;
         Ok(match query {
+            SpaceQuery::Evaluate { reference, options } => {
+                super::evaluated(&self.write(), reference, options)?
+            }
+            SpaceQuery::Variants {
+                variants,
+                options,
+                geometry,
+            } => {
+                let variants = super::variants_of(variants, &|c| self.valued_slot(c))?;
+                let options = super::solve_options(options)?;
+                let solved = sk.solve_variants(&variants, &options);
+                let each = solved.into_iter().map(|(outcome, params)| {
+                    let mut d = json!({ "outcome": outcome });
+                    if geometry == Some(true) {
+                        d["entities"] = self.entities_at(&params).into();
+                    }
+                    d
+                });
+                Value::Array(each.collect())
+            }
             SpaceQuery::Describe => self.describe()?,
             SpaceQuery::Dof => sk.dof().into(),
             SpaceQuery::Diagnose => super::diagnosis(&sk.diagnose(), self),

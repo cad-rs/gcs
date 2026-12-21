@@ -6,9 +6,18 @@
 #ifndef GCS_H
 #define GCS_H
 
+/* The version of gcs this header is of. */
+#define GCS_VERSION "0.6.0"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/* The version of gcs the library is, as GCS_VERSION is written: a static
+ * NUL-terminated text, not to be given back. A host built against one version
+ * can see that it is not linked to another (strcmp(gcs_version(),
+ * GCS_VERSION) == 0) before it asks anything. */
+const char *gcs_version(void);
 
 /* Answers `request`. The answer is to be given back to gcs_free. A request that
  * cannot be answered is answered as an error with a message; NULL only for a

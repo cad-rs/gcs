@@ -40,6 +40,15 @@ pub unsafe extern "C" fn gcs_request(request: *const c_char) -> *mut c_char {
     CString::new(answer).map_or(std::ptr::null_mut(), CString::into_raw)
 }
 
+/// The version of gcs this library is, as `GCS_VERSION` in `gcs.h` is
+/// written (`"0.6.0"`): a static NUL-terminated text, not to be given back to
+/// [`gcs_free`]. A host built against one header sees that it is linked to
+/// the library of another before it asks anything.
+#[no_mangle]
+pub extern "C" fn gcs_version() -> *const c_char {
+    concat!(env!("CARGO_PKG_VERSION"), "\0").as_ptr().cast()
+}
+
 /// Gives back an answer of [`gcs_request`]. Null is nothing to give back.
 ///
 /// # Safety

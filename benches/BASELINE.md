@@ -2393,6 +2393,29 @@ cam on the other side of its disc: four more of the hard flips the corpus
 counts (8, of 688 round trips). Of the defined cases, 12 more have other
 solutions (`alternatives`): 47 of 344, 215 in all (35 of 326, 183, before).
 
+## Judged and varied, on one thread (C-32, 2026-12-21)
+
+`cargo xtask corpus throughput <source>` takes each 2D sketch of a corpus and
+times `interchange::evaluate` (a solve on a copy from where it stands, and a
+diagnosis there: what the query `evaluate` answers), and, of a sketch with a
+dimension that has a value of its own, `Sketch::solve_variants` of eight
+variants of the first, 1% to 8% larger. One thread (xtask builds gcs without
+`rayon`), each called off after 10 s.
+
+| | FreeCAD part library (all) | SketchGraphs (first 20 000) |
+|---|---:|---:|
+| `evaluate`: sketches a second | 1 911 | 434 |
+| median / 99%, ms | 0.225 / 7.61 | 0.212 / 16.84 |
+| converged; fully defined | 100%; 73.7% | 99.6%; 33.9% |
+| `solve_variants`: variants a second | 3 725 | 329 |
+| a set of eight: median / 99%, ms | 0.419 / 22.2 | 0.540 / 372 |
+| variants that converge | 94.2% | 69.6% |
+| called off | 0 | 4 sets |
+
+The 2D sketches of SketchGraphs are more and larger, and many of their
+dimensions repeat others: a variant of one of those no longer meets the rest,
+which is most of the variants that do not converge, and the slowest.
+
 ## Rigid groups and sub-assemblies (C-19, 2026-12-21)
 
 A rigid group is bodies that move as one (`ConstraintSystem::add_rigid_group`).

@@ -23,6 +23,9 @@
 //!                                             write the cases as gcs documents
 //! cargo xtask corpus report [<source>…] [--limit <n>]
 //!                                             measure gcs on the converted cases
+//! cargo xtask corpus throughput [<source>…] [--limit <n>]
+//!                                             how fast the 2D sketches are
+//!                                             evaluated and varied, on one thread
 //! cargo xtask corpus sample <source> <n>      copy n cases into tests/ (only a
 //!                                             source that may be redistributed)
 //! cargo xtask corpus show <source> <id>       a sketch a case was converted from,
@@ -61,6 +64,7 @@ mod sketchgraphs;
 mod slvsketch;
 mod solvespace;
 mod sources;
+mod throughput;
 
 use std::process::ExitCode;
 
@@ -214,6 +218,12 @@ fn run() -> Result<(), String> {
                         println!("  (convert says what its assemblies are made of)")
                     }
                 }
+            }
+        }
+        "throughput" => {
+            for s in chosen(all, &options, true)? {
+                println!("{}", s.name);
+                throughput::throughput(s, options.limit)?;
             }
         }
         "report" => {

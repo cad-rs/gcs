@@ -4154,3 +4154,39 @@ C-71 当时先试过按半径计价、没采用，理由是 `tests/degenerate.rs
 - CHANGELOG 的 Unreleased 改成“## 0.6.0 — 2026-12-21”，原来的 Changed 一节改名为“Upgrading from 0.5”。
 - 和以前一样只打 git 标签 `v0.6.0`，不发 crates.io。
 - 兄弟仓库 mbd 固定在 v0.5.0，只用 2D 和数值部分，不受影响。
+
+### 18.77 C-72 重新测量：跑满迭代的多半是比偏移还小的特征（2026-12-21）
+
+用户说“继续推进”。C-72 进行中，先用 C-74 之后的全量报告（2D 求解路径此后没变）重新看偏 1% 跑满迭代的 51 张。用临时探针（xtask 里，未提交）按报告的方式偏移、求解，失败时保留最后的迭代（`FailurePolicy::KeepLast`，默认的 `Restore` 会把起点放回去，看起来像没动），再列出残差最大的三条约束和它们的实体尺寸。
+- 51 张里 7 张停在尺寸的 1e-8 以内：这是第一部分说的“锥”，在解处爬行。
+- 其余 44 张停在尺寸的 1e-6 到 1e-2。其中 30 张，残差最大的三条约束里有长度或半径小于尺寸 1% 的线或弧，常见到 1e-3 到 1e-5（4e-5 长的线上的竖直约束、1e-3 长的线两端的重合）。偏 1% 的起点把这些小特征打乱了几十到上千倍，这不是解处奇异，第一部分试过的求解器侧办法也救不了。
+- 用 `status()` 在存储的解处看，63 张（按 id 匹配到的）里 41 张没有任何奇异约束。
+
+结论：C-72 的验收（偏 1% 跑满迭代减半）按现在的指标不合适，相当一部分是测法本身（统一按整图尺寸偏移）。留作进行中；下一步若做，应先让报告把“偏移大于特征”的单独计数（像 C-74 分“比偏移长 / 不比偏移长的一段缩没”那样），再看剩下的。
+
+### 18.78 批量变体和评测进三族与协议（C-32）；C ABI 报版本（C-40 一小项）（2026-12-21）
+
+跟踪表 C-32：`solve_variants` 扩到 3D 和装配；协议有一个评测查询（是否收敛、DOF、冗余、冲突、是否完全定义、与参照的相似度）；在 2D 语料上记录吞吐。
+
+**核心**：
+- `SpaceSketch::solve_variants(variants, options)`：按报告编号（3D 的，然后各工作面的，`constraint_slot`），可以改工作面上的尺寸。返回每个的结果和参数（3D 的，再接各工作面的）。
+- `rigid3d::assembly_solve_variants(system, positions, rotations, variants, options)`：返回每个的 `PoseSolveResult`（含位姿）。
+- 两者都在 `rayon` 下并行，逐位与顺序相同（每个副本各自求解）。
+
+**协议**（三个族都有）：
+- `evaluate`：就是 `interchange::evaluate`，可带 `reference`（答案里给的模型）和 `options`，模型不动。
+- `variants`：每个变体是 `{"constraint": 名字或编号, "value": …}` 的列表；3D 草图里工作面上的尺寸写 `{"workplane": 0, "constraint": …}`。最多 1000 个。每个答 `outcome`，加 `geometry: true` 时再给实体参数（3D 含各工作面的）或部件位姿。
+- 没有自身数值的约束（关系约束、由表达式给值的）、值不是有限数、容差不对，都报错。
+- MCP 的说明里提到了这两个查询（也补上了 C-15 的 `free_workplane` 和 #7 的 `scale`）。
+
+**吞吐**：新增 `cargo xtask corpus throughput`，单线程，每次调用 10 s 叫停。数字见 `benches/BASELINE.md`「Judged and varied, on one thread」：
+- FreeCAD 零件库：`evaluate` 每秒 1,911 张、中位 0.225 ms；变体每秒 3,725 个，收敛 94.2%。
+- SketchGraphs 前 2 万张：`evaluate` 每秒 434 张；变体每秒 329 个，收敛 69.6%。SketchGraphs 的尺寸多有重复，改其中一个就和其余对不上，这是变体不收敛的大头，也是最慢的那些。
+
+**C ABI**：`gcs.h` 加 `GCS_VERSION` 和 `const char *gcs_version(void)`。测试核对库报的版本等于 crate 版本，也等于头文件写的，以后发版要同时改 `gcs.h`（测试会提醒）。
+
+**测试**：
+- `tests/evaluate.rs` 新增 1 个：3D 变体（3D 线长和工作面上的线长，按报告编号）、装配变体（铰链驱动到三个角度，和单独求解逐位相同）。
+- `SpaceSketch::solve_variants` 文档示例 1 个。
+- 协议测试 1 个：三族的 `evaluate` 和 `variants`，包括以自己为参照时全部匹配、距离 0，以及四种错误。
+- C ABI 测试 1 个。

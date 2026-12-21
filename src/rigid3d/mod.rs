@@ -55,7 +55,7 @@ pub use mate::{Face, Relation};
 pub use motion::{Cursor, DriveFrame, Grip, Motion};
 #[allow(deprecated)]
 pub use solver::SolveOptions;
-pub use solver::{ConstraintSolver, PoseSolveOptions, PoseSolveResult};
+pub use solver::{assembly_solve_variants, ConstraintSolver, PoseSolveOptions, PoseSolveResult};
 
 /// 3D point (alias for `glam::DVec3`).
 pub type Point3 = glam::DVec3;

@@ -1221,6 +1221,63 @@ impl SpaceSketch {
         params
     }
 
+    /// Each of `variants` — dimensions, by the numbering of the reports (the
+    /// 3D sketch's, then each workplane's in turn: see
+    /// [`SpaceSketch::constraint_slot`]), and the values to give them — solved
+    /// on a copy of the sketch, from where it stands, with `options`: what
+    /// each came to, and its parameters, the 3D sketch's and then each
+    /// workplane's in turn. The sketch is not touched; a constraint that has no
+    /// value to give is left as it is. With the `rayon` feature they are
+    /// solved side by side; each comes out the same either way, to the last
+    /// bit. (As [`crate::Sketch::solve_variants`] does a 2D sketch's.)
+    ///
+    /// ```
+    /// use gcs::space3d::{SpaceConstraint, SpaceSketch};
+    /// use gcs::SolveOptions;
+    ///
+    /// // A line from a held point, 3 long, then 4 and 5 long.
+    /// let mut sk = SpaceSketch::new();
+    /// let line = sk.add_line(0.0, 0.0, 0.0, 1.0, 1.0, 1.0);
+    /// sk.add_constraint(SpaceConstraint::fix_point(
+    ///     gcs::space3d::SpacePointRef::LineStart(line),
+    ///     0.0,
+    ///     0.0,
+    ///     0.0,
+    /// ));
+    /// let length = sk.add_constraint(SpaceConstraint::LineLength { line, length: 3.0 });
+    /// let each = sk.solve_variants(&[vec![(length, 4.0)], vec![(length, 5.0)]], &SolveOptions::default());
+    /// for ((result, params), want) in each.iter().zip([4.0, 5.0]) {
+    ///     assert!(result.converged);
+    ///     let end = glam::DVec3::new(params[3], params[4], params[5]);
+    ///     assert!((end.length() - want).abs() < 1e-9);
+    /// }
+    /// ```
+    pub fn solve_variants(
+        &self,
+        variants: &[Vec<(usize, f64)>],
+        options: &SolveOptions,
+    ) -> Vec<(SolveResult, Vec<f64>)> {
+        let one = |values: &Vec<(usize, f64)>| {
+            let mut copy = self.clone();
+            for &(slot, value) in values {
+                if value.is_finite() {
+                    copy.set_slot_value(slot, value);
+                }
+            }
+            let result = copy.solve_with(options);
+            (result, copy.plain_params())
+        };
+        #[cfg(feature = "rayon")]
+        {
+            use rayon::prelude::*;
+            variants.par_iter().map(one).collect()
+        }
+        #[cfg(not(feature = "rayon"))]
+        {
+            variants.iter().map(one).collect()
+        }
+    }
+
     /// Puts [`SpaceSketch::plain_params`] back.
     pub(crate) fn set_plain_params(&mut self, plain: &[f64]) {
         let (own, mut rest) = plain.split_at(self.params.len());

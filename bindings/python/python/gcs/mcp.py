@@ -15,7 +15,7 @@ rigid bodies (``assembly``). Its tools:
   ...), made whole or not at all.
 - ``query_sketch``, ``query_space``, ``query_assembly``: a list of questions
   (describe, diagnose, conflicts, freedoms, would_add, measure,
-  sensitivities, ...).
+  sensitivities, evaluate, variants, ...).
 - ``constraint_kinds``: every kind of constraint of a family, with its
   fields.
 - ``get_document`` and ``load_document``: a model as a document of the
@@ -72,12 +72,15 @@ move), ask "advise": each problem with its cause and its fixes, each fix an
 edit to pass to the edit tool of the model's family as it is. Geometry of a
 sketch, 2D or 3D, drawn roughly (corners nearly joined, lines nearly level or
 along an axis) is made what it nearly is by the edit "infer"; the query
-"infer" shows first what it would add. A 3D sketch
-holds 2D sketches on its workplanes (the edit "add_workplane", then the edit
-"workplane" with 2D edits); a 3D constraint takes a point of one as
-{"OnWorkplane": {"workplane": 0, "point": {"LineEnd": "name"}}}. An assembly's
-bodies are rigid: "ground" holds one, joints and mates relate two, a drive
-turns or slides a joint. constraint_kinds lists every constraint of a family."""
+"infer" shows first what it would add. The query "evaluate" says whether a model
+solves and is fully defined (and how like a reference sketch it is), and
+"variants" solves a batch of dimension values on copies. A 3D sketch holds 2D
+sketches on its workplanes (the edit "add_workplane", then the edit "workplane"
+with 2D edits; "free_workplane" lets one move); a 3D constraint takes a point of
+one as {"OnWorkplane": {"workplane": 0, "point": {"LineEnd": "name"}}}. An
+assembly's bodies are rigid: "ground" holds one, joints and mates relate two, a
+drive turns or slides a joint, "scale" puts one in larger or smaller.
+constraint_kinds lists every constraint of a family."""
 
 
 class Server:
