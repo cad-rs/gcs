@@ -5,7 +5,47 @@ All notable changes to `gcs` are recorded here. The format follows
 policy is [Semantic Versioning](https://semver.org/) (0.x: breaking changes
 are allowed with an entry here).
 
-## Unreleased
+## 0.5.0 — 2026-12-21
+
+Measured on models people made, and more to draw and assemble. `cargo xtask
+corpus` reads AutoMate's assemblies, SketchGraphs' and FreeCAD's sketches and
+SolveSpace's test models, and a sample of FreeCAD's is a test; what they showed
+is mended in the solve (what collapses is solved again, a small drawing is solved
+as one a unit across, an arc's end is weighed by the arc it sweeps, redundant
+mates that disagree a little are met, a dogleg that runs out goes on by damped
+steps) and in the sparse factor. A curve has handles its derivative follows; a
+host gives curves of its own, construction and external geometry are marked, and
+two curves cross where asked. A 3D sketch is dragged and has priorities, limits,
+variables and copies; an assembly has rigid groups and sub-assemblies, cams,
+paths and couplings, and offers the dimensions that would define it.
+
+### Upgrading from 0.4
+
+- Enums have more variants, which a `match` without a wildcard names:
+  `SolveStatus::ConvergedRedundant` (it counts as converged);
+  `EntityKind::HostCurve`; the assembly's `ConstraintKind::Coupling`, `Cam`
+  and `Path` (and `ConstraintType`), `Relation::Across`, and
+  `AssemblyError::NoSuchProfile`, `NegativeRadius` and `OriginHeldInGroup`.
+- Structs have more fields, which a struct literal names:
+  `Constraint::PointCircleDistance` and `CircleLineDistance` have `far`,
+  `CircleCircleDistance` has `far1` and `far2` (all `false` as before), and
+  `Entity` has `host`, `construction` and `external` (`Entity::new` sets
+  them).
+- `add_constraint` and `replace_constraint` of every family panic, saying
+  what is wrong, on a constraint that does not fit the model;
+  `try_add_constraint` and `try_replace_constraint` return it instead.
+  `fix_param` and `fix_entity` return whether they held anything. Every
+  assembly call given poses panics unless there is a pose for each component
+  slot.
+- `SpaceConstraint::equation_count` takes the entities, as
+  `Constraint::equation_count` does.
+- A drag of a point that is worked out rather than stored, an arc's end,
+  drags what it is worked out from in every build; `begin_drag` and
+  `auto_dimensions` panic on a point that is not one of the sketch, or that is
+  on a curve of the host's.
+- Solves from far off can come out elsewhere than in 0.4: an arc's end is
+  weighed by the length of arc it sweeps, collapses are solved again, and a
+  dogleg that runs out of iterations goes on by damped steps (see Fixed).
 
 ### Fixed
 

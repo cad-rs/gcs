@@ -4070,3 +4070,12 @@ C-71 当时先试过按半径计价、没采用，理由是 `tests/degenerate.rs
 **没做**（记 ROADMAP）：推断不读构造线标记；直接拖宿主曲线上的接触点；三维的宿主曲线。
 
 门禁全过：步骤 3 = 1139、4 = 1136、4a = 1064（新测试 8 个，另文档示例 2 个）；二维内部语料不变；schema 重生成。
+
+### 18.73 发布 0.5.0（2026-12-21）
+
+用户问“github 上的 issue 处理了吗？能先发版吗？下游等着用！”。唯一开着的 issue 是 #6（下游请求打一个带样条手柄 API `a75ef6c` 的标签，提的是 v0.4.1）。v0.4.0 之后有 47 个提交，其中有破坏性改动：
+- 枚举多了成员（`SolveStatus::ConvergedRedundant`、`EntityKind::HostCurve`、装配的 `Coupling` / `Cam` / `Path`、`Relation::Across`、`AssemblyError` 三个）；
+- 结构体多了字段（几种圆距离的 `far`、`Entity` 的 `host` / `construction` / `external`）；
+- `add_constraint` 不合适时 panic，`fix_*` 返回 bool，`SpaceConstraint::equation_count` 带实体参数。
+
+按 0.4.0 时同样的规则发 0.5.0，不发 0.4.1。所有 crate、Python 包和 MCP 服务报的版本改成 0.5.0；CHANGELOG 的 Unreleased 改成 0.5.0，加上“Upgrading from 0.4”。只打 git 标签 `v0.5.0`，不发 crates.io（和以前一样）。在 #6 里说明了为什么是 0.5.0，然后关闭。
