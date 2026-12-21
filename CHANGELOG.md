@@ -363,6 +363,27 @@ are allowed with an entry here).
 
 ### Added
 
+- **Cams, paths, couplings, and rods laid across each other** (C-18). An
+  assembly keeps curves for cams and paths to run on
+  (`ConstraintSystem::add_profile`, a curve of a 2D sketch,
+  `Sketch::curve`): `ConstraintKind::Cam` keeps a roller of a radius (or a
+  knife edge) on one drawn in the XY plane of a frame of another body, one
+  equation, the radius its value; `ConstraintKind::Path` keeps a point in
+  that plane and on the curve, two. The nearest point of the curve is read
+  at each step, so no unknown is added for where the point is on it.
+  `ConstraintKind::Coupling` takes any coordinate of a joint to `ratio` times
+  any other, and an offset (its value): a belt, a linear coupler, a lead
+  screw (gears and racks are couplings with teeth); a `Motion` follows the
+  coordinates from frame to frame, so a belt of a ratio that is no whole
+  number turns on turn after turn, where a solve reads an angle within a
+  turn. `Relation::Across` mates two cylinders across each other, the least
+  distance between their axes the sum of their radii and a gap. Each is
+  tested against its formula in `tests/mechanisms.rs` (a belt, a coupler, a
+  lead screw over three turns, crossed rods at three angles, a disc cam with a
+  roller and an elliptical one with a knife edge, a pin in a slot on a moving
+  carriage), their Jacobians against differences on every kind of curve, and
+  the assembly corpus has a `mechanism` family of 18. The requests take them
+  (`add_profile` names an entity of a 2D sketch's model).
 - **Rigid groups and sub-assemblies** (C-19). `ConstraintSystem::add_rigid_group`
   makes bodies one rigid body: each keeps the pose it has against the
   others, the bodies stay bodies (ids, names, poses, the constraints on

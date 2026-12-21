@@ -2534,6 +2534,156 @@
             "Symmetric"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two coordinates of two joints go together: `coordinate2` of `joint2`\nis `ratio` times `coordinate1` of `joint1`, and `offset`. A belt round\npulleys of diameters `d1` and `d2` turns the second `d1 / d2` times as\nfar as the first, the same way (both `Angle`, `ratio` `d1 / d2`); a\nlinear coupler moves one slide so many times as far as another (both\n`Z`); a lead screw moves its nut its lead a turn (`Angle` then `Z`,\n`ratio` the lead over a turn). `Gear` and `Rack` are this with teeth.\n\nAn angle is read within a turn: from where a solve starts it is\nfollowed the short way, and a whole turn of the second (of the first,\nwhere only it is an angle: so many times the ratio) is as good as none.\nThe offset is its value ([`ConstraintSystem::measure`] reads what it\nis at a pose). It goes with the joints as a `Drive` does.",
+          "properties": {
+            "Coupling": {
+              "properties": {
+                "coordinate1": {
+                  "$ref": "#/$defs/Coordinate"
+                },
+                "coordinate2": {
+                  "$ref": "#/$defs/Coordinate"
+                },
+                "joint1": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "joint2": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "offset": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "ratio": {
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "joint1",
+                "coordinate1",
+                "joint2",
+                "coordinate2",
+                "ratio",
+                "offset"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Coupling"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A roller of `radius` whose centre is `point` of `body2` runs on the\ncurve `profile` (one of [`ConstraintSystem::profiles`]) drawn in the\nXY plane of `frame` on `body1`: its centre is `radius` from the curve,\nin that plane, on whichever side it is. A radius of nothing is a knife\nedge on the curve. What keeps the follower in the plane is another\nconstraint's to say (a slide, a hinge across the plane). One\nequation; the radius is its value.",
+          "properties": {
+            "Cam": {
+              "properties": {
+                "body1": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "body2": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "frame": {
+                  "$ref": "#/$defs/Frame"
+                },
+                "point": {
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "profile": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "radius": {
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "body1",
+                "frame",
+                "profile",
+                "body2",
+                "point",
+                "radius"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Cam"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "`point` of `body2` runs along the curve `profile` (one of\n[`ConstraintSystem::profiles`]) drawn in the XY plane of `frame` on\n`body1`: it is in that plane, and on the curve. A pin in a slot, a\ncarriage on a track. Two equations.",
+          "properties": {
+            "Path": {
+              "properties": {
+                "body1": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "body2": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "frame": {
+                  "$ref": "#/$defs/Frame"
+                },
+                "point": {
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "profile": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "body1",
+                "frame",
+                "profile",
+                "body2",
+                "point"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Path"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -2576,6 +2726,13 @@
           "format": "uint",
           "minimum": 0,
           "type": "integer"
+        },
+        "profiles": {
+          "description": "The curves cams and paths run on, in the planes of the bodies they\nare drawn on (see [`ConstraintSystem::add_profile`]).",
+          "items": {
+            "$ref": "#/$defs/CurveSchema"
+          },
+          "type": "array"
         },
         "removed": {
           "default": [],
@@ -2653,6 +2810,29 @@
           "type": "string"
         }
       ]
+    },
+    "CurveSchema": {
+      "description": "How a [`Curve`] is written: its entities (for an offset, the curve it is\nof, then the offset) with their parameters numbered from nothing, and the\nparameters.",
+      "properties": {
+        "entities": {
+          "items": {
+            "$ref": "#/$defs/Entity"
+          },
+          "type": "array"
+        },
+        "params": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "entities",
+        "params"
+      ],
+      "type": "object"
     },
     "Entity": {
       "description": "Metadata for a single entity stored in a [`crate::Sketch`].",
@@ -3721,6 +3901,29 @@
           },
           "required": [
             "Touch"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two cylinders touch across each other, or are `gap` apart: the least\ndistance between their axes is the sum of their radii and the gap, or,\n`flipped`, the larger's less the smaller's (one runs in the other's\nwall). A rod laid across another, two crossed rollers; with radii of\nnothing, two lines that cross at that distance. One equation, which\nsays nothing of parallel axes (that is `Touch`).",
+          "properties": {
+            "Across": {
+              "properties": {
+                "gap": {
+                  "description": "How far apart they are.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "gap"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Across"
           ],
           "type": "object"
         },

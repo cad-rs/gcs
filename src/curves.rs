@@ -367,6 +367,17 @@ struct Parts {
     params: Vec<f64>,
 }
 
+/// How a [`Curve`] is written: its entities (for an offset, the curve it is
+/// of, then the offset) with their parameters numbered from nothing, and the
+/// parameters.
+#[cfg(feature = "schema")]
+#[derive(schemars::JsonSchema)]
+#[allow(dead_code)]
+pub(crate) struct CurveSchema {
+    entities: Vec<Entity>,
+    params: Vec<f64>,
+}
+
 #[cfg(feature = "serde")]
 impl From<Curve> for Parts {
     fn from(c: Curve) -> Self {

@@ -34,6 +34,7 @@ mod joint;
 mod mate;
 mod mirror;
 mod motion;
+pub mod profile;
 mod solver;
 
 pub use crate::alternatives::assembly_alternatives;

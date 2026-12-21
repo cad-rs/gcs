@@ -265,8 +265,45 @@ fn carried(
             }
         }
         // (Only the body that stands for its group has its origin held so.)
-        K::Fixed { .. } | K::Drive { .. } | K::Gear { .. } | K::Rack { .. } | K::Limit { .. } => {
-            kind
+        K::Fixed { .. }
+        | K::Drive { .. }
+        | K::Gear { .. }
+        | K::Rack { .. }
+        | K::Limit { .. }
+        | K::Coupling { .. } => kind,
+        K::Cam {
+            body1,
+            frame,
+            profile,
+            body2,
+            point,
+            radius,
+        } => {
+            let ((b1, o1), (b2, o2)) = (on(body1), on(body2));
+            K::Cam {
+                body1: b1,
+                frame: o1.frame(frame),
+                profile,
+                body2: b2,
+                point: o2.point(point),
+                radius,
+            }
+        }
+        K::Path {
+            body1,
+            frame,
+            profile,
+            body2,
+            point,
+        } => {
+            let ((b1, o1), (b2, o2)) = (on(body1), on(body2));
+            K::Path {
+                body1: b1,
+                frame: o1.frame(frame),
+                profile,
+                body2: b2,
+                point: o2.point(point),
+            }
         }
         K::Coincident {
             body1,
@@ -811,6 +848,7 @@ impl ConstraintSystem {
             new_rotations.push(there.q);
         }
         let first_new = self.num_components;
+        let first_profile = self.profiles.len();
         // The constraints, in order, those removed there left out.
         let count = sub.constraints.len();
         let mut constraint_of: Vec<Option<usize>> = vec![None; count];
@@ -838,6 +876,7 @@ impl ConstraintSystem {
             }
         }
         // All of it here: then the base, the groups, the names.
+        self.profiles.extend(sub.profiles.iter().cloned());
         self.num_components += new_positions.len();
         self.removed.resize(self.num_components, false);
         if !self.riding.is_empty() {
@@ -858,6 +897,7 @@ impl ConstraintSystem {
             let state = sub.constraint_state(index);
             let mut kind = c.kind.map_bodies(new_body);
             kind.renumber_joints(&mut |j| constraint_of[j].expect("its joints are there"));
+            kind.renumber_profiles(&mut |p| first_profile + p);
             let mut state = if rigid {
                 ConstraintState::Suppressed
             } else {

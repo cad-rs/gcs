@@ -157,6 +157,19 @@ pub(super) enum AssemblyEdit {
         at: Option<gcs::rigid3d::Frame>,
         rigid: Option<bool>,
     },
+    /// Keep a curve for cams and paths to run on (`{"Cam": {"body1": "cam",
+    /// "frame": {…}, "profile": 0, "body2": "follower", "point": [0, 0, 0],
+    /// "radius": 0.3}}`, `{"Path": {…}}`): the entity `entity` (its name or
+    /// number) of the 2D sketch `sketch` (the model of a sketch, as the
+    /// answer of an edit gives one): a line, a circle, an arc, an ellipse or
+    /// an arc of one, a piece of a hyperbola or a parabola, a spline or an
+    /// offset. The answer has its number, which a cam or a path names as its
+    /// `profile`.
+    AddProfile {
+        #[cfg_attr(feature = "schema", schemars(with = "serde_json::Map<String, Value>"))]
+        sketch: Value,
+        entity: Ref,
+    },
     /// Take out what was removed and number the rest anew (names stay).
     Compact,
 }
@@ -259,7 +272,7 @@ const BODIES: [&str; 4] = ["body", "body1", "body2", "mirror_body"];
 fn joints(kind: &str) -> &'static [&'static str] {
     match kind {
         "Drive" | "Limit" => &["joint"],
-        "Gear" => &["joint1", "joint2"],
+        "Gear" | "Coupling" => &["joint1", "joint2"],
         "Rack" => &["pinion", "slide"],
         _ => &[],
     }
@@ -701,6 +714,20 @@ impl Assembly {
                     .map(|b| self.entity_ref(b))
                     .collect();
                 json!({ "subassembly": inserted.subassembly, "bodies": bodies })
+            }
+            AssemblyEdit::AddProfile { sketch, entity } => {
+                let read = super::model_of(sketch)
+                    .map_err(|e| Error::new(format!("not a sketch: {e}")))?;
+                let gcs::interchange::Model::Sketch { sketch } = read else {
+                    return Err(Error::new("not a sketch: another kind of model"));
+                };
+                let id = entity.number("entity", |name| sketch.names().entity_named(name))?;
+                let Some(curve) = sketch.curve(id) else {
+                    return Err(Error::new(format!(
+                        "entity {id} of the sketch is no curve a cam can run on"
+                    )));
+                };
+                json!({ "profile": self.system.add_profile(curve) })
             }
             AssemblyEdit::Compact => {
                 let r = self.system.compact();

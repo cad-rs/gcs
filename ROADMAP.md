@@ -375,10 +375,14 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
 - **Which constraint is named.** Of constraints that repeat each other,
   `redundant` and `conflicting` name the one that was added last where it takes
   enough part in the relation to be a pivot: 96% of the time in the test suite.
-- **Rigid pose (`rigid3d`):** cams, two cylinders that touch crosswise, a cone
-  or a torus touching a cylinder or each other (but for two cones as wide, one
-  in the other), the off-axis line contact of two cones as wide,
-  interference. A sub-assembly is a copy: an edit of the assembly it was
+- **Rigid pose (`rigid3d`):** a cone or a torus touching a cylinder or each
+  other (but for two cones as wide, one in the other), the off-axis line
+  contact of two cones as wide, interference. A cam or a path runs on a curve
+  in a plane (a 3D curve is not one yet), and a cam's follower is a roller or
+  an edge: a flat-faced follower is a mate of a plane on the curve, which there
+  is not. A solve reads an angle of a coupling within a turn: of a belt whose
+  ratio is no whole number, how many turns the pulleys have made is only in a
+  `Motion`. A sub-assembly is a copy: an edit of the assembly it was
   taken from does not reach it, and its own sub-assemblies come in as its
   bodies (their names under its name), not as sub-assemblies of their own;
   a body of a rigid group stands where the group has it, and a pose given

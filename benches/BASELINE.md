@@ -2377,6 +2377,22 @@ gated (`middle-arc-h1`, drawn off by 3) solving to another solution 5 away,
 and, of the 30 394 constraints `what_if` adds, one read as conflicting that
 read as redundant, as the diagnosis reads it too.
 
+## Cams, paths and couplings in the assembly corpus (C-18, 2026-12-21)
+
+The generated assembly corpus has a `mechanism` family: three each of a belt
+(two hinges coupled, ratios 1.7, 2.2 and 2.7), a linear coupler (two slides,
+-0.6 to -0.96), a lead screw (a hinge and a slide, 0.12 to 0.19 a radian), a rod
+laid on a slide across a held one (at 0.4, 1.2 and 2.0 radians), a disc cam with
+a roller on a slide, and an arm turning and sliding on a shaft with its pin in
+a circular slot; every one driven or held to nothing left free and turned
+anyhow. Solved from every body at the origin, all 18 converge; the diagnosis
+reads nothing free and no conflict, every body well defined; drawn off by 0.05
+and back, they come back within 3e-13. Drawn off by 3, the three lead screws
+come back a whole lead away (a turn of the screw is read within a turn) and one
+cam on the other side of its disc: four more of the hard flips the corpus
+counts (8, of 688 round trips). Of the defined cases, 12 more have other
+solutions (`alternatives`): 47 of 344, 215 in all (35 of 326, 183, before).
+
 ## Rigid groups and sub-assemblies (C-19, 2026-12-21)
 
 A rigid group is bodies that move as one (`ConstraintSystem::add_rigid_group`).

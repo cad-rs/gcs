@@ -56,6 +56,12 @@ pub enum ConstraintType {
     /// Two faces mirror images of each other in a plane (three or four DOF
     /// removed)
     Symmetric,
+    /// Two coordinates of joints that go together by a ratio (1 DOF removed)
+    Coupling,
+    /// A roller or an edge on a curve of another body (1 DOF removed)
+    Cam,
+    /// A point along a curve of another body (2 DOF removed)
+    Path,
 }
 
 /// What a constraint asks for, with exactly the data that takes.
@@ -281,6 +287,55 @@ pub enum ConstraintKind {
         mirror_body: ComponentId,
         mirror: Face,
     },
+    /// Two coordinates of two joints go together: `coordinate2` of `joint2`
+    /// is `ratio` times `coordinate1` of `joint1`, and `offset`. A belt round
+    /// pulleys of diameters `d1` and `d2` turns the second `d1 / d2` times as
+    /// far as the first, the same way (both `Angle`, `ratio` `d1 / d2`); a
+    /// linear coupler moves one slide so many times as far as another (both
+    /// `Z`); a lead screw moves its nut its lead a turn (`Angle` then `Z`,
+    /// `ratio` the lead over a turn). `Gear` and `Rack` are this with teeth.
+    ///
+    /// An angle is read within a turn: from where a solve starts it is
+    /// followed the short way, and a whole turn of the second (of the first,
+    /// where only it is an angle: so many times the ratio) is as good as none.
+    /// The offset is its value ([`ConstraintSystem::measure`] reads what it
+    /// is at a pose). It goes with the joints as a `Drive` does.
+    Coupling {
+        joint1: usize,
+        coordinate1: Coordinate,
+        joint2: usize,
+        coordinate2: Coordinate,
+        ratio: f64,
+        offset: f64,
+    },
+    /// A roller of `radius` whose centre is `point` of `body2` runs on the
+    /// curve `profile` (one of [`ConstraintSystem::profiles`]) drawn in the
+    /// XY plane of `frame` on `body1`: its centre is `radius` from the curve,
+    /// in that plane, on whichever side it is. A radius of nothing is a knife
+    /// edge on the curve. What keeps the follower in the plane is another
+    /// constraint's to say (a slide, a hinge across the plane). One
+    /// equation; the radius is its value.
+    Cam {
+        body1: ComponentId,
+        frame: Frame,
+        profile: usize,
+        body2: ComponentId,
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
+        point: Point3,
+        radius: f64,
+    },
+    /// `point` of `body2` runs along the curve `profile` (one of
+    /// [`ConstraintSystem::profiles`]) drawn in the XY plane of `frame` on
+    /// `body1`: it is in that plane, and on the curve. A pin in a slot, a
+    /// carriage on a track. Two equations.
+    Path {
+        body1: ComponentId,
+        frame: Frame,
+        profile: usize,
+        body2: ComponentId,
+        #[cfg_attr(feature = "schema", schemars(with = "[f64; 3]"))]
+        point: Point3,
+    },
 }
 
 impl ConstraintKind {
@@ -303,6 +358,9 @@ impl ConstraintKind {
             ConstraintKind::Limit { .. } => ConstraintType::Limit,
             ConstraintKind::Mate { .. } => ConstraintType::Mate,
             ConstraintKind::Symmetric { .. } => ConstraintType::Symmetric,
+            ConstraintKind::Coupling { .. } => ConstraintType::Coupling,
+            ConstraintKind::Cam { .. } => ConstraintType::Cam,
+            ConstraintKind::Path { .. } => ConstraintType::Path,
         }
     }
 
@@ -332,11 +390,14 @@ impl ConstraintKind {
             | ConstraintKind::PointOnPlane { body1, body2, .. }
             | ConstraintKind::Lock { body1, body2, .. }
             | ConstraintKind::Joint { body1, body2, .. }
-            | ConstraintKind::Mate { body1, body2, .. } => (Some(body1), Some(body2)),
+            | ConstraintKind::Mate { body1, body2, .. }
+            | ConstraintKind::Cam { body1, body2, .. }
+            | ConstraintKind::Path { body1, body2, .. } => (Some(body1), Some(body2)),
             ConstraintKind::Drive { .. }
             | ConstraintKind::Gear { .. }
             | ConstraintKind::Rack { .. }
             | ConstraintKind::Limit { .. }
+            | ConstraintKind::Coupling { .. }
             | ConstraintKind::Symmetric { .. } => (None, None),
         };
         [first, second, None].into_iter().flatten()
@@ -409,6 +470,20 @@ impl ConstraintKind {
                 translation,
                 ..
             } => [Some((body1, translation)), Some((body2, Point3::ZERO))],
+            ConstraintKind::Cam {
+                body1,
+                frame,
+                body2,
+                point,
+                ..
+            }
+            | ConstraintKind::Path {
+                body1,
+                frame,
+                body2,
+                point,
+                ..
+            } => [Some((body1, frame.origin)), Some((body2, point))],
             _ => [None, None],
         };
         a.into_iter().chain(b)
@@ -428,6 +503,13 @@ impl ConstraintKind {
                 [Some((joint1, Angle)), Some((joint2, Angle))]
             }
             ConstraintKind::Rack { pinion, slide, .. } => [Some((pinion, Angle)), Some((slide, Z))],
+            ConstraintKind::Coupling {
+                joint1,
+                coordinate1,
+                joint2,
+                coordinate2,
+                ..
+            } => [Some((joint1, coordinate1)), Some((joint2, coordinate2))],
             _ => [None, None],
         };
         named.into_iter().flatten()
@@ -445,6 +527,9 @@ impl ConstraintKind {
             }
             ConstraintKind::Rack { pinion, slide, .. } => {
                 (*pinion, *slide) = (f(*pinion), f(*slide))
+            }
+            ConstraintKind::Coupling { joint1, joint2, .. } => {
+                (*joint1, *joint2) = (f(*joint1), f(*joint2))
             }
             _ => {}
         }
@@ -478,6 +563,24 @@ impl ConstraintKind {
                 (way * first / second, phase, TAU / second)
             }
             ConstraintKind::Rack { travel, phase, .. } => (travel / TAU, phase, travel.abs()),
+            // A turn of the second is none; where only the first is an angle,
+            // a turn of it.
+            ConstraintKind::Coupling {
+                coordinate1,
+                coordinate2,
+                ratio,
+                offset,
+                ..
+            } => {
+                let period = if coordinate2.is_angle() {
+                    TAU
+                } else if coordinate1.is_angle() {
+                    ratio.abs() * TAU
+                } else {
+                    0.0
+                };
+                (ratio, offset, period)
+            }
             _ => return None,
         };
         Some(Couple {
@@ -503,7 +606,9 @@ impl ConstraintKind {
             | ConstraintKind::PointOnPlane { body1, body2, .. }
             | ConstraintKind::Lock { body1, body2, .. }
             | ConstraintKind::Joint { body1, body2, .. }
-            | ConstraintKind::Mate { body1, body2, .. } => {
+            | ConstraintKind::Mate { body1, body2, .. }
+            | ConstraintKind::Cam { body1, body2, .. }
+            | ConstraintKind::Path { body1, body2, .. } => {
                 *body1 = f(*body1);
                 *body2 = f(*body2);
             }
@@ -520,9 +625,27 @@ impl ConstraintKind {
             ConstraintKind::Drive { .. }
             | ConstraintKind::Gear { .. }
             | ConstraintKind::Rack { .. }
+            | ConstraintKind::Coupling { .. }
             | ConstraintKind::Limit { .. } => {}
         }
         self
+    }
+
+    /// It with the profile it names `f` of that.
+    pub(crate) fn renumber_profiles(&mut self, f: &mut dyn FnMut(usize) -> usize) {
+        if let ConstraintKind::Cam { profile, .. } | ConstraintKind::Path { profile, .. } = self {
+            *profile = f(*profile);
+        }
+    }
+
+    /// The profile it names.
+    pub(crate) fn profile(&self) -> Option<usize> {
+        match *self {
+            ConstraintKind::Cam { profile, .. } | ConstraintKind::Path { profile, .. } => {
+                Some(profile)
+            }
+            _ => None,
+        }
     }
 
     /// Number of degrees of freedom the constraint removes when nothing
@@ -545,7 +668,10 @@ impl ConstraintKind {
             ConstraintKind::Joint { joint, .. } => joint.dof_removed(),
             ConstraintKind::Drive { .. }
             | ConstraintKind::Gear { .. }
-            | ConstraintKind::Rack { .. } => 1,
+            | ConstraintKind::Rack { .. }
+            | ConstraintKind::Coupling { .. }
+            | ConstraintKind::Cam { .. } => 1,
+            ConstraintKind::Path { .. } => 2,
             ConstraintKind::Limit { .. } => 0,
             ConstraintKind::Mate { .. } => self.mated().map_or(0, |mated| mated.equation_count()),
             ConstraintKind::Symmetric { .. } => self.mirrored().map_or(0, |m| m.equation_count()),
@@ -592,8 +718,10 @@ impl ConstraintKind {
             ConstraintKind::Distance { distance, .. } => Some(distance),
             ConstraintKind::Angle { angle, .. } => Some(angle),
             ConstraintKind::Drive { value, .. } => Some(value),
+            ConstraintKind::Coupling { offset, .. } => Some(offset),
+            ConstraintKind::Cam { radius, .. } => Some(radius),
             ConstraintKind::Mate { relation, .. } => match relation {
-                Relation::Touch { gap } => Some(gap),
+                Relation::Touch { gap } | Relation::Across { gap } => Some(gap),
                 Relation::Angle { angle } => Some(angle),
                 Relation::Concentric
                 | Relation::TouchWithin { .. }
@@ -611,8 +739,10 @@ impl ConstraintKind {
             ConstraintKind::Distance { distance, .. } => *distance = value,
             ConstraintKind::Angle { angle, .. } => *angle = value,
             ConstraintKind::Drive { value: own, .. } => *own = value,
+            ConstraintKind::Coupling { offset, .. } => *offset = value,
+            ConstraintKind::Cam { radius, .. } => *radius = value,
             ConstraintKind::Mate { relation, .. } => match relation {
-                Relation::Touch { gap } => *gap = value,
+                Relation::Touch { gap } | Relation::Across { gap } => *gap = value,
                 Relation::Angle { angle } => *angle = value,
                 Relation::Concentric
                 | Relation::TouchWithin { .. }
@@ -731,6 +861,16 @@ impl ConstraintKind {
                 mirror,
                 ..
             } => [face1, face2, mirror].iter().all(Face::is_finite),
+            ConstraintKind::Coupling { ratio, offset, .. } => {
+                ratio.is_finite() && offset.is_finite()
+            }
+            ConstraintKind::Cam {
+                frame,
+                point,
+                radius,
+                ..
+            } => frame.is_finite() && point.is_finite() && radius.is_finite(),
+            ConstraintKind::Path { frame, point, .. } => frame.is_finite() && point.is_finite(),
             // Its ends need not be: see `ConstraintKind::range`.
             ConstraintKind::Limit { .. } => true,
         }
@@ -754,6 +894,9 @@ impl ConstraintKind {
             ConstraintKind::Joint { frame1, frame2, .. } => {
                 rotation(frame1.rotation) && rotation(frame2.rotation)
             }
+            ConstraintKind::Cam { frame, .. } | ConstraintKind::Path { frame, .. } => {
+                rotation(frame.rotation)
+            }
             ConstraintKind::Mate { face1, face2, .. } => {
                 let directions = [face1, face2].map(|face| face.direction());
                 directions.into_iter().flatten().all(direction)
@@ -772,6 +915,7 @@ impl ConstraintKind {
             | ConstraintKind::Drive { .. }
             | ConstraintKind::Gear { .. }
             | ConstraintKind::Rack { .. }
+            | ConstraintKind::Coupling { .. }
             | ConstraintKind::Limit { .. } => true,
         }
     }
@@ -1019,6 +1163,65 @@ impl Constraint {
         })
     }
 
+    /// `coordinate2` of `joint2` `ratio` times `coordinate1` of `joint1`, and
+    /// `offset`: see [`ConstraintKind::Coupling`].
+    pub fn coupling(
+        joint1: usize,
+        coordinate1: Coordinate,
+        joint2: usize,
+        coordinate2: Coordinate,
+        ratio: f64,
+        offset: f64,
+    ) -> Self {
+        Self::new(ConstraintKind::Coupling {
+            joint1,
+            coordinate1,
+            joint2,
+            coordinate2,
+            ratio,
+            offset,
+        })
+    }
+
+    /// A roller of `radius` at `point` of the second component on the curve
+    /// `profile` in the XY plane of `frame` of the first: see
+    /// [`ConstraintKind::Cam`].
+    pub fn cam(
+        comp1: ComponentId,
+        frame: Frame,
+        profile: usize,
+        comp2: ComponentId,
+        point: Point3,
+        radius: f64,
+    ) -> Self {
+        Self::new(ConstraintKind::Cam {
+            body1: comp1,
+            frame,
+            profile,
+            body2: comp2,
+            point,
+            radius,
+        })
+    }
+
+    /// `point` of the second component along the curve `profile` in the XY
+    /// plane of `frame` of the first: see [`ConstraintKind::Path`].
+    pub fn path(
+        comp1: ComponentId,
+        frame: Frame,
+        profile: usize,
+        comp2: ComponentId,
+        point: Point3,
+    ) -> Self {
+        Self::new(ConstraintKind::Path {
+            body1: comp1,
+            frame,
+            profile,
+            body2: comp2,
+            point,
+        })
+    }
+
     /// Two faces, of the first component and the second, mirror images of
     /// each other in the plane `mirror` of the third: see
     /// [`ConstraintKind::Symmetric`].
@@ -1135,6 +1338,18 @@ pub enum AssemblyError {
         /// The slot.
         constraint: usize,
     },
+    /// A cam or a path names a curve the system does not have.
+    NoSuchProfile {
+        /// Index of the constraint.
+        constraint: usize,
+        /// The curve it names.
+        profile: usize,
+    },
+    /// A cam's roller has a radius less than nothing.
+    NegativeRadius {
+        /// Index of the constraint.
+        constraint: usize,
+    },
     /// A `Fixed` without an orientation holds the origin of a body of a
     /// rigid group whose origin of another body another one holds already:
     /// a group is carried on one body (see [`crate::rigid3d::group`]).
@@ -1175,6 +1390,13 @@ impl std::fmt::Display for AssemblyError {
             }
             AssemblyError::ConstraintOutOfRange { constraint } => {
                 write!(f, "there is no constraint {constraint}")
+            }
+            AssemblyError::NoSuchProfile {
+                constraint,
+                profile,
+            } => write!(f, "constraint {constraint} is on curve {profile}, which there is not"),
+            AssemblyError::NegativeRadius { constraint } => {
+                write!(f, "constraint {constraint} is a roller of a radius less than nothing")
             }
             AssemblyError::OriginHeldInGroup { constraint, other } => write!(
                 f,
@@ -1251,6 +1473,14 @@ pub struct ConstraintSystem {
         serde(default, skip_serializing_if = "Vec::is_empty")
     )]
     pub(super) subassemblies: Vec<super::group::SubAssembly>,
+    /// The curves cams and paths run on, in the planes of the bodies they
+    /// are drawn on (see [`ConstraintSystem::add_profile`]).
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Vec::is_empty")
+    )]
+    #[cfg_attr(feature = "schema", schemars(with = "Vec<crate::curves::CurveSchema>"))]
+    pub(super) profiles: Vec<crate::curves::Curve>,
     /// In the system as it is solved ([`ConstraintSystem::solved_form`]):
     /// per component, carried by another of its rigid group, so no unknown.
     #[cfg_attr(feature = "serde", serde(skip))]
@@ -1579,6 +1809,30 @@ impl ConstraintSystem {
             | ConstraintKind::Limit {
                 joint, coordinate, ..
             } => self.joint_coordinate(joint, coordinate, positions, rotations),
+            // The offset as the coordinates are, within a period.
+            kind @ ConstraintKind::Coupling {
+                joint1,
+                coordinate1,
+                joint2,
+                coordinate2,
+                ratio,
+                ..
+            } => {
+                let one = self.joint_coordinate(joint1, coordinate1, positions, rotations)?;
+                let two = self.joint_coordinate(joint2, coordinate2, positions, rotations)?;
+                let of = self.coordinates_of(index)?;
+                let period = kind.couple(&of)?.period;
+                let offset = two - ratio * one;
+                Some(if period > 0.0 {
+                    offset - (offset / period).round() * period
+                } else {
+                    offset
+                })
+            }
+            kind @ ConstraintKind::Cam { profile, .. } => {
+                let curve = self.profiles.get(profile)?;
+                Some(super::profile::measure(&kind, curve, positions, rotations))
+            }
             kind => kind.measure(positions, rotations),
         }
     }
@@ -1872,6 +2126,17 @@ impl ConstraintSystem {
         let no_range = ranged && c.kind.range().is_none();
         if no_range {
             errors.push(AssemblyError::NoRange { constraint });
+        }
+        if let Some(profile) = c.kind.profile() {
+            if profile >= self.profiles.len() {
+                errors.push(AssemblyError::NoSuchProfile {
+                    constraint,
+                    profile,
+                });
+            }
+        }
+        if matches!(c.kind, ConstraintKind::Cam { radius, .. } if radius < 0.0) {
+            errors.push(AssemblyError::NegativeRadius { constraint });
         }
         // A group is carried on one body: the origin of one of its bodies
         // may be held without its orientation.

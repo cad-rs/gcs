@@ -847,6 +847,155 @@ fn push_mate_families(cases: &mut Vec<Case>) {
     }
 }
 
+/// Belts, couplers, lead screws, crossed rods, cams and paths (C-18), each
+/// driven to where nothing is left free, three of each turned anyhow.
+fn push_mechanism_families(cases: &mut Vec<Case>) {
+    use Coordinate::{Angle, Z};
+    fn frame(i: usize, k: usize) -> Frame {
+        let along = DVec3::new(0.2 * i as f64, 0.3 - 0.1 * k as f64, 1.0);
+        Frame::from_axes(
+            DVec3::new(2.0 * k as f64, 0.4 * i as f64, 0.0),
+            along,
+            DVec3::X,
+        )
+    }
+    fn joined(s: &mut ConstraintSystem, i: usize, k: usize, joint: Joint) -> usize {
+        let body = s.add_component();
+        let on_body = Frame::new(DVec3::ZERO, DQuat::IDENTITY);
+        s.add_constraint(Constraint::joint(0, frame(i, k), body, on_body, joint))
+    }
+    type Pair = (&'static str, [(Joint, Coordinate); 2], f64);
+    let pairs: [Pair; 3] = [
+        (
+            "belt",
+            [(Joint::Revolute, Angle), (Joint::Revolute, Angle)],
+            1.7,
+        ),
+        (
+            "coupler",
+            [(Joint::Prismatic, Z), (Joint::Prismatic, Z)],
+            -0.6,
+        ),
+        (
+            "screw",
+            [(Joint::Revolute, Angle), (Joint::Prismatic, Z)],
+            0.12,
+        ),
+    ];
+    for (name, [(j1, c1), (j2, c2)], ratio) in pairs {
+        for i in 0..3usize {
+            cases.push(Case {
+                id: format!("mechanism-{name}-{i}"),
+                family: "mechanism",
+                expect: Expect::Solve,
+                build: Box::new(move || {
+                    let mut s = new_ground();
+                    let one = joined(&mut s, i, 0, j1);
+                    let two = joined(&mut s, i, 1, j2);
+                    let ratio = ratio * (1.0 + 0.3 * i as f64);
+                    s.add_constraint(Constraint::coupling(one, c1, two, c2, ratio, 0.2));
+                    s.add_constraint(Constraint::drive(one, c1, 0.5 + 0.3 * i as f64));
+                    s
+                }),
+            });
+        }
+    }
+    for i in 0..3usize {
+        // A rod on a slide let down across a held one.
+        cases.push(Case {
+            id: format!("mechanism-crossed-{i}"),
+            family: "mechanism",
+            expect: Expect::Solve,
+            build: Box::new(move || {
+                let mut s = new_ground();
+                let rod = s.add_component();
+                let crossing = DQuat::from_rotation_z(0.4 + 0.8 * i as f64);
+                let on_ground = Frame::new(DVec3::new(0.3, -0.2, 0.0), DQuat::IDENTITY);
+                let on_rod = Frame::new(DVec3::ZERO, crossing.inverse());
+                s.add_constraint(Constraint::joint(
+                    0,
+                    on_ground,
+                    rod,
+                    on_rod,
+                    Joint::Prismatic,
+                ));
+                let bar = |radius| Face::Cylinder {
+                    origin: DVec3::ZERO,
+                    axis: DVec3::X,
+                    radius,
+                };
+                let across = Relation::Across {
+                    gap: 0.1 * i as f64,
+                };
+                s.add_constraint(Constraint::mate(0, bar(0.4), rod, bar(0.25), across));
+                s
+            }),
+        });
+        // A disc cam off its shaft, and a roller on a slide across it.
+        cases.push(Case {
+            id: format!("mechanism-cam-{i}"),
+            family: "mechanism",
+            expect: Expect::Solve,
+            build: Box::new(move || {
+                let mut s = new_ground();
+                let cam = s.add_component();
+                let follower = s.add_component();
+                let plain = |at: DVec3, turned: DQuat| Frame::new(at, turned);
+                let hinge = s.add_constraint(Constraint::joint(
+                    0,
+                    plain(DVec3::ZERO, DQuat::IDENTITY),
+                    cam,
+                    plain(DVec3::ZERO, DQuat::IDENTITY),
+                    Joint::Revolute,
+                ));
+                // Along Y: the slide's Z turned onto Y.
+                let up = DQuat::from_rotation_x(-std::f64::consts::FRAC_PI_2);
+                s.add_constraint(Constraint::joint(
+                    0,
+                    plain(DVec3::X * 0.1 * i as f64, up),
+                    follower,
+                    plain(DVec3::ZERO, up),
+                    Joint::Prismatic,
+                ));
+                let mut sk = gcs::Sketch::new();
+                let disc = sk.add_circle(0.4, 0.0, 1.5 + 0.2 * i as f64);
+                let profile = s.add_profile(sk.curve(disc).unwrap());
+                let flat = plain(DVec3::ZERO, DQuat::IDENTITY);
+                s.add_constraint(Constraint::cam(
+                    cam,
+                    flat,
+                    profile,
+                    follower,
+                    DVec3::ZERO,
+                    0.3,
+                ));
+                s.add_constraint(Constraint::drive(hinge, Angle, 0.4 + i as f64));
+                s
+            }),
+        });
+        // An arm turning and sliding on a shaft, its pin in a circular slot
+        // off the shaft.
+        cases.push(Case {
+            id: format!("mechanism-path-{i}"),
+            family: "mechanism",
+            expect: Expect::Solve,
+            build: Box::new(move || {
+                let mut s = new_ground();
+                let arm = s.add_component();
+                let plain = Frame::new(DVec3::ZERO, DQuat::IDENTITY);
+                s.add_constraint(Constraint::joint(0, plain, arm, plain, Joint::Cylindrical));
+                let mut sk = gcs::Sketch::new();
+                let slot = sk.add_circle(2.0, 0.0, 1.5 - 0.2 * i as f64);
+                let profile = s.add_profile(sk.curve(slot).unwrap());
+                let lifted = Frame::new(DVec3::Z * 0.3 * i as f64, DQuat::IDENTITY);
+                let pin = DVec3::new(2.0, 0.3, 0.0);
+                s.add_constraint(Constraint::path(0, lifted, profile, arm, pin));
+                s
+            }),
+        });
+    }
+}
+
 // ── the full corpus ─────────────────────────────────────────────────────────
 
 fn generate_all() -> Vec<Case> {
@@ -854,6 +1003,7 @@ fn generate_all() -> Vec<Case> {
     push_fault_families(&mut cases);
     push_joint_families(&mut cases);
     push_mate_families(&mut cases);
+    push_mechanism_families(&mut cases);
     cases
 }
 
@@ -1155,7 +1305,9 @@ fn expected_body_status(case: &Case, system: &ConstraintSystem) -> Vec<Option<En
         // pinned (pair, star), or held by exactly its six freedoms (chain).
         // So is one with a value for every coordinate of its joint, and one
         // that its mates leave nowhere to go.
-        ("pair" | "chain" | "star" | "joint" | "mate", Expect::Solve) => all(WellDefined),
+        ("pair" | "chain" | "star" | "joint" | "mate" | "mechanism", Expect::Solve) => {
+            all(WellDefined)
+        }
         // The shaft keeps its spin about the axis.
         ("shaft", Expect::Under) => {
             let mut v = all(UnderDefined);
@@ -2005,9 +2157,9 @@ fn alternatives_are_other_solutions() {
     );
     // (Taken as they are stored, a rotation and its negative two, 1015 in 325.)
     let all = if every == 1 {
-        (326, 35, 183)
+        (344, 47, 215)
     } else {
-        (41, 4, 17)
+        (43, 5, 20)
     };
     assert_eq!((cases, with_some, offered), all);
 }

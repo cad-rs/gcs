@@ -200,7 +200,13 @@ impl ResidualJacobian {
 }
 
 /// [`ResidualJacobian::add`], where the residuals are in use.
-fn add_to(j: &mut [Vec<f64>], row: usize, body: usize, translation: DVec3, rotation: [f64; 3]) {
+pub(crate) fn add_to(
+    j: &mut [Vec<f64>],
+    row: usize,
+    body: usize,
+    translation: DVec3,
+    rotation: [f64; 3],
+) {
     let columns = &mut j[row][6 * body..6 * (body + 1)];
     let entries = translation.to_array().into_iter().chain(rotation);
     for (column, v) in columns.iter_mut().zip(entries) {
@@ -723,9 +729,13 @@ impl ConstraintSolver {
                 }
             }
             // What they say is of the joints (see `RigidEquations`).
+            // (Of the joints they name, and of the curves of the system.)
             ConstraintKind::Drive { .. }
             | ConstraintKind::Gear { .. }
             | ConstraintKind::Rack { .. }
+            | ConstraintKind::Coupling { .. }
+            | ConstraintKind::Cam { .. }
+            | ConstraintKind::Path { .. }
             | ConstraintKind::Limit { .. } => {}
         }
         // A mate of a body to itself does not change as the body moves, and

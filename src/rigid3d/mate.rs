@@ -117,6 +117,16 @@ pub enum Relation {
         /// How far apart they are.
         gap: f64,
     },
+    /// Two cylinders touch across each other, or are `gap` apart: the least
+    /// distance between their axes is the sum of their radii and the gap, or,
+    /// `flipped`, the larger's less the smaller's (one runs in the other's
+    /// wall). A rod laid across another, two crossed rollers; with radii of
+    /// nothing, two lines that cross at that distance. One equation, which
+    /// says nothing of parallel axes (that is `Touch`).
+    Across {
+        /// How far apart they are.
+        gap: f64,
+    },
     /// Two of cylinders, cones and tori have one axis, the same way, or the
     /// opposite way if the mate is `flipped`; a sphere has its centre on the
     /// axis of a cylinder or a cone, on the circle in the middle of the tube of
@@ -293,6 +303,8 @@ enum Rule {
     SphereOnPlane,
     /// Z parallel, and the gap across it.
     CylinderOnCylinder,
+    /// The gap between the two Z lines.
+    CylinderAcrossCylinder,
     /// The gap across Z of the first.
     SphereOnCylinder,
     /// Z the same way, nothing across it, and the gap along it as the cones
@@ -371,6 +383,7 @@ impl Mated {
             (Relation::Touch { gap }, [0, 3]) => (TorusOnPlane, gap),
             (Relation::Touch { gap }, [0, 4]) => (SphereOnPlane, gap),
             (Relation::Touch { gap }, [1, 1]) => (CylinderOnCylinder, gap),
+            (Relation::Across { gap }, [1, 1]) => (CylinderAcrossCylinder, gap),
             (Relation::Touch { gap }, [1, 4]) => (SphereOnCylinder, gap),
             (Relation::Touch { gap }, [2, 2]) if alike => (ConeInCone, gap),
             (Relation::Touch { gap }, [2, 4]) => (SphereOnCone, gap),
@@ -447,6 +460,7 @@ impl Mated {
             | Rule::SphereOnCone
             | Rule::SphereOnTorus
             | Rule::SphereOnSphere
+            | Rule::CylinderAcrossCylinder
             | Rule::Angle => 1,
         };
         all - usize::from(self.range.is_some())
@@ -495,6 +509,17 @@ impl Mated {
                 sum((1.0, offset(2)), (-self.way * major, tilt))
             }
             Rule::CylinderOnCylinder | Rule::SphereOnCylinder => across(),
+            // Along the line square to both axes: the offset across the first
+            // along Z of the second turned a quarter about Z of the first, over
+            // how much of the second lies across the first.
+            Rule::CylinderAcrossCylinder => {
+                let (x, y) = (placed.dot(0, 2), placed.dot(1, 2));
+                let (a, b) = (product(offset(1), x), product(offset(0), y));
+                let lever = Moving::of(a.value - b.value, (1.0, a), (-1.0, b));
+                let apart = quotient(lever, Moving::size(x, y));
+                let side = if apart.value < 0.0 { -1.0 } else { 1.0 };
+                times(apart, side)
+            }
             Rule::ConeInCone => times(offset(2), -angle.sin()),
             // Square to the side of the cone through its origin.
             Rule::SphereOnCone => sum((angle.cos(), across()), (-angle.sin(), offset(2))),
@@ -612,6 +637,7 @@ impl Mated {
             | Rule::SphereOnCone
             | Rule::SphereOnTorus
             | Rule::SphereOnSphere
+            | Rule::CylinderAcrossCylinder
             | Rule::Angle => {}
         }
         for (row, moving) in rows.into_iter().enumerate() {
@@ -629,6 +655,16 @@ fn sum((p, a): (f64, Moving), (q, b): (f64, Moving)) -> Moving {
 
 fn times(a: Moving, k: f64) -> Moving {
     sum((k, a), (0.0, a))
+}
+
+fn product(a: Moving, b: Moving) -> Moving {
+    Moving::of(a.value * b.value, (b.value, a), (a.value, b))
+}
+
+/// `a` over `b`, which is not nothing.
+fn quotient(a: Moving, b: Moving) -> Moving {
+    let over = if b.value != 0.0 { 1.0 / b.value } else { 0.0 };
+    Moving::of(a.value * over, (over, a), (-a.value * over * over, b))
 }
 
 fn less(a: Moving, by: f64) -> Moving {
@@ -683,6 +719,7 @@ mod tests {
             Relation::Touch { gap: 0.3 },
             Relation::Concentric,
             Relation::Angle { angle: 0.8 },
+            Relation::Across { gap: 0.3 },
         ];
         // Planes, cylinders, cones, tori and spheres, by one another.
         let counts = [
@@ -705,6 +742,13 @@ mod tests {
                 [1, 1, 1, 1, 0],
                 [1, 1, 1, 1, 0],
                 [1, 1, 1, 1, 0],
+                [0, 0, 0, 0, 0],
+            ],
+            [
+                [0, 0, 0, 0, 0],
+                [0, 1, 0, 0, 0],
+                [0, 0, 0, 0, 0],
+                [0, 0, 0, 0, 0],
                 [0, 0, 0, 0, 0],
             ],
         ];

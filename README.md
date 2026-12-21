@@ -346,6 +346,33 @@ round:
 let mirrored = Constraint::symmetric(left, flange_a, right, flange_b, base, middle_plane);
 ```
 
+Two cylinders also touch across each other (`Relation::Across`): a rod laid on
+a rod, the least distance between their axes the sum of their radii and the gap.
+
+### Cams, paths and couplings
+
+```rust
+use gcs::rigid3d::Coordinate::{Angle, Z};
+
+let disc = sketch.add_circle(0.4, 0.0, 1.5);          // a 2D sketch's curve
+let profile = assembly.add_profile(sketch.curve(disc).unwrap());
+assembly.add_constraint(Constraint::cam(cam, face, profile, follower, centre, 0.3));
+assembly.add_constraint(Constraint::path(carriage, track, profile, slider, pin));
+assembly.add_constraint(Constraint::coupling(shaft, Angle, axle, Angle, 2.5, 0.0));
+assembly.add_constraint(Constraint::coupling(screw, Angle, nut, Z, lead / TAU, 0.0));
+```
+
+A cam's profile is any curve a 2D sketch has (a line, a circle, an arc, an ellipse,
+a spline, an offset of one), drawn in the XY plane of a frame of the cam: a roller of
+a radius whose centre is a point of the follower stays that far from it, on
+whichever side it is, and a radius of nothing is a knife edge. A path keeps a point
+in that plane and on the curve: a pin in a slot. Neither adds an unknown for where
+on the curve the point is; the nearest point of the curve is read at each step.
+A coupling takes one coordinate of a joint to so many times another, and an
+offset: a belt, a linear coupler, a lead screw; gears and racks are couplings with
+teeth. A `Motion` follows a coupling turn after turn; a solve reads an angle within
+a turn.
+
 ### Moving an assembly
 
 ```rust
@@ -801,13 +828,16 @@ tells which of each body's six coordinates can still move.
   VariableValue is the dimension of a variable. Copy keeps an entity the
   image of another, mirrored in a plane, moved, or turned about a line
   (`SpaceSketch::add_copy`), as many equations as the entity has freedoms.
-- **3D rigid pose** (16): Fixed (± orientation), Coincident, Distance,
+- **3D rigid pose** (19): Fixed (± orientation), Coincident, Distance,
   Angle, Parallel, Perpendicular, Concentric, PointOnPlane, Lock; Joint
   (revolute, prismatic, cylindrical, ball, planar, universal, screw), Drive, the
-  value of a joint's coordinate, Limit, the range it stays in, and Gear and Rack
-  between two joints; Mate between two faces (planes, cylinders, spheres,
-  cones, tori): touching or a gap apart, concentric, at an angle, within a
-  range; Symmetric, two faces mirror images about a plane.
+  value of a joint's coordinate, Limit, the range it stays in, and Gear, Rack
+  and Coupling (a belt, a linear coupler, a lead screw: any two coordinates by a
+  ratio) between two joints; Mate between two faces (planes, cylinders, spheres,
+  cones, tori): touching or a gap apart, two cylinders across each other,
+  concentric, at an angle, within a range; Symmetric, two faces mirror images
+  about a plane; Cam, a roller or a knife edge on a curve in a plane of another
+  body, and Path, a point along one.
 
 ## Examples
 

@@ -4,7 +4,7 @@ use glam::{DQuat, DVec3};
 
 use super::centred::{Centred, Extents, Grips};
 use super::constraint::{ComponentId, ConstraintKind, ConstraintSystem};
-use super::equations::{pack, unpack, RigidEquations, COLUMNS_PER_BODY, STORED_PER_BODY};
+use super::equations::{pack, unpack, RigidEquations, Turns, COLUMNS_PER_BODY, STORED_PER_BODY};
 use super::mate::Relation;
 use super::solver::PoseSolveOptions;
 use super::Point3;
@@ -147,6 +147,8 @@ pub struct Motion {
     system: ConstraintSystem,
     /// As it is solved: a rigid group one body (see [`crate::rigid3d::group`]).
     solved: ConstraintSystem,
+    /// Where its gears, racks and couplings have turned to.
+    turns: Turns,
     options: CoreOptions,
     fixed: Vec<bool>,
     /// The constraints of each part that moves on its own, the limits with them.
@@ -267,6 +269,7 @@ impl Motion {
             hold: None,
             solved,
             system: given,
+            turns: Turns::default(),
         }
     }
 
@@ -346,7 +349,7 @@ impl Motion {
             }
             self.hold = None;
         }
-        let eqs = RigidEquations::grounded(&self.solved);
+        let eqs = self.grounded();
         frame.residual = numerics::rms(&system::eval_residuals(&eqs, &group, &self.params));
         frame
     }
@@ -597,10 +600,7 @@ impl Motion {
         };
         let nowhere = |motion: &Self, status, iterations| DragFrame {
             status,
-            residual: system::residual_rms(
-                &RigidEquations::grounded(&motion.solved),
-                &motion.params,
-            ),
+            residual: system::residual_rms(&motion.grounded(), &motion.params),
             iterations,
             tracking_error: f64::INFINITY,
             reached: false,
@@ -660,11 +660,11 @@ impl Motion {
     /// One frame of it.
     fn drag(&mut self, hold: &Hold, session: &mut Session, aim: &Aim) -> DragFrame {
         let limited = {
-            let limits = RigidEquations::grounded(&self.solved).limits(&self.params);
+            let limits = self.grounded().limits(&self.params);
             (!limits.is_empty()).then(|| (limits, self.params.clone(), session.clone()))
         };
         self.carry(hold, aim);
-        let eqs = hold.over(&self.solved);
+        let eqs = hold.over(&self.solved, &self.turns);
         let handles = hold.handles(&eqs);
         let (params, fixed) = (&mut self.params, &self.fixed);
         let plans = &hold.plans;
@@ -679,7 +679,7 @@ impl Motion {
         // (see `crate::drag`).
         let mut system = self.solved.clone();
         for _ in 0..drag::STOPS {
-            let eqs = RigidEquations::grounded(&system);
+            let eqs = RigidEquations::grounded(&system).remembering(&self.turns);
             let passed = |(index, is): (usize, f64)| {
                 let unit = if self.is_angle(index) {
                     1.0
@@ -699,7 +699,7 @@ impl Motion {
             system.constraints[limit].kind = held;
             self.params.copy_from_slice(&start);
             *session = before.clone();
-            let eqs = hold.over(&system);
+            let eqs = hold.over(&system, &self.turns);
             let handles = hold.handles(&eqs);
             let plans = Plans::new(&eqs, &self.params);
             let iterations = frame.iterations;
@@ -709,7 +709,7 @@ impl Motion {
         }
         // Held by more than it can be: it stays where it was.
         self.params = start;
-        let eqs = hold.over(&self.solved);
+        let eqs = hold.over(&self.solved, &self.turns);
         frame.tracking_error = drag::distance_to(&hold.handles(&eqs), aim, &self.params);
         frame.reached = false;
         frame
@@ -717,7 +717,7 @@ impl Motion {
 
     /// Slides what hangs on nothing to within its own size of where it is dragged to.
     fn carry(&mut self, hold: &Hold, aim: &Aim) {
-        let eqs = hold.over(&self.solved);
+        let eqs = hold.over(&self.solved, &self.turns);
         let errors = drag::errors_at(&hold.handles(&eqs), aim, &self.params);
         let mut moved = Vec::new();
         for group in hold.plans.components() {
@@ -742,6 +742,12 @@ impl Motion {
                     .for_each(|(at, by)| *at += by);
             }
         }
+    }
+
+    /// Its equations as a solve takes them, its gears, racks and couplings
+    /// followed from where they were.
+    fn grounded(&self) -> RigidEquations<'_> {
+        RigidEquations::grounded(&self.solved).remembering(&self.turns)
     }
 
     /// Whether the value of a constraint, or what a limit is on, is an angle.
@@ -782,7 +788,7 @@ impl Motion {
                 |_, _| {},
             )
         };
-        let eqs = RigidEquations::grounded(&self.solved);
+        let eqs = self.grounded();
         let mut solved = solve(&eqs, params);
         let passed = eqs
             .limits(params)
@@ -798,7 +804,7 @@ impl Motion {
 
     /// The constraints of `course` at `params`, the limits left out.
     fn place(&self, course: &Course, params: Vec<f64>) -> Place {
-        let eqs = RigidEquations::grounded(&self.solved);
+        let eqs = self.grounded();
         Place {
             linear: Linear::of(&eqs, course.group, &params, &self.fixed),
             params,
@@ -808,8 +814,9 @@ impl Motion {
 
 impl Hold {
     /// The constraints of `system` over the columns that are dragged by.
-    fn over<'a>(&'a self, system: &'a ConstraintSystem) -> Centred<'a> {
-        Centred::new(RigidEquations::grounded(system), &self.extents, &self.loose)
+    fn over<'a>(&'a self, system: &'a ConstraintSystem, turns: &Turns) -> Centred<'a> {
+        let eqs = RigidEquations::grounded(system).remembering(turns);
+        Centred::new(eqs, &self.extents, &self.loose)
     }
 
     /// The grips over those.

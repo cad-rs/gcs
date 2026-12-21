@@ -857,3 +857,236 @@ fn what_cannot_be_put_together_is_a_conflict() {
     let d = solve(&m);
     assert!(!d.conflicting.is_empty(), "{d:?}");
 }
+
+/// A belt round two pulleys turns the second as many times further as the
+/// first is the larger, the same way (C-18): a coupling of their hinges.
+#[test]
+fn a_belt_turns_the_second_pulley_the_same_way() {
+    let (d1, d2) = (3.0_f64, 1.2_f64);
+    let mut m = Mechanism::new();
+    let a = m.body(O, DQuat::IDENTITY);
+    let b = m.body(X * 5.0, DQuat::IDENTITY);
+    let first = m.hinge(0, a, O, Z);
+    let second = m.hinge(0, b, X * 5.0, Z);
+    let belt = m.add(ConstraintKind::Coupling {
+        joint1: first,
+        coordinate1: Coordinate::Angle,
+        joint2: second,
+        coordinate2: Coordinate::Angle,
+        ratio: d1 / d2,
+        offset: 0.0,
+    });
+    assert_eq!(m.count(), (1, 0));
+    assert!(m.s.measure(belt, &m.pos, &m.rot).unwrap().abs() < 1e-12);
+    let drive = m.drive(first, Coordinate::Angle);
+    m.knocked_back(0.02);
+    let mut motion = m.moving();
+    for k in 1..=24 {
+        let angle = TAU * f64::from(k) / 12.0;
+        assert!(motion.drive_to(&[(drive, angle)]).reached, "{k}");
+        let (pos, rot) = motion.poses();
+        let off = apart(
+            m.coordinate(second, Coordinate::Angle, &pos, &rot),
+            angle * d1 / d2,
+        );
+        assert!(off.abs() < 1e-9, "{k}: {off}");
+    }
+}
+
+/// A linear coupler takes one slide half as far as the other, from an offset;
+/// a lead screw takes its nut its lead a turn, turn after turn (C-18).
+#[test]
+fn a_coupler_and_a_lead_screw_go_by_their_ratios() {
+    let mut m = Mechanism::new();
+    let a = m.body(O, DQuat::IDENTITY);
+    let b = m.body(Y * 2.0, DQuat::IDENTITY);
+    let one = m.slide(0, a, O, X);
+    let two = m.slide(0, b, Y * 2.0, X);
+    let offset = 0.25;
+    m.add(ConstraintKind::Coupling {
+        joint1: one,
+        coordinate1: Coordinate::Z,
+        joint2: two,
+        coordinate2: Coordinate::Z,
+        ratio: 0.5,
+        offset,
+    });
+    let drive = m.drive(one, Coordinate::Z);
+    // Coupled where the second is not yet: the solve takes it there.
+    let r = ConstraintSolver::new().solve_from(&m.s, m.pos.clone(), m.rot.clone());
+    assert!(r.converged, "{r:?}");
+    let travel = m.coordinate(two, Coordinate::Z, &r.positions, &r.rotations);
+    assert!((travel - offset).abs() < 1e-9, "{travel}");
+    let mut motion = Motion::new(&m.s, r.positions, r.rotations);
+    for s in [0.5, 1.5, -2.0] {
+        assert!(motion.drive_to(&[(drive, s)]).reached);
+        let (pos, rot) = motion.poses();
+        let off = m.coordinate(two, Coordinate::Z, &pos, &rot) - (0.5 * s + offset);
+        assert!(off.abs() < 1e-9, "{s}: {off}");
+    }
+
+    let lead = 0.2_f64;
+    let mut m = Mechanism::new();
+    let screw = m.body(O, DQuat::IDENTITY);
+    let nut = m.body(O, DQuat::IDENTITY);
+    let turn = m.hinge(0, screw, O, Z);
+    let slide = m.slide(0, nut, O, Z);
+    m.add(ConstraintKind::Coupling {
+        joint1: turn,
+        coordinate1: Coordinate::Angle,
+        joint2: slide,
+        coordinate2: Coordinate::Z,
+        ratio: lead / TAU,
+        offset: 0.0,
+    });
+    assert_eq!(m.count(), (1, 0));
+    let drive = m.drive(turn, Coordinate::Angle);
+    let mut motion = m.moving();
+    for k in 1..=30 {
+        let angle = TAU * f64::from(k) / 10.0;
+        assert!(motion.drive_to(&[(drive, angle)]).reached, "{k}");
+        let (pos, rot) = motion.poses();
+        let off = m.coordinate(slide, Coordinate::Z, &pos, &rot) - lead * angle / TAU;
+        assert!(off.abs() < 1e-9, "{k}: {off}");
+    }
+}
+
+/// A rod laid across another, on a slide that lets it down onto it, rests the
+/// sum of their radii above its axis, whatever the angle it crosses at; given
+/// a gap, that much more (C-18).
+#[test]
+fn a_rod_laid_across_another_rests_on_it() {
+    use gcs::rigid3d::{Face, Relation};
+    let (r1, r2) = (0.4, 0.25);
+    for crossing in [0.3_f64, 1.2, 2.5] {
+        let mut m = Mechanism::new();
+        let rod = m.body(v(0.3, -0.2, 2.0), DQuat::from_rotation_z(crossing));
+        let slide = m.slide(0, rod, v(0.3, -0.2, 2.0), Z);
+        let lower = Face::Cylinder {
+            origin: O,
+            axis: X,
+            radius: r1,
+        };
+        let upper = Face::Cylinder {
+            origin: O,
+            axis: X,
+            radius: r2,
+        };
+        let gap = 0.1;
+        let rests = m.add(ConstraintKind::Mate {
+            body1: 0,
+            face1: lower,
+            body2: rod,
+            face2: upper,
+            relation: Relation::Across { gap },
+            flipped: false,
+        });
+        let r = ConstraintSolver::new().solve_from(&m.s, m.pos.clone(), m.rot.clone());
+        assert!(r.converged, "{r:?}");
+        let height = r.positions[rod].z;
+        assert!(
+            (height - (r1 + r2 + gap)).abs() < 1e-9,
+            "{crossing}: {height}"
+        );
+        let d = diagnose_assembly(&m.s, &r.positions, &r.rotations);
+        assert_eq!(d.dof, 0, "{d:?}");
+        let measured = m.s.measure(rests, &r.positions, &r.rotations).unwrap();
+        assert!((measured - gap).abs() < 1e-9);
+        let _ = slide;
+    }
+}
+
+/// A disc cam: a circle off the shaft, turning; a roller on a slide across
+/// the shaft rides on it where the formula has it, and a knife edge rides an
+/// elliptical one so (C-18).
+#[test]
+fn a_cam_lifts_its_follower_as_the_formula_says() {
+    let (e, big, roller) = (0.4_f64, 1.5_f64, 0.3_f64);
+    let lift = |angle: f64| {
+        let reach = big + roller;
+        e * angle.sin() + (reach * reach - (e * angle.cos()).powi(2)).sqrt()
+    };
+    let mut sk = gcs::Sketch::new();
+    let circle = sk.add_circle(e, 0.0, big);
+    let ellipse = sk.add_ellipse((0.0, 0.0), (1.6, 0.0), 0.9);
+    let ellipse_at = |angle: f64| {
+        let (a, b) = (1.6_f64, 0.9_f64);
+        1.0 / ((angle.sin() / a).powi(2) + (angle.cos() / b).powi(2)).sqrt()
+    };
+    for (profile, radius, at) in [
+        (
+            sk.curve(circle).unwrap(),
+            roller,
+            &lift as &dyn Fn(f64) -> f64,
+        ),
+        (sk.curve(ellipse).unwrap(), 0.0, &ellipse_at),
+    ] {
+        let mut m = Mechanism::new();
+        let cam = m.body(O, DQuat::IDENTITY);
+        let follower = m.body(Y * at(0.0), DQuat::IDENTITY);
+        let shaft = m.hinge(0, cam, O, Z);
+        let guide = m.slide(0, follower, Y * at(0.0), Y);
+        let curve = m.s.add_profile(profile);
+        let frame = Frame::new(O, DQuat::IDENTITY);
+        m.add(ConstraintKind::Cam {
+            body1: cam,
+            frame,
+            profile: curve,
+            body2: follower,
+            point: O,
+            radius,
+        });
+        assert_eq!(m.count(), (1, 0));
+        let drive = m.drive(shaft, Coordinate::Angle);
+        m.knocked_back(0.01);
+        let mut motion = m.moving();
+        for k in 1..=36 {
+            let angle = TAU * f64::from(k) / 18.0;
+            assert!(motion.drive_to(&[(drive, angle)]).reached, "{k}");
+            let (pos, rot) = motion.poses();
+            let off = m.coordinate(guide, Coordinate::Z, &pos, &rot) - (at(angle) - at(0.0));
+            assert!(off.abs() < 1e-9, "{radius} {k}: {off}");
+        }
+    }
+}
+
+/// A rocker whose pin runs in a circular slot on a carriage: as the carriage
+/// slides, the rocker swings where the triangle of its arm, the slot's radius
+/// and the distance to the slot's centre has it (C-18). The hinges keep the pin
+/// in the slot's plane, so of the path's two equations that one says again what
+/// they do.
+#[test]
+fn a_pin_runs_in_a_slot_on_a_moving_carriage() {
+    let (arm, slot, from) = (2.0_f64, 1.5_f64, 3.0_f64);
+    let swing = |c: f64| ((arm * arm + c * c - slot * slot) / (2.0 * arm * c)).acos();
+    let mut m = Mechanism::new();
+    let rocker = m.body(O, DQuat::from_rotation_z(swing(from)));
+    let carriage = m.body(X * from, DQuat::IDENTITY);
+    let pivot = m.hinge(0, rocker, O, Z);
+    let rail = m.slide(0, carriage, X * from, X);
+    let mut sk = gcs::Sketch::new();
+    let circle = sk.add_circle(0.0, 0.0, slot);
+    let curve = m.s.add_profile(sk.curve(circle).unwrap());
+    m.add(ConstraintKind::Path {
+        body1: carriage,
+        frame: Frame::new(O, DQuat::IDENTITY),
+        profile: curve,
+        body2: rocker,
+        point: X * arm,
+    });
+    assert_eq!(m.count(), (1, 1));
+    let drive = m.drive(rail, Coordinate::Z);
+    m.knocked_back(0.01);
+    let mut motion = m.moving();
+    // (At 3.5 the arm and the slot's radius are in a line: the end.)
+    for k in 1..=9 {
+        let c = from + 0.05 * f64::from(k);
+        assert!(motion.drive_to(&[(drive, c - from)]).reached, "{k}");
+        let (pos, rot) = motion.poses();
+        let off = apart(
+            m.coordinate(pivot, Coordinate::Angle, &pos, &rot),
+            swing(c) - swing(from),
+        );
+        assert!(off.abs() < 1e-9, "{k}: {off}");
+    }
+}

@@ -104,7 +104,18 @@ pub(crate) struct RigidEquations<'a> {
     ungeared: bool,
     /// Whether limits are in: an equation each while it is passed.
     limited: bool,
+    /// Where the coordinates of each gear, rack and coupling were when they
+    /// were last evaluated, by whichever equations remember them (see
+    /// [`RigidEquations::remembering`]).
+    turns: Option<Turns>,
 }
+
+/// Where the coordinates of each gear, rack and coupling of a system were
+/// last, unwrapped, kept from one solve to the next (a frame of a
+/// [`super::Motion`] to the next): an angle is read within a turn, and of a
+/// coupling whose ratio is no whole number a turn of the first is not a turn
+/// of the second, so only where it was says where it is.
+pub(crate) type Turns = std::sync::Arc<std::sync::Mutex<Vec<Option<Engaged>>>>;
 
 /// How many bodies a constraint acts on at most: two joints' worth.
 const MOST_BODIES: usize = 4;
@@ -119,6 +130,8 @@ enum Rule {
     /// A limit, with those of its joint.
     Limit(Box<(Between, Coordinate, Range)>),
     Mate(Box<Mated>),
+    /// A cam or a path, with its curve.
+    Profile(Box<(ConstraintKind, crate::curves::Curve)>),
 }
 
 /// Where the angles of a gear are, at the last evaluation and at the first, and
@@ -135,6 +148,10 @@ impl Rule {
         let kind = &system.constraints[index].kind;
         if let ConstraintKind::Mate { .. } = kind {
             return Some(Rule::Mate(Box::new(kind.map_bodies(local).mated()?)));
+        }
+        if let Some(profile) = kind.profile() {
+            let curve = system.profiles.get(profile)?.clone();
+            return Some(Rule::Profile(Box::new((kind.map_bodies(local), curve))));
         }
         kind.joints().next()?;
         let mut of = system.coordinates_of(index)?;
@@ -246,7 +263,15 @@ impl<'a> RigidEquations<'a> {
             followed,
             ungeared: false,
             limited: false,
+            turns: None,
         }
+    }
+
+    /// The same, the coordinates of its gears, racks and couplings followed
+    /// from where `turns` has them, and left there.
+    pub(crate) fn remembering(mut self, turns: &Turns) -> Self {
+        self.turns = Some(turns.clone());
+        self
     }
 
     /// The view the solve takes: a body that a `Fixed` constraint pins in
@@ -525,15 +550,30 @@ impl<'a> RigidEquations<'a> {
                         seen.rj.j.iter_mut().for_each(|row| row.fill(0.0));
                     }
                 }
+                Rule::Profile(profiled) => {
+                    let (kind, curve) = &**profiled;
+                    super::profile::hold(kind, curve, positions, rots, &mut seen.rj);
+                }
                 Rule::Couple(couple) => {
                     let inputs = &seen.inputs[..count];
                     let Meshed { last, first } = &mut seen.meshed;
+                    let kept = self
+                        .turns
+                        .as_ref()
+                        .map(|turns| turns.lock().unwrap_or_else(|e| e.into_inner()));
+                    if let (None, Some(kept)) = (&*last, &kept) {
+                        *last = kept.get(index).copied().flatten();
+                    }
                     if let Some((engaged, _)) = first.as_ref().filter(|(_, at)| at == inputs) {
                         *last = Some(*engaged);
                     }
                     couple.hold(last, positions, rots, &mut seen.rj);
                     if let (None, Some(engaged)) = (&first, *last) {
                         *first = Some((engaged, inputs.to_vec()));
+                    }
+                    if let Some(mut kept) = kept {
+                        kept.resize(self.system.constraints.len(), None);
+                        kept[index] = *last;
                     }
                 }
             }

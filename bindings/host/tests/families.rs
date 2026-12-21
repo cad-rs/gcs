@@ -919,6 +919,71 @@ fn a_subassembly_and_a_rigid_group_are_made_by_name() {
     assert_eq!(wrong["answer"], "error", "{wrong}");
 }
 
+/// A disc cam drawn in a 2D sketch, kept as a profile, and a roller on a
+/// slide riding it; a belt of the cam's shaft to a pulley: by name (C-18).
+#[test]
+fn a_cam_and_a_belt_are_made_by_name() {
+    let disc = edit(
+        "sketch",
+        None,
+        json!([{ "edit": "add_circle", "name": "disc", "cx": 0.4, "cy": 0, "r": 1.5 }]),
+    );
+    assert_eq!(disc["answer"], "edited", "{disc}");
+    let plain = json!({ "origin": [0, 0, 0], "rotation": [0, 0, 0, 1] });
+    let half = std::f64::consts::FRAC_1_SQRT_2;
+    let up = json!({ "origin": [0, 0, 0], "rotation": [-half, 0, 0, half] });
+    let built = edit(
+        "assembly",
+        None,
+        json!([
+            { "edit": "add_body", "name": "base" },
+            { "edit": "ground", "body": "base" },
+            { "edit": "add_body", "name": "cam" },
+            { "edit": "add_body", "name": "follower", "position": [0, 1.7, 0] },
+            { "edit": "add_body", "name": "pulley", "position": [4, 0, 0] },
+            { "edit": "constrain", "name": "shaft", "constraint": { "Joint": {
+                "body1": "base", "frame1": plain, "body2": "cam", "frame2": plain, "joint": "Revolute" } } },
+            { "edit": "constrain", "name": "guide", "constraint": { "Joint": {
+                "body1": "base", "frame1": up, "body2": "follower", "frame2": up, "joint": "Prismatic" } } },
+            { "edit": "constrain", "name": "axle", "constraint": { "Joint": {
+                "body1": "base", "frame1": { "origin": [4, 0, 0], "rotation": [0, 0, 0, 1] },
+                "body2": "pulley", "frame2": plain, "joint": "Revolute" } } },
+            { "edit": "add_profile", "sketch": disc["model"], "entity": "disc" },
+            { "edit": "constrain", "name": "ride", "constraint": { "Cam": {
+                "body1": "cam", "frame": plain, "profile": 0, "body2": "follower",
+                "point": [0, 0, 0], "radius": 0.3 } } },
+            { "edit": "constrain", "name": "belt", "constraint": { "Coupling": {
+                "joint1": "shaft", "coordinate1": "Angle", "joint2": "axle",
+                "coordinate2": "Angle", "ratio": 2, "offset": 0 } } },
+            { "edit": "constrain", "name": "turn", "constraint": { "Drive": {
+                "joint": "shaft", "coordinate": "Angle", "value": 0.6 } } },
+            { "edit": "solve" }
+        ]),
+    );
+    assert_eq!(built["answer"], "edited", "{built}");
+    assert_eq!(built["results"][8], json!({ "profile": 0 }));
+    let answers = query(
+        &built["model"],
+        json!([
+            { "query": "dof" },
+            { "query": "measure", "constraint": "ride" },
+            { "query": "measure", "constraint": "belt" }
+        ]),
+    );
+    assert_eq!(answers[0], 0, "{answers}");
+    assert!(
+        (answers[1].as_f64().unwrap() - 0.3).abs() < 1e-7,
+        "{answers}"
+    );
+    assert!(answers[2].as_f64().unwrap().abs() < 1e-7, "{answers}");
+    let wrong = edit(
+        "assembly",
+        Some(&built["model"]),
+        json!([{ "edit": "add_profile", "sketch": disc["model"], "entity": "nothing" }]),
+    );
+    assert_eq!(wrong["answer"], "error", "{wrong}");
+}
+
 #[test]
 fn what_cannot_be_made_in_an_assembly_makes_nothing() {
     let built = edit("assembly", None, hinge());

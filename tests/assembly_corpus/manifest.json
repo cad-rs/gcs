@@ -1864,8 +1864,98 @@
       "expect": "conflict",
       "family": "conflict",
       "id": "conflict-double-gap"
+    },
+    {
+      "expect": "solve",
+      "family": "mechanism",
+      "id": "mechanism-belt-0"
+    },
+    {
+      "expect": "solve",
+      "family": "mechanism",
+      "id": "mechanism-belt-1"
+    },
+    {
+      "expect": "solve",
+      "family": "mechanism",
+      "id": "mechanism-belt-2"
+    },
+    {
+      "expect": "solve",
+      "family": "mechanism",
+      "id": "mechanism-coupler-0"
+    },
+    {
+      "expect": "solve",
+      "family": "mechanism",
+      "id": "mechanism-coupler-1"
+    },
+    {
+      "expect": "solve",
+      "family": "mechanism",
+      "id": "mechanism-coupler-2"
+    },
+    {
+      "expect": "solve",
+      "family": "mechanism",
+      "id": "mechanism-screw-0"
+    },
+    {
+      "expect": "solve",
+      "family": "mechanism",
+      "id": "mechanism-screw-1"
+    },
+    {
+      "expect": "solve",
+      "family": "mechanism",
+      "id": "mechanism-screw-2"
+    },
+    {
+      "expect": "solve",
+      "family": "mechanism",
+      "id": "mechanism-crossed-0"
+    },
+    {
+      "expect": "solve",
+      "family": "mechanism",
+      "id": "mechanism-cam-0"
+    },
+    {
+      "expect": "solve",
+      "family": "mechanism",
+      "id": "mechanism-path-0"
+    },
+    {
+      "expect": "solve",
+      "family": "mechanism",
+      "id": "mechanism-crossed-1"
+    },
+    {
+      "expect": "solve",
+      "family": "mechanism",
+      "id": "mechanism-cam-1"
+    },
+    {
+      "expect": "solve",
+      "family": "mechanism",
+      "id": "mechanism-path-1"
+    },
+    {
+      "expect": "solve",
+      "family": "mechanism",
+      "id": "mechanism-crossed-2"
+    },
+    {
+      "expect": "solve",
+      "family": "mechanism",
+      "id": "mechanism-cam-2"
+    },
+    {
+      "expect": "solve",
+      "family": "mechanism",
+      "id": "mechanism-path-2"
     }
   ],
-  "count": 373,
+  "count": 391,
   "generator": "gcs assembly corpus v1 (fixed-seed, deterministic)"
 }
