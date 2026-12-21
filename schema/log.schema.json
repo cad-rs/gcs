@@ -6120,6 +6120,11 @@
           "const": "Variable",
           "description": "A number the dimensions can be worked out from (see\n[`crate::space3d::SpaceSketch::set_constraint_expression`]): one\nparameter, the number. No geometry.",
           "type": "string"
+        },
+        {
+          "const": "Frame",
+          "description": "Where a workplane that moves is (see\n[`crate::space3d::SpaceSketch::free_workplane`]): `x y z` of its\norigin, then the turn, as a rotation vector, that takes its axes from\nwhere they were when it was let move to where they are. Its origin is\na point ([`SpacePointRef::Point`]).",
+          "type": "string"
         }
       ]
     },
@@ -6554,6 +6559,15 @@
           "maxItems": 2,
           "minItems": 2,
           "type": "array"
+        },
+        "frame": {
+          "description": "For one that moves, the entity of the 3D sketch that says where it is\n([`SpaceEntityKind::Frame`]); `origin` and `axes` are then where it was\nwhen it was let move. `None` for one held where it is.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "origin": {
           "items": {

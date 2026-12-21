@@ -366,7 +366,9 @@ impl Equations for SpaceEquations<'_> {
                     hi = hi.max(c + DVec3::splat(r));
                 };
                 match e.kind {
-                    SpaceEntityKind::SpacePoint | SpaceEntityKind::Cone => add(at(0), 0.0),
+                    SpaceEntityKind::SpacePoint
+                    | SpaceEntityKind::Cone
+                    | SpaceEntityKind::Frame => add(at(0), 0.0),
                     SpaceEntityKind::SpaceLine => {
                         add(at(0), 0.0);
                         add(at(3), 0.0);
@@ -583,6 +585,9 @@ impl Equations for SpaceEquations<'_> {
 /// move a masked value, breaking the fix mask contract.
 pub fn normalize_planes(params: &mut [f64], entities: &[SpaceEntity], fixed: &[bool]) {
     for e in entities {
+        if e.kind == SpaceEntityKind::Frame {
+            wrap_turn(params, e, fixed);
+        }
         if e.kind != SpaceEntityKind::Plane {
             continue;
         }
@@ -610,6 +615,9 @@ pub fn normalize_planes_touched(
         }
     }
     for e in entities {
+        if e.kind == SpaceEntityKind::Frame && (3..6).any(|k| is_touched[e.param(k)]) {
+            wrap_turn(params, e, fixed);
+        }
         if e.kind != SpaceEntityKind::Plane {
             continue;
         }
@@ -621,6 +629,39 @@ pub fn normalize_planes_touched(
             continue;
         }
         normalize_plane_at(params, idx);
+    }
+}
+
+/// The turns of the workplanes' frames, each as the same turn by no more
+/// than a half turn (see `wrap_turn`): what [`normalize_planes`] does to them,
+/// alone.
+pub(crate) fn wrap_turns(params: &mut [f64], entities: &[SpaceEntity], fixed: &[bool]) {
+    for e in entities {
+        if e.kind == SpaceEntityKind::Frame {
+            wrap_turn(params, e, fixed);
+        }
+    }
+}
+
+/// The turn of a workplane's frame (see [`SpaceEntityKind::Frame`]) as the
+/// same turn by no more than a half turn, where its rotation vector is well
+/// away from a full turn, at which a step of it says nothing of the turn.
+/// Left as it is when any of it is held.
+fn wrap_turn(params: &mut [f64], e: &SpaceEntity, fixed: &[bool]) {
+    let idx = [e.param(3), e.param(4), e.param(5)];
+    if idx.iter().any(|&i| fixed.get(i).copied().unwrap_or(true)) {
+        return;
+    }
+    let w = glam::DVec3::new(params[idx[0]], params[idx[1]], params[idx[2]]);
+    let angle = w.length();
+    if angle.is_finite() && angle > std::f64::consts::PI {
+        let wrapped = w
+            * (1.0
+                - std::f64::consts::TAU / angle
+                    * ((angle + std::f64::consts::PI) / std::f64::consts::TAU).floor());
+        for (k, &i) in idx.iter().enumerate() {
+            params[i] = wrapped[k];
+        }
     }
 }
 

@@ -576,6 +576,68 @@ impl SpaceSketch {
         &self.workplanes
     }
 
+    /// Lets workplane `id` move (see [`crate::space3d::workplane`]): from now
+    /// on where it is, its origin and how it is turned, is an entity of this
+    /// sketch ([`SpaceEntityKind::Frame`]), six unknowns that a solve finds
+    /// with the rest, as the 3D constraints on the points of its sketch (and
+    /// on the frame's origin, `SpacePointRef::Point(frame)`) have it. Its
+    /// sketch goes with it, as drawn on it. Returns the frame, which
+    /// [`SpaceSketch::fix_entity`] holds where it is; the one it has, for a
+    /// workplane that moves already.
+    ///
+    /// # Panics
+    ///
+    /// If there is no workplane `id`.
+    pub fn free_workplane(&mut self, id: WorkplaneId) -> SpaceEntityId {
+        if let Some(frame) = self.workplanes[id].frame {
+            return frame;
+        }
+        let origin = self.workplanes[id].origin();
+        let frame = self.push_entity(
+            SpaceEntityKind::Frame,
+            &[origin.x, origin.y, origin.z, 0.0, 0.0, 0.0],
+        );
+        self.workplanes[id].frame = Some(frame);
+        frame
+    }
+
+    /// Puts workplane `id`, one that moves, with its origin at `origin` and its
+    /// axes turned by `turn` from where they were when it was let move: where
+    /// the next solve starts from, its sketch with it. `false`, changing
+    /// nothing, for a workplane that is held, or numbers that are not finite.
+    ///
+    /// # Panics
+    ///
+    /// If there is no workplane `id`.
+    pub fn place_workplane(
+        &mut self,
+        id: WorkplaneId,
+        origin: glam::DVec3,
+        turn: glam::DQuat,
+    ) -> bool {
+        let Some(frame) = self.workplanes[id].frame else {
+            return false;
+        };
+        let turn = turn.normalize();
+        if !origin.is_finite() || !turn.is_finite() {
+            return false;
+        }
+        let w = turn.to_scaled_axis();
+        let at = self.entities[frame].param_start;
+        self.params[at..at + 6].copy_from_slice(&[origin.x, origin.y, origin.z, w.x, w.y, w.z]);
+        true
+    }
+
+    /// Where workplane `id` is: where it was put, or, for one that moves,
+    /// where its frame has it now.
+    ///
+    /// # Panics
+    ///
+    /// If there is no workplane `id`.
+    pub fn workplane_pose(&self, id: WorkplaneId) -> crate::space3d::WorkplanePose {
+        self.workplanes[id].pose(&self.params, &self.entities)
+    }
+
     /// The 2D sketch on workplane `id`.
     ///
     /// # Panics
@@ -634,7 +696,8 @@ impl SpaceSketch {
         if let Some((workplane, at)) = point.workplane() {
             let w = self.workplanes.get(workplane).filter(|w| w.has(at))?;
             let (x, y) = at.point_coords(&w.sketch.params, &w.sketch.entities);
-            return Some(w.to_space(glam::DVec2::new(x, y)).into());
+            let pose = w.pose(&self.params, &self.entities);
+            return Some(pose.to_space(glam::DVec2::new(x, y)).into());
         }
         let e = self.entities.get(point.entity())?;
         if !point.expected_kinds().contains(&e.kind) || self.is_entity_removed(point.entity()) {
@@ -1051,7 +1114,7 @@ impl SpaceSketch {
 
     /// The states of the constraints as a drag holds them: as they are, but
     /// the weak dimensions let go.
-    fn drag_states(&self) -> Vec<ConstraintState> {
+    pub(crate) fn drag_states(&self) -> Vec<ConstraintState> {
         let mut states = self.states.clone();
         states.resize(self.constraints.len(), ConstraintState::Active);
         for c in self.weak_dimensions() {
@@ -1108,6 +1171,9 @@ impl SpaceSketch {
             entities.push(kept);
         }
         let there = |e: SpaceEntityId| entity_of.get(e).copied().flatten();
+        for w in &mut self.workplanes {
+            w.frame = w.frame.and_then(there);
+        }
         let on_plane =
             |(w, p): (WorkplaneId, PointRef)| workplanes.get(w).and_then(|n| n.entity(p.entity()));
         let mut constraint_of: Vec<Option<usize>> = vec![None; self.constraints.len()];
@@ -1184,6 +1250,13 @@ impl SpaceSketch {
         self.removed.resize(self.entities.len(), false);
         if self.removed.get(id) != Some(&false) {
             return Vec::new();
+        }
+        // A workplane that moved by it is held where it stands.
+        for w in 0..self.workplanes.len() {
+            if self.workplanes[w].frame == Some(id) {
+                let pose = self.workplane_pose(w);
+                self.workplanes[w].hold_at(pose);
+            }
         }
         self.removed[id] = true;
         self.fixed[self.entities[id].params()].fill(true);
@@ -1349,6 +1422,20 @@ impl SpaceSketch {
                 .into_iter()
                 .chain(plane.sketch.malformed());
             out.extend(of_plane.map(|what| format!("workplane {k}: {what}")));
+            // Where it is, for one that moves: a frame of its own, there.
+            let Some(frame) = plane.frame else {
+                continue;
+            };
+            let kind = self.entities.get(frame).map(|e| e.kind);
+            if kind != Some(SpaceEntityKind::Frame) || self.is_entity_removed(frame) {
+                out.push(format!(
+                    "workplane {k} is where entity {frame} says, which is no frame"
+                ));
+            } else if (self.workplanes[..k].iter()).any(|w| w.frame == Some(frame)) {
+                out.push(format!(
+                    "workplane {k} is where entity {frame} says, as another one is"
+                ));
+            }
         }
         out
     }
@@ -2688,8 +2775,14 @@ impl SpaceSketch {
     /// sketch over onto another branch (see [`crate::drag`]). Nothing moves
     /// here. Beginning a drag ends any drag already running.
     ///
-    /// A point of a workplane is not a handle, and a sketch with workplanes is
-    /// not dragged yet: its frames move nothing.
+    /// With workplanes, a handle may be a point of one
+    /// ([`SpacePointRef::on`]), and the drag is of the 3D sketch and its
+    /// workplanes as one: the 3D constraints on the points of a plane's
+    /// sketch are followed, its weak dimensions let go as the 3D sketch's
+    /// are, and a workplane that moves ([`SpaceSketch::free_workplane`]) turns
+    /// and slides as they take it. Such a drag does not stop at limits yet:
+    /// the solve at its end meets them. A handle that is not there makes a
+    /// drag whose frames move nothing.
     ///
     /// ```
     /// use gcs::rigid3d::Cursor;
@@ -2726,7 +2819,10 @@ impl SpaceSketch {
                     .is_some_and(|e| h.expected_kinds().contains(&e.kind))
                 && !self.is_entity_removed(h.entity())
         };
-        if self.workplanes.is_empty() && handles.iter().all(movable) {
+        if !self.workplanes.is_empty() {
+            // Over the 3D sketch and its workplanes as one.
+            self.drag = self.begin_joint_drag(id, handles);
+        } else if handles.iter().all(movable) {
             let pulled = self.pulled(handles);
             let states = self.drag_states();
             let eqs = self.equations_with(&states);
@@ -2833,9 +2929,16 @@ impl SpaceSketch {
             at: &at,
             seen: Some(&seen),
         };
+        let options = crate::numerics::CoreOptions::from(options);
+        if !self.workplanes.is_empty() {
+            let mut session = self.drag.take().expect("the session was just checked");
+            let frame =
+                self.joint_drag_frame(&mut session, &drag.handles, &aim, &options, drag.budget);
+            self.drag = Some(session);
+            return frame;
+        }
         let pulled = self.pulled(&drag.handles);
         let states = self.drag_states();
-        let options = crate::numerics::CoreOptions::from(options);
         let eqs = SpaceEquations::with_states(
             &self.entities,
             &self.constraints,
@@ -2963,6 +3066,10 @@ impl SpaceSketch {
                 if (is - was).abs() > 1e-9 * was.abs().max(1.0) {
                     self.constraints[c].set_value(is);
                 }
+            }
+            // And those of its workplanes, which a drag let go as well.
+            for w in &mut self.workplanes {
+                w.sketch.keep_dragged_dimensions();
             }
         }
         self.solve()
@@ -3230,7 +3337,8 @@ fn translated(e: &SpaceEntity) -> usize {
         | SpaceEntityKind::SpaceCircle
         | SpaceEntityKind::SpaceArc
         | SpaceEntityKind::Cone
-        | SpaceEntityKind::Torus => 1,
+        | SpaceEntityKind::Torus
+        | SpaceEntityKind::Frame => 1,
         SpaceEntityKind::SpaceLine => 2,
         SpaceEntityKind::SpaceSpline => e.control_point_count,
         SpaceEntityKind::Plane | SpaceEntityKind::Variable => 0,

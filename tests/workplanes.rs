@@ -633,3 +633,300 @@ fn a_sketch_with_workplanes_is_stored() {
     let old: SpaceSketch = serde_json::from_value(old).unwrap();
     assert!(old.workplanes().is_empty());
 }
+
+/// A workplane that moves (C-15): its origin held to a point, a point of its
+/// sketch on a line and another on a plane, all in space and held; the
+/// plane's origin and normal are unknowns, and the solve puts it where that
+/// takes it, its sketch with it.
+#[test]
+fn a_workplane_moves_where_the_3d_constraints_take_it() {
+    // Where it is to come: turned anyhow, its origin at `p`.
+    let turn = glam::DQuat::from_euler(glam::EulerRot::XYZ, 0.4, -0.7, 1.1);
+    let p = DVec3::new(1.0, -2.0, 3.0);
+    let (x, y) = (turn * DVec3::X, turn * DVec3::Y);
+    let (b, c) = (p + x * 3.0, p + y * 4.0);
+    let mut s = SpaceSketch::new();
+    let plane = s.add_workplane([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let frame = s.free_workplane(plane);
+    // A start near where it is to be, as a host draws it.
+    let near = turn * glam::DQuat::from_scaled_axis(DVec3::new(0.05, -0.03, 0.04));
+    s.place_workplane(plane, p + DVec3::splat(0.1), near);
+    let w = s.workplane_mut(plane);
+    let pb = w.add_point(3.0, 0.0);
+    let pc = w.add_point(0.0, 4.0);
+    w.add_constraint(Constraint::fix_point(PointRef::Point(pb), 3.0, 0.0));
+    w.add_constraint(Constraint::fix_point(PointRef::Point(pc), 0.0, 4.0));
+    let origin = s.add_point(p.x, p.y, p.z);
+    s.add_constraint(SpaceConstraint::fix_point(origin, p.x, p.y, p.z));
+    let along = s.add_line(b.x, b.y, b.z, b.x + 1.0, b.y + 2.0, b.z - 1.0);
+    s.fix_entity(along);
+    let n = DVec3::new(0.3, 0.9, -0.2).normalize();
+    let flat = s.add_plane(n.x, n.y, n.z, n.dot(c));
+    s.fix_entity(flat);
+    s.add_constraint(SpaceConstraint::Coincident(Point(frame), Point(origin)));
+    s.add_constraint(SpaceConstraint::PointOnLine {
+        point: SpacePointRef::on(plane, PointRef::Point(pb)),
+        line: along,
+    });
+    s.add_constraint(SpaceConstraint::PointOnPlane {
+        point: SpacePointRef::on(plane, PointRef::Point(pc)),
+        plane: flat,
+    });
+    solved(&mut s);
+    let pose = s.workplane_pose(plane);
+    assert!((pose.origin - p).length() < 1e-9, "{:?}", pose.origin);
+    assert!(
+        (pose.normal() - turn * DVec3::Z).length() < 1e-9,
+        "{:?}",
+        pose.normal()
+    );
+    assert!((at(&s, SpacePointRef::on(plane, PointRef::Point(pb))) - b).length() < 1e-9);
+    assert!((at(&s, SpacePointRef::on(plane, PointRef::Point(pc))) - c).length() < 1e-9);
+    assert_eq!(s.dof(), 0);
+    let d = s.diagnose();
+    assert!(d.redundant.is_empty() && d.conflicting.is_empty(), "{d:?}");
+    // Held, it does not move: the constraints conflict where it stands.
+    let mut held = s.clone();
+    held.place_workplane(plane, DVec3::ZERO, glam::DQuat::IDENTITY);
+    held.fix_entity(frame);
+    assert!(!held.solve().converged);
+}
+
+/// A drag on a workplane's sketch follows the 3D constraints on its points
+/// (C-15): a point of the plane z = 2, held 3 from the origin by a line in
+/// space, dragged toward cursors in the plane, goes round the circle that
+/// leaves it, the line's end with it.
+#[test]
+fn a_drag_on_a_plane_follows_the_3d_constraints() {
+    use gcs::rigid3d::Cursor;
+    let mut s = SpaceSketch::new();
+    let top = s.add_workplane([0.0, 0.0, 2.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let q = s.workplane_mut(top).add_point(2.0, 1.0);
+    let on = SpacePointRef::on(top, PointRef::Point(q));
+    let line = s.add_line(0.0, 0.0, 0.0, 2.0, 1.0, 2.0);
+    s.add_constraint(SpaceConstraint::fix_point(LineStart(line), 0.0, 0.0, 0.0));
+    s.add_constraint(SpaceConstraint::Coincident(LineEnd(line), on));
+    s.add_constraint(SpaceConstraint::LineLength { line, length: 3.0 });
+    solved(&mut s);
+    let drag = s.begin_drag(&[on]);
+    let rim = 5.0_f64.sqrt();
+    for k in 1..=24 {
+        let angle = std::f64::consts::TAU * f64::from(k) / 24.0;
+        let cursor = DVec3::new(angle.cos() * rim, angle.sin() * rim, 2.0);
+        let frame = s.drag_to(&drag, &[Cursor::At(cursor)]);
+        assert_eq!(frame.status, SolveStatus::Converged, "{k}: {frame:?}");
+        let p = at(&s, on);
+        assert!((p - cursor).length() < 1e-6, "{k}: {p} {cursor}");
+        assert!((at(&s, LineEnd(line)) - p).length() < 1e-9, "{k}");
+        assert!((p.length() - 3.0).abs() < 1e-9, "{k}: {}", p.length());
+    }
+    // Pulled out of reach, it stays on its circle, toward the cursor.
+    let frame = s.drag_to(&drag, &[Cursor::At(DVec3::new(10.0, 0.0, 2.0))]);
+    assert!(!frame.reached);
+    let p = at(&s, on);
+    assert!((p - DVec3::new(rim, 0.0, 2.0)).length() < 1e-6, "{p}");
+    assert!(s.end_drag(drag).converged);
+}
+
+/// A workplane that moves turns about its held origin as a point of its
+/// sketch is dragged (C-15): the triangle drawn on it goes round as one.
+#[test]
+fn a_dragged_point_of_a_moving_plane_turns_the_plane() {
+    use gcs::rigid3d::Cursor;
+    let mut s = SpaceSketch::new();
+    let plane = s.add_workplane([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let frame = s.free_workplane(plane);
+    s.add_constraint(SpaceConstraint::fix_point(Point(frame), 0.0, 0.0, 0.0));
+    let w = s.workplane_mut(plane);
+    let b = w.add_point(3.0, 0.0);
+    let c = w.add_point(0.0, 4.0);
+    w.add_constraint(Constraint::fix_point(PointRef::Point(b), 3.0, 0.0));
+    w.add_constraint(Constraint::fix_point(PointRef::Point(c), 0.0, 4.0));
+    let (on_b, on_c) = (
+        SpacePointRef::on(plane, PointRef::Point(b)),
+        SpacePointRef::on(plane, PointRef::Point(c)),
+    );
+    let drag = s.begin_drag(&[on_b]);
+    for k in 1..=12 {
+        // Up out of the plane it was in, a step at a time.
+        let tilt = 0.08 * f64::from(k);
+        let cursor = DVec3::new(tilt.cos(), 0.0, tilt.sin()) * 3.0;
+        let f = s.drag_to(&drag, &[Cursor::At(cursor)]);
+        assert_eq!(f.status, SolveStatus::Converged, "{k}: {f:?}");
+        assert!((at(&s, on_b) - cursor).length() < 1e-6, "{k}");
+        // The triangle as drawn: c still 4 from the origin, square to b.
+        let (pb, pc) = (at(&s, on_b), at(&s, on_c));
+        assert!(
+            (pc.length() - 4.0).abs() < 1e-9 && pb.dot(pc).abs() < 1e-9,
+            "{k}"
+        );
+    }
+    s.end_drag(drag);
+    let pose = s.workplane_pose(plane);
+    assert!(pose.origin.length() < 1e-9);
+    assert!((pose.axes[0] - DVec3::new(0.96_f64.cos(), 0.0, 0.96_f64.sin())).length() < 1e-6);
+}
+
+/// A workplane let move numbers as before (C-15): its frame is an entity of
+/// the 3D sketch, numbered with them, and the entities and constraints of its
+/// sketch come after all of those, plane by plane. Written and read back, it
+/// still moves, from where it was.
+#[test]
+fn a_moving_plane_keeps_the_numbering_and_is_written() {
+    let mut s = SpaceSketch::new();
+    let a = s.add_point(1.0, 2.0, 3.0);
+    let first = s.add_workplane([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let second = s.add_workplane([0.0, 0.0, 5.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]);
+    let q = s.workplane_mut(second).add_point(0.5, 0.5);
+    s.workplane_mut(first).add_point(1.0, 1.0);
+    let frame = s.free_workplane(second);
+    assert_eq!(s.free_workplane(second), frame);
+    s.add_constraint(SpaceConstraint::fix_point(a, 1.0, 2.0, 3.0));
+    s.add_constraint(SpaceConstraint::Coincident(
+        Point(a),
+        SpacePointRef::on(second, PointRef::Point(q)),
+    ));
+    let own = s.entities.len();
+    assert_eq!((a, frame), (0, 1));
+    assert_eq!(s.entity_slot(frame), Some(Slot::Space(frame)));
+    assert_eq!(
+        s.entity_slot(own + 1),
+        Some(Slot::Workplane {
+            workplane: second,
+            index: q
+        })
+    );
+    // Free: the plane goes to the held point, turned no more than a half
+    // turn; of its six and its point's two, three are taken, and the other
+    // plane's point has its two.
+    solved(&mut s);
+    assert!(
+        (at(&s, SpacePointRef::on(second, PointRef::Point(q))) - DVec3::new(1.0, 2.0, 3.0))
+            .length()
+            < 1e-9
+    );
+    assert_eq!(s.dof(), 6 + 2 - 3 + 2);
+    let w = s.entities[frame].param_start;
+    let turned = DVec3::new(s.params[w + 3], s.params[w + 4], s.params[w + 5]);
+    assert!(turned.length() <= std::f64::consts::PI + 1e-12, "{turned}");
+    #[cfg(feature = "serde")]
+    {
+        let text = gcs::interchange::Model::Space {
+            sketch: Box::new(s.clone()),
+        }
+        .to_json()
+        .unwrap();
+        let Ok(gcs::interchange::Model::Space { sketch }) =
+            gcs::interchange::Model::from_json(&text)
+        else {
+            panic!("a 3D sketch")
+        };
+        assert_eq!(sketch.workplanes()[second].frame(), Some(frame));
+        assert_eq!(sketch.workplane_pose(second), s.workplane_pose(second));
+        // A file whose plane is where a point says, or where another's frame
+        // says, is not read.
+        for (to, said) in [(0, "which is no frame"), (7, "which is no frame")] {
+            let wrong = text.replacen(
+                &format!("\"frame\": {frame}"),
+                &format!("\"frame\": {to}"),
+                1,
+            );
+            assert_ne!(wrong, text);
+            let read = gcs::interchange::Model::from_json(&wrong);
+            assert!(read.is_err_and(|e| e.to_string().contains(said)), "{to}");
+        }
+        let mut twice = s.clone();
+        let again = twice.free_workplane(first);
+        assert_ne!(again, frame);
+        let text = gcs::interchange::Model::Space {
+            sketch: Box::new(twice),
+        }
+        .to_json()
+        .unwrap();
+        let wrong = text.replacen(
+            &format!("\"frame\": {again}"),
+            &format!("\"frame\": {frame}"),
+            1,
+        );
+        let read = gcs::interchange::Model::from_json(&wrong);
+        assert!(read.is_err_and(|e| e.to_string().contains("as another one is")));
+    }
+}
+
+/// A workplane whose frame is taken out is held where it stands, and one that
+/// still moves keeps its frame through a compact, renumbered (C-15).
+#[test]
+fn a_plane_whose_frame_goes_is_held_where_it_stands() {
+    let mut s = SpaceSketch::new();
+    let gone = s.add_point(9.0, 9.0, 9.0);
+    let first = s.add_workplane([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let second = s.add_workplane([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+    let (one, two) = (s.free_workplane(first), s.free_workplane(second));
+    // Turned more than a half turn about z, and moved.
+    let turn = glam::DQuat::from_rotation_z(4.0);
+    assert!(s.place_workplane(first, DVec3::new(1.0, 2.0, 3.0), turn));
+    assert!(s.place_workplane(second, DVec3::new(-1.0, 0.0, 0.0), glam::DQuat::IDENTITY));
+    let q = s.workplane_mut(first).add_point(1.0, 0.0);
+    let on = SpacePointRef::on(first, PointRef::Point(q));
+    let target = DVec3::new(1.0, 2.0, 3.0) + turn * DVec3::X;
+    s.add_constraint(SpaceConstraint::fix_point(Point(one), 1.0, 2.0, 3.0));
+    let pin = s.add_point(target.x, target.y, target.z);
+    s.fix_entity(pin);
+    s.add_constraint(SpaceConstraint::Coincident(on, Point(pin)));
+    solved(&mut s);
+    // The same turn, by less than a half turn.
+    let w = s.entities[one].param_start;
+    let turned = DVec3::new(s.params[w + 3], s.params[w + 4], s.params[w + 5]);
+    assert!(turned.length() <= std::f64::consts::PI + 1e-12, "{turned}");
+    let pose = s.workplane_pose(first);
+    assert!((pose.to_space(glam::DVec2::new(1.0, 0.0)) - target).length() < 1e-9);
+
+    s.remove_entity(gone);
+    let renumbered = s.compact();
+    assert_eq!(renumbered.sketch.entities[one], Some(one - 1));
+    assert_eq!(s.workplanes()[first].frame(), Some(one - 1));
+    assert_eq!(s.workplanes()[second].frame(), Some(two - 1));
+    assert_eq!(s.workplane_pose(first), pose);
+
+    // The frame taken out, with the hold on it: the plane stays put.
+    let removed = s.remove_entity(one - 1);
+    assert_eq!(removed.len(), 1);
+    assert_eq!(s.workplanes()[first].frame(), None);
+    assert!((s.workplane_pose(first).origin - pose.origin).length() < 1e-12);
+    assert!((s.workplane_pose(first).normal() - pose.normal()).length() < 1e-12);
+    solved(&mut s);
+    assert!((at(&s, on) - target).length() < 1e-9);
+    assert_eq!(s.workplane_pose(second).origin, DVec3::new(-1.0, 0.0, 0.0));
+}
+
+/// A drag on a workplane lets go its weak dimensions, as a drag of a 2D
+/// sketch does, and its end keeps what the drag made of them (C-15): a line of
+/// the plane, its length of priority 1, stretched by its end, bound in space
+/// to the end of a 3D line that turns about its held start.
+#[test]
+fn a_drag_on_a_plane_lets_its_weak_dimensions_go() {
+    use gcs::rigid3d::Cursor;
+    let mut s = SpaceSketch::new();
+    let top = s.add_workplane([0.0, 0.0, 1.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let w = s.workplane_mut(top);
+    let bar = w.add_line(0.0, 0.0, 2.0, 0.0);
+    w.add_constraint(Constraint::fix_point(PointRef::LineStart(bar), 0.0, 0.0));
+    let length = w.add_constraint(Constraint::LineLength {
+        line: bar,
+        length: 2.0,
+    });
+    assert!(w.set_constraint_priority(length, 1));
+    let end = SpacePointRef::on(top, PointRef::LineEnd(bar));
+    let rod = s.add_line(2.0, 0.0, 0.0, 2.0, 0.0, 1.0);
+    s.add_constraint(SpaceConstraint::fix_point(LineStart(rod), 2.0, 0.0, 0.0));
+    s.add_constraint(SpaceConstraint::Coincident(LineEnd(rod), end));
+    solved(&mut s);
+    let drag = s.begin_drag(&[end]);
+    let f = s.drag_to(&drag, &[Cursor::At(DVec3::new(2.5, 0.0, 1.0))]);
+    assert_eq!(f.status, SolveStatus::Converged, "{f:?}");
+    assert!((at(&s, end) - DVec3::new(2.5, 0.0, 1.0)).length() < 1e-6);
+    assert!((at(&s, LineEnd(rod)) - DVec3::new(2.5, 0.0, 1.0)).length() < 1e-9);
+    assert!(s.end_drag(drag).converged);
+    let kept = s.workplane(top).constraints()[length].value().unwrap();
+    assert!((kept - 2.5).abs() < 1e-6, "{kept}");
+}

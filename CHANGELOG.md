@@ -5,6 +5,41 @@ All notable changes to `gcs` are recorded here. The format follows
 policy is [Semantic Versioning](https://semver.org/) (0.x: breaking changes
 are allowed with an entry here).
 
+## Unreleased
+
+### Added
+
+- A workplane that moves (C-15): `SpaceSketch::free_workplane` makes where a
+  plane is, its origin and how it is turned, an entity of the 3D sketch
+  (`SpaceEntityKind::Frame`: `x y z` of the origin, then the rotation vector
+  that takes the plane's axes from where they were), six unknowns a solve finds
+  with the rest as the 3D constraints on the points of its sketch have it. The
+  frame's point (`SpacePointRef::Point(frame)`) is the plane's origin, and
+  `fix_entity` holds it. `SpaceSketch::workplane_pose` (a `WorkplanePose`:
+  `origin`, `axes`, `normal()`, `to_space`) says where a plane is now,
+  `place_workplane` puts one that moves and `Workplane::frame` names its frame.
+  Removing the frame holds the plane where it stands; a compact renumbers it,
+  files keep it, and the freedoms of a plane's sketch are said where the plane
+  is now. The frame is numbered with the 3D entities, so the reports number as
+  before: the 3D sketch's, then each plane's in turn.
+- A 3D sketch with workplanes is dragged (C-15): a handle may be a point of a
+  plane (`SpacePointRef::on`); the 3D sketch and its planes are dragged as one,
+  the 3D constraints on a plane's points followed, the weak dimensions of
+  either let go (and keeping what the drag made of them at its end), a plane
+  that moves carried. Such a drag does not stop at limits yet: the solve at its
+  end meets them.
+- Protocol: the 3D edit `free_workplane` (answers with the frame, named if
+  asked); `drag` takes handles `{"OnWorkplane": …}` and sketches with
+  workplanes; `describe` gives a workplane where it is now, and its `frame`.
+
+### Changed
+
+- `SpaceEntityKind` has the variant `Frame`, which a `match` without a
+  wildcard names.
+- `Workplane::origin`, `axes` and `to_space` of a plane that moves say where it
+  was when it was let move; `SpaceSketch::workplane_pose` says where it is.
+- A drag of a 3D sketch with workplanes moves it; its frames stalled before.
+
 ## 0.5.0 — 2026-12-21
 
 Measured on models people made, and more to draw and assemble. `cargo xtask

@@ -66,6 +66,12 @@ pub enum SpaceEntityKind {
     /// [`crate::space3d::SpaceSketch::set_constraint_expression`]): one
     /// parameter, the number. No geometry.
     Variable,
+    /// Where a workplane that moves is (see
+    /// [`crate::space3d::SpaceSketch::free_workplane`]): `x y z` of its
+    /// origin, then the turn, as a rotation vector, that takes its axes from
+    /// where they were when it was let move to where they are. Its origin is
+    /// a point ([`SpacePointRef::Point`]).
+    Frame,
 }
 
 impl SpaceEntityKind {
@@ -88,6 +94,7 @@ impl SpaceEntityKind {
             SpaceEntityKind::Cone => 7,
             SpaceEntityKind::Torus => 8,
             SpaceEntityKind::Variable => 1,
+            SpaceEntityKind::Frame => 6,
         }
     }
 
@@ -322,9 +329,10 @@ pub(crate) fn has_collapsed(kind: SpaceEntityKind, p: &[f64], tiny: f64) -> bool
         SpaceEntityKind::Cylinder => norm(&p[3..6]) < tiny || p[6].abs() < tiny,
         SpaceEntityKind::Cone => norm(&p[3..6]) < tiny,
         SpaceEntityKind::Torus => norm(&p[3..6]) < tiny || p[7].abs() < tiny,
-        SpaceEntityKind::SpacePoint | SpaceEntityKind::SpaceSpline | SpaceEntityKind::Variable => {
-            false
-        }
+        SpaceEntityKind::SpacePoint
+        | SpaceEntityKind::SpaceSpline
+        | SpaceEntityKind::Variable
+        | SpaceEntityKind::Frame => false,
     }
 }
 /// A reference to a specific 3D point within an entity.
@@ -422,7 +430,7 @@ impl SpacePointRef {
     /// place and every curve constraint treats them the same way.
     pub fn expected_kinds(&self) -> &'static [SpaceEntityKind] {
         match self {
-            SpacePointRef::Point(_) => &[SpaceEntityKind::SpacePoint],
+            SpacePointRef::Point(_) => &[SpaceEntityKind::SpacePoint, SpaceEntityKind::Frame],
             SpacePointRef::LineStart(_) | SpacePointRef::LineEnd(_) => {
                 &[SpaceEntityKind::SpaceLine]
             }

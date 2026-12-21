@@ -47,4 +47,4 @@ pub use graph::constraint_components;
 pub use sketch::SpaceDrag;
 pub use sketch::{SpaceDofReport, SpaceRenumbering, SpaceSketch, SpaceSketchError, SpaceWhatIf};
 pub use solver::{solve_components, solve_space};
-pub use workplane::{Slot, Workplane, WorkplaneId};
+pub use workplane::{Slot, Workplane, WorkplaneId, WorkplanePose};

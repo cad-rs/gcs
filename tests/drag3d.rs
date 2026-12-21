@@ -126,9 +126,9 @@ fn a_drag_is_the_same_every_time_and_keeps_to_its_budget() {
     assert!(most <= 4, "a budget of one and a step more: {most}");
 }
 
-/// A drag begun after another makes the first one stale; a point of a
-/// workplane, or a sketch with workplanes, is not dragged: their frames move
-/// nothing and say so.
+/// A drag begun after another makes the first one stale, and a drag of a
+/// point that is not there moves nothing: their frames say so. With a
+/// workplane, the sketch is dragged with it.
 #[test]
 fn a_stale_drag_moves_nothing() {
     let mut sk = SpaceSketch::new();
@@ -145,10 +145,16 @@ fn a_stale_drag_moves_nothing() {
     assert_eq!(sk.drag_to(&drag, &[]).status, SolveStatus::Stalled);
     let nowhere = Cursor::At(DVec3::new(f64::NAN, 0.0, 0.0));
     assert_eq!(sk.drag_to(&drag, &[nowhere]).status, SolveStatus::Stalled);
-    // With a workplane: not yet.
-    sk.add_workplane([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
-    let drag = sk.begin_drag(&[point]);
+    // A point of a workplane that is not there.
+    let top = sk.add_workplane([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let missing = SpacePointRef::on(top, gcs::entity::PointRef::Point(4));
+    let drag = sk.begin_drag(&[missing]);
     let frame = sk.drag_to(&drag, &[Cursor::At(DVec3::new(1.0, 2.0, 3.0))]);
     assert_eq!(frame.status, SolveStatus::Stalled);
     assert_eq!(sk.params, before);
+    // With a workplane, the sketch is dragged with it.
+    let drag = sk.begin_drag(&[point]);
+    let frame = sk.drag_to(&drag, &[Cursor::At(DVec3::new(1.0, 2.0, 3.0))]);
+    assert_eq!(frame.status, SolveStatus::Converged, "{frame:?}");
+    assert_eq!(sk.params[..3], [1.0, 2.0, 3.0]);
 }

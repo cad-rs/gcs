@@ -267,6 +267,20 @@ of the planes. A report numbers the 3D constraints first and then those of each
 plane in turn (`constraint_slot` says which a number is), and the entities the
 same way.
 
+```rust
+let frame = s.free_workplane(top);                    // where it is: six unknowns
+s.add_constraint(SpaceConstraint::Coincident(SpacePointRef::Point(frame), pin));
+s.solve();
+let pose = s.workplane_pose(top);                     // origin, axes, normal()
+```
+
+A plane can be let move: where it is, its origin and how it is turned, becomes
+an entity of the 3D sketch (its frame, whose point is the plane's origin), found
+by a solve with the rest as the 3D constraints on the points of its sketch have
+it, the sketch going with it. A drag of a sketch with planes is of all of it: a
+handle may be a point of a plane, the 3D constraints on its points are followed,
+and a plane that moves turns and slides with them.
+
 ### Joints
 
 ```rust

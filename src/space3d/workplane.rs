@@ -1,8 +1,8 @@
 //! Workplanes: planes of a 3D sketch, each with a 2D sketch on it.
 //!
 //! A workplane is a plane in space — an origin and two axes at right angles to
-//! each other, held where it is — with a 2D [`Sketch`] on it that has all a 2D
-//! sketch has. A point of that sketch at `(x, y)` is in space at the origin, `x`
+//! each other, held where it is unless it is let move — with a 2D [`Sketch`] on
+//! it that has all a 2D sketch has. A point of that sketch at `(x, y)` is in space at the origin, `x`
 //! along the first axis and `y` along the second; a 3D constraint names it as
 //! [`SpacePointRef::OnWorkplane`] (see [`SpacePointRef::on`]).
 //!
@@ -37,7 +37,38 @@
 //! the workplanes they name points of are solved together. Of the latter what
 //! is not the same as in a 2D sketch: a variable with no value is not first set
 //! to what the geometry has before the solve, and a 2D drag drags its plane's
-//! sketch alone, the 3D constraints on its points not followed.
+//! sketch alone, the 3D constraints on its points not followed (a drag of the
+//! 3D sketch, [`SpaceSketch::begin_drag`], takes points of its planes as
+//! handles and follows them).
+//!
+//! A workplane let move ([`SpaceSketch::free_workplane`]) is where an entity of
+//! the 3D sketch says, its frame ([`SpaceEntityKind::Frame`]): six unknowns,
+//! its origin and the turn of its axes from where they were, solved with the
+//! rest. The frame's point is the plane's origin, which 3D constraints name as
+//! any other point; [`SpaceSketch::workplane_pose`] says where the plane is.
+//!
+//! ```
+//! use gcs::space3d::{SpaceConstraint, SpacePointRef, SpaceSketch};
+//! use gcs::PointRef;
+//!
+//! // A plane let move, its origin pinned to the world's and its point (2, 0)
+//! // to one held at (0, 0, 2): the plane comes to stand up.
+//! let mut s = SpaceSketch::new();
+//! let plane = s.add_workplane([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+//! let frame = s.free_workplane(plane);
+//! s.add_constraint(SpaceConstraint::fix_point(SpacePointRef::Point(frame), 0.0, 0.0, 0.0));
+//! let q = s.workplane_mut(plane).add_point(2.0, 0.0);
+//! s.workplane_mut(plane).fix_entity(q);
+//! let up = s.add_point(0.0, 0.0, 2.0);
+//! s.fix_entity(up);
+//! s.add_constraint(SpaceConstraint::Coincident(
+//!     SpacePointRef::on(plane, PointRef::Point(q)),
+//!     SpacePointRef::Point(up),
+//! ));
+//! assert!(s.solve().converged);
+//! let pose = s.workplane_pose(plane);
+//! assert!((pose.axes[0] - glam::DVec3::Z).length() < 1e-9);
+//! ```
 //!
 //! What a report numbers ([`SpaceSketch::diagnose`], [`SpaceSketch::status`],
 //! [`SpaceSketch::conflicts`], [`SpaceSketch::components`], …) it numbers in one
@@ -81,6 +112,63 @@ pub struct Workplane {
     #[cfg_attr(feature = "schema", schemars(with = "[[f64; 3]; 2]"))]
     axes: [DVec3; 2],
     pub(crate) sketch: Sketch,
+    /// For one that moves, the entity of the 3D sketch that says where it is
+    /// ([`SpaceEntityKind::Frame`]); `origin` and `axes` are then where it was
+    /// when it was let move. `None` for one held where it is.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub(crate) frame: Option<usize>,
+}
+
+/// Where a workplane is: its origin and the directions of the x and the y of
+/// its sketch (see [`SpaceSketch::workplane_pose`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WorkplanePose {
+    /// Where `(0, 0)` of its sketch is.
+    pub origin: DVec3,
+    /// The directions of the x and the y of its sketch: unit, at right angles.
+    pub axes: [DVec3; 2],
+}
+
+impl WorkplanePose {
+    /// The direction across it, about which its x turns into its y.
+    pub fn normal(&self) -> DVec3 {
+        self.axes[0].cross(self.axes[1])
+    }
+
+    /// Where the point `at` of its sketch is in space.
+    pub fn to_space(&self, at: DVec2) -> DVec3 {
+        self.origin + self.axes[0] * at.x + self.axes[1] * at.y
+    }
+
+    /// A direction `d` of its sketch, in space.
+    pub(crate) fn along(&self, d: DVec2) -> DVec3 {
+        self.axes[0] * d.x + self.axes[1] * d.y
+    }
+}
+
+/// What a direction `v`, turned by the rotation vector `w` (the turn `R`), changes
+/// by as `w` does: `δ(R v) = −(R v)× J δw`, where `J` is the left Jacobian of
+/// the turn; the columns, one per component of `w`.
+fn turned_by(w: DVec3, turned: DVec3) -> [DVec3; 3] {
+    let angle = w.length();
+    let (a, b) = if angle < 1.0e-4 {
+        let square = angle * angle;
+        (0.5 - square / 24.0, 1.0 / 6.0 - square / 120.0)
+    } else {
+        let square = angle * angle;
+        (
+            (1.0 - angle.cos()) / square,
+            (angle - angle.sin()) / (square * angle),
+        )
+    };
+    // J e_k = e_k + a w × e_k + b w × (w × e_k); then −(R v) × that.
+    DVec3::AXES.map(|e| {
+        let j = e + w.cross(e) * a + w.cross(w.cross(e)) * b;
+        -turned.cross(j)
+    })
 }
 
 impl Workplane {
@@ -104,15 +192,47 @@ impl Workplane {
             origin,
             axes: [x, normal.cross(x)],
             sketch: Sketch::new(),
+            frame: None,
         }
     }
 
-    /// Where `(0, 0)` of its sketch is.
+    /// Where it is at `params`, those of the 3D sketch (first among them),
+    /// of which `entities` are the entities: where its frame says, for one that
+    /// moves; where it was put, for one held.
+    pub(crate) fn pose(&self, params: &[f64], entities: &[SpaceEntity]) -> WorkplanePose {
+        let Some(frame) = self.frame.and_then(|f| entities.get(f)) else {
+            return WorkplanePose {
+                origin: self.origin,
+                axes: self.axes,
+            };
+        };
+        let at = |k: usize| params[frame.param(k)];
+        let turn = glam::DQuat::from_scaled_axis(DVec3::new(at(3), at(4), at(5)));
+        WorkplanePose {
+            origin: DVec3::new(at(0), at(1), at(2)),
+            axes: self.axes.map(|a| turn * a),
+        }
+    }
+
+    /// For one that moves, the entity of its frame (see
+    /// [`SpaceSketch::free_workplane`]).
+    pub fn frame(&self) -> Option<usize> {
+        self.frame
+    }
+
+    /// Holds it at `pose`, where it stands: no frame any more.
+    pub(crate) fn hold_at(&mut self, pose: WorkplanePose) {
+        (self.origin, self.axes, self.frame) = (pose.origin, pose.axes, None);
+    }
+
+    /// Where `(0, 0)` of its sketch is; of one that moves, where it was when
+    /// it was let move ([`SpaceSketch::workplane_pose`] says where it is).
     pub fn origin(&self) -> DVec3 {
         self.origin
     }
 
-    /// The directions of the x and the y of its sketch: unit, at right angles.
+    /// The directions of the x and the y of its sketch: unit, at right angles;
+    /// of one that moves, as they were when it was let move.
     pub fn axes(&self) -> [DVec3; 2] {
         self.axes
     }
@@ -122,14 +242,11 @@ impl Workplane {
         self.axes[0].cross(self.axes[1])
     }
 
-    /// Where the point `at` of its sketch is in space.
+    /// Where the point `at` of its sketch is in space; of one that moves, as
+    /// it was when it was let move ([`WorkplanePose::to_space`] of
+    /// [`SpaceSketch::workplane_pose`] says where it is).
     pub fn to_space(&self, at: DVec2) -> DVec3 {
         self.origin + self.axes[0] * at.x + self.axes[1] * at.y
-    }
-
-    /// A direction `d` of its sketch, in space.
-    fn along(&self, d: DVec2) -> DVec3 {
-        self.axes[0] * d.x + self.axes[1] * d.y
     }
 
     /// Whether `point` is a point of its sketch that a constraint can name.
@@ -234,6 +351,24 @@ impl<'a> Whole<'a> {
         Self::with(sketch, extra, on, eqs.collect(), None)
     }
 
+    /// The whole as a drag holds it: [`Whole::of`] with the dimensions a drag
+    /// lets go let go, of the 3D sketch and, by `planes` (the states of the
+    /// constraints of each workplane as a drag holds them), of its workplanes.
+    fn dragged(
+        sketch: &'a SpaceSketch,
+        extra: &[SpaceConstraint],
+        planes: &'a [Vec<ConstraintState>],
+    ) -> Self {
+        let eqs = (sketch.workplanes.iter().zip(planes)).map(|(w, s)| w.sketch.equations_with(s));
+        Self::with(
+            sketch,
+            extra,
+            true,
+            eqs.collect(),
+            Some(sketch.drag_states()),
+        )
+    }
+
     /// [`Whole::of`] with the limits in, of the 3D sketch and of its
     /// workplanes alike.
     pub(crate) fn limited(sketch: &'a SpaceSketch) -> Self {
@@ -251,20 +386,18 @@ impl<'a> Whole<'a> {
     }
 
     /// [`Whole::of`] with the equations `eqs` of each workplane, and the 3D
-    /// constraints of a priority above `level` (if there is one) left out.
+    /// constraints in the states `states` (as they are, if none).
     fn with(
         sketch: &'a SpaceSketch,
         extra: &[SpaceConstraint],
         on: bool,
         eqs: Vec<SketchEquations<'a>>,
-        level: Option<u16>,
+        states: Option<Vec<ConstraintState>>,
     ) -> Self {
         let own = sketch.constraints.len();
         let named: Vec<SpaceConstraint> = sketch.constraints.iter().chain(extra).cloned().collect();
-        let mut states: Vec<ConstraintState> = match level {
-            Some(level) => sketch.states_up_to(level),
-            None => (0..own).map(|c| sketch.constraint_state(c)).collect(),
-        };
+        let mut states: Vec<ConstraintState> =
+            states.unwrap_or_else(|| (0..own).map(|c| sketch.constraint_state(c)).collect());
         let added = if on {
             ConstraintState::Active
         } else {
@@ -400,7 +533,49 @@ impl<'a> Whole<'a> {
         let w = &self.workplanes[workplane];
         let at = self.of_plane(workplane, params);
         let (x, y) = point.point_coords(at, &w.sketch.entities);
-        w.to_space(DVec2::new(x, y))
+        self.pose(workplane, params).to_space(DVec2::new(x, y))
+    }
+
+    /// Where workplane `workplane` is at `params`.
+    fn pose(&self, workplane: WorkplaneId, params: &[f64]) -> WorkplanePose {
+        self.workplanes[workplane].pose(params, &self.entities)
+    }
+
+    /// How a point of a workplane, `at` in its sketch, moves in space with each
+    /// parameter of the whole: those of the sketch, and of the plane's frame
+    /// if it moves.
+    fn moves(
+        &self,
+        workplane: WorkplaneId,
+        point: PointRef,
+        params: &[f64],
+    ) -> Vec<(usize, DVec3)> {
+        let w = &self.workplanes[workplane];
+        let pose = self.pose(workplane, params);
+        let offset = self.planes[workplane].offset;
+        let at = self.of_plane(workplane, params);
+        let entities = &w.sketch.entities;
+        // How the point in space moves with each parameter of the plane: a
+        // point on a curve with it, a focus with the axes of its conic.
+        let mut by: Vec<(usize, DVec3)> = match point.stored(entities) {
+            Some((px, py)) => vec![(offset + px, pose.axes[0]), (offset + py, pose.axes[1])],
+            None => (crate::constraint::point_moves(&point, at, entities).into_iter())
+                .map(|(param, by)| (offset + param, pose.along(by)))
+                .collect(),
+        };
+        if let Some(frame) = w.frame.map(|f| &self.entities[f]) {
+            let (x, y) = point.point_coords(at, entities);
+            let from = pose.along(DVec2::new(x, y));
+            let turn = DVec3::new(
+                params[frame.param(3)],
+                params[frame.param(4)],
+                params[frame.param(5)],
+            );
+            by.extend((0..3).map(|k| (frame.param(k), DVec3::AXES[k])));
+            let turned = turned_by(turn, from);
+            by.extend((0..3).map(|k| (frame.param(3 + k), turned[k])));
+        }
+        by
     }
 
     fn part(&self, index: usize) -> Part {
@@ -542,21 +717,10 @@ impl<'a> Whole<'a> {
     fn binding_rows(&self, b: usize, params: &[f64], out: &mut [SparseRow]) {
         let proxy = &self.proxies[b];
         let first = self.entities[proxy.id].param_start;
-        let w = &self.workplanes[proxy.workplane];
-        let offset = self.planes[proxy.workplane].offset;
-        let at = self.of_plane(proxy.workplane, params);
-        let entities = &w.sketch.entities;
-        // How the point in space moves with each parameter of the plane: a
-        // point on a curve with it, a focus with the axes of its conic.
-        let by: Vec<(usize, DVec3)> = match proxy.point.stored(entities) {
-            Some((px, py)) => vec![(px, w.axes[0]), (py, w.axes[1])],
-            None => (crate::constraint::point_moves(&proxy.point, at, entities).into_iter())
-                .map(|(param, by)| (param, w.along(by)))
-                .collect(),
-        };
+        let by = self.moves(proxy.workplane, proxy.point, params);
         for (axis, row) in out.iter_mut().enumerate().take(3) {
             row.push((first + axis, 1.0));
-            row.extend(by.iter().map(|&(p, v)| (offset + p, -v[axis])));
+            row.extend(by.iter().map(|&(p, v)| (p, -v[axis])));
         }
     }
 
@@ -894,6 +1058,138 @@ impl crate::jump::Jumping for Joint<'_> {
     }
 }
 
+impl Whole<'_> {
+    /// The parameters of `handles` in the whole, x, y and z of each in turn: a
+    /// point of the 3D sketch's own, a point of a workplane the point that
+    /// stands for it (one stands for each, in [`SpaceSketch::drag_whole`]).
+    fn pulled(&self, handles: &[SpacePointRef]) -> Vec<usize> {
+        let of = |h: &SpacePointRef| match h.workplane() {
+            Some((w, point)) => {
+                let proxy = (self.proxies.iter())
+                    .find(|x| (x.workplane, x.point) == (w, point))
+                    .expect("a point that stands for each handle");
+                SpacePointRef::Point(proxy.id).param_indices(&self.entities)
+            }
+            None => h.param_indices(&self.entities),
+        };
+        handles
+            .iter()
+            .flat_map(|h| <[usize; 3]>::from(of(h)))
+            .collect()
+    }
+}
+
+impl SpaceSketch {
+    /// What changes when the sketch or the sketch of a workplane does: the
+    /// revisions of all of them, together.
+    fn joint_revision(&self) -> u64 {
+        (self.workplanes.iter()).fold(self.topology_revision(), |r, w| {
+            r.wrapping_mul(1_000_003)
+                .wrapping_add(w.sketch.topology_revision())
+        })
+    }
+
+    /// The whole a drag of `handles` moves, as a drag holds it (see
+    /// [`Whole::dragged`]; `planes` are the states of the constraints of each
+    /// workplane, [`SpaceSketch::plane_drag_states`]): each point of a
+    /// workplane among them named by a coincidence with itself, which holds
+    /// wherever it is and puts a point in space for it, held where the plane
+    /// has it (so that a plane that moves turns with it, though no constraint
+    /// names its points).
+    fn drag_whole<'a>(
+        &'a self,
+        handles: &[SpacePointRef],
+        planes: &'a [Vec<ConstraintState>],
+    ) -> Whole<'a> {
+        let named: Vec<SpaceConstraint> = (handles.iter())
+            .filter(|h| h.workplane().is_some())
+            .map(|&h| SpaceConstraint::Coincident(h, h))
+            .collect();
+        Whole::dragged(self, &named, planes)
+    }
+
+    /// The states of the constraints of each workplane as a drag holds them.
+    fn plane_drag_states(&self) -> Vec<Vec<ConstraintState>> {
+        (self.workplanes.iter())
+            .map(|w| w.sketch.drag_states())
+            .collect()
+    }
+
+    /// A drag of a sketch with workplanes (see [`SpaceSketch::begin_drag`]):
+    /// its session, over the whole, its handles points of the 3D sketch or of
+    /// a workplane; `None` when one is not there.
+    pub(crate) fn begin_joint_drag(
+        &self,
+        id: u64,
+        handles: &[SpacePointRef],
+    ) -> Option<crate::drag::Session> {
+        let there = |h: &SpacePointRef| match h.workplane() {
+            Some((w, point)) => self.workplanes.get(w).is_some_and(|w| w.has(point)),
+            None => {
+                (self.entities.get(h.entity()))
+                    .is_some_and(|e| h.expected_kinds().contains(&e.kind))
+                    && !self.is_entity_removed(h.entity())
+            }
+        };
+        if !handles.iter().all(there) {
+            return None;
+        }
+        let planes = self.plane_drag_states();
+        let whole = self.drag_whole(handles, &planes);
+        let (params, fixed) = (whole.params(), whole.fixed());
+        let plans = system::Plans::new(&whole, &params);
+        let pulled = whole.pulled(handles);
+        Some(crate::drag::Session::new(
+            id,
+            &crate::drag::Spatial(&pulled),
+            self.joint_revision(),
+            &whole,
+            &params,
+            &fixed,
+            &plans,
+            &|_| 1.0,
+        ))
+    }
+
+    /// A frame of a drag begun by [`SpaceSketch::begin_joint_drag`]: the whole
+    /// moved as the drag of a 2D sketch moves it ([`crate::drag`]), and put
+    /// back into the 3D sketch and its workplanes.
+    pub(crate) fn joint_drag_frame(
+        &mut self,
+        session: &mut crate::drag::Session,
+        handles: &[SpacePointRef],
+        aim: &crate::drag::Aim,
+        options: &crate::numerics::CoreOptions,
+        budget: Option<usize>,
+    ) -> crate::drag::DragFrame {
+        let revision = self.joint_revision();
+        let (frame, plain) = {
+            let planes = self.plane_drag_states();
+            let whole = self.drag_whole(handles, &planes);
+            let (mut params, fixed) = (whole.params(), whole.fixed());
+            let plans = system::Plans::new(&whole, &params);
+            let pulled = whole.pulled(handles);
+            let frame = crate::drag::frame(
+                &whole,
+                &mut params,
+                &fixed,
+                &plans,
+                session,
+                revision,
+                &crate::drag::Spatial(&pulled),
+                aim,
+                &|_| 1.0,
+                options,
+                budget,
+            );
+            (frame, params[..whole.standing].to_vec())
+        };
+        self.set_plain_params(&plain);
+        crate::space3d::solver::normalize_planes(&mut self.params, &self.entities, &self.fixed);
+        frame
+    }
+}
+
 /// Adds to `result` the result `one` of another part of a solve.
 fn merge(result: &mut Option<SolveResult>, one: SolveResult) {
     let Some(all) = result else {
@@ -1159,7 +1455,13 @@ impl SpaceSketch {
             each.collect()
         };
         let (result, plain) = {
-            let whole = Whole::with(self, &[], true, eqs(false), level);
+            let whole = Whole::with(
+                self,
+                &[],
+                true,
+                eqs(false),
+                level.map(|l| self.states_up_to(l)),
+            );
             let (mut params, fixed) = (whole.params(), whole.fixed());
             let start = params.clone();
             let mut result = whole.solve(&mut params, &fixed, chosen, options);
@@ -1170,7 +1472,14 @@ impl SpaceSketch {
             result.residual = residual(&whole, &params);
             let passed = whole.passed_limits(&params);
             if !passed.is_empty() {
-                let limited = Whole::with(self, &[], true, eqs(true), level).with_limits();
+                let limited = Whole::with(
+                    self,
+                    &[],
+                    true,
+                    eqs(true),
+                    level.map(|l| self.states_up_to(l)),
+                )
+                .with_limits();
                 let components = system::components(&limited, &params);
                 let solved = |g: &&Vec<usize>| g.iter().any(|c| chosen.binary_search(c).is_ok());
                 let touched = |g: &&Vec<usize>| g.iter().any(|c| passed.contains(c));
@@ -1190,6 +1499,8 @@ impl SpaceSketch {
             (result, params[..whole.standing].to_vec())
         };
         self.set_plain_params(&plain);
+        // (A plane that moves, turned the short way: the same plane.)
+        crate::space3d::solver::wrap_turns(&mut self.params, &self.entities, &self.fixed);
         result
     }
 
@@ -1419,13 +1730,14 @@ impl SpaceSketch {
             let flat = w
                 .sketch
                 .freedoms_from(&spaces[plane.base..plane.base + count]);
+            let pose = w.pose(&self.params, &self.entities);
             let in_space = |m: Motion2| match m {
                 Motion2::Translate { direction } => Motion3::Translate {
-                    direction: w.along(direction),
+                    direction: pose.along(direction),
                 },
                 Motion2::Rotate { center } => Motion3::Rotate {
-                    axis: w.normal(),
-                    point: w.to_space(center),
+                    axis: pose.normal(),
+                    point: pose.to_space(center),
                 },
                 Motion2::Resize { what } => Motion3::Resize { what },
                 Motion2::Other { velocity } => Motion3::Other { velocity },

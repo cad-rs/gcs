@@ -382,7 +382,11 @@ impl SpaceSketch {
                     let scale = 2.0 * (p[6].abs() + p[7].abs());
                     spot(SpacePointRef::TorusCenter(id), at(0), scale);
                 }
-                SpaceEntityKind::SpaceSpline | SpaceEntityKind::Variable => {}
+                // (A workplane's frame is where its plane is: no geometry of
+                // its own to read.)
+                SpaceEntityKind::SpaceSpline
+                | SpaceEntityKind::Variable
+                | SpaceEntityKind::Frame => {}
             }
         }
         let mut sized: std::collections::HashMap<SpacePointRef, f64> =

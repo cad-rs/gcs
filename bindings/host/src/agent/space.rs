@@ -147,6 +147,20 @@ pub(super) enum SpaceEdit {
         normal: [f64; 3],
         x_axis: Option<[f64; 3]>,
     },
+    /// Let workplane `workplane` move: where it is, its origin and how it is
+    /// turned, becomes six unknowns that a solve finds with the rest, as the
+    /// 3D constraints on the points of its sketch have it, its sketch going
+    /// with it. Answers with the entity of the 3D sketch that says where it
+    /// is (its frame), whose point (`{"Point": frame}`) is the plane's
+    /// origin, and which a fix holds where it stands; the one it has, for a
+    /// workplane that moves already. Removing the frame holds the plane where
+    /// it stands. A description gives a workplane where it is now, and its
+    /// `frame` if it moves.
+    FreeWorkplane {
+        workplane: usize,
+        /// A name for its frame, its own in the sketch.
+        name: Option<String>,
+    },
     /// Make `edits` to the 2D sketch on workplane `workplane`: the edits of a
     /// 2D sketch that add, constrain, remove, set a value, fix or name (a
     /// solve, a flip and a compact are of the whole 3D sketch, made by its
@@ -221,9 +235,13 @@ pub(super) enum SpaceEdit {
     /// Drag points of the 3D sketch the way a user drags them, frame by
     /// frame: the constraints kept, each handle as near its cursor as they let
     /// it, no frame turning the sketch over onto another branch; then a solve
-    /// of the whole sketch, a weak dimension taking what it measures. Not of a
-    /// sketch with workplanes yet. The answer has what each frame did and the
-    /// solve's `outcome`; the same request comes out the same every time.
+    /// of the whole sketch, a weak dimension taking what it measures. With
+    /// workplanes, a handle may be a point of one (`{"OnWorkplane": …}`, its
+    /// cursor in space), and the sketch and its workplanes are dragged as one:
+    /// the 3D constraints on a plane's points followed, a workplane that moves
+    /// carried; such a drag does not stop at limits yet (the solve at the end
+    /// meets them). The answer has what each frame did and the solve's
+    /// `outcome`; the same request comes out the same every time.
     Drag {
         /// The points: `{"Point": "p"}`, `{"LineEnd": "post"}`,
         /// `{"SphereCenter": "ball"}`.
@@ -577,8 +595,8 @@ impl Space {
         }
         if let PlaneEdit::Drag { .. } = &edit {
             return Err(Error::new(
-                "a drag of the sketch on a workplane is not made yet: the 3D constraints on its \
-                 points would not be followed",
+                "a drag of the sketch on a workplane is a drag of the 3D sketch (drag), its \
+                 handles {\"OnWorkplane\": …}: the 3D constraints on its points are followed",
             ));
         }
         if let PlaneEdit::RemoveEntity { entity } = &edit {
@@ -755,6 +773,11 @@ impl Space {
                 }
                 json!({ "workplane": self.sketch.add_workplane(origin, normal, x_axis) })
             }
+            SpaceEdit::FreeWorkplane { workplane, name } => {
+                self.workplane(workplane)?;
+                let frame = self.sketch.free_workplane(workplane);
+                self.added_entity(frame, name)?
+            }
             SpaceEdit::Workplane { workplane, edits } => {
                 self.workplane(workplane)?;
                 let mut results = Vec::with_capacity(edits.len());
@@ -898,14 +921,11 @@ impl Space {
                 frames,
                 budget,
             } => {
-                if !self.sketch.workplanes().is_empty() {
-                    return Err(Error::new("a 3D sketch with workplanes is not dragged yet"));
-                }
                 if handles.is_empty() {
                     return Err(Error::new("a drag of no point"));
                 }
-                let handles = (handles.into_iter().map(|h| self.own_point(h, "a handle")))
-                    .collect::<Result<Vec<_>>>()?;
+                let handles =
+                    (handles.into_iter().map(|h| self.handle(h))).collect::<Result<Vec<_>>>()?;
                 // Every frame is checked before any is made.
                 for (k, frame) in frames.iter().enumerate() {
                     if frame.len() != handles.len() {
@@ -1012,8 +1032,12 @@ impl Space {
             };
             let mut d = on.describe()?;
             d["workplane"] = w.into();
-            d["origin"] = plane.origin().to_array().into();
-            d["axes"] = json!([plane.axes()[0].to_array(), plane.axes()[1].to_array()]);
+            let pose = sk.workplane_pose(w);
+            d["origin"] = pose.origin.to_array().into();
+            d["axes"] = json!([pose.axes[0].to_array(), pose.axes[1].to_array()]);
+            if let Some(frame) = plane.frame() {
+                d["frame"] = self.space_entity_ref(frame);
+            }
             Ok(d)
         });
         Ok(json!({
@@ -1103,6 +1127,23 @@ impl Space {
 
     /// Point `value`, of an entity of the 3D sketch that is there: `what` is
     /// to be one, and none of a workplane.
+    /// The point `value` names as a handle of a drag: of the 3D sketch or of a
+    /// workplane's.
+    fn handle(&self, value: Value) -> Result<SpacePointRef> {
+        let p: SpacePointRef =
+            serde_json::from_value(self.resolved(value.clone())?).map_err(read_error)?;
+        let Some((w, at)) = p.workplane() else {
+            return self.own_point(value, "a handle");
+        };
+        self.workplane(w)?;
+        if self.sketch.point_position(p).is_none() {
+            return Err(Error::new(format!(
+                "a handle {at:?} that is no point of the sketch on workplane {w}"
+            )));
+        }
+        Ok(p)
+    }
+
     fn own_point(&self, value: Value, what: &str) -> Result<SpacePointRef> {
         let p: SpacePointRef = serde_json::from_value(self.resolved(value)?).map_err(read_error)?;
         if p.workplane().is_some() {

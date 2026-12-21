@@ -442,6 +442,91 @@ fn a_workplane_is_edited_and_reported_by_name() {
     assert_eq!(after["workplanes"][0]["entities"], json!([]));
 }
 
+/// A workplane let move (`free_workplane`) is put where the 3D constraints on
+/// its sketch take it: its frame is an entity of the 3D sketch, named, and
+/// a description says where the plane is now.
+#[test]
+fn a_workplane_that_moves_is_put_where_its_points_go() {
+    let built = edit(
+        "space",
+        None,
+        json!([
+            { "edit": "add_point", "name": "pin", "at": [0, 0, 1] },
+            { "edit": "add_point", "name": "tip", "at": [0, 3, 1] },
+            { "edit": "fix", "entity": "pin" },
+            { "edit": "fix", "entity": "tip" },
+            { "edit": "add_workplane", "origin": [0, 0, 0], "normal": [0, 0, 1], "x_axis": [1, 0, 0] },
+            { "edit": "free_workplane", "workplane": 0, "name": "lid" },
+            { "edit": "workplane", "workplane": 0, "edits": [
+                { "edit": "add_point", "name": "corner", "x": 2.5, "y": 0.2 },
+                { "edit": "constrain", "constraint": { "Fixed": { "point": { "Point": "corner" }, "x": 3, "y": 0 } } }
+            ] },
+            { "edit": "constrain", "constraint": { "Coincident": [{ "Point": "lid" }, { "Point": "pin" }] } },
+            { "edit": "constrain", "constraint": { "Coincident": [
+                { "OnWorkplane": { "workplane": 0, "point": { "Point": "corner" } } },
+                { "Point": "tip" }
+            ] } },
+            { "edit": "solve" }
+        ]),
+    );
+    assert_eq!(built["answer"], "edited", "{built}");
+    assert_eq!(built["results"][5], json!({ "entity": "lid" }));
+    assert_eq!(built["results"][9]["outcome"]["converged"], true, "{built}");
+    let answers = query(
+        &built["model"],
+        json!([{ "query": "describe" }, { "query": "diagnose" }]),
+    );
+    let plane = &answers[0]["workplanes"][0];
+    assert_eq!(plane["frame"], "lid");
+    assert!(close(&plane["origin"], &[0.0, 0.0, 1.0]), "{plane}");
+    // The x of its sketch now points at the tip; the plane may still turn
+    // about it.
+    assert!(close(&plane["axes"][0], &[0.0, 1.0, 0.0]), "{plane}");
+    assert_eq!(answers[1]["dof"], 1, "{}", answers[1]);
+
+    // A point drawn 2 up its y, dragged round that line by a radian: the
+    // plane turns with it.
+    let y: Vec<f64> = (plane["axes"][1].as_array().unwrap().iter())
+        .map(|v| v.as_f64().unwrap())
+        .collect();
+    let (u, v) = ([y[0], y[1], y[2]], [y[2], 0.0, -y[0]]);
+    let round = |t: f64| -> Vec<f64> {
+        (0..3)
+            .map(|k| [0.0, 0.0, 1.0][k] + 2.0 * (t.cos() * u[k] + t.sin() * v[k]))
+            .collect()
+    };
+    let frames: Vec<Value> = (1..=10)
+        .map(|k| json!([{ "At": round(0.1 * f64::from(k)) }]))
+        .collect();
+    let dragged = edit(
+        "space",
+        Some(&built["model"]),
+        json!([
+            { "edit": "workplane", "workplane": 0, "edits": [
+                { "edit": "add_point", "name": "flag", "x": 0, "y": 2 },
+                { "edit": "constrain", "constraint": { "Fixed": { "point": { "Point": "flag" }, "x": 0, "y": 2 } } }
+            ] },
+            { "edit": "drag", "handles": [{ "OnWorkplane": { "workplane": 0, "point": { "Point": "flag" } } }],
+              "frames": frames }
+        ]),
+    );
+    assert_eq!(dragged["answer"], "edited", "{dragged}");
+    let done = &dragged["results"][1];
+    assert!(
+        (done["frames"].as_array().unwrap().iter()).all(|f| f["reached"] == true),
+        "{done}"
+    );
+    let after = &query(&dragged["model"], json!([{ "query": "describe" }]))[0];
+    let want: Vec<f64> = (0..3)
+        .map(|k| 1.0_f64.cos() * u[k] + 1.0_f64.sin() * v[k])
+        .collect();
+    assert!(close(&after["workplanes"][0]["axes"][1], &want), "{after}");
+    assert!(
+        close(&after["workplanes"][0]["origin"], &[0.0, 0.0, 1.0]),
+        "{after}"
+    );
+}
+
 /// An edit that cannot be made, at any place in the list, makes none of
 /// them: the answer says which and why.
 #[test]

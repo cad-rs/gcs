@@ -366,12 +366,14 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   a piece's polynomial could be solved instead. Not in the bindings yet.
 - **3D geometric (`space3d`):** torus and B-spline surface incidence, more
   plane/angle families, distance-to-surface.
-- **Workplanes, beyond what there is:** a plane that moves (with freedoms of its
-  own, or on a plane entity of the 3D sketch); a drag on a plane's sketch that
-  follows the 3D constraints on its points; on a plane solved with the 3D sketch,
-  variables without a value (of the plane's sketch or of the 3D sketch) set from
-  the geometry before the solve, and a witness that tells `Singular` from
-  `Redundant` in `status()`.
+- **Workplanes, beyond what there is:** a plane that moves set on a plane entity
+  of the 3D sketch, or its normal named by a 3D constraint (its frame is a
+  point to the constraints, not a direction); a drag of a sketch with
+  workplanes that stops at limits, and weighs variables by what they cost as
+  one without does; on a plane solved with the 3D sketch, variables without a
+  value (of the plane's sketch or of the 3D sketch) set from the geometry
+  before the solve, and a witness that tells `Singular` from `Redundant` in
+  `status()`.
 - **Which constraint is named.** Of constraints that repeat each other,
   `redundant` and `conflicting` name the one that was added last where it takes
   enough part in the relation to be a pivot: 96% of the time in the test suite.

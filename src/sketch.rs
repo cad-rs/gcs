@@ -3721,6 +3721,17 @@ impl Sketch {
             .collect()
     }
 
+    /// The states of the constraints as a drag holds them: as they are, but
+    /// the weak dimensions let go (one for each constraint).
+    pub(crate) fn drag_states(&self) -> Vec<ConstraintState> {
+        let mut states = self.states.clone();
+        states.resize(self.constraints.len(), ConstraintState::Active);
+        for c in self.weak_dimensions() {
+            states[c] = ConstraintState::Suppressed;
+        }
+        states
+    }
+
     /// The states of the constraints as a drag holds them, and the plans for
     /// those: as they are, but the weak dimensions let go.
     fn drag_view(&mut self) -> (Vec<ConstraintState>, Arc<system::Plans>) {
@@ -4188,17 +4199,22 @@ impl Sketch {
             .is_some_and(|session| session.id == drag.id)
         {
             self.drag = None;
-            // A weak dimension takes what the drag made of it.
-            for c in self.weak_dimensions() {
-                let (Some(was), Some(is)) = (self.constraints[c].value(), self.measure(c)) else {
-                    continue;
-                };
-                if (is - was).abs() > 1e-9 * was.abs().max(1.0) {
-                    self.constraints[c].set_value(is);
-                }
-            }
+            self.keep_dragged_dimensions();
         }
         self.solve_with(&once(options))
+    }
+
+    /// Each weak dimension (one a drag lets go) takes what the drag made of
+    /// it.
+    pub(crate) fn keep_dragged_dimensions(&mut self) {
+        for c in self.weak_dimensions() {
+            let (Some(was), Some(is)) = (self.constraints[c].value(), self.measure(c)) else {
+                continue;
+            };
+            if (is - was).abs() > 1e-9 * was.abs().max(1.0) {
+                self.constraints[c].set_value(is);
+            }
+        }
     }
 
     // ── Convenience point-ref helpers ─────────────────────────────────────────

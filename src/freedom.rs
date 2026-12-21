@@ -695,7 +695,10 @@ pub(crate) fn frame_2d(kind: crate::EntityKind, p: &[f64]) -> Frame {
 
 /// The frame of a 3D entity of kind `kind` with parameters `p`.
 pub(crate) fn frame_3d(kind: crate::space3d::SpaceEntityKind, p: &[f64]) -> Frame {
-    use crate::space3d::SpaceEntityKind::*;
+    use crate::space3d::SpaceEntityKind::{
+        Cone, Cylinder, Plane, SpaceArc, SpaceCircle, SpaceLine, SpacePoint, SpaceSpline, Sphere,
+        Torus, Variable,
+    };
     let n = p.len();
     let world = [DVec3::X, DVec3::Y, DVec3::Z];
     let at = |k: usize| DVec3::new(p[k], p[k + 1], p[k + 2]);
@@ -831,6 +834,31 @@ pub(crate) fn frame_3d(kind: crate::space3d::SpaceEntityKind, p: &[f64]) -> Fram
             translations: Vec::new(),
             rotations: Vec::new(),
             measures: vec![(Measure::Value, unit(n, 0))],
+            gauge: Vec::new(),
+        },
+        // A workplane's frame: its origin slides, and it turns about it. A
+        // turn `a` about a world axis moves its rotation vector `w` by the
+        // inverse of the turn's left Jacobian times `a`.
+        crate::space3d::SpaceEntityKind::Frame => Frame {
+            reference: at(0),
+            translations: moving(&[0]),
+            rotations: world
+                .iter()
+                .map(|&axis| {
+                    let w = at(3);
+                    let angle = w.length();
+                    let c = if angle < 1.0e-4 {
+                        1.0 / 12.0 + angle * angle / 720.0
+                    } else {
+                        1.0 / (angle * angle) - (1.0 + angle.cos()) / (2.0 * angle * angle.sin())
+                    };
+                    let by = axis - w.cross(axis) * 0.5 + w.cross(w.cross(axis)) * c;
+                    let mut v = vec![0.0; n];
+                    v[3..6].copy_from_slice(&by.to_array());
+                    (axis, v)
+                })
+                .collect(),
+            measures: Vec::new(),
             gauge: Vec::new(),
         },
     }
