@@ -1081,7 +1081,11 @@ impl Sketch {
     /// the drift probe never silently re-positions fixed geometry. A
     /// contact's parameter is a fraction or an angle whatever the size of
     /// its curve, so the contact is slid along the curve by that much
-    /// instead, and so are the ends of an offset.
+    /// instead, and so are the ends of an offset and of an arc (of a circle,
+    /// an ellipse, a hyperbola or a parabola): an arc's end turned by `amp`
+    /// radians would be moved by `amp` times its radius, so that the same
+    /// drawing in millimetres and in metres were drawn off by amounts a
+    /// thousand times apart.
     pub fn drift_free_params(&mut self, amp: f64, seed: u64) {
         let mut next = crate::numerics::uniform(seed);
         // Per parameter of a place on a curve, what it changes by as the place
@@ -1091,6 +1095,13 @@ impl Sketch {
                 EntityKind::Contact => vec![(0, PointRef::OnCurve(id))],
                 EntityKind::Offset => {
                     vec![(1, PointRef::ArcStart(id)), (2, PointRef::ArcEnd(id))]
+                }
+                EntityKind::Arc => vec![(3, PointRef::ArcStart(id)), (4, PointRef::ArcEnd(id))],
+                EntityKind::EllipseArc | EntityKind::HyperbolaArc => {
+                    vec![(5, PointRef::ArcStart(id)), (6, PointRef::ArcEnd(id))]
+                }
+                EntityKind::ParabolaArc => {
+                    vec![(4, PointRef::ArcStart(id)), (5, PointRef::ArcEnd(id))]
                 }
                 _ => Vec::new(),
             })

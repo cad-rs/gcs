@@ -9,6 +9,23 @@ are allowed with an entry here).
 
 ### Fixed
 
+- `Sketch::drift_free_params(amp, seed)` draws an arc's ends off along the
+  arc by up to `amp`, as it does a contact and the ends of an offset (C-73).
+  It turned them by up to `amp` radians, where every length moves by up to
+  `amp` in the drawing's unit: an arc of a drawing in millimetres was turned
+  a thousand times as far as the same arc in metres, by up to three radians
+  in a drawing 300 mm across drawn off by a hundredth. The same holds of the
+  ends of arcs of ellipses, hyperbolas and parabolas, and of the sketches of
+  a 3D sketch's workplanes, which drifted without even the contacts slid.
+  Measured by `cargo xtask corpus report`, which draws a sketch off by a
+  share of its size so: of the FreeCAD parts library's sketches (in
+  millimetres) met as stored with no conflict, 4 / 44 do not solve again
+  from 0.01 / 0.1 off (7 / 166); of SketchGraphs' (in metres, whose arcs
+  were hardly drawn off before), 715 / 4 985 (298 / 3 649), most of the
+  more an arc longer than the start is off that collapses (C-74). The
+  conflict check of the diagnosis, which nudges a drawing by a share of its
+  size, nudges arcs so too. Two tests of far starts that restarts and damped
+  steps solve name other starts now.
 - A 2D solve that fails after taking a line or a circle to nothing has
   what collapsed solved again whatever `SolveOptions::on_failure` says,
   and says it converged when that meets every constraint. What collapsed

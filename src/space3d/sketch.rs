@@ -1629,19 +1629,18 @@ impl SpaceSketch {
     /// the drift probe never silently re-positions fixed geometry.
     ///
     /// Those of the sketches of the workplanes drift too, after those of this
-    /// one.
+    /// one, as [`Sketch::drift_free_params`] drifts a 2D sketch's (a
+    /// contact, and an arc's end, slid along its curve), each seeded from
+    /// the same sequence.
     pub fn drift_free_params(&mut self, amp: f64, seed: u64) {
         let mut next = crate::numerics::uniform(seed);
-        let mut drift = |params: &mut [f64], fixed: &[bool]| {
-            for (v, &fixed) in params.iter_mut().zip(fixed) {
-                if !fixed {
-                    *v += (next() * 2.0 - 1.0) * amp;
-                }
+        for (v, &fixed) in self.params.iter_mut().zip(&self.fixed) {
+            if !fixed {
+                *v += (next() * 2.0 - 1.0) * amp;
             }
-        };
-        drift(&mut self.params, &self.fixed);
+        }
         for w in &mut self.workplanes {
-            drift(&mut w.sketch.params, &w.sketch.fixed);
+            w.sketch.drift_free_params(amp, next().to_bits());
         }
     }
 

@@ -1041,3 +1041,49 @@ fn a_drawing_smaller_than_a_unit_is_solved_as_one_a_unit_across() {
         }
     }
 }
+
+/// A drawing drawn off by an amount of its size is drawn off alike whatever
+/// its unit (C-73): every length by the same share of the size, and an end of
+/// an arc slid along it by that much, so turned by the same angle at any size.
+/// It used to be turned by the amount in radians: an arc of a drawing in
+/// millimetres by a thousand times what the same arc in metres was turned by.
+#[test]
+fn a_drawing_is_drawn_off_alike_in_any_unit() {
+    let draw = |k: f64| {
+        let mut sk = Sketch::new();
+        let line = sk.add_line(0.0, 0.0, 30.0 * k, 0.0);
+        let arc = sk.add_arc(
+            30.0 * k,
+            10.0 * k,
+            10.0 * k,
+            -0.5 * std::f64::consts::PI,
+            0.4,
+        );
+        let ellipse = sk.add_ellipse_arc((0.0, 20.0 * k), (12.0 * k, 20.0 * k), 6.0 * k, 0.3, 2.0);
+        sk.add_constraint(Constraint::Coincident(
+            PointRef::LineEnd(line),
+            PointRef::ArcStart(arc),
+        ));
+        let before = sk.params_snapshot();
+        sk.drift_free_params(0.01 * 40.0 * k, 7);
+        let after = sk.params_snapshot();
+        let angles: Vec<usize> = [(arc, [3, 4]), (ellipse, [5, 6])]
+            .iter()
+            .flat_map(|&(e, ks)| ks.map(|j| sk.entities[e].param_start + j))
+            .collect();
+        (before, after, angles)
+    };
+    let (mm_before, mm, angles) = draw(1.0);
+    let (m_before, m, _) = draw(0.001);
+    for p in 0..mm.len() {
+        let (a, b) = (mm[p] - mm_before[p], m[p] - m_before[p]);
+        if angles.contains(&p) {
+            // The same turn, and a share of a turn: a slide of 0.4 along an
+            // arc of radius 10, not 0.4 radians.
+            assert!((a - b).abs() < 1e-12, "parameter {p}: {a} {b}");
+            assert!(a.abs() < 0.1, "parameter {p}: {a}");
+        } else {
+            assert!((a - b / 0.001).abs() < 1e-9, "parameter {p}: {a} {b}");
+        }
+    }
+}

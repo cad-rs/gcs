@@ -34,7 +34,7 @@ use gcs::rigid3d::{
     diagnose_assembly, Constraint, ConstraintKind, ConstraintSolver, ConstraintSystem,
     PoseSolveOptions,
 };
-use gcs::{EntityKind, FailurePolicy, Sketch, SolveOptions, Stop};
+use gcs::{EntityKind, FailurePolicy, Sketch, SolveOptions, SolveStatus, Stop};
 use glam::{DQuat, DVec3};
 
 use crate::cases;
@@ -248,6 +248,9 @@ struct Tally {
     /// by amount: why cases met as stored with no conflict were not solved
     /// again (`why_not_assembly`, `why_not`), and how many
     why: [BTreeMap<String, usize>; AMOUNTS.len()],
+    /// by amount: why sketches with nothing left free that solved did not
+    /// come back (`astray`), and how many
+    astray: [BTreeMap<String, usize>; AMOUNTS.len()],
     solve_times: Vec<Duration>,
     diagnose_times: Vec<Duration>,
     /// the diagnosis by case: time, id, bodies or entities
@@ -389,10 +392,12 @@ fn sketch_case(tally: &mut Tally, id: &str, sketch: Sketch, s: f64, rng: &mut Un
                 .slowest
                 .push((took, id.to_string(), sketch.entities.len()));
         }
+        let mut status = None;
         let solved = solved.map(|solved| {
             let here = again.params_snapshot();
             let near = same_place(&sketch, &here, &stored, 1e-6 * s.max(1.0));
             let met = solved.residual <= solved_to(s);
+            status = Some(solved.status);
             if met && !near && d.dof == 0 && std::env::var_os("XTASK_DETAIL").is_some() {
                 let (k, _) = (here.iter().zip(&stored))
                     .map(|(x, y)| (x - y).abs())
@@ -420,6 +425,17 @@ fn sketch_case(tally: &mut Tally, id: &str, sketch: Sketch, s: f64, rng: &mut Un
             }
             (met, near)
         });
+        if let (Some((true, false)), Some(status)) = (solved, status) {
+            if d.dof == 0 {
+                let why = astray(
+                    &sketch,
+                    [&stored, &start.params_snapshot(), &again.params_snapshot()],
+                    amount * s,
+                    status,
+                );
+                *tally.astray[a].entry(why).or_default() += 1;
+            }
+        }
         if clean && !solved.is_some_and(|(met, _)| met) {
             let why = match solved {
                 Some(_) => why_not(&sketch, &start, s, *amount),
@@ -433,6 +449,25 @@ fn sketch_case(tally: &mut Tally, id: &str, sketch: Sketch, s: f64, rng: &mut Un
 
 /// The length of each line and the radius of each circle or arc of
 /// `sketch` at `params`; `None` for other entities.
+/// How long each line, circle and arc of a sketch is where `params` put it:
+/// a line's length, a circle's radius, an arc's length along it (what a
+/// start drawn off can turn over).
+fn lengths(sketch: &Sketch, params: &[f64]) -> Vec<Option<f64>> {
+    sketch
+        .entities
+        .iter()
+        .map(|e| {
+            let p = &params[e.param_start..];
+            match e.kind {
+                EntityKind::Line => Some((p[2] - p[0]).hypot(p[3] - p[1])),
+                EntityKind::Circle => Some(p[2].abs()),
+                EntityKind::Arc => Some(p[2].abs() * (p[4] - p[3]).abs()),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
 fn sizes(sketch: &Sketch, params: &[f64]) -> Vec<Option<f64>> {
     sketch
         .entities
@@ -448,6 +483,58 @@ fn sizes(sketch: &Sketch, params: &[f64]) -> Vec<Option<f64>> {
         .collect()
 }
 
+/// The lines, circles and arcs of a sketch that run the other way in `b`
+/// than in `a` (a line's direction reversed, a radius gone negative), with
+/// their lengths or radii in `a`.
+fn turned(sketch: &Sketch, a: &[f64], b: &[f64]) -> Vec<f64> {
+    (sketch.entities.iter())
+        .filter_map(|e| {
+            let (p, q) = (&a[e.param_start..], &b[e.param_start..]);
+            match e.kind {
+                EntityKind::Line => {
+                    let (u, v) = ((p[2] - p[0], p[3] - p[1]), (q[2] - q[0], q[3] - q[1]));
+                    (u.0 * v.0 + u.1 * v.1 < 0.0).then(|| u.0.hypot(u.1))
+                }
+                EntityKind::Circle => (p[2] * q[2] < 0.0).then(|| p[2].abs()),
+                EntityKind::Arc => (p[2] * q[2] < 0.0).then(|| p[2].abs() * (p[4] - p[3]).abs()),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+/// Why a sketch with nothing left free, solved from a start drawn off by
+/// `off`, did not come back where a solve from as stored goes (`places`:
+/// there, the start, where it came to):
+///
+/// - the start turned a line or a circle over (one no longer than the start
+///   can change a length by, 2·√2 times `off`, or a longer one), and the
+///   solve kept it so;
+/// - the solve turned one over;
+/// - else how the solve ended: it found another solution.
+fn astray(sketch: &Sketch, places: [&[f64]; 3], off: f64, status: SolveStatus) -> String {
+    let [home, start, came] = places;
+    let short = |turned: &[f64]| {
+        if turned
+            .iter()
+            .any(|&l| l <= 2.0 * std::f64::consts::SQRT_2 * off)
+        {
+            "no longer than the start is off"
+        } else {
+            "longer than the start is off"
+        }
+    };
+    let by_start = turned(sketch, home, start);
+    if !by_start.is_empty() {
+        return format!("the start turned a piece over, {}", short(&by_start));
+    }
+    let by_solve = turned(sketch, home, came);
+    if !by_solve.is_empty() {
+        return format!("the solve turned a piece over, {}", short(&by_solve));
+    }
+    format!("{status:?}, elsewhere")
+}
+
 /// Why a sketch of size `s` met as stored with no conflict was not solved
 /// again from `start` (drawn off by `amount`):
 ///
@@ -456,8 +543,9 @@ fn sizes(sketch: &Sketch, params: &[f64]) -> Vec<Option<f64>> {
 ///   of the size, and more than gcs takes as met);
 /// - a line or circle came to nothing (its length or radius under 1e-6 of
 ///   the size where the solve stopped, and not at the start), one no longer
-///   than a start drawn off by the amount can change a length by
-///   (2·√2 times the amount, of the size), or a longer one;
+///   (a line, an arc along it, a circle's radius) than a start drawn off by
+///   the amount can change a length by (2·√2 times the amount, of the size),
+///   or a longer one;
 /// - else how the solve ended, and whether it was as near as the report
 ///   asks (`solved_to`) where it stopped: short of gcs's own tolerance,
 ///   which is of each equation's own unit, not of the size.
@@ -482,11 +570,25 @@ fn why_not(sketch: &Sketch, start: &Sketch, s: f64, amount: f64) -> String {
         sizes(sketch, &start.params_snapshot()),
         sizes(sketch, &kept.params_snapshot()),
     );
+    // How long what came to nothing was: an arc's length, not its radius.
+    let long = lengths(sketch, &sketch.params_snapshot());
+    if std::env::var_os("XTASK_DETAIL").is_some() {
+        for e in 0..was.len() {
+            if let (Some(w), Some(b), Some(c)) = (was[e], began[e], came[e]) {
+                if c < 1e-6 * s && b >= 1e-6 * s {
+                    println!(
+                        "      entity {e} {:?} came to nothing: {w:.3e} as stored ({:.3e} long), {b:.3e} at the start; off {:.3e}",
+                        sketch.entities[e].kind,
+                        long[e].unwrap_or(0.0),
+                        amount * s
+                    );
+                }
+            }
+        }
+    }
     let gone = (0..was.len())
         .filter_map(|e| match (was[e], began[e], came[e]) {
-            (Some(was), Some(began), Some(came)) if came < 1e-6 * s && began >= 1e-6 * s => {
-                Some(was)
-            }
+            (Some(_), Some(began), Some(came)) if came < 1e-6 * s && began >= 1e-6 * s => long[e],
             _ => None,
         })
         .reduce(f64::min);
@@ -597,6 +699,11 @@ impl Tally {
         }
         self.unsolved.extend(o.unsolved);
         self.unsolved_why.extend(o.unsolved_why);
+        for (a, b) in self.astray.iter_mut().zip(o.astray) {
+            for (k, n) in b {
+                *a.entry(k).or_default() += n;
+            }
+        }
         for (a, b) in self.why.iter_mut().zip(o.why) {
             for (k, n) in b {
                 *a.entry(k).or_default() += n;
@@ -924,6 +1031,16 @@ fn print(source: &Source, t: &mut Tally) {
             "  met as stored with no conflict, and not solved again, why (amount: why, cases):"
         );
         for (a, why) in t.why.iter().enumerate() {
+            let mut why: Vec<_> = why.iter().collect();
+            why.sort_by(|x, y| y.1.cmp(x.1).then(x.0.cmp(y.0)));
+            for (k, n) in why {
+                println!("    {:>5}: {k:<64} {n:>8}", AMOUNTS[a]);
+            }
+        }
+    }
+    if t.astray.iter().any(|w| !w.is_empty()) {
+        println!("  nothing left free, solved, and not back, why (amount: why, cases):");
+        for (a, why) in t.astray.iter().enumerate() {
             let mut why: Vec<_> = why.iter().collect();
             why.sort_by(|x, y| y.1.cmp(x.1).then(x.0.cmp(y.0)));
             for (k, n) in why {

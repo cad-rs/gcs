@@ -2178,6 +2178,66 @@ one runs out of iterations.
 
 The SolveSpace tests (the second half of the phase) are not done yet.
 
+## Arcs drawn off along them (C-73, 2026-12-21)
+
+`Sketch::drift_free_params(amp, seed)` moves every free number of a sketch
+by up to `amp`. A contact's place and an offset's ends were slid along their
+curve by that much; an arc's ends were turned by `amp` radians. The report
+draws a sketch off by a share of its size, so a FreeCAD sketch 300 mm across
+had its arcs' ends turned by up to 3 radians at 0.01 off, and a SketchGraphs
+sketch 0.05 m across by up to 0.0005: in metres arcs were hardly drawn off at
+all. Now an arc's end (of a circle, an ellipse, a hyperbola or a parabola)
+is slid along the arc by up to `amp`, as a line's end moves by up to `amp`;
+the sketches of a 3D sketch's workplanes drift as 2D sketches do (they had
+not even their contacts slid). `tests/scale.rs` draws the same sketch off in
+millimetres and in metres: the lengths by the same share, the angles alike.
+
+At the tree of this entry, with the report as corrected above (before the
+change: the numbers of the entry above):
+
+| | Turned by `amp` radians | Slid by `amp` |
+|---|---:|---:|
+| FreeCAD library, not solved from 0.01 / 0.1 off (of 8 313) | 7 / 166 | 4 / 44 |
+| FreeCAD library, nothing left free, back from 0.01 / 0.1 off (of 7 679) | 7 417 / 6 078 | 7 350 / 7 027 |
+| SketchGraphs, not solved from 0.01 / 0.1 off (of 362 407) | 298 / 3 649 | 715 / 4 985 |
+| SketchGraphs, nothing left free, back from 0.01 / 0.1 off (of 254 441) | 253 111 / 248 715 | 253 009 / 247 299 |
+
+The sketches in millimetres solve more from 0.1 off, now that their arcs are
+not spun round; those in metres fail more, now that their arcs are drawn off
+at all. Of SketchGraphs' 715 from 0.01 off: a line or a circle came to
+nothing, one no longer than the start is off 324 (an arc's length counted
+now, not its radius), a longer one 240; out of iterations 57; stalled 55;
+called off 15; the rest converged short of 1e-9 of the size. The 240 are
+arcs two to seven times as long as the start is off that collapse to a
+point: a slot of two half circles of 9 mm and two lines tangent to them,
+drawn off by 4 mm, stalls with both radii at nothing, the damped re-solve
+(C-66) and the re-solve with the sizes held (C-67) collapsing them again.
+That is C-74.
+
+The report now says why a sketch with nothing left free that solved did not
+come back (`astray`): the start turned a line or an arc over (its direction
+reversed, its radius negative), the solve did, or neither (it found another
+solution, saying `BranchFlip` where a tangency or an angle turned the other
+way). From 0.01 off:
+
+| | FreeCAD library | SketchGraphs |
+|---|---:|---:|
+| The start turned over a piece no longer than it is off | 149 | 192 |
+| The solve turned one over | 1 | 31 |
+| Another solution, `BranchFlip` | 127 | 29 |
+| Another solution | 46 | 102 |
+| The start turned over a longer piece | 0 | 4 |
+
+(In the FreeCAD library before the change, the report built from a stash
+of it: the solve turned over a piece longer than the start is off 52, the
+start one no longer 25, another solution 157 and 17.) A start that turns a
+piece over says nothing of which way it goes; the rest are solutions as near
+the start as the stored one.
+The two tests of far starts in `tests/corpus.rs` were picked from a sweep
+of the 2D corpus drawn off by 3 (1 560 starts): with arcs slid, six do not
+converge, five restarts solve five of them, and two run the dogleg out and
+are solved by the damped steps.
+
 ## What a re-solve keeps, beyond 2D (2026-12-17)
 
 A 3D sketch and an assembly now keep their components and plans from one

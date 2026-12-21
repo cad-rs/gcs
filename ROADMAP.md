@@ -577,17 +577,20 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   (`tests/real_assemblies.rs`); so are the FreeCAD parts library's 8 324
   converted sketches (CC-BY 3.0, 99.99% of their constraints converted, 40
   of them a test with their authors credited, `tests/real_sketches.rs`;
-  from 0.01 off 7 of those met as stored do not solve again, and 262 of the
-  7 679 with nothing left free do not come back, 231 of them with a
-  tangency turned the other way, most of it arcs drawn off by a length as
-  an angle, C-73); and so are 366 042 of SketchGraphs' Onshape
+  from 0.01 off 4 of those met as stored do not solve again, and 329 of the
+  7 679 with nothing left free do not come back, 149 of them because the
+  start turned over a piece shorter than it is off, which says nothing of
+  which way the piece goes); and so are 366 042 of SketchGraphs' Onshape
   sketches, whose constraints gcs's vocabulary has 99.47% of (P6 asked for
   99%; 99.56% since distances to the far side of a circle are in it and a
   conic is counted as the spline it is, C-68). What they found is open: 6
-  assemblies and 298 sketches met as
-  stored with no conflict that do not solve again from 0.01 off (290
-  before the report judged a sketch as stored without a solve, which had
-  read eight as not met, C-47; 332 and
+  assemblies and 715 sketches met as
+  stored with no conflict that do not solve again from 0.01 off (298
+  before an arc's ends were drawn off along it, by a length, where they
+  were turned by it as an angle, which in metres hardly moved them, C-73:
+  most of the more are arcs longer than the start is off that collapse,
+  slots and fillets, C-74; 290 before the report judged a sketch as stored
+  without a solve, which had read eight as not met, C-47; 332 and
   383 before redundant constraints that disagree a little were met as
   nearly as they agree, C-64, 326 sketches before a small drawing was
   solved as one a unit across, C-71, and 311 before what collapsed was
