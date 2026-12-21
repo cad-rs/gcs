@@ -5,7 +5,21 @@ All notable changes to `gcs` are recorded here. The format follows
 policy is [Semantic Versioning](https://semver.org/) (0.x: breaking changes
 are allowed with an entry here).
 
-## Unreleased
+## 0.6.0 — 2026-12-21
+
+Planes that move and drags across them; bodies at a scale. A workplane of a 3D
+sketch can be let move, found by the solve as the 3D constraints on its points
+have it, and a 3D sketch with workplanes is dragged as one, a point of a plane
+a handle. A body of an assembly is put in at a scale, what is drawn on it as
+large as it is (issue #7), and a tangent mate is named so (issue #8).
+
+### Upgrading from 0.5
+
+- `SpaceEntityKind` has the variant `Frame`, which a `match` without a
+  wildcard names.
+- `Workplane::origin`, `axes` and `to_space` of a plane that moves say where it
+  was when it was let move; `SpaceSketch::workplane_pose` says where it is.
+- A drag of a 3D sketch with workplanes moves it; its frames stalled before.
 
 ### Added
 
@@ -45,14 +59,6 @@ are allowed with an entry here).
   them `Touch` with no gap, the radii those of the faces: a cylinder on a plane
   has its axis its radius from it, a sphere its centre, two cylinders side by
   side their axes the sum of their radii apart.
-
-### Changed
-
-- `SpaceEntityKind` has the variant `Frame`, which a `match` without a
-  wildcard names.
-- `Workplane::origin`, `axes` and `to_space` of a plane that moves say where it
-  was when it was let move; `SpaceSketch::workplane_pose` says where it is.
-- A drag of a 3D sketch with workplanes moves it; its frames stalled before.
 
 ## 0.5.0 — 2026-12-21
 

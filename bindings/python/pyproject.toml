@@ -5,7 +5,7 @@ build-backend = "maturin"
 
 [project]
 name = "gcs"
-version = "0.5.0"
+version = "0.6.0"
 description = "A geometric constraint solver: 2D sketches built, solved, diagnosed and dragged from Python"
 requires-python = ">=3.9"
 license = "MIT OR Apache-2.0"

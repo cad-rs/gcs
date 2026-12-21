@@ -4146,3 +4146,11 @@ C-71 当时先试过按半径计价、没采用，理由是 `tests/degenerate.rs
 - `tests/mates.rs` 1 个：issue #8 的三种情况（平面–圆柱、平面–球、圆柱–圆柱）从随机起点都解对；`tangent` 就是对应的 Mate。
 - 协议测试 1 个：放大 2 倍的轴用相切配合放在地面上，轴高 1；`scale` 0 被拒。
 - 写测试时误用 `cat >` 覆盖了已有的 `tests/scale.rs`（二维草图的尺度测试，1089 行），已经从 HEAD 恢复，新测试改放 `tests/body_scale.rs`。
+
+### 18.76 发布 0.6.0（2026-12-21）
+
+用户说“发 0.6.0 然后继续推进”。v0.5.0 之后有两个功能提交：`038e208`（C-15）和 `64049f2`（issue #7/#8）。`SpaceEntityKind` 多了 `Frame` 变体（没有通配分支的 `match` 要补上），所以是 0.6.0。
+- 所有 crate、Python 包和 MCP 服务报的版本改成 0.6.0。
+- CHANGELOG 的 Unreleased 改成“## 0.6.0 — 2026-12-21”，原来的 Changed 一节改名为“Upgrading from 0.5”。
+- 和以前一样只打 git 标签 `v0.6.0`，不发 crates.io。
+- 兄弟仓库 mbd 固定在 v0.5.0，只用 2D 和数值部分，不受影响。
