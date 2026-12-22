@@ -516,8 +516,9 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   result (today `SolveStatus` says why a solve failed, not where).
 - **Serde coverage audit** under the `serde` feature: every public data type
   should round-trip (the corpus tests cover part of this).
-- **Target support:** validate `wasm32-unknown-unknown` (hosts that run in a
-  browser build it) and document `no_std` feasibility (glam is the only dependency).
+- **Target support:** `wasm32-unknown-unknown` is built and run in CI, solving
+  as a native build does to the last bit (C-39). Left: `no_std` feasibility
+  (glam and libm are the only dependencies).
 - **`f32` variant** behind a feature for memory-constrained hosts.
 
 ## 5. Performance
@@ -655,8 +656,13 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   offsets, patterns, splines and ellipses of SketchGraphs are not converted;
   FreeCAD's parts library and SolveSpace's tests; no real sketch is a test
   (SketchGraphs' may not be passed on); none of it in CI.
-- **Fuzzing** the residual/Jacobian paths with degenerate geometry beyond the
-  property tests' degenerate sketches (`cargo-fuzz` wants nightly and libFuzzer).
+- **Fuzzing.** `fuzz/` has a target for a request of each family and one for
+  reading a document (C-48; an hour of each found nothing, CI fuzzes each a
+  minute). Left: the residual and Jacobian paths with degenerate geometry are
+  reached only through requests, not driven from bytes directly; the targets
+  are not structure-aware (a request is JSON text that the fuzzer mutates);
+  a drive frame takes as long as its way is (2770 radians: 0.19 s), with no
+  limit in time in the protocol.
 
 ## 7. Documentation and community
 

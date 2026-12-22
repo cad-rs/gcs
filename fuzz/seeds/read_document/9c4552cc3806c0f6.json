@@ -1,0 +1,82 @@
+{
+  "format": "gcs",
+  "version": 1,
+  "model": {
+    "family": "sketch",
+    "sketch": {
+      "params": [
+        1.0,
+        2.0,
+        3.0,
+        0.4,
+        2.5
+      ],
+      "fixed": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "entities": [
+        {
+          "kind": "Arc",
+          "param_start": 0,
+          "on": null,
+          "spline": null
+        }
+      ],
+      "constraints": [
+        {
+          "Fixed": {
+            "point": {
+              "Center": 0
+            },
+            "x": 1.0,
+            "y": 2.0
+          }
+        },
+        {
+          "Radius": {
+            "circle": 0,
+            "radius": 3.0
+          }
+        },
+        {
+          "CurveLength": {
+            "from": {
+              "ArcStart": 0
+            },
+            "to": {
+              "ArcEnd": 0
+            },
+            "length": 6.300000000000001
+          }
+        },
+        {
+          "AngleAt": {
+            "a": {
+              "ArcStart": 0
+            },
+            "b": {
+              "ArcEnd": 0
+            },
+            "angle_rad": 2.1
+          }
+        }
+      ],
+      "states": [
+        "Active",
+        "Active",
+        "Active",
+        "Active"
+      ],
+      "removed": [],
+      "revision": 5,
+      "weights": [],
+      "priorities": [],
+      "ranges": [],
+      "expressions": []
+    }
+  }
+}

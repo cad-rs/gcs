@@ -68,6 +68,7 @@
 //! (a document, a log, a request, an answer); the repository has them in
 //! `schema/`.
 
+use crate::portable::Portable;
 use glam::{DQuat, DVec3};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -874,7 +875,7 @@ fn likeness(sketch: &Sketch, reference: &Sketch) -> Likeness {
         cos += a.dot(b);
         sin += a.perp_dot(b);
     }
-    let turn = glam::DVec2::from_angle(sin.atan2(cos));
+    let turn = glam::DVec2::from_angle(sin.arc_tangent2(cos));
     let apart: Vec<f64> = (ours.iter().zip(&theirs))
         .map(|(a, b)| (turn.rotate(*a - co) + ct).distance(*b))
         .chain(radii)

@@ -6,6 +6,7 @@
 //! the decomposition and the per-component solve are the shared pipeline of
 //! the crate-internal `system` module over the Newton core of [`crate::numerics`].
 
+use crate::portable::Portable;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::OnceLock;
@@ -399,7 +400,7 @@ fn tangent_at(
     // A tangent: w turned a quarter turn counter-clockwise, which makes
     // `w × d = +ρ·|d|` along it; the line reversed is as much a root.
     let t = w.perp();
-    let turn = t.perp_dot(d).atan2(t.dot(d));
+    let turn = t.perp_dot(d).arc_tangent2(t.dot(d));
     let theta = if turn > std::f64::consts::FRAC_PI_2 {
         turn - std::f64::consts::PI
     } else if turn <= -std::f64::consts::FRAC_PI_2 {
@@ -483,8 +484,9 @@ impl Equations for SketchEquations<'_> {
         let at = |point: PointRef| DVec2::from(point.point_coords(params, self.entities));
         let radius = |circle: EntityId| params[self.entities[circle].param(2)];
         // The cosine of how far the angle from `a` to `b` is from `angle`.
-        let along =
-            |angle: f64, a: DVec2, b: DVec2| angle.cos() * a.dot(b) + angle.sin() * a.perp_dot(b);
+        let along = |angle: f64, a: DVec2, b: DVec2| {
+            angle.cosine() * a.dot(b) + angle.sine() * a.perp_dot(b)
+        };
         let over = |value: f64, scale: f64| {
             if scale > 0.0 {
                 value / scale
@@ -727,7 +729,7 @@ impl Equations for SketchEquations<'_> {
                     }
                     EntityKind::Circle | EntityKind::Arc => add(p(0), p(1), p(2).abs()),
                     EntityKind::Ellipse | EntityKind::EllipseArc => {
-                        let major = (p(2) - p(0)).hypot(p(3) - p(1));
+                        let major = (p(2) - p(0)).hypotenuse(p(3) - p(1));
                         add(p(0), p(1), major.max(p(4).abs()))
                     }
                     // As far as its ends, and its vertex and focus.

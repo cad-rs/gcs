@@ -1,0 +1,96 @@
+{
+  "format": "gcs",
+  "version": 1,
+  "model": {
+    "family": "sketch",
+    "sketch": {
+      "params": [
+        5.0,
+        0.0,
+        2.0,
+        0.0,
+        0.0,
+        7.4321211119293435,
+        3.1500000000000004,
+        1.9355862340828889
+      ],
+      "fixed": [
+        true,
+        true,
+        true,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "entities": [
+        {
+          "kind": "Circle",
+          "param_start": 0,
+          "on": null,
+          "spline": null
+        },
+        {
+          "kind": "Line",
+          "param_start": 3,
+          "on": null,
+          "spline": null
+        },
+        {
+          "kind": "Contact",
+          "param_start": 7,
+          "on": 0,
+          "spline": null
+        }
+      ],
+      "constraints": [
+        {
+          "Fixed": {
+            "point": {
+              "LineStart": 1
+            },
+            "x": 0.0,
+            "y": 0.0
+          }
+        },
+        {
+          "LineLength": {
+            "line": 1,
+            "length": 8.0
+          }
+        },
+        {
+          "PointOnLine": {
+            "point": {
+              "OnCurve": 2
+            },
+            "line": 1
+          }
+        },
+        {
+          "TangentAt": {
+            "a": {
+              "OnCurve": 2
+            },
+            "b": {
+              "LineStart": 1
+            }
+          }
+        }
+      ],
+      "states": [
+        "Active",
+        "Active",
+        "Active",
+        "Active"
+      ],
+      "removed": [],
+      "revision": 8,
+      "weights": [],
+      "priorities": [],
+      "ranges": [],
+      "expressions": []
+    }
+  }
+}

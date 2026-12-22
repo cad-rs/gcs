@@ -1,0 +1,98 @@
+{
+  "format": "gcs",
+  "version": 1,
+  "model": {
+    "family": "sketch",
+    "sketch": {
+      "params": [
+        1.0,
+        1.0,
+        9.0,
+        7.0,
+        3.5,
+        1.1,
+        8.319999999999999,
+        4.74,
+        -4.0,
+        1.0
+      ],
+      "fixed": [
+        true,
+        true,
+        true,
+        true,
+        false,
+        false,
+        false,
+        false,
+        true,
+        true
+      ],
+      "entities": [
+        {
+          "kind": "Line",
+          "param_start": 0,
+          "on": null,
+          "spline": null
+        },
+        {
+          "kind": "Line",
+          "param_start": 4,
+          "on": null,
+          "spline": null
+        },
+        {
+          "kind": "Point",
+          "param_start": 8,
+          "on": null,
+          "spline": null
+        }
+      ],
+      "constraints": [
+        {
+          "Parallel": [
+            0,
+            1
+          ]
+        },
+        {
+          "PointLineDistance": {
+            "point": {
+              "LineStart": 1
+            },
+            "line": 0,
+            "distance": -1.5
+          }
+        },
+        {
+          "LineLength": {
+            "line": 1,
+            "length": 6.0
+          }
+        },
+        {
+          "HorizontalPoints": [
+            {
+              "LineStart": 1
+            },
+            {
+              "Point": 2
+            }
+          ]
+        }
+      ],
+      "states": [
+        "Active",
+        "Active",
+        "Active",
+        "Active"
+      ],
+      "removed": [],
+      "revision": 9,
+      "weights": [],
+      "priorities": [],
+      "ranges": [],
+      "expressions": []
+    }
+  }
+}

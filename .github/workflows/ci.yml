@@ -81,6 +81,27 @@ jobs:
       - run: uv run --no-project --python 3.13 --with dist/*.whl --with pytest pytest bindings/python/tests
       - run: uv run --no-project --python 3.13 --with dist/*.whl --with mypy python -m mypy.stubtest gcs._gcs
 
+  fuzz:
+    name: fuzz targets, a minute each
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fuzz
+      - run: cargo install cargo-fuzz --locked
+      # Each target from its seeds (C-48); what it finds is kept as an artifact.
+      - run: |
+          for t in request_sketch request_space request_assembly read_document; do
+            cargo fuzz run "$t" "fuzz/corpus/$t" "fuzz/seeds/$t" -- -max_total_time=60 -timeout=60 -rss_limit_mb=4096
+          done
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: fuzz-artifacts
+          path: fuzz/artifacts
+
   wasm:
     name: wasm32 check and binding
     runs-on: ubuntu-latest
@@ -97,6 +118,16 @@ jobs:
         with:
           node-version: 22
       - run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
-      - run: cargo build -p gcs-wasm --target wasm32-unknown-unknown --release
-      - run: wasm-bindgen --target nodejs --out-dir bindings/wasm/pkg target/wasm32-unknown-unknown/release/gcs_wasm.wasm
+      - run: cargo build -p gcs-wasm --target wasm32-unknown-unknown --profile wasm
+      - run: wasm-bindgen --target nodejs --remove-name-section --out-dir bindings/wasm/pkg target/wasm32-unknown-unknown/wasm/gcs_wasm.wasm
       - run: node bindings/wasm/test.mjs
+      # It solves as a native build does, to the last bit (C-39).
+      - run: node bindings/wasm/agreement.mjs
+      # How large it is, in the job's summary; past 5 MiB the job fails, so
+      # that what makes it grow is looked at.
+      - name: size
+        run: |
+          raw=$(stat -c %s bindings/wasm/pkg/gcs_wasm_bg.wasm)
+          gz=$(gzip -9 -c bindings/wasm/pkg/gcs_wasm_bg.wasm | wc -c)
+          echo "gcs-wasm: $raw bytes, $gz gzipped" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$raw" -le 5242880

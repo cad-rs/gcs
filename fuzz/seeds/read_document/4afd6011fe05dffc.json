@@ -1,0 +1,47 @@
+{
+  "format": "gcs",
+  "version": 1,
+  "model": {
+    "family": "space",
+    "sketch": {
+      "params": [
+        1.0,
+        -1.0,
+        0.0,
+        1.3
+      ],
+      "entities": [
+        {
+          "kind": "Sphere",
+          "param_start": 0,
+          "frame": null,
+          "control_point_count": 0
+        }
+      ],
+      "constraints": [
+        {
+          "Fixed": {
+            "point": {
+              "SphereCenter": 0
+            },
+            "x": 1.0,
+            "y": -1.0,
+            "z": 2.0
+          }
+        }
+      ],
+      "fixed": [
+        false,
+        false,
+        false,
+        false
+      ],
+      "states": [
+        "Active"
+      ],
+      "removed": [],
+      "revision": 2,
+      "workplanes": []
+    }
+  }
+}

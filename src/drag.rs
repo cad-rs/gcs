@@ -112,6 +112,7 @@
 //! handles have to go is the way they can go: a cursor is seldom in the plane that
 //! a part is in.
 
+use crate::portable::Portable;
 use std::borrow::Cow;
 use std::cell::RefCell;
 
@@ -381,7 +382,7 @@ impl Aim<'_> {
 
     /// How far the handle furthest from its cursor is, from the errors.
     fn distance(&self, errors: &[f64], each: usize) -> f64 {
-        let furthest = |m: f64, e: &[f64]| m.max(e.iter().fold(0.0, |d: f64, e| d.hypot(*e)));
+        let furthest = |m: f64, e: &[f64]| m.max(e.iter().fold(0.0, |d: f64, e| d.hypotenuse(*e)));
         match self.seen {
             None => errors.chunks(each).fold(0.0_f64, furthest),
             Some(seen) => {
@@ -1040,16 +1041,19 @@ impl Reach {
         }
         // The length falls monotonically with the damping: bisect it on a
         // logarithmic scale.
-        let (mut lo, mut hi) = ((top * 1.0e-24).max(f64::MIN_POSITIVE).ln(), high.ln());
+        let (mut lo, mut hi) = (
+            (top * 1.0e-24).max(f64::MIN_POSITIVE).logarithm(),
+            high.logarithm(),
+        );
         for _ in 0..80 {
             let mid = 0.5 * (lo + hi);
-            if self.length(pull, mid.exp()) > radius {
+            if self.length(pull, mid.exponential()) > radius {
                 lo = mid;
             } else {
                 hi = mid;
             }
         }
-        hi.exp()
+        hi.exponential()
     }
 
     /// The step of the shares `shares`, in the scaled coordinates.

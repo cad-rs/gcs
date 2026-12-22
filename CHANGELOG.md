@@ -46,6 +46,13 @@ are allowed with an entry here).
   and of each workplane's in turn, as `derivatives`, `alternatives` and
   `solve_variants` number theirs, so that an alternative of a sketch with
   workplanes can be put in place.
+- Fuzz targets (C-48), in a workspace of their own (`fuzz/`, cargo-fuzz on
+  the nightly toolchain): a request of each family to `gcs_host::request`, and
+  a document read by `gcs::interchange` (and written and read again, the same).
+  Their seeds are kept (`fuzz/seeds/`: the requests the protocol's tests make,
+  small documents of the three corpora), and `cargo test -p gcs-host --test
+  fuzz_corpus` runs them on the stable toolchain in every test run; CI fuzzes
+  each target a minute.
 - `SpaceConstraint::AxisAngle` (C-75): the angle between the axis of a
   cylinder, a cone or a torus and a direction, the dimension that turns such a
   shape; and `SpacePointRef::Control { spline, index }`, a control point of a 3D
@@ -56,6 +63,18 @@ are allowed with an entry here).
 
 ### Changed
 
+- The functions of `f64` that a platform's C library rounds its own way —
+  sines and cosines and their inverses, exponentials, logarithms, powers, the
+  hypotenuse — are the `libm` crate's, and glam is built with its `libm`
+  feature (C-39): a solve comes out the same to the last bit on every
+  platform, a WebAssembly build's included. `bindings/wasm/agreement.mjs`
+  solves 67 documents of the 2D corpus in the WebAssembly binding and
+  compares every number with what a native build wrote (`agreement.json`):
+  all agree (62 did, with the platforms' own sines). The corpus solves as fast.
+- The WebAssembly binding is built with the profile `wasm` (link-time
+  optimisation, one codegen unit) and `wasm-bindgen --remove-name-section`:
+  4.7 MB (1.4 gzipped) where `release` made 6.8 (1.6), its solves a little
+  faster. CI writes the size in the job's summary and fails past 5 MiB.
 - A large jump of a dimension (to more than three times its value or less than
   a third, or the other sign) whose solve arrives moving something against, or
   far from, where the dimension's derivatives take it is walked as well, and

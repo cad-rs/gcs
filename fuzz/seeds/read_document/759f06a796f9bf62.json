@@ -1,0 +1,112 @@
+{
+  "format": "gcs",
+  "version": 1,
+  "model": {
+    "family": "sketch",
+    "sketch": {
+      "params": [
+        0.0,
+        0.0,
+        6.0,
+        0.0,
+        3.0,
+        0.0,
+        1.0
+      ],
+      "fixed": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "entities": [
+        {
+          "kind": "Point",
+          "param_start": 0,
+          "on": null,
+          "spline": null
+        },
+        {
+          "kind": "Point",
+          "param_start": 2,
+          "on": null,
+          "spline": null
+        },
+        {
+          "kind": "Circle",
+          "param_start": 4,
+          "on": null,
+          "spline": null
+        }
+      ],
+      "constraints": [
+        {
+          "Fixed": {
+            "point": {
+              "Point": 0
+            },
+            "x": 0.0,
+            "y": 0.0
+          }
+        },
+        {
+          "DistanceX": {
+            "p1": {
+              "Point": 1
+            },
+            "p2": {
+              "Point": 0
+            },
+            "distance": 6.0
+          }
+        },
+        {
+          "DistanceY": {
+            "p1": {
+              "Point": 1
+            },
+            "p2": {
+              "Point": 0
+            },
+            "distance": 0.0
+          }
+        },
+        {
+          "SymmetricPoint": {
+            "p1": {
+              "Center": 2
+            },
+            "p2": {
+              "Point": 1
+            },
+            "about": {
+              "Point": 0
+            }
+          }
+        },
+        {
+          "Radius": {
+            "circle": 2,
+            "radius": 1.0
+          }
+        }
+      ],
+      "states": [
+        "Active",
+        "Active",
+        "Active",
+        "Active",
+        "Active"
+      ],
+      "removed": [],
+      "revision": 8,
+      "weights": [],
+      "priorities": [],
+      "ranges": [],
+      "expressions": []
+    }
+  }
+}

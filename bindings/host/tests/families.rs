@@ -10,7 +10,35 @@ use serde_json::{json, Value};
 fn ask(mut asked: Value) -> Value {
     asked["format"] = "gcs".into();
     asked["version"] = 1.into();
-    serde_json::from_str(&request(&asked.to_string())).expect("an answer is JSON")
+    let answer: Value =
+        serde_json::from_str(&request(&asked.to_string())).expect("an answer is JSON");
+    seed(&asked, &answer);
+    answer
+}
+
+/// With `GCS_FUZZ_SEEDS=<dir>`, `asked` kept in `<dir>/request_<family>/` as
+/// a seed of the fuzz target of its family (C-48), when it was answered
+/// rather than refused: up to 80 a family, named by what they are.
+fn seed(asked: &Value, answer: &Value) {
+    use std::hash::{Hash, Hasher};
+    let Some(dir) = std::env::var_os("GCS_FUZZ_SEEDS") else {
+        return;
+    };
+    if answer["answer"] == "error" {
+        return;
+    }
+    let family = (asked.get("family").or_else(|| asked["model"].get("family")))
+        .and_then(Value::as_str)
+        .unwrap_or("sketch");
+    let dir = std::path::Path::new(&dir).join(format!("request_{family}"));
+    std::fs::create_dir_all(&dir).expect("a directory");
+    if std::fs::read_dir(&dir).expect("a directory").count() >= 80 {
+        return;
+    }
+    let text = asked.to_string();
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut hash);
+    std::fs::write(dir.join(format!("{:016x}.json", hash.finish())), text).expect("written");
 }
 
 /// Makes `edits` to `model` (an empty one of `family` if none); the answer.

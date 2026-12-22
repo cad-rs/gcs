@@ -27,6 +27,7 @@
 //! relations independent there may depend on each other once solved, so the
 //! diagnosis there had to be asked as well.)
 
+use crate::portable::Portable;
 use glam::DVec2;
 
 use crate::constraint::Constraint;
@@ -557,8 +558,8 @@ impl Sketch {
             if d == DVec2::ZERO {
                 continue;
             }
-            offer(Constraint::Horizontal(g.id), d.y.abs().asin(), angle);
-            offer(Constraint::Vertical(g.id), d.x.abs().asin(), angle);
+            offer(Constraint::Horizontal(g.id), d.y.abs().arc_sine(), angle);
+            offer(Constraint::Vertical(g.id), d.x.abs().arc_sine(), angle);
         }
         // The axes of conics, as lines.
         for &(from, to, axis) in &axes {
@@ -568,12 +569,12 @@ impl Sketch {
             }
             offer(
                 Constraint::HorizontalPoints(from, to),
-                d.y.abs().asin(),
+                d.y.abs().arc_sine(),
                 angle,
             );
             offer(
                 Constraint::VerticalPoints(from, to),
-                d.x.abs().asin(),
+                d.x.abs().arc_sine(),
                 angle,
             );
         }
@@ -581,7 +582,7 @@ impl Sketch {
         // upright (which says it of the rest); of one length where they meet,
         // as the sides of a figure do (of every two lines, as many come out
         // of one length by chance as by design).
-        let axial = |d: DVec2| d.x.abs().min(d.y.abs()).asin() <= angle;
+        let axial = |d: DVec2| d.x.abs().min(d.y.abs()).arc_sine() <= angle;
         for (i, g) in segments.iter().enumerate() {
             for h in &segments[i + 1..] {
                 let (dg, dh) = (direction(g), direction(h));
@@ -590,9 +591,13 @@ impl Sketch {
                 }
                 if !(axial(dg) && axial(dh)) {
                     let sine = dg.perp_dot(dh).abs().min(1.0);
-                    offer(Constraint::Parallel(g.id, h.id), sine.asin(), angle);
+                    offer(Constraint::Parallel(g.id, h.id), sine.arc_sine(), angle);
                     let cosine = dg.dot(dh).abs().min(1.0);
-                    offer(Constraint::Perpendicular(g.id, h.id), cosine.asin(), angle);
+                    offer(
+                        Constraint::Perpendicular(g.id, h.id),
+                        cosine.arc_sine(),
+                        angle,
+                    );
                 }
                 let (lg, lh) = (length(g), length(h));
                 let within = near(lg, lh);
@@ -618,7 +623,7 @@ impl Sketch {
                     continue;
                 }
                 let toward = (e.centre - c.centre) / d;
-                let heading = |v: DVec2| v.y.atan2(v.x);
+                let heading = |v: DVec2| v.y.arc_tangent2(v.x);
                 // Where they would touch, on each: outside each other, on the
                 // sides that face; one inside the other, on the side of the
                 // smaller one's centre, away from the bigger one's.
@@ -659,7 +664,7 @@ impl Sketch {
                 }
                 let foot = g.a + t * along;
                 let to_foot = foot - c.centre;
-                if !c.spans(to_foot.y.atan2(to_foot.x)) {
+                if !c.spans(to_foot.y.arc_tangent2(to_foot.x)) {
                     continue;
                 }
                 let touching = Constraint::Tangent {
@@ -708,7 +713,7 @@ impl Sketch {
                     continue;
                 }
                 let from = s.at - c.centre;
-                if !c.spans(from.y.atan2(from.x)) {
+                if !c.spans(from.y.arc_tangent2(from.x)) {
                     continue;
                 }
                 let on = Constraint::PointOnCircle {

@@ -1,0 +1,1 @@
+{"edits":[{"edit":"add_line","name":"bottom","x1":0,"x2":40,"y1":0,"y2":0.1},{"edit":"add_line","name":"right","x1":40.05,"x2":40.1,"y1":0.1,"y2":30},{"edit":"add_line","name":"top","x1":40.1,"x2":0.05,"y1":30,"y2":29.9},{"edit":"add_line","name":"left","x1":0.05,"x2":0,"y1":29.92,"y2":0}],"format":"gcs","request":"edit","version":1}

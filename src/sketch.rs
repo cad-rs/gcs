@@ -1,5 +1,6 @@
 //! The main [`Sketch`] API.
 
+use crate::portable::Portable;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -2827,7 +2828,7 @@ impl Sketch {
         // Whether direction `b` runs along the angle `angle` from `a` (the
         // branch witness of an angle) or against it.
         let runs = |angle: f64, a: DVec2, b: DVec2| {
-            angle.cos() * a.dot(b) + angle.sin() * a.perp_dot(b) >= 0.0
+            angle.cosine() * a.dot(b) + angle.sine() * a.perp_dot(b) >= 0.0
         };
         // An angle held as `instead` with the value the geometry runs along:
         // its own, or that plus a half turn where it runs against it.
@@ -3164,12 +3165,12 @@ impl Sketch {
                 }
                 let p = self.entity_params(e);
                 match self.entities[e].kind {
-                    EntityKind::Line => (p[2] - p[0]).hypot(p[3] - p[1]) < tiny,
+                    EntityKind::Line => (p[2] - p[0]).hypotenuse(p[3] - p[1]) < tiny,
                     EntityKind::Circle | EntityKind::Arc => p[2].abs() < tiny,
                     EntityKind::Ellipse | EntityKind::EllipseArc | EntityKind::HyperbolaArc => {
-                        (p[2] - p[0]).hypot(p[3] - p[1]).min(p[4].abs()) < tiny
+                        (p[2] - p[0]).hypotenuse(p[3] - p[1]).min(p[4].abs()) < tiny
                     }
-                    EntityKind::ParabolaArc => (p[2] - p[0]).hypot(p[3] - p[1]) < tiny,
+                    EntityKind::ParabolaArc => (p[2] - p[0]).hypotenuse(p[3] - p[1]) < tiny,
                     EntityKind::Spline => {
                         let first = DVec2::new(p[0], p[1]);
                         control_points(p).all(|c| (c - first).length() < tiny)
@@ -3355,7 +3356,7 @@ impl Sketch {
                 let hold = match t.entities[e].kind {
                     EntityKind::Line => Constraint::LineLength {
                         line: e,
-                        length: (p[2] - p[0]).hypot(p[3] - p[1]),
+                        length: (p[2] - p[0]).hypotenuse(p[3] - p[1]),
                     },
                     EntityKind::Circle | EntityKind::Arc => Constraint::Radius {
                         circle: e,
@@ -4072,7 +4073,7 @@ impl Sketch {
                         return f64::INFINITY;
                     }
                     let at = self.point_coords(handle);
-                    (at.x - x).hypot(at.y - y)
+                    (at.x - x).hypotenuse(at.y - y)
                 })
                 .fold(0.0_f64, f64::max);
             return DragFrame {
@@ -5021,7 +5022,7 @@ mod tests {
         // those (and the place), so that a spline through many held points
         // is a band. Let go, the place can be anywhere along it.
         let fit: Vec<(f64, f64)> = (0..40)
-            .map(|i| (i as f64, (0.7 * i as f64).sin()))
+            .map(|i| (i as f64, (0.7 * i as f64).sine()))
             .collect();
         let mut sk = Sketch::new();
         let (_, fits) = sk.add_spline_through(3, &fit, &[]);

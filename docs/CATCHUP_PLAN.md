@@ -4296,3 +4296,21 @@ C-71 当时先试过按半径计价、没采用，理由是 `tests/degenerate.rs
 - 结果：跳变静默翻转 29 → 9：链条 ×0.1 的 20 个修好；余下 8 个是直角 ×10 = 5π（等于半圈，两支相交处，回去两边一样近，量出的原值也只能是 π），1 个是凸轮驱动 ×10（驱动不走，用 `Motion::drive_to`）。测试 `tests/assembly_editing.rs` 2 个（螺旋随固定约束远移圈数不变、0 次迭代；链节直角 ×0.1 再回来原位）。三条新测试在关掉修复时都失败。
 
 **门**：三个 `branch_stability` 的精确数更新：2D release 跳变 13+0（debug 2+0），3D 拖拽 36 例 864 帧，装配 release 跳变 0+9、远移 0+0（debug 0+1、0+0）。
+
+### 18.83 WebAssembly 的体积和逐位一致（C-39）；模糊测试（C-48）（2026-12-22）
+
+用户说“继续推进 C-39 和 C-48”。
+
+**C-39 体积**：release 的 `gcs_wasm.wasm` 6.8 MB（0.2.0 时 2.3 MB），其中代码 5.4 MB、函数名段 1.2 MB，gzip 1.6 MB。试了四种：去名字段 5.3 MB；LTO + 单 codegen unit 4.7 MB（gzip 1.43），求解比 release 快约 10%；再加 `opt-level = "s"` 3.7 MB（gzip 1.0）但慢约 20%（Node，67 个文档各解 100 遍）。新的 `[profile.wasm]` 取 LTO + 单 unit（不 strip：`strip = true` 会删掉 wasm-bindgen 要读的 target_features 段，改用 `wasm-bindgen --remove-name-section`）。CI 的 wasm 任务改用它，跑 `agreement.mjs`，把体积和 gzip 体积写进任务摘要，超过 5 MiB 失败；本地门禁第 8 步同样。
+
+**C-39 逐位一致**：
+- `tests/corpus.rs` 加 `write_wasm_agreement`（ignored）写 `bindings/wasm/agreement.json`：2D 语料里非冲突、文档小于 6000 字符的例每 6 个取 1 个，共 67 个，各存文档、求解状态、迭代数、残差、全部参数，记下生成平台；`the_wasm_agreement_is_what_this_build_solves` 在同一平台上要求逐位相同，别的平台只打印差异。`bindings/wasm/agreement.mjs` 在 Node 里用 wasm 的 `Sketch.fromJson` 读、`solve()`、比较。
+- 第一次：62/67 逐位相同，5 个（`angle-45-7`、`bearing-chain-n5-j10`、两个双曲线、一个焦点椭圆）残差或某个参数差一个舍入（1e-16 量级），状态和迭代数相同——Windows 的 C 库和 wasm 自带的 libm 在三角、反三角、双曲函数上末位舍入不同。
+- 改法：新增 `src/portable.rs`，`trait Portable` 给 f64 提供 `sine`、`cosine`、`sine_cosine`、`tangent`、`arc_sine`、`arc_cosine`、`arc_tangent`、`arc_tangent2`、`hyperbolic_sine`、`hyperbolic_cosine`、`exponential`、`logarithm`、`power`、`hypotenuse`，都走 `libm` crate；crate 里 129 处调用改过去（注释里的文档示例不动；`Expr` 自己的 `sin` 等不动）；glam 开 `libm` 特性（四元数的转动）。`portable` 里有一个源码扫描测试，代码行里再出现标准库写法就失败（`expression.rs` 测试里对 `Expr` 的调用除外）。加减乘除、开方、`mul_add`、`powi` 本来就各平台一致。
+- 结果：67/67 逐位相同；本机速度不变（2D 语料 558 例 235 ms，改前改后一样）。Linux、macOS 的本机构建现在也应逐位相同（CI 上那个测试会打印）。
+
+**C-48 模糊测试**：
+- nightly 工具链和 cargo-fuzz 0.13.2 装在本机。`fuzz/` 是独立工作区（`[workspace]`），四个目标：`request_sketch`、`request_space`、`request_assembly`（`gcs_host::request`；输入能读成 JSON 对象时把它和其中 model 的 family 改成该族，让变异留在本族），`read_document`（`interchange` 读入成功则写出、再读、再写，必须相同）。目标的代码在 `gcs_host::fuzz`（隐藏模块），这样 `bindings/host/tests/fuzz_corpus.rs` 能在 stable 上把种子（和以后发现问题的输入，`fuzz/regressions/`）都跑一遍，进日常测试。
+- 种子 329 个入库：`bindings/host/tests/agent.rs` 和 `families.rs` 的 `ask` 在设了 `GCS_FUZZ_SEEDS` 时把得到正常回答的请求按族写进种子目录（每族 80 个，按内容哈希命名）；读入目标是一致性夹具里最小的 30 个 2D 文档和导出的 3D、装配语料里各最小的 30 个（去重后 89 个）。libFuzzer 运行时自己加的语料在 `fuzz/corpus/`（忽略）。
+- Windows 上带地址消毒器运行要把 MSVC 的 `clang_rt.asan_dynamic-x86_64.dll` 所在目录放进 PATH（否则 STATUS_DLL_NOT_FOUND）。gcs 本身 `forbid(unsafe_code)`，host 也没有 unsafe。
+- 正式运行：每个目标 1 小时（4 个并行），共 18 430 634 次输入，0 崩溃（各目标的数字见 `benches/BASELINE.md`「Fuzzing」）。CI 加一个任务，每个目标跑 1 分钟，有发现就上传 artifacts。

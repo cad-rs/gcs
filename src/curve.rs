@@ -29,6 +29,7 @@
 //! the polynomials its first and last pieces are. [`past`] tells where a
 //! parameter is beside the ends.
 
+use crate::portable::Portable;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 use glam::DVec2;
@@ -331,7 +332,7 @@ fn jet_of(e: &Entity, params: &[f64], t: f64) -> Jet {
         EntityKind::Ellipse | EntityKind::EllipseArc => {
             let (major, across, _) = axes(e, params);
             let minor = across * p(4);
-            let (sin, cos) = t.sin_cos();
+            let (sin, cos) = t.sine_cosine();
             let out = major * cos + minor * sin;
             let d1 = minor * cos - major * sin;
             Jet {
@@ -345,7 +346,7 @@ fn jet_of(e: &Entity, params: &[f64], t: f64) -> Jet {
         EntityKind::HyperbolaArc => {
             let (major, across, _) = axes(e, params);
             let minor = across * p(4);
-            let (sinh, cosh) = (t.sinh(), t.cosh());
+            let (sinh, cosh) = (t.hyperbolic_sine(), t.hyperbolic_cosine());
             let out = major * cosh + minor * sinh;
             let d1 = major * sinh + minor * cosh;
             Jet {
@@ -464,7 +465,7 @@ fn partials_of(e: &Entity, params: &[f64], t: f64, steady: bool) -> Vec<Partial>
             let (_, across, inverse) = axes(e, params);
             let along = -across.perp();
             let b = params[e.param(4)];
-            let (sin, cos) = t.sin_cos();
+            let (sin, cos) = t.sine_cosine();
             // The major end moving by `by` carries the major axis with it and
             // turns the minor one, towards the major when it goes across.
             let major = |by: DVec2| {
@@ -488,7 +489,7 @@ fn partials_of(e: &Entity, params: &[f64], t: f64, steady: bool) -> Vec<Partial>
             let (_, across, inverse) = axes(e, params);
             let along = -across.perp();
             let b = params[e.param(4)];
-            let (sinh, cosh) = (t.sinh(), t.cosh());
+            let (sinh, cosh) = (t.hyperbolic_sine(), t.hyperbolic_cosine());
             let major = |by: DVec2| {
                 let turn = along * (-across.dot(by) * inverse * b);
                 (by * cosh + turn * sinh, by * sinh + turn * cosh)
@@ -573,7 +574,7 @@ pub(crate) fn nearest<'a>(c: impl Into<Curve<'a>>, params: &[f64], at: DVec2) ->
         }
         EntityKind::Circle | EntityKind::Arc => {
             let out = (at - DVec2::new(p(0), p(1))) * (p(2) - distance).signum();
-            out.y.atan2(out.x)
+            out.y.arc_tangent2(out.x)
         }
         EntityKind::Ellipse | EntityKind::EllipseArc => search(c, params, at, -PI, PI),
         EntityKind::HyperbolaArc | EntityKind::ParabolaArc => {
@@ -1300,7 +1301,7 @@ mod tests {
             let (own, of) = (length(c), Curve::new(of, &entities));
             let ways = [lo, hi].map(|t| jet(of, &params, t).d1);
             // (The spline turns by less than a half turn there.)
-            let turn = ways[0].perp_dot(ways[1]).atan2(ways[0].dot(ways[1]));
+            let turn = ways[0].perp_dot(ways[1]).arc_tangent2(ways[0].dot(ways[1]));
             let want = length(of) - params[e.param(0)] * turn;
             let forward = (0..50).all(|k| {
                 let t = lo + (hi - lo) * f64::from(k) / 49.0;
@@ -1572,7 +1573,7 @@ mod tests {
     #[test]
     fn an_angular_relation_has_the_derivatives_of_its_residual() {
         let (a, b) = (DVec2::new(1.2, -0.7), DVec2::new(0.4, 2.1));
-        for (s, k) in [(0.0, -1.0), (1.0, 0.0), (0.7f64.sin(), 0.7f64.cos())] {
+        for (s, k) in [(0.0, -1.0), (1.0, 0.0), (0.7f64.sine(), 0.7f64.cosine())] {
             let (_, by_a, by_b) = angular(a, b, s, k);
             let h = 1.0e-6;
             for (axis, i) in [(DVec2::X, 0), (DVec2::Y, 1)] {

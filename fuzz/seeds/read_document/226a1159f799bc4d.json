@@ -1,0 +1,101 @@
+{
+  "format": "gcs",
+  "version": 1,
+  "model": {
+    "family": "sketch",
+    "sketch": {
+      "params": [
+        1.0,
+        -1.0,
+        5.0,
+        0.5407461126801463,
+        5.280127018922193,
+        1.5,
+        8.00127745766835,
+        4.514177772475914
+      ],
+      "fixed": [
+        true,
+        true,
+        true,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "entities": [
+        {
+          "kind": "Circle",
+          "param_start": 0,
+          "on": null,
+          "spline": null
+        },
+        {
+          "kind": "Contact",
+          "param_start": 3,
+          "on": 0,
+          "spline": null
+        },
+        {
+          "kind": "Line",
+          "param_start": 4,
+          "on": null,
+          "spline": null
+        }
+      ],
+      "constraints": [
+        {
+          "Coincident": [
+            {
+              "OnCurve": 1
+            },
+            {
+              "LineStart": 2
+            }
+          ]
+        },
+        {
+          "DistanceY": {
+            "p1": {
+              "OnCurve": 1
+            },
+            "p2": {
+              "Center": 0
+            },
+            "distance": 2.5
+          }
+        },
+        {
+          "AngleAt": {
+            "a": {
+              "OnCurve": 1
+            },
+            "b": {
+              "LineStart": 2
+            },
+            "angle_rad": -1.2217304763960306
+          }
+        },
+        {
+          "LineLength": {
+            "line": 2,
+            "length": 4.0
+          }
+        }
+      ],
+      "states": [
+        "Active",
+        "Active",
+        "Active",
+        "Active"
+      ],
+      "removed": [],
+      "revision": 8,
+      "weights": [],
+      "priorities": [],
+      "ranges": [],
+      "expressions": []
+    }
+  }
+}

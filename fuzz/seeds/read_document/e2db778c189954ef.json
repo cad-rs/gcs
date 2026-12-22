@@ -1,0 +1,82 @@
+{
+  "format": "gcs",
+  "version": 1,
+  "model": {
+    "family": "sketch",
+    "sketch": {
+      "params": [
+        1.0,
+        2.0,
+        4.0,
+        0.3,
+        4.0,
+        1.75,
+        0.28701577740203166,
+        5.935943787495748
+      ],
+      "fixed": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+        false,
+        false
+      ],
+      "entities": [
+        {
+          "kind": "Arc",
+          "param_start": 0,
+          "on": null,
+          "spline": null
+        },
+        {
+          "kind": "Contact",
+          "param_start": 5,
+          "on": 0,
+          "spline": null
+        },
+        {
+          "kind": "Point",
+          "param_start": 6,
+          "on": null,
+          "spline": null
+        }
+      ],
+      "constraints": [
+        {
+          "Coincident": [
+            {
+              "OnCurve": 1
+            },
+            {
+              "Point": 2
+            }
+          ]
+        },
+        {
+          "CurveLength": {
+            "from": {
+              "ArcStart": 0
+            },
+            "to": {
+              "OnCurve": 1
+            },
+            "length": 5.0
+          }
+        }
+      ],
+      "states": [
+        "Active",
+        "Active"
+      ],
+      "removed": [],
+      "revision": 6,
+      "weights": [],
+      "priorities": [],
+      "ranges": [],
+      "expressions": []
+    }
+  }
+}

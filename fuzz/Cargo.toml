@@ -1,0 +1,48 @@
+# The fuzz targets of gcs (C-48): `cargo +nightly fuzz run <target>
+# fuzz/corpus/<target> fuzz/seeds/<target>` from the repository's root. What each
+# runs is `gcs_host::fuzz`'s, which `cargo test -p gcs-host --test fuzz_corpus`
+# also runs on the seeds, on the stable toolchain. A workspace of its own:
+# cargo-fuzz builds it with the nightly toolchain and its sanitizer.
+[package]
+name = "gcs-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+gcs-host = { path = "../bindings/host" }
+
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "request_sketch"
+path = "fuzz_targets/request_sketch.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "request_space"
+path = "fuzz_targets/request_space.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "request_assembly"
+path = "fuzz_targets/request_assembly.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "read_document"
+path = "fuzz_targets/read_document.rs"
+test = false
+doc = false
+bench = false

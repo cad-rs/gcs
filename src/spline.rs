@@ -437,6 +437,7 @@ impl Spline {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::portable::Portable;
 
     fn at(s: &Spline, controls: &[DVec2], t: f64) -> [DVec2; 5] {
         let (first, shares) = s.shares(t);
@@ -498,7 +499,7 @@ mod tests {
                 for k in 0..4 {
                     let fd = (up[k] - down[k]) / (2.0 * h);
                     let off = (fd - here[k + 1]).length();
-                    let size = here[k + 1].length().max(1.0 / h.powf(0.3 * k as f64));
+                    let size = here[k + 1].length().max(1.0 / h.power(0.3 * k as f64));
                     // (Past the ends a rational one has poles, and its fifth
                     // derivative is far from constant.)
                     let close = if k < 3 { 1e-4 } else { 1e-3 };
@@ -578,8 +579,8 @@ mod tests {
             .map(|i| {
                 let a = i as f64;
                 DVec2::new(
-                    a + 0.4 * (1.7 * a).sin(),
-                    2.0 * (0.9 * a).cos() + 0.1 * a * a,
+                    a + 0.4 * (1.7 * a).sine(),
+                    2.0 * (0.9 * a).cosine() + 0.1 * a * a,
                 )
             })
             .collect()

@@ -2727,6 +2727,7 @@ pub(crate) fn rms(v: &[f64]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::portable::Portable;
 
     #[test]
     fn gaussian_2x2() {
@@ -2798,7 +2799,7 @@ mod tests {
         // ln(x − 2) is NaN at the start x = 1.
         let mut params = vec![1.0_f64];
         let result = newton_solve(&mut params, &[false], 1, |p, f| {
-            f[0] = (p[0] - 2.0).ln();
+            f[0] = (p[0] - 2.0).logarithm();
         });
         assert!(!result.converged);
         assert_eq!(result.status, SolveStatus::Diverged);
@@ -3227,7 +3228,7 @@ mod tests {
                 (0..5).for_each(|k| row[(r + k) % n] += next() - 0.5);
                 row[r] += 2.0;
                 if r % 2 == 1 {
-                    let weak = 10.0_f64.powf(-5.0 + 2.0 * (7.0 * r as f64).sin());
+                    let weak = 10.0_f64.power(-5.0 + 2.0 * (7.0 * r as f64).sine());
                     row.iter_mut().for_each(|v| *v *= weak);
                 }
                 row

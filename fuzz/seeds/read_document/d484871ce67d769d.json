@@ -1,0 +1,105 @@
+{
+  "format": "gcs",
+  "version": 1,
+  "model": {
+    "family": "sketch",
+    "sketch": {
+      "params": [
+        1.0,
+        -2.0,
+        3.156146471250732,
+        -1.5629274722508653,
+        0.9,
+        -0.5,
+        1.0
+      ],
+      "fixed": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "entities": [
+        {
+          "kind": "HyperbolaArc",
+          "param_start": 0,
+          "on": null,
+          "spline": null
+        }
+      ],
+      "constraints": [
+        {
+          "Fixed": {
+            "point": {
+              "Center": 0
+            },
+            "x": 1.0,
+            "y": -2.0
+          }
+        },
+        {
+          "MajorRadius": {
+            "ellipse": 0,
+            "radius": 2.0
+          }
+        },
+        {
+          "MinorRadius": {
+            "ellipse": 0,
+            "radius": 1.0
+          }
+        },
+        {
+          "DistanceY": {
+            "p1": {
+              "MajorEnd": 0
+            },
+            "p2": {
+              "Center": 0
+            },
+            "distance": 0.5910404133226791
+          }
+        },
+        {
+          "CurveLength": {
+            "from": {
+              "ArcStart": 0
+            },
+            "to": {
+              "MajorEnd": 0
+            },
+            "length": 0.7576317668255912
+          }
+        },
+        {
+          "CurveLength": {
+            "from": {
+              "MajorEnd": 0
+            },
+            "to": {
+              "ArcEnd": 0
+            },
+            "length": 1.3884151553541695
+          }
+        }
+      ],
+      "states": [
+        "Active",
+        "Active",
+        "Active",
+        "Active",
+        "Active",
+        "Active"
+      ],
+      "removed": [],
+      "revision": 7,
+      "weights": [],
+      "priorities": [],
+      "ranges": [],
+      "expressions": []
+    }
+  }
+}

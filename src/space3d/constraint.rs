@@ -5,6 +5,7 @@
 //! current parameter vector, and [`SpaceConstraint::equation_count`] returns how
 //! many equations the constraint contributes.
 
+use crate::portable::Portable;
 use glam::DVec3;
 
 use crate::solver::SOLVER_NORM_TOL;
@@ -657,12 +658,12 @@ impl SpaceConstraint {
             SpaceConstraint::PointOnCone { point, cone } => {
                 let near = Round::of(params, &entities[*cone], at(point));
                 let angle = param(cone, 6);
-                out[0] = near.across * angle.cos() - near.along * angle.sin();
+                out[0] = near.across * angle.cosine() - near.along * angle.sine();
             }
             SpaceConstraint::ConeAngle { cone, angle } => out[0] = param(cone, 6) - angle,
             SpaceConstraint::PointOnTorus { point, torus } => {
                 let near = Round::of(params, &entities[*torus], at(point));
-                let tube = (near.across - param(torus, 6)).hypot(near.along);
+                let tube = (near.across - param(torus, 6)).hypotenuse(near.along);
                 out[0] = tube - param(torus, 7);
             }
             SpaceConstraint::TorusMajorRadius { torus, radius } => {
@@ -748,10 +749,10 @@ impl SpaceConstraint {
                 out[0] = cosine(line(l), normal(plane));
             }
             SpaceConstraint::AngleLineLine { l1, l2, angle_rad } => {
-                out[0] = angle_rad.cos() - cosine(line(l1), line(l2)).clamp(-1.0, 1.0);
+                out[0] = angle_rad.cosine() - cosine(line(l1), line(l2)).clamp(-1.0, 1.0);
             }
             SpaceConstraint::AnglePlanePlane { p1, p2, angle_rad } => {
-                out[0] = angle_rad.cos() - cosine(normal(p1), normal(p2)).clamp(-1.0, 1.0);
+                out[0] = angle_rad.cosine() - cosine(normal(p1), normal(p2)).clamp(-1.0, 1.0);
             }
             SpaceConstraint::AngleLinePlane {
                 line: l,
@@ -760,7 +761,7 @@ impl SpaceConstraint {
             } => {
                 // The sine of the angle between line and plane is |dir·n|.
                 let sine = cosine(line(l), normal(plane)).abs();
-                out[0] = angle_rad.sin() - sine.clamp(0.0, 1.0);
+                out[0] = angle_rad.sine() - sine.clamp(0.0, 1.0);
             }
             SpaceConstraint::AxisAngle {
                 shape,
@@ -770,7 +771,7 @@ impl SpaceConstraint {
                 angle_rad,
             } => {
                 let way = DVec3::new(*dx, *dy, *dz);
-                out[0] = angle_rad.cos() - cosine(triple(shape, 3), way).clamp(-1.0, 1.0);
+                out[0] = angle_rad.cosine() - cosine(triple(shape, 3), way).clamp(-1.0, 1.0);
             }
 
             // ── Radii and centres ────────────────────────────────────────────
@@ -1006,7 +1007,7 @@ impl SpaceConstraint {
             }
             SpaceConstraint::PointOnCone { point, cone } => {
                 let near = Round::of(params, &entities[*cone], at(point));
-                let (cos, sin) = (param(cone, 6).cos(), param(cone, 6).sin());
+                let (cos, sin) = (param(cone, 6).cosine(), param(cone, 6).sine());
                 let by_at = near.out * cos - near.axis * sin;
                 push(&mut out[0], place(point), by_at);
                 push(&mut out[0], index(cone, 0), -by_at);
@@ -1018,7 +1019,7 @@ impl SpaceConstraint {
             SpaceConstraint::PointOnTorus { point, torus } => {
                 let near = Round::of(params, &entities[*torus], at(point));
                 let off = near.across - param(torus, 6);
-                let tube = off.hypot(near.along);
+                let tube = off.hypotenuse(near.along);
                 let (by_across, by_along) = if tube > SOLVER_NORM_TOL {
                     (off / tube, near.along / tube)
                 } else {
@@ -1633,8 +1634,8 @@ impl SpaceConstraint {
         match self {
             SpaceConstraint::AngleLineLine { angle_rad, .. }
             | SpaceConstraint::AnglePlanePlane { angle_rad, .. }
-            | SpaceConstraint::AxisAngle { angle_rad, .. } => -angle_rad.sin(),
-            SpaceConstraint::AngleLinePlane { angle_rad, .. } => angle_rad.cos(),
+            | SpaceConstraint::AxisAngle { angle_rad, .. } => -angle_rad.sine(),
+            SpaceConstraint::AngleLinePlane { angle_rad, .. } => angle_rad.cosine(),
             SpaceConstraint::Copy { of, is, by } if self.value().is_some() => {
                 Copied::new(*of, *is, by, entities).angle_slope(row, params)
             }
@@ -1748,14 +1749,17 @@ impl SpaceConstraint {
                 Some(params[entities[*circle].param(3)])
             }
             SpaceConstraint::AngleLineLine { l1, l2, .. } => {
-                Some(cosine(line(l1), line(l2)).clamp(-1.0, 1.0).acos())
+                Some(cosine(line(l1), line(l2)).clamp(-1.0, 1.0).arc_cosine())
             }
             SpaceConstraint::AnglePlanePlane { p1, p2, .. } => {
-                Some(cosine(normal(p1), normal(p2)).clamp(-1.0, 1.0).acos())
+                Some(cosine(normal(p1), normal(p2)).clamp(-1.0, 1.0).arc_cosine())
             }
-            SpaceConstraint::AngleLinePlane { line: l, plane, .. } => {
-                Some(cosine(line(l), normal(plane)).abs().clamp(0.0, 1.0).asin())
-            }
+            SpaceConstraint::AngleLinePlane { line: l, plane, .. } => Some(
+                cosine(line(l), normal(plane))
+                    .abs()
+                    .clamp(0.0, 1.0)
+                    .arc_sine(),
+            ),
             SpaceConstraint::AxisAngle {
                 shape, dx, dy, dz, ..
             } => {
@@ -1763,7 +1767,7 @@ impl SpaceConstraint {
                 Some(
                     cosine(axis, DVec3::new(*dx, *dy, *dz))
                         .clamp(-1.0, 1.0)
-                        .acos(),
+                        .arc_cosine(),
                 )
             }
             SpaceConstraint::PointPlaneDistance { point, plane, .. } => {
@@ -1898,7 +1902,7 @@ fn length_gradient(v: DVec3) -> DVec3 {
 
 /// The length of `v` without squaring it.
 fn hypot(v: DVec3) -> f64 {
-    v.x.hypot(v.y).hypot(v.z)
+    v.x.hypotenuse(v.y).hypotenuse(v.z)
 }
 
 /// The cosine of the angle between `u` and `v`.

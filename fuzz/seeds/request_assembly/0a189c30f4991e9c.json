@@ -1,0 +1,1 @@
+{"format":"gcs","model":{"family":"assembly","positions":[[0.5,1.0,0.0],[0.0,0.0,0.0]],"rotations":[[0.0,0.0,0.0,1.0],[-0.9486832980505138,0.0,0.0,0.31622776601683794]],"system":{"constraints":[],"names":{"entities":{"b":0}},"num_components":2,"removed":[],"revision":2,"states":[]}},"queries":[{"query":"derivatives"}],"request":"query","version":1}

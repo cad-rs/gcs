@@ -1,0 +1,104 @@
+{
+  "format": "gcs",
+  "version": 1,
+  "model": {
+    "family": "sketch",
+    "sketch": {
+      "params": [
+        0.3,
+        0.1,
+        1.8,
+        0.6,
+        1.2,
+        -1.0,
+        0.0,
+        1.0,
+        0.0,
+        -2.8171419684446297
+      ],
+      "fixed": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+        true,
+        true,
+        true,
+        false
+      ],
+      "entities": [
+        {
+          "kind": "Ellipse",
+          "param_start": 0,
+          "on": null,
+          "spline": null
+        },
+        {
+          "kind": "Point",
+          "param_start": 5,
+          "on": null,
+          "spline": null
+        },
+        {
+          "kind": "Point",
+          "param_start": 7,
+          "on": null,
+          "spline": null
+        },
+        {
+          "kind": "Contact",
+          "param_start": 9,
+          "on": 0,
+          "spline": null
+        }
+      ],
+      "constraints": [
+        {
+          "Coincident": [
+            {
+              "Focus": 0
+            },
+            {
+              "Point": 2
+            }
+          ]
+        },
+        {
+          "SymmetricPoint": {
+            "p1": {
+              "Point": 1
+            },
+            "p2": {
+              "Point": 2
+            },
+            "about": {
+              "Center": 0
+            }
+          }
+        },
+        {
+          "Fixed": {
+            "point": {
+              "OnCurve": 3
+            },
+            "x": -1.5,
+            "y": -1.2
+          }
+        }
+      ],
+      "states": [
+        "Active",
+        "Active",
+        "Active"
+      ],
+      "removed": [],
+      "revision": 9,
+      "weights": [],
+      "priorities": [],
+      "ranges": [],
+      "expressions": []
+    }
+  }
+}

@@ -1,0 +1,68 @@
+{
+  "format": "gcs",
+  "version": 1,
+  "model": {
+    "family": "sketch",
+    "sketch": {
+      "params": [
+        1.0,
+        -1.0,
+        5.0,
+        7.3,
+        -0.8
+      ],
+      "fixed": [
+        true,
+        true,
+        true,
+        false,
+        false
+      ],
+      "entities": [
+        {
+          "kind": "Circle",
+          "param_start": 0,
+          "on": null,
+          "spline": null
+        },
+        {
+          "kind": "Point",
+          "param_start": 3,
+          "on": null,
+          "spline": null
+        }
+      ],
+      "constraints": [
+        {
+          "PointCircleDistance": {
+            "point": {
+              "Point": 1
+            },
+            "circle": 0,
+            "distance": 1.2
+          }
+        },
+        {
+          "HorizontalPoints": [
+            {
+              "Point": 1
+            },
+            {
+              "Center": 0
+            }
+          ]
+        }
+      ],
+      "states": [
+        "Active",
+        "Active"
+      ],
+      "removed": [],
+      "revision": 5,
+      "weights": [],
+      "priorities": [],
+      "ranges": [],
+      "expressions": []
+    }
+  }
+}

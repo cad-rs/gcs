@@ -20,6 +20,7 @@
 //! solve fails there, like any other that cannot be met, and the geometry is
 //! left as it was.
 
+use crate::portable::Portable;
 use std::ops;
 
 use crate::entity::EntityId;
@@ -57,12 +58,12 @@ impl Function {
             Function::Power(0) => (1.0, 0.0),
             Function::Power(n) => (x.powi(n), f64::from(n) * x.powi(n - 1)),
             Function::Sqrt => (x.sqrt(), 0.5 / x.sqrt()),
-            Function::Sin => (x.sin(), x.cos()),
-            Function::Cos => (x.cos(), -x.sin()),
-            Function::Tan => (x.tan(), 1.0 + x.tan() * x.tan()),
-            Function::Asin => (x.asin(), 1.0 / (1.0 - x * x).sqrt()),
-            Function::Acos => (x.acos(), -1.0 / (1.0 - x * x).sqrt()),
-            Function::Atan => (x.atan(), 1.0 / (1.0 + x * x)),
+            Function::Sin => (x.sine(), x.cosine()),
+            Function::Cos => (x.cosine(), -x.sine()),
+            Function::Tan => (x.tangent(), 1.0 + x.tangent() * x.tangent()),
+            Function::Asin => (x.arc_sine(), 1.0 / (1.0 - x * x).sqrt()),
+            Function::Acos => (x.arc_cosine(), -1.0 / (1.0 - x * x).sqrt()),
+            Function::Atan => (x.arc_tangent(), 1.0 / (1.0 + x * x)),
         }
     }
 }
@@ -293,12 +294,15 @@ mod tests {
             (3.0 / a() - -b(), 3.0 / 0.7 + 0.4),
             ((a() * b()).sqrt(), 0.28_f64.sqrt()),
             (a().powi(3) + b().powi(-2) + b().powi(0), 0.343 + 6.25 + 1.0),
-            (a().sin() * b().cos(), 0.7_f64.sin() * 0.4_f64.cos()),
+            (a().sin() * b().cos(), 0.7_f64.sine() * 0.4_f64.cosine()),
             (
                 a().tan() - 1.0 + a().atan(),
-                0.7_f64.tan() - 1.0 + 0.7_f64.atan(),
+                0.7_f64.tangent() - 1.0 + 0.7_f64.arc_tangent(),
             ),
-            (a().asin() / b().acos(), 0.7_f64.asin() / 0.4_f64.acos()),
+            (
+                a().asin() / b().acos(),
+                0.7_f64.arc_sine() / 0.4_f64.arc_cosine(),
+            ),
         ]
     }
 

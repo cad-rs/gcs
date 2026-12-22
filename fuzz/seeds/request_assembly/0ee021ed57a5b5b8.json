@@ -1,0 +1,1 @@
+{"format":"gcs","model":{"family":"assembly","positions":[[7.0,1.0,0.0]],"rotations":[[0.0,0.0,0.0,1.0]],"system":{"constraints":[],"names":{"entities":{"b":0}},"num_components":1,"removed":[],"revision":1,"states":[]}},"queries":[{"query":"auto_dimensions"}],"request":"query","version":1}

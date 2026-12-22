@@ -8,6 +8,7 @@
 //! by is carried forward through the reflection ([`Num`]) instead of being
 //! written out between two frames.
 
+use crate::portable::Portable;
 use std::f64::consts::PI;
 
 use glam::{DQuat, DVec3};
@@ -231,12 +232,12 @@ impl Mirrored {
 /// two directions across Z: `θ / sin θ` times the components `x` and `y` of
 /// the direction, `c` along Z (as `Placed::aligned` for two frames).
 fn aligned(x: Num, y: Num, c: Num) -> [Num; 2] {
-    let s = x.value.hypot(y.value);
+    let s = x.value.hypotenuse(y.value);
     if s < OPPOSITE && c.value < 0.0 {
         // Any way round is the shortest: about Y.
         return [Num::of(PI, (-1.0, x), (0.0, x)), Num::constant(0.0)];
     }
-    let angle = s.atan2(c.value);
+    let angle = s.arc_tangent2(c.value);
     let (by, slope) = if angle < 1.0e-3 {
         let square = angle * angle;
         (1.0 + square / 6.0, -(1.0 / 3.0 + 2.0 * square / 15.0))

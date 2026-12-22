@@ -22,6 +22,7 @@
 //! The entities are those of the 3D sketch: the sketch on a workplane has
 //! [`crate::Sketch::infer`] of its own.
 
+use crate::portable::Portable;
 use glam::DVec3;
 
 use crate::infer::{Classes, Inference, Tolerances};
@@ -431,8 +432,8 @@ impl SpaceSketch {
         };
         // The angle between two directions, up to their sense; and how far
         // from square.
-        let apart = |a: DVec3, b: DVec3| a.cross(b).length().min(1.0).asin();
-        let off_square = |a: DVec3, b: DVec3| a.dot(b).abs().min(1.0).asin();
+        let apart = |a: DVec3, b: DVec3| a.cross(b).length().min(1.0).arc_sine();
+        let off_square = |a: DVec3, b: DVec3| a.dot(b).abs().min(1.0).arc_sine();
         let axes = [DVec3::X, DVec3::Y, DVec3::Z];
         let axial = |d: DVec3| axes.iter().any(|&a| apart(d, a) <= angle);
 

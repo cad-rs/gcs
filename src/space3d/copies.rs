@@ -16,6 +16,7 @@
 //! A circle or an arc lies in the plane of its frame, which is no parameter:
 //! it can only be moved, and keeps its original's frame.
 
+use crate::portable::Portable;
 use glam::{DMat3, DVec3};
 
 use crate::space3d::constraint::{
@@ -166,7 +167,7 @@ impl Map {
                 let w = vec3(params, first + 3) - a;
                 let length = guarded_norm(w).0;
                 let u = w / length;
-                let (s, c) = angle_rad.sin_cos();
+                let (s, c) = angle_rad.sine_cosine();
                 let linear = DMat3::IDENTITY * c + cross_matrix(u) * s + outer(u, u) * (1.0 - c);
                 Self {
                     linear,
@@ -586,6 +587,6 @@ impl<'a> Copied<'a> {
             cos += p.dot(q);
             sin += u.dot(p.cross(q));
         }
-        sin.atan2(cos)
+        sin.arc_tangent2(cos)
     }
 }

@@ -4,14 +4,18 @@
 //! 2D sketch by name, and the solves and diagnoses of every family).
 //!
 //! ```sh
-//! cargo build -p gcs-wasm --target wasm32-unknown-unknown --release
-//! wasm-bindgen --target nodejs --out-dir bindings/wasm/pkg \
-//!     target/wasm32-unknown-unknown/release/gcs_wasm.wasm
+//! cargo build -p gcs-wasm --target wasm32-unknown-unknown --profile wasm
+//! wasm-bindgen --target nodejs --remove-name-section --out-dir bindings/wasm/pkg \
+//!     target/wasm32-unknown-unknown/wasm/gcs_wasm.wasm
 //! node bindings/wasm/test.mjs
+//! node bindings/wasm/agreement.mjs
 //! ```
 //!
 //! (`--target web` or `bundler` for a browser; the TypeScript types are made
-//! with the JavaScript.)
+//! with the JavaScript.) The `wasm` profile (in the workspace's `Cargo.toml`)
+//! makes it 4.7 MB, 1.4 gzipped. It solves as a native build does, to the
+//! last bit: `agreement.mjs` solves documents of the 2D corpus a native build
+//! solved (`agreement.json`) and compares every number.
 //!
 //! ```js
 //! const sk = new Sketch();

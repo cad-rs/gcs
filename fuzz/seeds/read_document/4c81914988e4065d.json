@@ -1,0 +1,76 @@
+{
+  "format": "gcs",
+  "version": 1,
+  "model": {
+    "family": "space",
+    "sketch": {
+      "params": [
+        1.0,
+        1.0,
+        1.0,
+        2.5,
+        2.0,
+        1.5
+      ],
+      "entities": [
+        {
+          "kind": "SpaceLine",
+          "param_start": 0,
+          "frame": null,
+          "control_point_count": 0
+        }
+      ],
+      "constraints": [
+        {
+          "Fixed": {
+            "point": {
+              "LineStart": 0
+            },
+            "x": 1.0,
+            "y": 1.0,
+            "z": 1.0
+          }
+        },
+        {
+          "LineParallelToDir": {
+            "line": 0,
+            "dx": 1.0,
+            "dy": 1.0,
+            "dz": 0.0
+          }
+        },
+        {
+          "LineLength": {
+            "line": 0,
+            "length": 3.0
+          }
+        },
+        {
+          "LineParallelToDir": {
+            "line": 0,
+            "dx": -1.0,
+            "dy": -1.0,
+            "dz": -0.0
+          }
+        }
+      ],
+      "fixed": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "states": [
+        "Active",
+        "Active",
+        "Active",
+        "Active"
+      ],
+      "removed": [],
+      "revision": 5,
+      "workplanes": []
+    }
+  }
+}

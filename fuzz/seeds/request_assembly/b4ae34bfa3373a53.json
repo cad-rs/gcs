@@ -1,0 +1,1 @@
+{"edits":[{"edit":"add_body","rotation":[-3,0,0,1]}],"family":"assembly","format":"gcs","model":{"family":"assembly","positions":[[0.5,1.0,0.0]],"rotations":[[0.0,0.0,0.0,1.0]],"system":{"constraints":[],"names":{"entities":{"b":0}},"num_components":1,"removed":[],"revision":1,"states":[]}},"request":"edit","version":1}

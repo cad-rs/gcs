@@ -1,0 +1,1 @@
+{"edits":[{"edit":"solve"}],"family":"space","format":"gcs","model":{"family":"space","sketch":{"constraints":[],"entities":[{"control_point_count":0,"frame":null,"kind":"Sphere","param_start":0}],"fixed":[false,false,false,false],"names":{"entities":{"c":0}},"params":[0.0,1.0,0.0,0.0],"removed":[],"revision":1,"states":[],"workplanes":[]}},"request":"edit","version":1}

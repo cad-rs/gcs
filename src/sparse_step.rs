@@ -194,6 +194,7 @@ impl<'a> Steps<'a> {
 mod tests {
     use super::*;
     use crate::numerics::{min_norm_step, norm, uniform};
+    use crate::portable::Portable;
 
     /// Rows of five neighbours each among `n` columns in a ring, at random,
     /// `rows` of them from one end to the other, each mostly of its first.
@@ -255,7 +256,7 @@ mod tests {
         let n = 150;
         let mut dense = banded(n, n, 9);
         for k in 0..12 {
-            let weak = 1e-4 * 10.0_f64.powf(-2.0 * k as f64 / 11.0);
+            let weak = 1e-4 * 10.0_f64.power(-2.0 * k as f64 / 11.0);
             dense[12 * k + 3].iter_mut().for_each(|v| *v *= weak);
         }
         let j = sparse(&dense);
@@ -284,7 +285,7 @@ mod tests {
             let mut dense = banded(n, n, 20 + seed);
             for row in dense.iter_mut() {
                 for (c, v) in row.iter_mut().enumerate() {
-                    *v *= 10.0_f64.powf(-3.25 * (c % 3) as f64);
+                    *v *= 10.0_f64.power(-3.25 * (c % 3) as f64);
                 }
             }
             let j = sparse(&dense);
@@ -310,7 +311,7 @@ mod tests {
         let n = 150;
         let mut dense = banded(n, n, 7);
         for (k, row) in dense.iter_mut().enumerate().filter(|(k, _)| k % 2 == 1) {
-            let weak = 10.0_f64.powf(-5.0 + 2.0 * (7.0 * k as f64).sin());
+            let weak = 10.0_f64.power(-5.0 + 2.0 * (7.0 * k as f64).sine());
             row.iter_mut().for_each(|v| *v *= weak);
         }
         let j = sparse(&dense);

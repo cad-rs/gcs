@@ -2159,7 +2159,7 @@ fn alternatives_are_other_solutions() {
     let all = if every == 1 {
         (344, 47, 215)
     } else {
-        (43, 5, 20)
+        (43, 5, 19)
     };
     assert_eq!((cases, with_some, offered), all);
 }

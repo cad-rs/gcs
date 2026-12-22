@@ -5622,3 +5622,129 @@ fn branch_stability() {
     };
     assert_eq!((jumps, reached, far, drags, frames), want);
 }
+
+#[cfg(feature = "serde")]
+/// Where the WebAssembly binding's agreement with a native build is kept
+/// (C-39): `node bindings/wasm/agreement.mjs` solves the same documents and
+/// compares, to the last bit.
+fn agreement_path() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("bindings/wasm/agreement.json")
+}
+
+#[cfg(feature = "serde")]
+/// The platform a native build runs on, as the agreement records it.
+fn platform() -> String {
+    let env = if cfg!(target_env = "msvc") {
+        "msvc"
+    } else if cfg!(target_env = "gnu") {
+        "gnu"
+    } else {
+        "other"
+    };
+    format!("{}-{}-{env}", std::env::consts::ARCH, std::env::consts::OS)
+}
+
+#[cfg(feature = "serde")]
+/// Every sixth case that is no conflict and is written in less than 6000
+/// characters, written as a document and read back as the binding reads it,
+/// and solved with the default options: the document, what the solve says,
+/// and where everything is.
+fn agreement() -> serde_json::Value {
+    let document_of = |case: &Case| {
+        gcs::interchange::Model::Sketch {
+            sketch: Box::new((case.build)()),
+        }
+        .to_json()
+        .expect("written")
+    };
+    let cases: Vec<serde_json::Value> = generate_all()
+        .into_iter()
+        .filter(|case| case.expect != Expect::Conflict)
+        .map(|case| (document_of(&case), case))
+        .filter(|(document, _)| document.len() < 6000)
+        .step_by(6)
+        .map(|(document, case)| {
+            let gcs::interchange::Model::Sketch { sketch } =
+                gcs::interchange::Model::from_json(&document).expect("read")
+            else {
+                unreachable!("a sketch")
+            };
+            let mut sk = *sketch;
+            let r = sk.solve_with(&gcs::SolveOptions::default());
+            json!({
+                "id": case.id,
+                "document": document,
+                "converged": r.converged,
+                "status": r.status,
+                "iterations": r.iterations,
+                "residual": r.residual,
+                "params": sk.params_snapshot(),
+            })
+        })
+        .collect();
+    json!({ "made_on": platform(), "cases": cases })
+}
+
+#[cfg(feature = "serde")]
+#[test]
+#[ignore]
+fn write_wasm_agreement() {
+    let text = serde_json::to_string(&agreement()).expect("written");
+    std::fs::write(agreement_path(), text + "\n").expect("written");
+}
+
+#[cfg(feature = "serde")]
+/// The agreement as this build solves it: to the last bit on the platform
+/// it was made on (a change of the solver that moves a bit is a change to
+/// write it again for). Elsewhere what differs is counted and printed, not
+/// failed: it should be nothing there too, the functions a platform's C
+/// library rounds its own way being the `libm` crate's (`src/portable.rs`),
+/// and the WebAssembly binding is held to it (`bindings/wasm/agreement.mjs`).
+#[test]
+fn the_wasm_agreement_is_what_this_build_solves() {
+    let text = std::fs::read_to_string(agreement_path()).expect("bindings/wasm/agreement.json");
+    let recorded: serde_json::Value = serde_json::from_str(&text).expect("an agreement");
+    let now = agreement();
+    let bits = |v: &serde_json::Value| -> Vec<u64> {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x.as_f64().unwrap().to_bits())
+            .collect()
+    };
+    let (mut same, mut differ) = (0usize, Vec::new());
+    for (r, n) in recorded["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(now["cases"].as_array().unwrap())
+    {
+        assert_eq!(r["id"], n["id"], "regenerate with write_wasm_agreement");
+        assert_eq!(
+            r["document"], n["document"],
+            "{}: regenerate with write_wasm_agreement",
+            n["id"]
+        );
+        let agrees = r["status"] == n["status"]
+            && r["iterations"] == n["iterations"]
+            && r["residual"].as_f64().map(f64::to_bits) == n["residual"].as_f64().map(f64::to_bits)
+            && bits(&r["params"]) == bits(&n["params"]);
+        if agrees {
+            same += 1;
+        } else {
+            differ.push(n["id"].as_str().unwrap().to_string());
+        }
+    }
+    println!(
+        "wasm agreement: {same} of {} cases as recorded on {} (here {}); differ: {differ:?}",
+        same + differ.len(),
+        recorded["made_on"],
+        platform()
+    );
+    if recorded["made_on"] == platform() {
+        assert!(
+            differ.is_empty(),
+            "regenerate with write_wasm_agreement: {differ:?}"
+        );
+    }
+}

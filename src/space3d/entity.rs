@@ -23,6 +23,7 @@
 //! center (3) and the radius (1) — exactly the degrees of freedom the solver
 //! may move, matching the plane-local reduction of the editable model.
 
+use crate::portable::Portable;
 use glam::DVec3;
 
 use crate::numerics;
@@ -185,7 +186,7 @@ impl SpaceFrame3 {
     /// Unit radial direction at frame angle `angle`.
     #[inline]
     pub fn radial(&self, angle: f64) -> DVec3 {
-        self.x_dir * angle.cos() + self.y_dir() * angle.sin()
+        self.x_dir * angle.cosine() + self.y_dir() * angle.sine()
     }
 
     /// The arc span in radians, normalized into `(0, 2π]`.

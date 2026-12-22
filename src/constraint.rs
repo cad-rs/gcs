@@ -5,6 +5,7 @@
 //! current parameter vector, and [`Constraint::equation_count`] returns how
 //! many equations the constraint contributes.
 
+use crate::portable::Portable;
 use glam::DVec2;
 
 use crate::copies::{By, Copied, Group};
@@ -1140,7 +1141,7 @@ impl Constraint {
             Constraint::Perpendicular(..) | Constraint::NormalAt { .. } => (1.0, 0.0),
             Constraint::Angle { angle_rad, .. }
             | Constraint::AngleAt { angle_rad, .. }
-            | Constraint::PointAngle { angle_rad, .. } => angle_rad.sin_cos(),
+            | Constraint::PointAngle { angle_rad, .. } => angle_rad.sine_cosine(),
             // Parallel, tangent.
             _ => (0.0, -1.0),
         }
@@ -1167,12 +1168,12 @@ impl Constraint {
             // sin(angle − θ) turns into its cosine.
             Constraint::Angle { l1, l2, angle_rad } => {
                 let (a, b) = (direction(l1), direction(l2));
-                let (sin, cos) = angle_rad.sin_cos();
+                let (sin, cos) = angle_rad.sine_cosine();
                 angular_length(&a, &b) * bilinear(&a, &b, (cos, -sin))
             }
             Constraint::AngleAt { a, b, angle_rad } => {
                 let [a, b] = [a, b].map(|p| curve::jet_at(*p, params, entities).d1);
-                let (sin, cos) = angle_rad.sin_cos();
+                let (sin, cos) = angle_rad.sine_cosine();
                 curve::angular(a, b, cos, -sin).0
             }
             Constraint::PointAngle {
@@ -1184,7 +1185,7 @@ impl Constraint {
                 let at = |p: &PointRef| DVec2::from(p.point_coords(params, entities));
                 let v = at(vertex);
                 let (a, b) = (direction_of(at(a) - v), direction_of(at(b) - v));
-                let (sin, cos) = angle_rad.sin_cos();
+                let (sin, cos) = angle_rad.sine_cosine();
                 angular_length(&a, &b) * bilinear(&a, &b, (cos, -sin))
             }
             Constraint::ArcAngle { .. } => -1.0,
@@ -1288,7 +1289,7 @@ fn within_half_a_turn(x: f64) -> f64 {
 /// The [`Direction`] of `d`, as of a line that far from its start to its end.
 fn direction_of(d: DVec2) -> Direction {
     // `hypot` rather than a sum of squares: no underflow on tiny lines.
-    let length = d.x.hypot(d.y);
+    let length = d.x.hypotenuse(d.y);
     if length > 0.0 {
         let inverse = 1.0 / length;
         Direction {
@@ -1961,7 +1962,7 @@ impl Constraint {
             let e = &entities[*line];
             pair(params, e, 2) - pair(params, e, 0)
         };
-        let angle = |a: DVec2, b: DVec2| a.perp_dot(b).atan2(a.dot(b));
+        let angle = |a: DVec2, b: DVec2| a.perp_dot(b).arc_tangent2(a.dot(b));
         let centre = |circle: &EntityId| pair(params, &entities[*circle], 0);
         let radius = |circle: &EntityId| params[entities[*circle].param(2)];
         let left_of = |p: DVec2, line: &EntityId| {

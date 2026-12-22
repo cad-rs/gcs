@@ -1,0 +1,77 @@
+{
+  "format": "gcs",
+  "version": 1,
+  "model": {
+    "family": "sketch",
+    "sketch": {
+      "params": [
+        2.0,
+        1.0,
+        5.0,
+        1.0
+      ],
+      "fixed": [
+        false,
+        false,
+        false,
+        false
+      ],
+      "entities": [
+        {
+          "kind": "Point",
+          "param_start": 0,
+          "on": null,
+          "spline": null
+        },
+        {
+          "kind": "Point",
+          "param_start": 2,
+          "on": null,
+          "spline": null
+        }
+      ],
+      "constraints": [
+        {
+          "Fixed": {
+            "point": {
+              "Point": 0
+            },
+            "x": 2.0,
+            "y": 1.0
+          }
+        },
+        {
+          "Coincident": [
+            {
+              "Point": 0
+            },
+            {
+              "Point": 1
+            }
+          ]
+        },
+        {
+          "Coincident": [
+            {
+              "Point": 0
+            },
+            {
+              "Point": 1
+            }
+          ]
+        }
+      ],
+      "states": [
+        "Active",
+        "Active",
+        "Active"
+      ],
+      "removed": [],
+      "revision": 5,
+      "weights": [],
+      "priorities": [],
+      "ranges": [],
+      "expressions": []
+    }
+  }
+}

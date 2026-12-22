@@ -16,6 +16,7 @@
 //! Angles are read modulo a whole turn and driven the short way round: there
 //! is no angle at which a drive turns back.
 
+use crate::portable::Portable;
 use std::f64::consts::{PI, TAU};
 
 use glam::{DQuat, DVec3};
@@ -207,7 +208,7 @@ impl Moving {
     /// The length of a vector across two axes. Of one that is nothing it is
     /// that along the first.
     pub(crate) fn size(x: Moving, y: Moving) -> Self {
-        let size = x.value.hypot(y.value);
+        let size = x.value.hypotenuse(y.value);
         let (p, q) = if size > 0.0 {
             (x.value / size, y.value / size)
         } else {
@@ -233,7 +234,7 @@ impl Moving {
         let square = s.value * s.value + c.value * c.value;
         // Turned by half a turn about an axis across, no angle is the one.
         let over = if square > 1.0e-24 { 1.0 / square } else { 0.0 };
-        let value = s.value.atan2(c.value);
+        let value = s.value.arc_tangent2(c.value);
         Self::of(value, (c.value * over, s), (-s.value * over, c))
     }
 }
@@ -281,13 +282,13 @@ impl Placed {
     /// second axis.
     pub(crate) fn aligned(&self) -> [Moving; 2] {
         let (x, y, c) = (self.dot(0, 2), self.dot(1, 2), self.dot(2, 2));
-        let s = x.value.hypot(y.value);
+        let s = x.value.hypotenuse(y.value);
         if s < OPPOSITE && c.value < 0.0 {
             // Any way round is the shortest: about Y.
             let still = Moving::of(0.0, (0.0, y), (0.0, y));
             return [Moving::of(PI, (-1.0, x), (0.0, x)), still];
         }
-        let angle = s.atan2(c.value);
+        let angle = s.arc_tangent2(c.value);
         let (by, slope) = if angle < 1.0e-3 {
             let square = angle * angle;
             (1.0 + square / 6.0, -(1.0 / 3.0 + 2.0 * square / 15.0))
@@ -660,7 +661,7 @@ pub(crate) mod tests {
                 let rots = [DQuat::IDENTITY, DQuat::from_axis_angle(about, angle)];
                 let mut out = ResidualJacobian::default();
                 between.hold(Joint::Planar, &positions, &rots, &mut out);
-                let size = out.r[1].hypot(out.r[2]);
+                let size = out.r[1].hypotenuse(out.r[2]);
                 assert!((size - angle).abs() < close, "{angle}: {size}");
                 assert!(out.j.iter().flatten().all(|v| v.is_finite()));
                 // Turned back a little it is that much less.

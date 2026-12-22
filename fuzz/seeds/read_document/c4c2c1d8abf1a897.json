@@ -1,0 +1,68 @@
+{
+  "format": "gcs",
+  "version": 1,
+  "model": {
+    "family": "sketch",
+    "sketch": {
+      "params": [
+        0.0,
+        0.0,
+        5.0,
+        0.0,
+        0.0,
+        0.0,
+        7.0,
+        0.3141592653589793
+      ],
+      "fixed": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+        false
+      ],
+      "entities": [
+        {
+          "kind": "Line",
+          "param_start": 0,
+          "on": null,
+          "spline": null
+        },
+        {
+          "kind": "Line",
+          "param_start": 4,
+          "on": null,
+          "spline": null
+        }
+      ],
+      "constraints": [
+        {
+          "Angle": {
+            "l1": 0,
+            "l2": 1,
+            "angle_rad": 0.7853981633974483
+          }
+        },
+        {
+          "LineLength": {
+            "line": 1,
+            "length": 7.0
+          }
+        }
+      ],
+      "states": [
+        "Active",
+        "Active"
+      ],
+      "removed": [],
+      "revision": 7,
+      "weights": [],
+      "priorities": [],
+      "ranges": [],
+      "expressions": []
+    }
+  }
+}

@@ -1,5 +1,6 @@
 //! Constraint definitions for the rigid-pose solver family.
 
+use crate::portable::Portable;
 use std::f64::consts::TAU;
 
 use glam::{DQuat, DVec3};
@@ -757,7 +758,7 @@ impl ConstraintKind {
     pub(crate) fn value_slope(&self) -> Option<f64> {
         match *self {
             // The cosine less that of the value.
-            ConstraintKind::Angle { angle, .. } => Some(angle.sin()),
+            ConstraintKind::Angle { angle, .. } => Some(angle.sine()),
             _ => self.value().map(|_| -1.0),
         }
     }
@@ -792,7 +793,7 @@ impl ConstraintKind {
             } => {
                 let d1 = (rotations[body1] * dir1).normalize_or_zero();
                 let d2 = (rotations[body2] * dir2).normalize_or_zero();
-                Some(d1.dot(d2).clamp(-1.0, 1.0).acos())
+                Some(d1.dot(d2).clamp(-1.0, 1.0).arc_cosine())
             }
             ConstraintKind::Mate { .. } => self.mated()?.measure(positions, rotations),
             _ => None,

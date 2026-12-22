@@ -10,6 +10,7 @@
 //! same way do, from wherever a solve starts. Two cylinders that touch side by
 //! side can run either way.
 
+use crate::portable::Portable;
 use std::f64::consts::FRAC_PI_2;
 
 use glam::{DQuat, DVec3};
@@ -450,11 +451,11 @@ impl Mated {
         let beyond = match rule {
             PlaneOnPlane | Angle => 0.0,
             CylinderOnPlane | SphereOnPlane => b,
-            ConeOnPlane => b * t.cos(),
+            ConeOnPlane => b * t.cosine(),
             TorusOnPlane => t,
-            ConeInCone => way * (a - b) * s.cos(),
-            SphereOnCone if flipped => b - a * s.cos(),
-            SphereOnCone => a * s.cos() + b,
+            ConeInCone => way * (a - b) * s.cosine(),
+            SphereOnCone if flipped => b - a * s.cosine(),
+            SphereOnCone => a * s.cosine() + b,
             SphereOnTorus if flipped => -(s - b).abs(),
             SphereOnTorus => s + b,
             _ if flipped => -(a - b).abs(),
@@ -568,9 +569,9 @@ impl Mated {
                 let side = if apart.value < 0.0 { -1.0 } else { 1.0 };
                 times(apart, side)
             }
-            Rule::ConeInCone => times(offset(2), -angle.sin()),
+            Rule::ConeInCone => times(offset(2), -angle.sine()),
             // Square to the side of the cone through its origin.
-            Rule::SphereOnCone => sum((angle.cos(), across()), (-angle.sin(), offset(2))),
+            Rule::SphereOnCone => sum((angle.cosine(), across()), (-angle.sine(), offset(2))),
             Rule::SphereOnTorus => Moving::size(less(across(), radius), offset(2)),
             Rule::SphereOnSphere => Moving::size(across(), offset(2)),
             Rule::Angle => return Some(placed.angle_between()),
@@ -667,7 +668,7 @@ impl Mated {
             Rule::PlaneOnPlane => rows.extend(placed.aligned().map(Some)),
             Rule::CylinderOnPlane => rows.push(Some(placed.dot(2, 2))),
             // The side that lies along the plane runs across its normal.
-            Rule::ConeOnPlane => rows.push(Some(less(placed.dot(2, 2), self.way * angle.sin()))),
+            Rule::ConeOnPlane => rows.push(Some(less(placed.dot(2, 2), self.way * angle.sine()))),
             Rule::CylinderOnCylinder => rows.extend([placed.dot(0, 2), placed.dot(1, 2)].map(Some)),
             Rule::OneAxis | Rule::ConeInCone => {
                 rows.extend(axis().map(Some));

@@ -22,6 +22,8 @@
 //! `{"PointDistance": {"p1": {"Point": 0}, "p2": {"Point": 1}, "distance": 5}}`.
 
 pub mod agent;
+#[doc(hidden)]
+pub mod fuzz;
 
 pub use agent::request;
 

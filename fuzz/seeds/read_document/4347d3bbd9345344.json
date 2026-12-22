@@ -1,0 +1,101 @@
+{
+  "format": "gcs",
+  "version": 1,
+  "model": {
+    "family": "sketch",
+    "sketch": {
+      "params": [
+        -1.0,
+        2.0,
+        -1.5964142421490635,
+        4.117614235823361,
+        -1.2,
+        0.8
+      ],
+      "fixed": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "entities": [
+        {
+          "kind": "ParabolaArc",
+          "param_start": 0,
+          "on": null,
+          "spline": null
+        }
+      ],
+      "constraints": [
+        {
+          "Fixed": {
+            "point": {
+              "Vertex": 0
+            },
+            "x": -1.0,
+            "y": 2.0
+          }
+        },
+        {
+          "PointDistance": {
+            "p1": {
+              "Vertex": 0
+            },
+            "p2": {
+              "Focus": 0
+            },
+            "distance": 2.0
+          }
+        },
+        {
+          "DistanceX": {
+            "p1": {
+              "Focus": 0
+            },
+            "p2": {
+              "Vertex": 0
+            },
+            "distance": -0.3472963553338606
+          }
+        },
+        {
+          "CurveLength": {
+            "from": {
+              "ArcStart": 0
+            },
+            "to": {
+              "Vertex": 0
+            },
+            "length": 4.5911742987852735
+          }
+        },
+        {
+          "CurveLength": {
+            "from": {
+              "Vertex": 0
+            },
+            "to": {
+              "ArcEnd": 0
+            },
+            "length": 3.01425091836743
+          }
+        }
+      ],
+      "states": [
+        "Active",
+        "Active",
+        "Active",
+        "Active",
+        "Active"
+      ],
+      "removed": [],
+      "revision": 6,
+      "weights": [],
+      "priorities": [],
+      "ranges": [],
+      "expressions": []
+    }
+  }
+}

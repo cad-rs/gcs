@@ -1,0 +1,62 @@
+{
+  "format": "gcs",
+  "version": 1,
+  "model": {
+    "family": "assembly",
+    "system": {
+      "constraints": [
+        {
+          "kind": {
+            "Angle": {
+              "body1": 0,
+              "dir1": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "body2": 1,
+              "dir2": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "angle": 0.6
+            }
+          }
+        }
+      ],
+      "num_components": 2,
+      "states": [
+        "Active"
+      ],
+      "removed": [],
+      "revision": 1
+    },
+    "positions": [
+      [
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0
+      ]
+    ],
+    "rotations": [
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    ]
+  }
+}

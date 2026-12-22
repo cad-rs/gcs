@@ -2416,6 +2416,65 @@ The 2D sketches of SketchGraphs are more and larger, and many of their
 dimensions repeat others: a variant of one of those no longer meets the rest,
 which is most of the variants that do not converge, and the slowest.
 
+## The WebAssembly build, the same to the last bit (C-39, 2026-12-22)
+
+The binding (`bindings/wasm`) built for `wasm32-unknown-unknown` and given its
+JavaScript by `wasm-bindgen` (the size is of `gcs_wasm_bg.wasm`, gzipped with
+`-9`); the time is of solving the 67 documents of `bindings/wasm/agreement.json`
+once each, the mean of 100 passes in Node 26 after the first, three runs:
+
+| build | size | gzipped | a pass |
+|---|---:|---:|---:|
+| `release` (0.2.0: 2.3 MB) | 6 786 275 | 1 625 524 | 3.9 – 4.9 ms |
+| `release`, the name section stripped | 5 274 745 | 1 511 016 | — |
+| link-time optimised, one codegen unit (the profile `wasm`) | 4 684 539 | 1 427 984 | 3.7 ms |
+| the same, `opt-level = "s"` | 3 697 041 | 1 000 303 | 5.0 – 5.2 ms |
+
+Of the code (5.4 MB of `release`'s 6.8), the rest is the names of its
+functions (1.2 MB), which `wasm-bindgen --remove-name-section` takes out
+(`strip = true` would take the section that says the features too, which
+wasm-bindgen reads). The profile `wasm` is the third row: CI builds it, writes
+its size in the job's summary and fails past 5 MiB.
+
+**The same to the last bit.** `agreement.json`: every sixth case of the 2D
+corpus that is no conflict and is written in less than 6000 characters, 67,
+solved by a native build (Windows, MSVC). The WebAssembly binding agreed in 62
+to the last bit; the other five (an angle, a chain of bearings, hyperbolas, a
+gardener's ellipse) a residual or a parameter one rounding apart — the sines,
+arcs and hyperbolic functions of Windows' C library and of the one a
+WebAssembly build carries round their last bit differently. With those
+functions the `libm` crate's in gcs (`src/portable.rs`) and in glam (its
+`libm` feature), all 67 agree, and the native solve is as fast (the 2D corpus,
+558 cases: 235 ms either way).
+
+## Fuzzing (C-48, 2026-12-22)
+
+`cargo +nightly fuzz run <target> fuzz/corpus/<target> fuzz/seeds/<target> --
+-max_total_time=3600 -timeout=60 -rss_limit_mb=4096`, the four side by side on
+one machine (Windows, the address sanitizer's runtime on the path), an hour
+each:
+
+| target | inputs run | time | edges | features | corpus | crashes |
+|---|---:|---:|---:|---:|---:|---:|
+| `request_sketch` | 876 204 | 3601 s | 20855 | 73775 | 3059 | 0 |
+| `request_space` | 1 026 910 | 3601 s | 26723 | 88151 | 3287 | 0 |
+| `request_assembly` | 955 878 | 3601 s | 20319 | 67343 | 3288 | 0 |
+| `read_document` | 15 571 642 | 3601 s | 7293 | 19219 | 3056 | 0 |
+
+None crashed, ran out of memory or past the minute an input may take. One input
+of `request_assembly` was slow (18 s): a joint driven to 277 radians in one
+frame, which a drive follows a step at a time, in a build with its debug
+assertions (the analytic Jacobian checked against differences at every solve)
+and the sanitizer; built for release it takes 0.03 s, and 2770 radians 0.19 s.
+A drive takes as long as the way is: the protocol puts no limit in time on it.
+
+The seeds (`fuzz/seeds/`, 329 files): 80 requests of each family, the ones
+the protocol's tests make that are answered (`GCS_FUZZ_SEEDS=fuzz/seeds cargo
+test -p gcs-host --test agent --test families -- --test-threads=1` writes
+them), and 89 small documents of the three corpora. `cargo test -p gcs-host
+--test fuzz_corpus` runs them through the targets' code on the stable
+toolchain.
+
 ## Branch stability (C-51, 2026-12-22)
 
 How often a change turns a model over, on the three corpora: `cargo test

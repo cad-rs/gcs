@@ -17,6 +17,7 @@
 //! left out of the unknowns, so the clusters hanging off it solve
 //! independently.
 
+use crate::portable::Portable;
 use glam::{DQuat, DVec3, EulerRot};
 
 use super::constraint::{ConstraintKind, ConstraintSystem};
@@ -866,7 +867,7 @@ impl ConstraintSolver {
                 let d2w = world_unit_dir(rots[c2], dir2);
                 let (cosine, by1, by2) = across(d1w, rots[c1], d2w, rots[c2]);
                 r[0] = match *kind {
-                    ConstraintKind::Angle { angle, .. } => cosine - angle.cos(),
+                    ConstraintKind::Angle { angle, .. } => cosine - angle.cosine(),
                     _ => cosine,
                 };
                 add(0, c1, DVec3::ZERO, by1);
@@ -1125,7 +1126,7 @@ pub(crate) fn rotation_vector(q: DQuat) -> DVec3 {
         let x = s / w;
         2.0 * (1.0 - x * x / 3.0) / w
     } else {
-        2.0 * s.atan2(w) / s
+        2.0 * s.arc_tangent2(w) / s
     };
     v * scale
 }
@@ -1147,7 +1148,7 @@ pub(crate) fn log_step(r: DVec3, epsilon: DVec3) -> DVec3 {
     } else {
         let theta = theta_sq.sqrt();
         let half = 0.5 * theta;
-        1.0 / theta_sq - half.cos() / (2.0 * theta * half.sin())
+        1.0 / theta_sq - half.cosine() / (2.0 * theta * half.sine())
     };
     let turned = r.cross(epsilon);
     epsilon + 0.5 * turned + c * r.cross(turned)

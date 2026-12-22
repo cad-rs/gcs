@@ -1,0 +1,60 @@
+{
+  "format": "gcs",
+  "version": 1,
+  "model": {
+    "family": "sketch",
+    "sketch": {
+      "params": [
+        1.0,
+        2.0,
+        4.510330247561491,
+        3.917702154416812,
+        3.5
+      ],
+      "fixed": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "entities": [
+        {
+          "kind": "Ellipse",
+          "param_start": 0,
+          "on": null,
+          "spline": null
+        }
+      ],
+      "constraints": [
+        {
+          "MajorRadius": {
+            "ellipse": 0,
+            "radius": 4.0
+          }
+        },
+        {
+          "PointDistance": {
+            "p1": {
+              "Center": 0
+            },
+            "p2": {
+              "MajorEnd": 0
+            },
+            "distance": 4.0
+          }
+        }
+      ],
+      "states": [
+        "Active",
+        "Active"
+      ],
+      "removed": [],
+      "revision": 3,
+      "weights": [],
+      "priorities": [],
+      "ranges": [],
+      "expressions": []
+    }
+  }
+}

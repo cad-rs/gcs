@@ -15,6 +15,7 @@
 
 use crate::cholesky::{Cholesky, Symbolic};
 use crate::numerics::{self, dot, uniform, SparseJacobian};
+use crate::portable::Portable;
 use crate::system::{self, Equations};
 
 /// How short a step is, of the size of what moves, when a place that cannot be told
@@ -109,7 +110,7 @@ impl Linear {
             along = dot(&was, &z) / dot(&was, &was);
             let size = numerics::norm(&z);
             if size <= enough {
-                return Change::Small((size / enough * SHRUNK).powf(1.0 / k as f64));
+                return Change::Small((size / enough * SHRUNK).power(1.0 / k as f64));
             }
             if !size.is_finite() {
                 return Change::Large;

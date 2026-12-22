@@ -20,6 +20,7 @@
 //! for another distance). At a corner it is the other way round: the pieces
 //! get longer or shorter until they meet ([`Constraint::Coincident`]).
 
+use crate::portable::Portable;
 use glam::DVec2;
 
 use crate::constraint::{line_distance, pair, push, Constraint};
@@ -287,7 +288,7 @@ impl<'a> Offset<'a> {
         if let Some(k) = self.is.kind.ends() {
             let [start, end] = [k, k + 1].map(|k| params[self.is.param(k)]);
             out.push(if self.curve.is_round() {
-                (0.5 * (end - start)).sin()
+                (0.5 * (end - start)).sine()
             } else {
                 let [first, last] = self.curve.range(params);
                 (end - start) / (last - first)
@@ -570,7 +571,7 @@ mod tests {
         let ids = [other, arc];
         let [line, arc, other] = [line, arc, other].map(|id| &entities[id]);
         assert!((pair(&params, line, 2) - DVec2::new(4.0, 3.0)).length() < 1e-14);
-        let start = 0.75_f64.atan() + 2.0 * std::f64::consts::TAU;
+        let start = 0.75_f64.arc_tangent() + 2.0 * std::f64::consts::TAU;
         assert!((params[arc.param(3)] - start).abs() < 1e-13);
         meet(ids, [true, false], &mut params, entities);
         let ends = [

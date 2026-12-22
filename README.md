@@ -990,8 +990,12 @@ made of; `variants` solves a batch of dimension values on copies. The bindings:
   the header's `GCS_VERSION`; `cargo build -p gcs-c --release` makes a shared
   and a static library.
 - **WebAssembly** (`bindings/wasm`), for JavaScript and TypeScript, made with
-  `wasm-bindgen` (the commands are in `bindings/wasm/src/lib.rs`;
-  `bindings/wasm/test.mjs` runs it in Node): a `Sketch` class that is built,
+  `wasm-bindgen` (the commands are in `bindings/wasm/src/lib.rs`, with the
+  profile `wasm`: 4.7 MB, 1.4 gzipped; `bindings/wasm/test.mjs` runs it in
+  Node). It solves as a native build does, to the last bit: the functions a
+  platform's C library rounds its own way are the `libm` crate's everywhere,
+  and `bindings/wasm/agreement.mjs` compares 67 solves of the 2D corpus with
+  a native build's, every number. A `Sketch` class that is built,
   constrained, solved, diagnosed, flipped and dragged a call at a time, and
   `request(text: string): string`. Points, constraints, options and results
   are plain objects in the JSON of `gcs::interchange`, with TypeScript types:
@@ -1191,6 +1195,7 @@ cargo clippy --all-targets --all-features -- -D warnings
 cargo test --all-features     # about a minute; most of it is the assembly corpus
 cargo bench                   # criterion benchmarks, see benches/BASELINE.md
 GCS_PROPTEST_SEED=7 cargo test --all-features --test properties   # other random cases, 20× as many
+cargo +nightly fuzz run request_sketch fuzz/corpus/request_sketch fuzz/seeds/request_sketch   # or request_space, request_assembly, read_document
 ```
 
 ## Status and roadmap

@@ -24,6 +24,7 @@
 //! The angles of arcs are compared as angles. Taken times the radius, as a
 //! length, they would be met by an arc of no radius, and a solve finds that.
 
+use crate::portable::Portable;
 use std::f64::consts::{PI, TAU};
 
 use glam::{DMat2, DVec2};
@@ -376,7 +377,7 @@ impl<'a> Copied<'a> {
             Some([start, _]) if cos == 0.0 && sin == 0.0 => {
                 wrapped(params[self.is.param(start)] - params[self.of.param(start)])
             }
-            _ => sin.atan2(cos),
+            _ => sin.arc_tangent2(cos),
         }
     }
 

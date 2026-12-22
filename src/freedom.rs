@@ -29,6 +29,7 @@
 //! straight chain) the first-order motions can be more than, or other than,
 //! what the geometry can do over a finite distance.
 
+use crate::portable::Portable;
 use glam::{DQuat, DVec2, DVec3};
 
 use crate::numerics::{dot, norm, reject};
@@ -850,7 +851,8 @@ pub(crate) fn frame_3d(kind: crate::space3d::SpaceEntityKind, p: &[f64]) -> Fram
                     let c = if angle < 1.0e-4 {
                         1.0 / 12.0 + angle * angle / 720.0
                     } else {
-                        1.0 / (angle * angle) - (1.0 + angle.cos()) / (2.0 * angle * angle.sin())
+                        1.0 / (angle * angle)
+                            - (1.0 + angle.cosine()) / (2.0 * angle * angle.sine())
                     };
                     let by = axis - w.cross(axis) * 0.5 + w.cross(w.cross(axis)) * c;
                     let mut v = vec![0.0; n];

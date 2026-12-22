@@ -46,7 +46,10 @@ schema = ["serde", "dep:schemars"]
 rayon = ["dep:rayon"]
 
 [dependencies]
-glam = "0.29"
+# Its turns by `libm`, as gcs's own sines are (src/portable.rs): the same
+# on every platform.
+glam = { version = "0.29", features = ["libm"] }
+libm = "0.2"
 serde = { version = "1.0", features = ["derive"], optional = true }
 # `float_roundtrip`: a number read back is the one written, to the last bit.
 serde_json = { version = "1.0", features = ["float_roundtrip"], optional = true }
@@ -90,3 +93,15 @@ needless_range_loop = "allow"
 # bindings for other languages are members.
 [workspace]
 members = ["bindings/c", "bindings/host", "bindings/python", "bindings/wasm"]
+
+
+# The WebAssembly binding's build (C-39): `cargo build -p gcs-wasm --target
+# wasm32-unknown-unknown --profile wasm`, then `wasm-bindgen
+# --remove-name-section`. One unit, all of it at link time: 30% smaller than
+# `release`'s (4.7 MB, 1.4 gzipped, against 6.8 and 1.6) and its solves a
+# little faster; `opt-level = "s"` would make it 3.7 MB (1.0 gzipped) and its
+# solves a fifth slower (benches/BASELINE.md).
+[profile.wasm]
+inherits = "release"
+lto = "fat"
+codegen-units = 1

@@ -82,6 +82,7 @@
 //! where the plane has the 2D one by three equations more. Those come first, so
 //! that of what is said twice, it is never they that are named.
 
+use crate::portable::Portable;
 use std::sync::OnceLock;
 
 use glam::{DVec2, DVec3};
@@ -160,8 +161,8 @@ fn turned_by(w: DVec3, turned: DVec3) -> [DVec3; 3] {
     } else {
         let square = angle * angle;
         (
-            (1.0 - angle.cos()) / square,
-            (angle - angle.sin()) / (square * angle),
+            (1.0 - angle.cosine()) / square,
+            (angle - angle.sine()) / (square * angle),
         )
     };
     // J e_k = e_k + a w × e_k + b w × (w × e_k); then −(R v) × that.
