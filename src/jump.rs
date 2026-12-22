@@ -19,11 +19,47 @@
 //! the walk goes on from there, and a value the host asked for on the
 //! other side of it is reached continuously rather than jumped to.
 //!
-//! The walk only ever happens after a solve that did not arrive, so a
-//! sketch that solves is solved exactly as it was before this module
-//! existed, down to the last bit and the iteration count.
+//! A solve can also arrive somewhere the dimension would not have taken
+//! it: a chain of circles held level and tangent, one radius made ten times
+//! as large, has the next circle come out on the far side of it, as near
+//! from where it stood as the near side, and no one constraint has a side
+//! that changed — the two sides are those of the tangency and the level
+//! together. Such a solve moves something against the way its first step
+//! set off ([`turned_back`]): after a large jump that arrived and did so,
+//! the jump is walked as well, and where the walk arrives somewhere else
+//! its configuration is the one kept.
+//!
+//! The walk only ever happens after a solve that did not arrive, or after a
+//! large jump that turned back; and a walk that comes to where the direct
+//! solve did gives that solve back. So a sketch that solves is solved
+//! exactly as it was before this module existed, down to the last bit and
+//! the iteration count, unless it turned over on the way.
 
 use crate::numerics::{SolveOptions, SolveResult, SolveStatus};
+
+/// How many times larger or smaller a value has to be made (or to change
+/// sign) for the solve that arrives there to be checked for having turned
+/// back ([`turned_back`]): a jump a tenth or ten times over, not an edit or
+/// a step of a sweep. (Checked from a quarter of a change on, the 2D corpus's
+/// doublings and halvings of every dimension took twice as long, and turned
+/// nothing over.)
+const LARGE: f64 = 3.0;
+
+/// Whether going from `was` to `asked` is a large jump ([`LARGE`]).
+pub(crate) fn large(was: f64, asked: f64) -> bool {
+    let ratio = asked / was;
+    !(1.0 / LARGE..=LARGE).contains(&ratio)
+}
+
+/// What a parameter has to move by, as a part of the most any moves by to
+/// first order, for its moving against that to count ([`turned_back`]).
+const AGAINST: f64 = 0.1;
+
+/// How far a parameter may come from where the first order takes it, as a
+/// part of the most that moves any, before the way it went counts as
+/// another ([`turned_back`]): a circle of a chain that stops on the near
+/// side of the next one where it was to go round with it.
+const ASTRAY: f64 = 0.25;
 
 /// The smallest fraction of a jump a walk will try before it gives up.
 /// A step this short that still fails says the way is blocked, not that
@@ -60,6 +96,32 @@ pub(crate) trait Jumping {
     /// The residual of the geometry as it stands against the values as
     /// they stand.
     fn jump_residual(&self) -> f64;
+
+    /// How far each parameter moves to first order as the values of `jump`
+    /// (`(slot, the value met, the value asked for)`) go from what they were
+    /// to what they are asked to be, from `before`, where they were met: the
+    /// derivatives there times the change; nothing for a parameter they do
+    /// not determine.
+    fn jump_first_order(&self, before: &[f64], jump: &[(usize, f64, f64)]) -> Vec<f64>;
+}
+
+/// [`Jumping::jump_first_order`] from the derivatives `by` of each parameter
+/// (`(slot, ∂p/∂v)`, none where it is not determined).
+pub(crate) fn first_order(
+    by: &[Option<Vec<(usize, f64)>>],
+    jump: &[(usize, f64, f64)],
+) -> Vec<f64> {
+    let change = |c: usize| {
+        jump.iter()
+            .find(|&&(slot, ..)| slot == c)
+            .map_or(0.0, |&(_, was, asked)| asked - was)
+    };
+    by.iter()
+        .map(|by| {
+            by.as_ref()
+                .map_or(0.0, |by| by.iter().map(|&(c, d)| d * change(c)).sum())
+        })
+        .collect()
 }
 
 /// Whether a solve arrived where it was asked to go: the constraints are
@@ -88,23 +150,79 @@ pub(crate) fn solve<T: Jumping + ?Sized>(sketch: &mut T, options: &SolveOptions)
     let before = sketch.jump_params().clone();
     let met = sketch.jump_pending().clone();
     let mut result = sketch.jump_solve(options, &met);
+    // A slot put back where it was is no jump at all.
+    let jump: Vec<(usize, f64, f64)> = met
+        .iter()
+        .filter_map(|&(slot, was)| Some((slot, was, sketch.jump_value(slot)?)))
+        .filter(|&(_, was, asked)| asked != was)
+        .collect();
     // A solve that was told to stop is not walked on.
     if !arrived(&result) && result.status != SolveStatus::Interrupted {
-        // A slot put back where it was is no jump at all.
-        let jump: Vec<(usize, f64, f64)> = met
-            .iter()
-            .filter_map(|&(slot, was)| Some((slot, was, sketch.jump_value(slot)?)))
-            .filter(|&(_, was, asked)| asked != was)
-            .collect();
         if jump.is_empty() {
             return result;
         }
-        result = walk(sketch, &jump, &before, result, options);
+        result = walk(sketch, &jump, &before, result, options, false);
+    } else if arrived(&result) && jump.iter().any(|&(_, was, asked)| large(was, asked)) {
+        let first = sketch.jump_first_order(&before, &jump);
+        let found = sketch.jump_params().clone();
+        if turned(&first, &before, &found) {
+            // Walked too: the walk's configuration where it comes elsewhere,
+            // and nearer the way the first order goes.
+            let direct = result;
+            let walked = walk(sketch, &jump, &before, direct.clone(), options, true);
+            let scale = found.iter().fold(1.0_f64, |m, v| m.max(v.abs()));
+            let apart = (sketch.jump_params().iter().zip(&found))
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0_f64, f64::max);
+            let nearer =
+                astray(&first, &before, sketch.jump_params()) < astray(&first, &before, &found);
+            if arrived(&walked) && apart > 1.0e-6 * scale && nearer {
+                result = walked;
+            } else {
+                sketch.jump_params().copy_from_slice(&found);
+                result = direct;
+            }
+        }
     }
     if arrived(&result) {
         sketch.jump_pending().clear();
     }
     result
+}
+
+/// Whether the solve that left `sketch` where it stands, from `before`,
+/// moved some parameter against the way the dimensions of `jump` move it to
+/// first order ([`Jumping::jump_first_order`]), or far from where that takes
+/// it, by a good part of the most that moves any: as a chain of circles does
+/// whose next circle comes out on the far side.
+fn turned_back<T: Jumping + ?Sized>(
+    sketch: &mut T,
+    before: &[f64],
+    jump: &[(usize, f64, f64)],
+) -> bool {
+    let first = sketch.jump_first_order(before, jump);
+    let after = sketch.jump_params().clone();
+    turned(&first, before, &after)
+}
+
+/// [`turned_back`] of the move from `before` to `after` against the first
+/// order `first`.
+fn turned(first: &[f64], before: &[f64], after: &[f64]) -> bool {
+    let reach = first.iter().fold(0.0_f64, |m, d| m.max(d.abs()));
+    let least = AGAINST * reach;
+    (first.iter().zip(after.iter().zip(before))).any(|(d, (a, b))| {
+        let moved = a - b;
+        (d * moved < 0.0 && d.abs() > least && moved.abs() > least)
+            || (moved - d).abs() > ASTRAY * reach
+    })
+}
+
+/// How far the move from `before` to `after` is from the first order `first`:
+/// the most any parameter is.
+fn astray(first: &[f64], before: &[f64], after: &[f64]) -> f64 {
+    (first.iter().zip(after.iter().zip(before)))
+        .map(|(d, (a, b))| (a - b - d).abs())
+        .fold(0.0_f64, f64::max)
 }
 
 /// Walk `jump` — one `(slot, the value the last solve met, the value the
@@ -131,12 +249,16 @@ pub(crate) fn solve<T: Jumping + ?Sized>(sketch: &mut T, options: &SolveOptions)
 /// radii can only pass each other through the configuration where the
 /// centres coincide, where Newton has nowhere to step, so the swap can
 /// be solved for but not walked to.)
+///
+/// `checked`: a stop that arrives turned back ([`turned_back`]) did not
+/// arrive, as on a walk after a direct solve that did.
 fn walk<T: Jumping + ?Sized>(
     sketch: &mut T,
     jump: &[(usize, f64, f64)],
     before: &[f64],
     direct: SolveResult,
     options: &SolveOptions,
+    checked: bool,
 ) -> SolveResult {
     // What the direct solve left behind, in case the walk does worse.
     let found: Vec<f64> = sketch.jump_params().clone();
@@ -166,7 +288,17 @@ fn walk<T: Jumping + ?Sized>(
             sketch.jump_params().copy_from_slice(&best);
             break;
         }
-        if arrived(&result) {
+        let step_of: Vec<(usize, f64, f64)> = jump
+            .iter()
+            .map(|&(slot, was, asked)| {
+                (
+                    slot,
+                    was + (asked - was) * reached,
+                    was + (asked - was) * stop,
+                )
+            })
+            .collect();
+        if arrived(&result) && !(checked && turned_back(sketch, &best, &step_of)) {
             reached = stop;
             best.copy_from_slice(sketch.jump_params());
             last = Some(result);

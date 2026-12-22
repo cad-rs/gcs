@@ -2391,6 +2391,13 @@ fn handle(sk: &mut SpaceSketch) -> Option<SpacePointRef> {
             Slot::Space(e) => match sk.entities[e].kind {
                 SpaceEntityKind::SpacePoint => return Some(SpacePointRef::Point(e)),
                 SpaceEntityKind::SpaceLine => return Some(SpacePointRef::LineEnd(e)),
+                // (Its first inner control point: the ends are where it is held.)
+                SpaceEntityKind::SpaceSpline => {
+                    return Some(SpacePointRef::Control {
+                        spline: e,
+                        index: 1,
+                    })
+                }
                 _ => {}
             },
             Slot::Workplane { workplane, index } => {
@@ -2401,22 +2408,16 @@ fn handle(sk: &mut SpaceSketch) -> Option<SpacePointRef> {
             }
         }
     }
-    // A point of a plane that moves turns with it, which its status does not
-    // say yet (C-76): the last point drawn on the first such plane.
-    let moving = (0..sk.workplanes().len()).find(|&w| sk.workplanes()[w].frame().is_some())?;
-    let on = sk.workplane_mut(moving);
-    let last = (0..on.entities.len())
-        .rev()
-        .find(|&e| on.entities[e].kind == gcs::entity::EntityKind::Point)?;
-    Some(SpacePointRef::on(moving, PointRef::Point(last)))
+    None
 }
 
 /// Every case that is left free, dragged by a point of it that can move a
 /// little way out and back (C-50): every frame converges, none comes out on
 /// another side of a constraint, the drag ends solved, and back at its cursor's
 /// start the case is where it was. A case where nothing that moves is a point
-/// (a sphere's radius, a cone or a torus turning about its held apex or centre,
-/// the inner control points of a spline) is counted, not dragged. Rates exact.
+/// (a sphere's radius, a cone or a torus turning about its held apex or centre)
+/// is counted, not dragged; a spline is dragged by its first inner control
+/// point. Rates exact.
 #[test]
 fn every_free_case_is_dragged_out_and_back() {
     let (mut dragged, mut frames, mut failed, mut flipped) = (0, 0, 0, 0);
@@ -2461,7 +2462,7 @@ fn every_free_case_is_dragged_out_and_back() {
             no_handle.len(),
             families.into_iter().collect::<Vec<_>>()
         ),
-        (33, 12, vec!["cone", "sphere", "spline", "torus"])
+        (36, 9, vec!["cone", "sphere", "torus"])
     );
 }
 
@@ -2750,14 +2751,15 @@ fn advice_mends_every_case() {
         values, dimensions,
         "every dimension of a conflict has a value that mends it"
     );
-    // The dimensions offered define every free case but those whose freedom
-    // no 3D dimension holds (C-75): a cone's or a torus's axis turning about
-    // its apex or centre, the inner control points of a spline, a plane that
-    // moves turning about the line through two of its points that are held.
+    // (Of the shapes their axes, of splines their control points, of planes
+    // that move the points of their sketches: C-75.)
     undefined.sort_unstable();
     undefined.dedup();
-    assert_eq!(defined, free - 12);
-    assert_eq!(undefined, ["cone", "spline", "torus", "workplane"]);
+    assert!(
+        undefined.is_empty(),
+        "the dimensions offered define every free case: {undefined:?}"
+    );
+    assert_eq!(defined, free);
 }
 
 /// How each parameter follows each dimension (`SpaceSketch::derivatives`),
@@ -3198,11 +3200,11 @@ fn branch_stability() {
             silent: 0,
         },
         Flips {
-            tried: 33,
+            tried: 36,
             said: 0,
             silent: 0,
         },
-        792,
+        864,
     );
     assert_eq!((jumps, reached, far, drags, frames), want);
 }

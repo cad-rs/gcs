@@ -219,8 +219,9 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   out defined). Left: geometric relations (horizontal, vertical, coincident
   where the geometry already has them); a preference for dimensions a person
   would draw (chained, baseline, symmetric) rather than distances from one
-  datum; a cylinder's axis and a spline's control points in 3D (nothing in
-  the vocabulary dimensions them); mates rather than distances for an
+  datum; where a cylinder's axis is in 3D (the way it runs, by its angles to
+  the axes, and a spline's control points are offered since C-75); mates
+  rather than distances for an
   assembly (a face's plane against a held one's), which needs its faces.
 - **What-if.** `what_if().would_add()` agrees with the diagnosis on every
   candidate tried (2D corpus, an assembly sample, 3D fixtures). Left: it
@@ -577,13 +578,14 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   copy, and cylinders, cones, tori, splines and workplanes that move, every
   limit kept and every level met that can be), and every case left free is
   dragged out and back, beside the handwritten tests there. Left: it is small
-  next to the 2D corpus (558) and the assembly one (391); the dimensions the
-  advice offers define every free case but the cone, torus, spline and
-  moving-workplane ones (C-75); the status of what is drawn on a plane that
-  moves does not say it turns with it (C-76).
+  next to the 2D corpus (558) and the assembly one (391); a cone or a torus
+  left free is not dragged (no point of it moves).
 - **Branch stability** is counted on the three corpora (`branch_stability`;
-  `benches/BASELINE.md`). Left: 18 jumps of a 2D circle chain turn it over
-  without saying (C-77), and 40 trips of assemblies (C-78).
+  `benches/BASELINE.md`). Left: nine trips of assemblies turn over without
+  saying, eight a right angle made ten times that (a half turn, where the two
+  ways round meet) and one a drive, which is not walked; a jump is checked for
+  having turned back only when it is to more than three times its value or less
+  than a third (the check costs the derivatives once).
 - **A gate on performance.** `tests/work.rs` fails when a benchmark fixture
   takes more Newton iterations than `benches/work.json` records. Left: time
   itself is not gated (a slower iteration, a dearer factorisation, the

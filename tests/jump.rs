@@ -595,3 +595,56 @@ fn a_rough_drawing_moved_far_keeps_the_sides_it_was_drawn_with() {
         }
     }
 }
+
+/// A jump that arrives turned over without any one constraint changing side
+/// is walked (C-77): a row of circles held level and tangent, the first
+/// radius made ten times as large, keeps the next circle on its far side, as
+/// it would be pushed along — the solve straight there finds it on the near
+/// side, as near from where it stood — and comes back where it was.
+#[test]
+fn a_row_of_circles_keeps_its_order_through_a_large_jump() {
+    let mut sk = Sketch::new();
+    let mut prev = sk.add_circle(0.0, 0.0, 1.0);
+    sk.fix_entity(prev);
+    let mut circles = vec![prev];
+    for i in 1..4 {
+        let r = 0.5 + f64::from(i) * 0.25;
+        let c = sk.add_circle(f64::from(i) * 1.75, 0.0, r);
+        sk.add_constraint(CircleCircleTangent {
+            c1: prev,
+            c2: c,
+            external: true,
+        });
+        sk.add_constraint(DistanceY {
+            p1: PointRef::Center(c),
+            p2: PointRef::Center(prev),
+            distance: 0.0,
+        });
+        sk.add_constraint(Radius {
+            circle: c,
+            radius: r,
+        });
+        circles.push(c);
+        prev = c;
+    }
+    assert!(sk.solve().converged);
+    let start = sk.params_snapshot();
+    let x = |sk: &Sketch, c: EntityId| sk.point_coords(PointRef::Center(c)).x;
+    assert!(sk.set_constraint_value(2, 7.5));
+    let r = sk.solve();
+    assert!(r.converged, "{r:?}");
+    for pair in circles.windows(2) {
+        assert!(
+            x(&sk, pair[0]) < x(&sk, pair[1]),
+            "{:?}",
+            sk.params_snapshot()
+        );
+    }
+    assert!((x(&sk, circles[2]) - 17.0).abs() < 1e-9);
+    assert!(sk.set_constraint_value(2, 0.75));
+    assert!(sk.solve().converged);
+    let off = (sk.params_snapshot().iter().zip(&start))
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0, f64::max);
+    assert!(off < 1e-9, "{off:e}");
+}

@@ -172,6 +172,159 @@ pub struct ConstraintSolver {
     options: PoseSolveOptions,
 }
 
+/// How many times the largest residual of a component's other constraints its
+/// holds have to have moved for it to count as moved, rather than put roughly
+/// (as of a sketch).
+const FAR: f64 = 10.0;
+
+/// An assembly as a jump of its values is walked ([`crate::jump`]): its poses
+/// stored as [`pack`] has them, the values a copy of its system's.
+struct Walking<'a> {
+    solver: &'a ConstraintSolver,
+    system: ConstraintSystem,
+    components: &'a [Vec<usize>],
+    params: Vec<f64>,
+    pending: Vec<(usize, f64)>,
+    /// What the last solve came to.
+    last: Option<PoseSolveResult>,
+}
+
+impl crate::jump::Jumping for Walking<'_> {
+    fn jump_params(&mut self) -> &mut Vec<f64> {
+        &mut self.params
+    }
+
+    fn jump_pending(&mut self) -> &mut Vec<(usize, f64)> {
+        &mut self.pending
+    }
+
+    fn jump_value(&self, slot: usize) -> Option<f64> {
+        self.system.constraint_value(slot)
+    }
+
+    fn jump_set_value(&mut self, slot: usize, value: f64) -> bool {
+        self.system.set_constraint_value(slot, value)
+    }
+
+    fn jump_solve(
+        &mut self,
+        _options: &crate::SolveOptions,
+        _met: &[(usize, f64)],
+    ) -> crate::SolveResult {
+        let (positions, rots) = unpack(&self.params);
+        let r =
+            self.solver
+                .solve_components_from(&self.system, self.components, None, positions, rots);
+        self.params = pack(&r.positions, &r.rotations);
+        let result = crate::SolveResult {
+            converged: r.converged,
+            residual: r.residual,
+            iterations: r.iterations,
+            status: r.status,
+            satisfied_level: 0,
+        };
+        self.last = Some(r);
+        result
+    }
+
+    fn jump_residual(&self) -> f64 {
+        let (positions, rots) = unpack(&self.params);
+        let options = PoseSolveOptions {
+            max_iterations: 0,
+            ..self.solver.options.clone()
+        };
+        let judge = ConstraintSolver::with_options(options);
+        (judge.solve_components_from(&self.system, self.components, None, positions, rots)).residual
+    }
+
+    /// (Each body moved and turned as its derivatives say, its turn about its
+    /// own axes, and written as its pose is.)
+    fn jump_first_order(&self, before: &[f64], jump: &[(usize, f64, f64)]) -> Vec<f64> {
+        let (positions, rots) = unpack(before);
+        let mut at = self.system.clone();
+        for &(slot, was, _) in jump {
+            at.set_constraint_value(slot, was);
+        }
+        let by =
+            crate::jump::first_order(&super::diagnosis::derivatives(&at, &positions, &rots), jump);
+        let moved: Vec<DVec3> = (positions.iter().enumerate())
+            .map(|(b, p)| *p + DVec3::new(by[6 * b], by[6 * b + 1], by[6 * b + 2]))
+            .collect();
+        // (From each turn on, as a solve goes: a quaternion's sign is part of
+        // what a joint's angle reads.)
+        let turned: Vec<DQuat> = (rots.iter().enumerate())
+            .map(|(b, q)| {
+                let w = DVec3::new(by[6 * b + 3], by[6 * b + 4], by[6 * b + 5]);
+                (*q * DQuat::from_scaled_axis(w)).normalize()
+            })
+            .collect();
+        let predicted = pack(&moved, &turned);
+        predicted.iter().zip(before).map(|(a, b)| a - b).collect()
+    }
+}
+
+/// Moves the bodies of the component `group` of `system` with its holds, when
+/// every [`ConstraintKind::Fixed`] of it has been moved from where its body is
+/// by one and the same amount, none turned, and the rest of it is met (to
+/// `tolerance`) or off by far less than that: as a sketch's drawing is moved
+/// with its holds (`Sketch::solve`). A host moves an assembly by moving what
+/// holds it; from where it was, a solve can come out a number of turns of a
+/// screw off, or with crossed rods on their other side, once the move is
+/// larger than the assembly. Moved with its holds, it is where it is to be:
+/// a translation keeps every relation of its bodies to each other.
+fn moved_with_holds(
+    system: &ConstraintSystem,
+    group: &[usize],
+    positions: &mut [DVec3],
+    rots: &[DQuat],
+    tolerance: f64,
+) {
+    let mut by: Option<DVec3> = None;
+    for &c in group {
+        let ConstraintKind::Fixed {
+            body,
+            position,
+            orientation,
+        } = system.constraints[c].kind
+        else {
+            continue;
+        };
+        let turned = orientation.is_some_and(|q| {
+            let apart = (q.normalize() * rots[body].inverse()).normalize();
+            apart.to_scaled_axis().length() > 1.0e-12
+        });
+        let off = position - positions[body];
+        match by {
+            _ if turned => return,
+            None => by = Some(off),
+            Some(b) if (off - b).length() <= 1.0e-9 * (1.0 + b.length()) => {}
+            Some(_) => return,
+        }
+    }
+    let Some(by) = by.filter(|b| *b != DVec3::ZERO) else {
+        return;
+    };
+    let mut rj = ResidualJacobian::default();
+    let mut largest = 0.0_f64;
+    for &c in group {
+        let kind = &system.constraints[c].kind;
+        if matches!(kind, ConstraintKind::Fixed { .. }) {
+            continue;
+        }
+        ConstraintSolver::evaluate(kind, positions, rots, &mut rj);
+        largest = rj.r.iter().fold(largest, |m, r| m.max(r.abs()));
+    }
+    if largest > tolerance && by.length() <= FAR * largest {
+        return;
+    }
+    let mut bodies: Vec<usize> = group.iter().flat_map(|&c| system.bodies_of(c)).collect();
+    bodies.sort_unstable();
+    bodies.dedup();
+    for b in bodies {
+        positions[b] += by;
+    }
+}
+
 /// Dense residual/Jacobian containers: `j[row][col]` with one column per
 /// rigid-DoF (`6 · num_components` columns).
 #[derive(Default)]
@@ -349,11 +502,17 @@ impl ConstraintSolver {
         let host = system;
         let solved = system.solved_form();
         let system = &*solved;
+        let chosen = |ordinal: &usize| only.is_none_or(|selected| selected.contains(ordinal));
+        // What its holds have all been moved away from, by one and the same
+        // amount, is moved with them first.
+        let mut positions = positions;
+        for (_, group) in components.iter().enumerate().filter(|(o, _)| chosen(o)) {
+            moved_with_holds(system, group, &mut positions, &rots, self.options.tolerance);
+        }
         // Grounded bodies are known, not unknowns: place them, and let the
         // clusters that hang off them come apart.
         let eqs = RigidEquations::grounded(system);
         let mut params = pack(&positions, &rots);
-        let chosen = |ordinal: &usize| only.is_none_or(|selected| selected.contains(ordinal));
         let mut picked = vec![false; system.constraints.len()];
         for (_, group) in components.iter().enumerate().filter(|(o, _)| chosen(o)) {
             eqs.snap_grounded(group, &mut params);
@@ -515,7 +674,92 @@ impl ConstraintSolver {
         rots: Vec<DQuat>,
     ) -> PoseSolveResult {
         let components = Self::components(system);
-        self.solve_components_from(system, &components, None, positions, rots)
+        let jump = self.jumped(system, &components, &positions, &rots);
+        if jump.is_empty() {
+            return self.solve_components_from(system, &components, None, positions, rots);
+        }
+        // A dimension or a drive taken far since the poses were solved: walked
+        // there where the solve straight there comes out another way round
+        // ([`crate::jump`]), as a sketch's is.
+        let mut walking = Walking {
+            solver: self,
+            system: system.clone(),
+            components: &components,
+            params: pack(&positions, &rots),
+            pending: jump,
+            last: None,
+        };
+        let result = crate::jump::solve(&mut walking, &crate::SolveOptions::default());
+        let (positions, rotations) = unpack(&walking.params);
+        let mut out = walking.last.take().expect("a solve");
+        out.positions = positions;
+        out.rotations = rotations;
+        out.converged = result.converged;
+        out.status = result.status;
+        out.iterations = result.iterations;
+        out.residual = result.residual;
+        out
+    }
+
+    /// The dimensions of geometry of `system` (distances, angles, the gaps
+    /// and angles of mates) whose values the poses do not measure, each with
+    /// what it measures, when one of them is a large jump from there
+    /// ([`crate::jump`]) and the poses meet the rest: what a host has changed
+    /// since they were solved. Empty otherwise (a start that is no solution,
+    /// as a solve from a seed, is no jump).
+    fn jumped(
+        &self,
+        system: &ConstraintSystem,
+        components: &[Vec<usize>],
+        positions: &[DVec3],
+        rots: &[DQuat],
+    ) -> Vec<(usize, f64)> {
+        let mut measured = system.clone();
+        let mut jump = Vec::new();
+        for (c, constraint) in system.active_constraints() {
+            // (Of geometry: what a joint's coordinate reads depends on how
+            // many turns it has made, which the poses do not say; a drive is
+            // taken by [`crate::rigid3d::Motion::drive_to`].)
+            let geometric = matches!(
+                constraint.kind,
+                ConstraintKind::Distance { .. }
+                    | ConstraintKind::Angle { .. }
+                    | ConstraintKind::Mate { .. }
+            );
+            let (Some(value), Some(is)) = (
+                system.constraint_value(c),
+                system.measure(c, positions, rots),
+            ) else {
+                continue;
+            };
+            if !geometric {
+                continue;
+            }
+            if (value - is).abs() > 1.0e-9 * (1.0 + value.abs()) {
+                jump.push((c, is));
+                measured.set_constraint_value(c, is);
+            }
+        }
+        let large = |&(c, was): &(usize, f64)| {
+            system
+                .constraint_value(c)
+                .is_some_and(|asked| crate::jump::large(was, asked))
+        };
+        if !jump.iter().any(large) {
+            return Vec::new();
+        }
+        let at = self.solve_components_from(
+            &measured,
+            components,
+            None,
+            positions.to_vec(),
+            rots.to_vec(),
+        );
+        if at.converged && at.iterations == 0 {
+            jump
+        } else {
+            Vec::new()
+        }
     }
 
     /// The residuals and the Jacobian of a mate at the given poses, into the

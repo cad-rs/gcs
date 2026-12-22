@@ -4801,6 +4801,15 @@ impl crate::jump::Jumping for Sketch {
     fn jump_residual(&self) -> f64 {
         system::residual_rms(&self.equations(), &self.params)
     }
+
+    fn jump_first_order(&self, before: &[f64], jump: &[(usize, f64, f64)]) -> Vec<f64> {
+        let mut at = self.clone();
+        at.params.copy_from_slice(before);
+        for &(slot, was, _) in jump {
+            at.constraints[slot].set_value(was);
+        }
+        crate::jump::first_order(&at.derivatives(), jump)
+    }
 }
 
 /// What [`Sketch::add_spline_handles`] adds.

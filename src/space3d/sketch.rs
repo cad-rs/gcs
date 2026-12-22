@@ -193,6 +193,19 @@ impl crate::jump::Jumping for SpaceSketch {
     fn jump_residual(&self) -> f64 {
         system::residual_rms(&self.equations(), &self.params)
     }
+
+    /// (With workplanes the derivatives are of the whole, those of the 3D
+    /// sketch first: what a jump of it moves.)
+    fn jump_first_order(&self, before: &[f64], jump: &[(usize, f64, f64)]) -> Vec<f64> {
+        let mut at = self.clone();
+        at.params.copy_from_slice(before);
+        for &(slot, was, _) in jump {
+            at.constraints[slot].set_value(was);
+        }
+        let mut first = crate::jump::first_order(&at.derivatives(), jump);
+        first.truncate(self.params.len());
+        first
+    }
 }
 
 impl SpaceSketch {
@@ -700,7 +713,14 @@ impl SpaceSketch {
             return Some(pose.to_space(glam::DVec2::new(x, y)).into());
         }
         let e = self.entities.get(point.entity())?;
-        if !point.expected_kinds().contains(&e.kind) || self.is_entity_removed(point.entity()) {
+        let control = match point {
+            SpacePointRef::Control { index, .. } => index < e.control_point_count,
+            _ => true,
+        };
+        if !point.expected_kinds().contains(&e.kind)
+            || self.is_entity_removed(point.entity())
+            || !control
+        {
             return None;
         }
         Some(point.point_coords(&self.params, &self.entities))
@@ -1510,6 +1530,29 @@ impl SpaceSketch {
                 Some(_) => {}
             }
         }
+        // A control point of a spline it names, past its last.
+        for p in c.points() {
+            let SpacePointRef::Control {
+                spline: entity,
+                index,
+            } = p
+            else {
+                continue;
+            };
+            let spline =
+                (self.entities.get(entity)).filter(|e| e.kind == SpaceEntityKind::SpaceSpline);
+            if let Some(count) = spline
+                .map(|e| e.control_point_count)
+                .filter(|&count| index >= count)
+            {
+                errors.push(SketchError::ControlPointOutOfRange {
+                    constraint,
+                    entity,
+                    index,
+                    count,
+                });
+            }
+        }
         if let Some((entity, indices)) = c.control_point_indices() {
             // A reference that is not a spline was reported above.
             let spline = self
@@ -1919,15 +1962,17 @@ impl SpaceSketch {
     /// a datum (the first point that cannot move, else the first point, `Fixed`
     /// first if it can move); then entity by entity a line's length, a sphere's, cylinder's,
     /// circle's or arc's radius, the angle of a cone, the radii of a torus, a
-    /// plane's normal and its distance from the datum, and the x, y and z
-    /// distances of its points (an apex and a centre among them) from the datum.
-    /// Nothing here dimensions the axis of a cylinder, a cone or a torus, or a
-    /// spline's control points: freedoms of those are left.
+    /// plane's normal and its distance from the datum, the angles of the axis of
+    /// a cylinder, a cone or a torus to the x, y and z axes
+    /// ([`SpaceConstraint::AxisAngle`]), and the x, y and z distances of its
+    /// points (an apex, a centre and a spline's control points among them) from
+    /// the datum; then, of each workplane that moves, the same distances of the
+    /// points of its sketch, which turn it.
     ///
     /// The entities are those of this sketch, and `datum` is a point of one of
     /// them (one of a workplane is not taken): what a workplane's sketch still
-    /// needs, its own [`crate::Sketch::auto_dimensions`] says. What the 3D
-    /// constraints on the points of workplanes hold is held here.
+    /// needs on the plane, its own [`crate::Sketch::auto_dimensions`] says.
+    /// What the 3D constraints on the points of workplanes hold is held here.
     ///
     /// # Panics
     ///
@@ -1963,16 +2008,15 @@ impl SpaceSketch {
                 SpaceEntityKind::SpaceArc => vec![SpacePointRef::ArcCenter(e)],
                 SpaceEntityKind::Cone => vec![SpacePointRef::ConeApex(e)],
                 SpaceEntityKind::Torus => vec![SpacePointRef::TorusCenter(e)],
+                SpaceEntityKind::SpaceSpline => (0..self.entities[e].control_point_count)
+                    .map(|index| SpacePointRef::Control { spline: e, index })
+                    .collect(),
                 _ => Vec::new(),
             }
         };
         let stored = |p: SpacePointRef| -> [usize; 3] {
-            let (e, k) = match p {
-                SpacePointRef::LineEnd(e) => (e, 3),
-                other => (other.entity(), 0),
-            };
-            let start = self.entities[e].param_start;
-            [start + k, start + k + 1, start + k + 2]
+            let (x, y, z) = p.param_indices(&self.entities);
+            [x, y, z]
         };
         let held = |p: SpacePointRef, space: &crate::autodim::NullBasis| {
             stored(p).iter().all(|&q| !space.moves(q))
@@ -2095,6 +2139,21 @@ impl SpaceSketch {
                 }
                 _ => {}
             }
+            if matches!(
+                self.entities[e].kind,
+                SpaceEntityKind::Cylinder | SpaceEntityKind::Cone | SpaceEntityKind::Torus
+            ) {
+                for (dx, dy, dz) in [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)] {
+                    let angle = SpaceConstraint::AxisAngle {
+                        shape: e,
+                        dx,
+                        dy,
+                        dz,
+                        angle_rad: 0.0,
+                    };
+                    offer(measured(angle), &mut space);
+                }
+            }
             for p in points_of(e) {
                 if p == datum {
                     continue;
@@ -2111,6 +2170,38 @@ impl SpaceSketch {
                         }),
                         &mut space,
                     );
+                }
+            }
+        }
+        // A plane that moves is turned by where the points of its sketch are.
+        for (w, plane) in self.workplanes.iter().enumerate() {
+            if plane.frame.is_none() {
+                continue;
+            }
+            let sketch = &plane.sketch;
+            let points = (0..sketch.entities.len())
+                .filter(|&e| !sketch.is_entity_removed(e))
+                .filter(|&e| sketch.entities[e].kind == crate::entity::EntityKind::Point);
+            for e in points {
+                if space.dimension() == 0 {
+                    break;
+                }
+                let p = SpacePointRef::on(w, crate::entity::PointRef::Point(e));
+                for (dx, dy, dz) in [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)] {
+                    let mut c = SpaceConstraint::PointDistanceAlongDir {
+                        p1: p,
+                        p2: datum,
+                        dx,
+                        dy,
+                        dz,
+                        distance: 0.0,
+                    };
+                    if let Some(m) = self.measure_with_planes(&c) {
+                        c.set_value(m);
+                    }
+                    if space.take(&[self.row_with_planes(&c)]) {
+                        out.push(c);
+                    }
                 }
             }
         }

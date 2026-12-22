@@ -5577,15 +5577,14 @@ fn branch_stability() {
         jumps.tried, jumps.said, jumps.silent, far.tried, far.said, far.silent, drags.tried, drags.said, drags.silent
     );
     // (Said: a fillet, an inner circle, a round offset driven past where their
-    // sides hold, and copies and a dish drawn with their holds apart. Silent: a
-    // chain of circles level with each other, a radius made ten times as large
-    // turning the next one over to the far side of it, C-77.)
+    // sides hold, and copies and a dish drawn with their holds apart. None
+    // silent: a jump that turns back is walked, C-77.)
     let want = if cfg!(debug_assertions) {
         (
             Flips {
                 tried: 1428,
                 said: 2,
-                silent: 4,
+                silent: 0,
             },
             1413,
             Flips {
@@ -5605,7 +5604,7 @@ fn branch_stability() {
             Flips {
                 tried: 12016,
                 said: 13,
-                silent: 18,
+                silent: 0,
             },
             11867,
             Flips {

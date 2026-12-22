@@ -1765,3 +1765,48 @@ fn every_family_is_evaluated_and_varied() {
         );
     }
 }
+
+/// The angle of a cone's axis and a control point of a spline, by name
+/// (C-75): put in, solved, and written back as they were put in.
+#[test]
+fn an_axis_angle_and_a_control_point_are_named() {
+    let built = edit(
+        "space",
+        None,
+        json!([
+            { "edit": "add_cone", "name": "cone", "apex": [0, 0, 0], "axis": [0.1, 0.2, 1], "angle": 0.5 },
+            { "edit": "fix", "entity": "cone" },
+            { "edit": "add_spline", "name": "s", "control_points": [[0, 0, 0], [1, 2, 0], [3, -1, 1], [4, 1, 0]] },
+            { "edit": "constrain", "name": "held",
+              "constraint": { "Fixed": { "point": { "Control": { "spline": "s", "index": 1 } }, "x": 1.5, "y": 2.5, "z": 0.5 } } },
+            { "edit": "add_cylinder", "name": "shaft", "through": [0, 0, 0], "axis": [0, 0.3, 1], "r": 1 },
+            { "edit": "constrain", "name": "tilt",
+              "constraint": { "AxisAngle": { "shape": "shaft", "dx": 0, "dy": 0, "dz": 1, "angle_rad": 0.2 } } },
+            { "edit": "solve" }
+        ]),
+    );
+    assert_eq!(built["answer"], "edited", "{built}");
+    let results = built["results"].as_array().unwrap();
+    assert_eq!(
+        results.last().unwrap()["outcome"]["converged"],
+        true,
+        "{built}"
+    );
+    let answers = query(&built["model"], json!([{ "query": "describe" }]));
+    let of = |name: &str| {
+        (answers[0]["constraints"].as_array().unwrap().iter())
+            .find(|c| c["constraint"] == name)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(
+        of("held")["is"],
+        json!({ "Fixed": { "point": { "Control": { "spline": "s", "index": 1 } }, "x": 1.5, "y": 2.5, "z": 0.5 } })
+    );
+    assert_eq!(of("tilt")["is"]["AxisAngle"]["shape"], "shaft");
+    assert!(
+        (of("tilt")["value"].as_f64().unwrap() - 0.2).abs() < 1e-12,
+        "{}",
+        of("tilt")
+    );
+}

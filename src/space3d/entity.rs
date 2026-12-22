@@ -358,6 +358,16 @@ pub enum SpacePointRef {
     ConeApex(SpaceEntityId),
     /// The centre of a `Torus` entity (params `[0,1,2]`).
     TorusCenter(SpaceEntityId),
+    /// A control point of a `SpaceSpline` entity (params `[3 index, 3 index + 1,
+    /// 3 index + 2]`), from nought: the first and the last are where the
+    /// curve starts and ends (as [`crate::entity::PointRef::Control`] of a 2D
+    /// one).
+    Control {
+        /// The spline.
+        spline: SpaceEntityId,
+        /// Which of its control points.
+        index: usize,
+    },
     /// A point of the 2D sketch on a workplane of the 3D sketch (see
     /// [`crate::space3d::SpaceSketch::add_workplane`]): where it is in space is
     /// where the plane has it.
@@ -389,6 +399,10 @@ impl SpacePointRef {
             SpacePointRef::ArcCenter(id) => SpacePointRef::ArcCenter(f(id)),
             SpacePointRef::ConeApex(id) => SpacePointRef::ConeApex(f(id)),
             SpacePointRef::TorusCenter(id) => SpacePointRef::TorusCenter(f(id)),
+            SpacePointRef::Control { spline, index } => SpacePointRef::Control {
+                spline: f(spline),
+                index,
+            },
             SpacePointRef::OnWorkplane { workplane, point } => SpacePointRef::OnWorkplane {
                 workplane,
                 point: on(workplane, point),
@@ -421,7 +435,8 @@ impl SpacePointRef {
             | SpacePointRef::CircleCenter(id)
             | SpacePointRef::ArcCenter(id)
             | SpacePointRef::ConeApex(id)
-            | SpacePointRef::TorusCenter(id) => id,
+            | SpacePointRef::TorusCenter(id)
+            | SpacePointRef::Control { spline: id, .. } => id,
         }
     }
 
@@ -440,6 +455,7 @@ impl SpacePointRef {
             }
             SpacePointRef::ConeApex(_) => &[SpaceEntityKind::Cone],
             SpacePointRef::TorusCenter(_) => &[SpaceEntityKind::Torus],
+            SpacePointRef::Control { .. } => &[SpaceEntityKind::SpaceSpline],
             SpacePointRef::OnWorkplane { .. } => &[],
         }
     }
@@ -460,8 +476,9 @@ impl SpacePointRef {
             self.workplane().is_none(),
             "{self:?} is a point of a workplane, not of an entity of the 3D sketch"
         );
-        let first = match self {
+        let first = match *self {
             SpacePointRef::LineEnd(_) => 3,
+            SpacePointRef::Control { index, .. } => 3 * index,
             _ => 0,
         };
         let e = &entities[self.entity()];

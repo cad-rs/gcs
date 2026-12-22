@@ -83,7 +83,7 @@ fn a_fully_defined_sketch_is_offered_nothing() {
 }
 
 #[test]
-fn free_space_geometry_is_dimensioned_but_a_cylinder_axis_is_left() {
+fn free_space_geometry_is_dimensioned_but_where_a_cylinder_axis_is_is_left() {
     let mut sk = SpaceSketch::new();
     let p = sk.add_point(1.0, 2.0, 3.0);
     sk.add_line(0.0, 0.0, 0.0, 1.0, 2.0, 2.0);
@@ -105,8 +105,9 @@ fn free_space_geometry_is_dimensioned_but_a_cylinder_axis_is_left() {
     assert_eq!(defined.diagnose().dof, 0);
     assert!(defined.diagnose().redundant.is_empty());
 
-    // A cylinder: its radius is dimensioned, its axis (four freedoms) is
-    // not — nothing in the vocabulary dimensions it.
+    // A cylinder: its radius and the way its axis runs (by its angles,
+    // C-75) are dimensioned; where the axis is (two freedoms) is not — no
+    // point of a cylinder is one a dimension can name.
     let mut sk = SpaceSketch::new();
     sk.add_point(0.0, 0.0, 0.0);
     sk.add_cylinder(1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.5);
@@ -118,7 +119,11 @@ fn free_space_geometry_is_dimensioned_but_a_cylinder_axis_is_left() {
     assert!(suggestions
         .iter()
         .any(|s| matches!(s, SpaceConstraint::CylinderRadius { .. })));
-    assert_eq!(defined.diagnose().dof, 4);
+    let angles = (suggestions.iter())
+        .filter(|s| matches!(s, SpaceConstraint::AxisAngle { .. }))
+        .count();
+    assert_eq!(angles, 2, "{suggestions:?}");
+    assert_eq!(defined.diagnose().dof, 2);
     assert!(defined.diagnose().redundant.is_empty());
 }
 

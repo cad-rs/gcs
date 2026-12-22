@@ -165,6 +165,19 @@ pub enum SpaceConstraint {
         angle_rad: f64,
     },
 
+    /// The angle between the axis of a cylinder, a cone or a torus (the way
+    /// it is stored, into a cone) and the direction `(dx, dy, dz)` equals
+    /// `angle_rad`. (1 equation) How the axis of such a shape is turned: three of
+    /// them about the coordinate axes hold it, as a line's direction is
+    /// held.
+    AxisAngle {
+        shape: SpaceEntityId,
+        dx: f64,
+        dy: f64,
+        dz: f64,
+        angle_rad: f64,
+    },
+
     // ── Distance (entity to entity) ──────────────────────────────────────────
     /// Distance from a point to a plane equals `distance`. (1 equation)
     PointPlaneDistance {
@@ -446,6 +459,7 @@ impl SpaceConstraint {
             | SpaceConstraint::PointOnSpline { spline: e, .. }
             | SpaceConstraint::SplineEndpoint { spline: e, .. }
             | SpaceConstraint::SplineControlPointMidpoint { spline: e, .. }
+            | SpaceConstraint::AxisAngle { shape: e, .. }
             | SpaceConstraint::VariableValue { variable: e, .. } => id(e, f),
             SpaceConstraint::Copy { of, is, by } => {
                 id(of, f);
@@ -747,6 +761,16 @@ impl SpaceConstraint {
                 // The sine of the angle between line and plane is |dir·n|.
                 let sine = cosine(line(l), normal(plane)).abs();
                 out[0] = angle_rad.sin() - sine.clamp(0.0, 1.0);
+            }
+            SpaceConstraint::AxisAngle {
+                shape,
+                dx,
+                dy,
+                dz,
+                angle_rad,
+            } => {
+                let way = DVec3::new(*dx, *dy, *dz);
+                out[0] = angle_rad.cos() - cosine(triple(shape, 3), way).clamp(-1.0, 1.0);
             }
 
             // ── Radii and centres ────────────────────────────────────────────
@@ -1160,6 +1184,13 @@ impl SpaceConstraint {
                 push_line(&mut out[0], l, by_u);
                 push(&mut out[0], index(plane, 0), by_v);
             }
+            SpaceConstraint::AxisAngle {
+                shape, dx, dy, dz, ..
+            } => {
+                let axis = vec3(params, entities[*shape].param(3));
+                let (by_u, _) = angle_gradient(axis, DVec3::new(*dx, *dy, *dz), false);
+                push(&mut out[0], index(shape, 3), by_u);
+            }
 
             // ── Radii and centres ────────────────────────────────────────────
             SpaceConstraint::SphereRadius { sphere: e, .. }
@@ -1376,6 +1407,12 @@ const ARC: &[SpaceEntityKind] = &[SpaceEntityKind::SpaceArc];
 const SPLINE: &[SpaceEntityKind] = &[SpaceEntityKind::SpaceSpline];
 const CONE: &[SpaceEntityKind] = &[SpaceEntityKind::Cone];
 const TORUS: &[SpaceEntityKind] = &[SpaceEntityKind::Torus];
+/// What has an axis stored as a direction: [`SpaceConstraint::AxisAngle`].
+const AXIAL: &[SpaceEntityKind] = &[
+    SpaceEntityKind::Cylinder,
+    SpaceEntityKind::Cone,
+    SpaceEntityKind::Torus,
+];
 /// What an expression's variable is, and a [`SpaceConstraint::VariableValue`]'s.
 pub(crate) const VARIABLE: &[SpaceEntityKind] = &[SpaceEntityKind::Variable];
 /// What can be copied: every kind but a variable.
@@ -1426,6 +1463,7 @@ impl SpaceConstraint {
             }
             SpaceConstraint::LineLength { line, .. }
             | SpaceConstraint::LineParallelToDir { line, .. } => vec![(*line, LINE)],
+            SpaceConstraint::AxisAngle { shape, .. } => vec![(*shape, AXIAL)],
             SpaceConstraint::PointOnLine { point: p, line }
             | SpaceConstraint::Midpoint { point: p, line } => vec![point(p), (*line, LINE)],
             SpaceConstraint::PointOnPlane { point: p, plane }
@@ -1574,7 +1612,8 @@ impl SpaceConstraint {
             | SpaceConstraint::TorusMinorRadius { radius, .. } => Some(*radius),
             SpaceConstraint::AngleLineLine { angle_rad, .. }
             | SpaceConstraint::AnglePlanePlane { angle_rad, .. }
-            | SpaceConstraint::AngleLinePlane { angle_rad, .. } => Some(*angle_rad),
+            | SpaceConstraint::AngleLinePlane { angle_rad, .. }
+            | SpaceConstraint::AxisAngle { angle_rad, .. } => Some(*angle_rad),
             SpaceConstraint::ConeAngle { angle, .. } => Some(*angle),
             SpaceConstraint::VariableValue { value, .. } => Some(*value),
             SpaceConstraint::Copy { by, .. } => match **by {
@@ -1593,7 +1632,8 @@ impl SpaceConstraint {
     pub(crate) fn value_slope(&self, row: usize, params: &[f64], entities: &[SpaceEntity]) -> f64 {
         match self {
             SpaceConstraint::AngleLineLine { angle_rad, .. }
-            | SpaceConstraint::AnglePlanePlane { angle_rad, .. } => -angle_rad.sin(),
+            | SpaceConstraint::AnglePlanePlane { angle_rad, .. }
+            | SpaceConstraint::AxisAngle { angle_rad, .. } => -angle_rad.sin(),
             SpaceConstraint::AngleLinePlane { angle_rad, .. } => angle_rad.cos(),
             SpaceConstraint::Copy { of, is, by } if self.value().is_some() => {
                 Copied::new(*of, *is, by, entities).angle_slope(row, params)
@@ -1622,7 +1662,8 @@ impl SpaceConstraint {
             | SpaceConstraint::TorusMinorRadius { radius, .. } => *radius = value,
             SpaceConstraint::AngleLineLine { angle_rad, .. }
             | SpaceConstraint::AnglePlanePlane { angle_rad, .. }
-            | SpaceConstraint::AngleLinePlane { angle_rad, .. } => *angle_rad = value,
+            | SpaceConstraint::AngleLinePlane { angle_rad, .. }
+            | SpaceConstraint::AxisAngle { angle_rad, .. } => *angle_rad = value,
             SpaceConstraint::ConeAngle { angle, .. } => *angle = value,
             SpaceConstraint::VariableValue { value: own, .. } => *own = value,
             SpaceConstraint::Copy { by, .. } => match &mut **by {
@@ -1649,6 +1690,12 @@ impl SpaceConstraint {
                 ..
             }
             | SpaceConstraint::LineParallelToDir {
+                dx: a,
+                dy: b,
+                dz: c,
+                ..
+            }
+            | SpaceConstraint::AxisAngle {
                 dx: a,
                 dy: b,
                 dz: c,
@@ -1708,6 +1755,16 @@ impl SpaceConstraint {
             }
             SpaceConstraint::AngleLinePlane { line: l, plane, .. } => {
                 Some(cosine(line(l), normal(plane)).abs().clamp(0.0, 1.0).asin())
+            }
+            SpaceConstraint::AxisAngle {
+                shape, dx, dy, dz, ..
+            } => {
+                let axis = vec3(params, entities[*shape].param(3));
+                Some(
+                    cosine(axis, DVec3::new(*dx, *dy, *dz))
+                        .clamp(-1.0, 1.0)
+                        .acos(),
+                )
             }
             SpaceConstraint::PointPlaneDistance { point, plane, .. } => {
                 let offset = params[entities[*plane].param(3)];
@@ -2373,7 +2430,8 @@ mod jacobian_tests {
     /// `jacobian` arm cannot compile; a wrong derivative fails here.
     fn all_variants() -> Vec<SpaceConstraint> {
         use SpacePointRef::{
-            ArcCenter, CircleCenter, ConeApex, LineEnd, LineStart, Point, SphereCenter, TorusCenter,
+            ArcCenter, CircleCenter, ConeApex, Control, LineEnd, LineStart, Point, SphereCenter,
+            TorusCenter,
         };
         vec![
             SpaceConstraint::Coincident(Point(0), Point(1)),
@@ -2684,6 +2742,46 @@ mod jacobian_tests {
             SpaceConstraint::VariableValue {
                 variable: 17,
                 value: 1.5,
+            },
+            // The axes of a cylinder, a cone and a torus against a direction.
+            SpaceConstraint::AxisAngle {
+                shape: 8,
+                dx: 1.0,
+                dy: 0.2,
+                dz: -0.3,
+                angle_rad: 1.1,
+            },
+            SpaceConstraint::AxisAngle {
+                shape: 15,
+                dx: 0.0,
+                dy: 1.0,
+                dz: 0.0,
+                angle_rad: 0.4,
+            },
+            SpaceConstraint::AxisAngle {
+                shape: 16,
+                dx: 0.3,
+                dy: -0.4,
+                dz: 1.0,
+                angle_rad: 2.0,
+            },
+            // A control point of a spline, as a point of the rest.
+            SpaceConstraint::fix_point(
+                Control {
+                    spline: 14,
+                    index: 1,
+                },
+                1.0,
+                1.5,
+                0.5,
+            ),
+            SpaceConstraint::PointDistance {
+                p1: Control {
+                    spline: 20,
+                    index: 3,
+                },
+                p2: Point(1),
+                distance: 2.0,
             },
             // A copy of each kind, by each way there is.
             copy(0, 1, SpaceBy::Mirror(4)),

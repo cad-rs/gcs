@@ -2443,24 +2443,39 @@ does not converge.
 
 | | jumps (reached) | said | silent | far | said | silent | drags (frames) | said | silent | back within |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 2D | 12 016 (11 867) | 13 | 18 | 425 | 6 | 0 | 43 (1 032) | 0 | 0 | 4.1e-3 |
-| 3D | 116 (59) | 0 | 0 | 60 | 0 | 0 | 33 (792) | 0 | 0 | 2.2e-9 |
-| assemblies | 576 (571) | 0 | 29 | 347 | 0 | 11 | 15 (360) | 2 | 0 | 1.5e-2 |
+| 2D | 12 016 (11 867) | 13 | 0 | 425 | 6 | 0 | 43 (1 032) | 0 | 0 | 4.1e-3 |
+| 3D | 116 (59) | 0 | 0 | 60 | 0 | 0 | 36 (864) | 0 | 0 | 2.0e-8 |
+| assemblies | 576 (571) | 0 | 9 | 347 | 0 | 0 | 15 (360) | 2 | 0 | 1.5e-2 |
+
+(The first measure, C-51, before C-77 and C-78: 2D 18 silent jumps,
+assemblies 29 silent jumps and 11 silent far moves; 3D 33 drags, 792 frames,
+before splines were dragged by a control point.)
 
 What turns over:
 
 - 2D, said: a fillet's length, an inner circle's distance and a round offset
   driven ten times out (13), and four copies and two parabolic dishes drawn
-  with their holds apart, moved far (6). Silent: the circle chain, its circles
-  held level and tangent in a row: a radius ten times as large puts the next
-  circle on the far side of it, as near from where it stood; neither the
-  tangency nor the level has a side, only the two together (18; C-77).
+  with their holds apart, moved far (6). Silent: none. The circle chain's 18
+  (its circles held level and tangent in a row, a radius ten times as large
+  putting the next circle on the near side of it, as near from where it stood;
+  neither the tangency nor the level has a side, only the two together) are
+  walked since C-77: a large jump whose solve moves something against, or
+  far from, where the derivatives take it is walked too.
 - Assemblies, silent: the chain's links, held by a hinge line and a right angle
-  between two directions, which has no sign in space — a tenth of it and back,
-  or ten times it, brings a link back the other way round about its hinge (28);
-  a cam (1); screws, racks and lead screws moved far come round a number of
-  turns off (9); crossed rods on their other side (2) (C-78). Said: the drag of
-  a part held at a point stops short where it would turn over (2).
+  between two directions, the angle made ten times that — a half turn, where
+  the two ways round about the hinge meet, so that from there back either is as
+  near (8); a cam's drive taken round three times and back, a drive not being
+  walked (1). Since C-78 an assembly solved from poses walks a large jump of a
+  distance, an angle or a mate, which brings the chain back from a tenth of its
+  angle (20 before), and moves a part whose holds have all moved alike with
+  them, which keeps the turns of screws, racks and lead screws (9 before) and
+  the side of crossed rods (2 before). Said: the drag of a part held at a point
+  stops short where it would turn over (2).
+- The check costs: in the 2D run, 26 466 large jumps that arrived had their
+  derivatives taken, 16 s of the 26 the run takes (6 s before), and 315 of them
+  were walked. A jump to twice the value or half is not checked: from a quarter
+  of a change on, the doublings and halvings of the corpus's round trips took
+  twice as long, and turned nothing over.
 - Back at its cursor's start, a 2D sketch or an assembly left free is where the
   path took its free motions (4.1e-3, 1.5e-2): no side has changed.
 

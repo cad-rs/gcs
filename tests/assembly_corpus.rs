@@ -2335,23 +2335,24 @@ fn branch_stability() {
         "branch stability assemblies: jumps {} ({reached} reached) flipped {}+{} | far {} flipped {}+{} | drags {} ({frames} frames) flipped {}+{}, back within {worst_drag:.1e}",
         jumps.tried, jumps.said, jumps.silent, far.tried, far.said, far.silent, drags.tried, drags.said, drags.silent
     );
-    // (Silent: a chain's links, held at a right angle that has no sign in space,
-    // come back the other way round about their hinge line, and a cam; screws
-    // and racks moved far come round a number of turns off, crossed rods on
-    // the other side, C-78. Said: the drag of a part held at one point stops
-    // short where it would turn over.)
+    // (Silent: a chain's links held at a right angle, made ten times that,
+    // which is a half turn, where the two ways round about their hinge line
+    // meet: from there back either is as near (8); a cam's drive taken
+    // round three times and back, which a drive is not walked over (1, C-78).
+    // Said: the drag of a part held at one point stops short where it would
+    // turn over.)
     let want = if cfg!(debug_assertions) {
         (
             Flips {
                 tried: 122,
                 said: 0,
-                silent: 6,
+                silent: 1,
             },
             121,
             Flips {
                 tried: 85,
                 said: 0,
-                silent: 3,
+                silent: 0,
             },
             Flips {
                 tried: 4,
@@ -2365,13 +2366,13 @@ fn branch_stability() {
             Flips {
                 tried: 576,
                 said: 0,
-                silent: 29,
+                silent: 9,
             },
             571,
             Flips {
                 tried: 347,
                 said: 0,
-                silent: 11,
+                silent: 0,
             },
             Flips {
                 tried: 15,

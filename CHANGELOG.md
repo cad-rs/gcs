@@ -46,9 +46,38 @@ are allowed with an entry here).
   and of each workplane's in turn, as `derivatives`, `alternatives` and
   `solve_variants` number theirs, so that an alternative of a sketch with
   workplanes can be put in place.
+- `SpaceConstraint::AxisAngle` (C-75): the angle between the axis of a
+  cylinder, a cone or a torus and a direction, the dimension that turns such a
+  shape; and `SpacePointRef::Control { spline, index }`, a control point of a 3D
+  spline as a point like any other. `SpaceSketch::auto_dimensions` offers the
+  angles of the axes, the distances of control points and of the points of a
+  workplane that moves (what turns it): the advice now defines every case of the
+  3D corpus left free.
+
+### Changed
+
+- A large jump of a dimension (to more than three times its value or less than
+  a third, or the other sign) whose solve arrives moving something against, or
+  far from, where the dimension's derivatives take it is walked as well, and
+  the walk's configuration kept where it is the nearer to them (C-77): a row of
+  circles held level and tangent, a radius made ten times as large, keeps the
+  next circle on its far side. No one constraint of it changes side, so
+  nothing said it before. A jump that does not turn back is solved as before,
+  to the last bit; one that is checked costs the derivatives once.
+- An assembly's solve from poses (`ConstraintSolver::solve_from`) moves each
+  part whose holds have all been moved by one amount with them first, as a
+  sketch does, and walks a large jump of a distance, an angle or a mate's gap
+  or angle as a sketch walks a dimension (C-78): a screw moved far comes round
+  no turns off, and a link held at a right angle, made a tenth of it and back,
+  comes back as it was. (A drive is taken by `Motion::drive_to`.) In the branch
+  stability of the corpus, silent flips: 2D 18 → 0, assemblies 40 → 9.
 
 ### Fixed
 
+- What is drawn on a workplane that moves is under-defined where the plane can
+  take it (C-76): the status and the freedoms of an entity of its sketch now
+  count the motions of the frame that move a point of it, or turn what is
+  curved, not only its own on the plane.
 - `Sketch::constraint_value` and `SpaceSketch::constraint_value` of a
   dimension whose value is an expression took a variable at the value a soft
   `VariableValue` gives it, met or not; a dimension whose variable was wished

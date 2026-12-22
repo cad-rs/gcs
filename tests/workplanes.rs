@@ -930,3 +930,58 @@ fn a_drag_on_a_plane_lets_its_weak_dimensions_go() {
     let kept = s.workplane(top).constraints()[length].value().unwrap();
     assert!((kept - 2.5).abs() < 1e-6, "{kept}");
 }
+
+/// What is drawn on a plane that moves goes with it (C-76): a plane held at its
+/// origin and by a point of it on a line turns about the line from the origin
+/// to that point, which a point of it off that line goes round and the point
+/// on it does not; held by a second point on a plane too, nothing moves.
+#[test]
+fn what_is_drawn_on_a_plane_that_turns_turns_with_it() {
+    use gcs::EntityStatus::{UnderDefined, WellDefined};
+    let mut s = SpaceSketch::new();
+    let w = s.add_workplane([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let frame = s.free_workplane(w);
+    let on = s.workplane_mut(w);
+    let (pb, pc) = (on.add_point(3.0, 0.0), on.add_point(0.0, 4.0));
+    on.add_constraint(Constraint::fix_point(PointRef::Point(pb), 3.0, 0.0));
+    on.add_constraint(Constraint::fix_point(PointRef::Point(pc), 0.0, 4.0));
+    let o = s.add_point(0.0, 0.0, 0.0);
+    s.fix_entity(o);
+    s.add_constraint(SpaceConstraint::Coincident(Point(frame), Point(o)));
+    let along = s.add_line(3.0, 0.0, 0.0, 4.0, 1.0, 0.0);
+    s.fix_entity(along);
+    s.add_constraint(SpaceConstraint::PointOnLine {
+        point: SpacePointRef::on(w, PointRef::Point(pb)),
+        line: along,
+    });
+    solved(&mut s);
+    assert_eq!(s.dof(), 1);
+    // The plane's entities come after the 3D sketch's three.
+    let status = s.status();
+    assert_eq!(
+        status.entities[3..],
+        [Some(WellDefined), Some(UnderDefined)]
+    );
+    let freedoms = s.freedoms();
+    assert!(freedoms[3].as_ref().unwrap().motions.is_empty());
+    let turns = &freedoms[4].as_ref().unwrap().motions;
+    assert_eq!(turns.len(), 1, "{turns:?}");
+    let Motion3::Rotate { axis, point } = turns[0] else {
+        panic!("{turns:?}");
+    };
+    assert!(axis.cross(DVec3::X).length() < 1e-9 && point.cross(DVec3::X).length() < 1e-9);
+    // Held by its second point on a plane, it is where it is.
+    let flat = s.add_plane(0.0, 0.6, 0.8, 2.4);
+    s.fix_entity(flat);
+    s.add_constraint(SpaceConstraint::PointOnPlane {
+        point: SpacePointRef::on(w, PointRef::Point(pc)),
+        plane: flat,
+    });
+    solved(&mut s);
+    assert_eq!(s.dof(), 0);
+    // (The plane is a fourth entity of the 3D sketch.)
+    assert_eq!(
+        s.status().entities[4..],
+        [Some(WellDefined), Some(WellDefined)]
+    );
+}

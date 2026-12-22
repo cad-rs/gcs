@@ -4828,6 +4828,49 @@
         },
         {
           "additionalProperties": false,
+          "description": "The angle between the axis of a cylinder, a cone or a torus (the way\nit is stored, into a cone) and the direction `(dx, dy, dz)` equals\n`angle_rad`. (1 equation) How the axis of such a shape is turned: three of\nthem about the coordinate axes hold it, as a line's direction is\nheld.",
+          "properties": {
+            "AxisAngle": {
+              "properties": {
+                "angle_rad": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "dx": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "dy": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "dz": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "shape": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "shape",
+                "dx",
+                "dy",
+                "dz",
+                "angle_rad"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "AxisAngle"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "Distance from a point to a plane equals `distance`. (1 equation)",
           "properties": {
             "PointPlaneDistance": {
@@ -6000,6 +6043,37 @@
           },
           "required": [
             "TorusCenter"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A control point of a `SpaceSpline` entity (params `[3 index, 3 index + 1,\n3 index + 2]`), from nought: the first and the last are where the\ncurve starts and ends (as [`crate::entity::PointRef::Control`] of a 2D\none).",
+          "properties": {
+            "Control": {
+              "properties": {
+                "index": {
+                  "description": "Which of its control points.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "spline": {
+                  "description": "The spline.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "spline",
+                "index"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Control"
           ],
           "type": "object"
         },

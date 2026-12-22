@@ -1056,6 +1056,17 @@ impl crate::jump::Jumping for Joint<'_> {
         let whole = Whole::of(self.sketch, &[], true);
         system::residual_rms(&whole, &whole.params_of(&self.params))
     }
+
+    /// (The derivatives of the whole, in the numbering of its parameters and
+    /// of the reports, as a jump of it has them.)
+    fn jump_first_order(&self, before: &[f64], jump: &[(usize, f64, f64)]) -> Vec<f64> {
+        let mut at = self.sketch.clone();
+        at.set_plain_params(before);
+        for &(slot, was, _) in jump {
+            at.set_slot_value(slot, was);
+        }
+        crate::jump::first_order(&at.derivatives(), jump)
+    }
 }
 
 impl Whole<'_> {
@@ -1755,6 +1766,28 @@ impl SpaceSketch {
                 constraints[to] = status.constraints[c];
             }
         }
+        // What is drawn on a plane that moves is not defined where the plane
+        // can take it somewhere, however well it is on the plane.
+        let mut entities = status.entities;
+        if self.workplanes.iter().any(|w| w.frame.is_some()) {
+            let freedoms = self.freedoms_with_planes();
+            for (k, plane) in whole.planes.iter().enumerate() {
+                let Some(frame) = self.workplanes[k].frame else {
+                    continue;
+                };
+                let Some(by) = freedoms[frame].as_ref().map(|f| f.motions.clone()) else {
+                    continue;
+                };
+                for e in 0..self.workplanes[k].sketch.entities.len() {
+                    let at = &mut entities[plane.base + e];
+                    if *at == Some(crate::EntityStatus::WellDefined)
+                        && !self.carried(k, e, &by).is_empty()
+                    {
+                        *at = Some(crate::EntityStatus::UnderDefined);
+                    }
+                }
+            }
+        }
         // A limit is no equation of those: it is kept or it is not (as in 2D).
         let space = whole.space();
         for c in space.limits().filter(|&c| c < whole.own) {
@@ -1770,7 +1803,7 @@ impl SpaceSketch {
         let groups = status.dependency_groups.iter().map(|g| whole.reported(g));
         crate::status::Status {
             dof: status.dof,
-            entities: status.entities,
+            entities,
             constraints,
             dependency_groups: groups.filter(|g| !g.is_empty()).collect(),
         }
@@ -1832,7 +1865,84 @@ impl SpaceSketch {
                 })
             }));
         }
+        // What is drawn on a plane that moves goes with it: each motion of the
+        // frame that moves it is one of its own.
+        for (k, plane) in whole.planes.iter().enumerate() {
+            let Some(frame) = self.workplanes[k].frame else {
+                continue;
+            };
+            let Some(by) = out[frame].as_ref().map(|f| f.motions.clone()) else {
+                continue;
+            };
+            for e in 0..self.workplanes[k].sketch.entities.len() {
+                if let Some(f) = out[plane.base + e].as_mut() {
+                    f.motions.extend(self.carried(k, e, &by));
+                }
+            }
+        }
         out
+    }
+
+    /// Of the motions `by` of the frame of workplane `w` (one that moves),
+    /// those that move entity `e` of its sketch in space: one of the points
+    /// that say where it is, or, of what is curved, the way it faces.
+    pub(crate) fn carried(&self, w: WorkplaneId, e: usize, by: &[Motion3]) -> Vec<Motion3> {
+        use crate::entity::EntityKind;
+        let plane = &self.workplanes[w];
+        let sketch = &plane.sketch;
+        if sketch.is_entity_removed(e) {
+            return Vec::new();
+        }
+        let pose = plane.pose(&self.params, &self.entities);
+        let kind = sketch.entities[e].kind;
+        let points: Vec<PointRef> = match kind {
+            EntityKind::Point => vec![PointRef::Point(e)],
+            EntityKind::Line => vec![PointRef::LineStart(e), PointRef::LineEnd(e)],
+            EntityKind::Circle => vec![PointRef::Center(e)],
+            EntityKind::Arc => vec![
+                PointRef::Center(e),
+                PointRef::ArcStart(e),
+                PointRef::ArcEnd(e),
+            ],
+            EntityKind::Ellipse | EntityKind::EllipseArc | EntityKind::HyperbolaArc => {
+                vec![
+                    PointRef::Center(e),
+                    PointRef::MajorEnd(e),
+                    PointRef::MinorEnd(e),
+                ]
+            }
+            EntityKind::ParabolaArc => vec![PointRef::Vertex(e), PointRef::Focus(e)],
+            EntityKind::Spline => (0..crate::copies::Layout::of(&sketch.entities[e]).points())
+                .map(|index| PointRef::Control { spline: e, index })
+                .collect(),
+            EntityKind::Contact => vec![PointRef::OnCurve(e)],
+            // A number is nowhere; what follows another is where that is.
+            _ => return Vec::new(),
+        };
+        let curved = !matches!(
+            kind,
+            EntityKind::Point | EntityKind::Line | EntityKind::Spline | EntityKind::Contact
+        );
+        let places: Vec<DVec3> = (points.iter())
+            .map(|p| {
+                let (x, y) = p.point_coords(&sketch.params, &sketch.entities);
+                pose.to_space(DVec2::new(x, y))
+            })
+            .collect();
+        let normal = pose.normal();
+        let tol = crate::diagnosis::RANK_REL_TOL;
+        let moves = |m: &Motion3| match *m {
+            Motion3::Rotate { axis, point } | Motion3::Screw { axis, point, .. } => {
+                matches!(m, Motion3::Screw { .. })
+                    || (curved && axis.cross(normal).length() > tol)
+                    || (places.iter()).any(|x| {
+                        (*x - point).cross(axis).length() > tol * (1.0 + (*x - point).length())
+                    })
+            }
+            Motion3::Resize { .. } => false,
+            _ => true,
+        };
+        by.iter().filter(|m| moves(m)).cloned().collect()
     }
 
     /// [`SpaceSketch::sensitivities`] of a sketch with workplanes.
@@ -1946,6 +2056,21 @@ impl SpaceSketch {
         let after =
             system::diagnose_settled(&on, &params, &on.fixed(), &on.gauge(), &|d| settle(true, d));
         Addition::between(&before, &after, equations)
+    }
+
+    /// The row of the one-equation 3D constraint `c` asked about, of a sketch
+    /// with workplanes: over the columns of the whole, what it has on the
+    /// standing points put on what moves them, the held ones left out (as
+    /// [`crate::autodim::rows_of`] has a constraint's).
+    pub(crate) fn row_with_planes(&self, c: &SpaceConstraint) -> SparseRow {
+        let whole = Whole::of(self, std::slice::from_ref(c), false);
+        let (params, fixed) = (whole.params(), whole.fixed());
+        let lowered = &whole.constraints[self.constraints.len()];
+        let row = crate::space3d::solver::row_of(&whole.entities, &params, lowered);
+        let mut row = whole.substituted(&row, &params);
+        row.retain(|&(p, _)| !fixed[p]);
+        row.sort_unstable_by_key(|&(p, _)| p);
+        row
     }
 
     /// The null space [`SpaceSketch::auto_dimensions`] starts from, of a sketch

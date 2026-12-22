@@ -241,3 +241,98 @@ fn what_has_collapsed_is_not_a_solution() {
     });
     assert!(!sk.solve().converged);
 }
+
+/// The axis of a cylinder, a cone or a torus is turned by its angles to
+/// directions (C-75): a cone held at its apex, of a given angle, is held all
+/// round by the angles of its axis to two of the coordinate axes; the advice
+/// for one left free offers them.
+#[test]
+fn the_axis_of_a_shape_is_turned_by_its_angles() {
+    use gcs::space3d::entity::SpacePointRef::ConeApex;
+    let want = DVec3::new(0.3, -0.5, 0.8).normalize();
+    let mut sk = SpaceSketch::new();
+    let cone = sk.add_cone([1.0, 2.0, 3.0], [0.4, -0.3, 1.0], 0.5);
+    sk.add_constraint(SpaceConstraint::fix_point(ConeApex(cone), 1.0, 2.0, 3.0));
+    sk.add_constraint(SpaceConstraint::ConeAngle { cone, angle: 0.5 });
+    assert_eq!(sk.dof(), 2);
+    // Free, it is offered what turns its axis, and nothing else.
+    let offered = sk.auto_dimensions(None);
+    assert_eq!(offered.len(), 2, "{offered:?}");
+    assert!(offered
+        .iter()
+        .all(|c| matches!(c, SpaceConstraint::AxisAngle { shape, .. } if *shape == cone)));
+    for (axis, d) in [(DVec3::X, want.x), (DVec3::Y, want.y)] {
+        sk.add_constraint(SpaceConstraint::AxisAngle {
+            shape: cone,
+            dx: axis.x,
+            dy: axis.y,
+            dz: axis.z,
+            angle_rad: d.acos(),
+        });
+    }
+    assert_eq!(sk.dof(), 0);
+    solved(&mut sk);
+    let p = &sk.params[sk.entities[cone].param_start..][..7];
+    let axis = DVec3::new(p[3], p[4], p[5]).normalize();
+    // (The angles to x and y leave the axis its mirror in the xy plane; it
+    // keeps the side it was drawn on.)
+    assert!((axis - want).length() < 1e-9, "{axis}");
+    let z = SpaceConstraint::AxisAngle {
+        shape: cone,
+        dx: 0.0,
+        dy: 0.0,
+        dz: 2.0,
+        angle_rad: 0.0,
+    };
+    assert!((z.measure(&sk.params, &sk.entities).unwrap() - want.z.acos()).abs() < 1e-12);
+    // A line is no shape with an axis.
+    let line = sk.add_line(0.0, 0.0, 0.0, 1.0, 0.0, 0.0);
+    let wrong = SpaceConstraint::AxisAngle {
+        shape: line,
+        dx: 1.0,
+        dy: 0.0,
+        dz: 0.0,
+        angle_rad: 0.0,
+    };
+    assert!(sk.try_add_constraint(wrong).is_err());
+}
+
+/// A control point of a spline is a point like any other (C-75): held,
+/// measured, offered to define a spline left free, and refused past the last.
+#[test]
+fn a_control_point_of_a_spline_is_a_point() {
+    use gcs::space3d::entity::SpacePointRef::Control;
+    let mut sk = SpaceSketch::new();
+    let spline = sk.add_spline(&[
+        (0.0, 0.0, 0.0),
+        (1.0, 2.0, 0.0),
+        (3.0, -1.0, 1.0),
+        (4.0, 1.0, 0.0),
+    ]);
+    let second = Control { spline, index: 1 };
+    assert_eq!(sk.point_position(second), Some((1.0, 2.0, 0.0)));
+    assert_eq!(sk.point_position(Control { spline, index: 4 }), None);
+    sk.add_constraint(SpaceConstraint::fix_point(second, 1.5, 2.5, 0.5));
+    solved(&mut sk);
+    assert_eq!(sk.point_position(second), Some((1.5, 2.5, 0.5)));
+    // The rest of it, offered as distances of its control points.
+    let offered = sk.auto_dimensions(None);
+    assert_eq!(offered.len(), 9, "{offered:?}");
+    for c in offered {
+        sk.add_constraint(c);
+    }
+    assert_eq!(sk.dof(), 0);
+    let past = SpaceConstraint::fix_point(Control { spline, index: 4 }, 0.0, 0.0, 0.0);
+    let errors = sk.try_add_constraint(past).unwrap_err();
+    assert!(
+        errors.iter().any(|e| matches!(
+            e,
+            gcs::SketchError::ControlPointOutOfRange {
+                index: 4,
+                count: 4,
+                ..
+            }
+        )),
+        "{errors:?}"
+    );
+}

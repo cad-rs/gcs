@@ -516,3 +516,95 @@ fn compacting_takes_out_what_was_removed() {
         "the gear turns the other wheel half as far"
     );
 }
+
+/// An assembly whose holds are all moved by one amount is moved with them
+/// before it is solved (C-78), as a sketch is: a screw moved far comes round
+/// no turns off, where a solve from where it was finds a nearer number of
+/// turns.
+#[test]
+fn a_screw_moved_far_by_its_hold_keeps_its_turns() {
+    use gcs::rigid3d::{Coordinate, Frame, Joint};
+    let mut system = ConstraintSystem::with_components(2);
+    let ground = system.add_constraint(Constraint::fixed_with_orientation(
+        0,
+        DVec3::ZERO,
+        DQuat::IDENTITY,
+    ));
+    let frame = Frame::new(DVec3::ZERO, DQuat::IDENTITY);
+    let screw = system.add_constraint(Constraint::joint(
+        0,
+        frame,
+        1,
+        frame,
+        Joint::Screw { pitch: 0.5 },
+    ));
+    system.add_constraint(Constraint::drive(screw, Coordinate::Angle, 5.0));
+    let solver = ConstraintSolver::new();
+    let solved = solver.solve(&system);
+    assert!(solved.converged);
+    let by = DVec3::new(1000.0, -500.0, 300.0);
+    system.replace_constraint(
+        ground,
+        Constraint::fixed_with_orientation(0, by, DQuat::IDENTITY),
+    );
+    let moved = solver.solve_from(&system, solved.positions.clone(), solved.rotations.clone());
+    assert!(moved.converged, "{moved:?}");
+    assert_eq!(moved.iterations, 0, "moved with its hold, it is a solution");
+    for b in 0..2 {
+        assert!((moved.positions[b] - (solved.positions[b] + by)).length() < 1e-9);
+        assert!(moved.rotations[b].dot(solved.rotations[b]).abs() > 1.0 - 1e-12);
+    }
+}
+
+/// A dimension of geometry taken far since the poses were solved is walked
+/// there where the solve straight there comes out the other way round
+/// (C-78): a link held to a base by a hinge line and a right angle between
+/// two of their directions, the angle made a tenth of that and back, comes
+/// back as it was rather than turned half a turn about its hinge.
+#[test]
+fn a_link_held_at_an_angle_keeps_its_side_through_a_large_jump() {
+    let mut system = ConstraintSystem::with_components(2);
+    system.add_constraint(Constraint::fixed_with_orientation(
+        0,
+        DVec3::ZERO,
+        DQuat::IDENTITY,
+    ));
+    system.add_constraint(Constraint::coincident(
+        0,
+        DVec3::new(0.0, 0.0, 1.0),
+        1,
+        DVec3::ZERO,
+    ));
+    system.add_constraint(Constraint::coincident(
+        0,
+        DVec3::new(2.0, 0.0, 1.0),
+        1,
+        DVec3::new(2.0, 0.0, 0.0),
+    ));
+    let angle = system.add_constraint(Constraint::angle(
+        0,
+        DVec3::Y,
+        1,
+        DVec3::Z,
+        std::f64::consts::FRAC_PI_2,
+    ));
+    let solver = ConstraintSolver::new();
+    let start = (
+        vec![DVec3::ZERO, DVec3::new(0.1, -0.1, 1.1)],
+        vec![DQuat::IDENTITY, DQuat::from_rotation_x(0.1)],
+    );
+    let solved = solver.solve_from(&system, start.0, start.1);
+    assert!(solved.converged);
+    let mut changed = system.clone();
+    changed.set_constraint_value(angle, std::f64::consts::FRAC_PI_2 / 10.0);
+    let there = solver.solve_from(&changed, solved.positions.clone(), solved.rotations.clone());
+    assert!(there.converged, "{there:?}");
+    changed.set_constraint_value(angle, std::f64::consts::FRAC_PI_2);
+    let back = solver.solve_from(&changed, there.positions.clone(), there.rotations.clone());
+    assert!(back.converged, "{back:?}");
+    let turned = (back.rotations[1] * solved.rotations[1].inverse())
+        .normalize()
+        .to_scaled_axis()
+        .length();
+    assert!(turned < 1e-6, "turned {turned} about its hinge");
+}

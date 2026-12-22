@@ -167,8 +167,15 @@ A dimension changed by more than a solve can follow is walked there
 instead of being jumped to: when the solve that follows
 `set_constraint_value` stalls or comes out on another branch, the value is
 taken from where the last solve met it to where it was put a step at a
-time, halving a step that fails. A solve that arrives in one go is
-untouched by this. What a host sees is that driving a width through zero
+time, halving a step that fails. So is a jump to more than three times the
+value or less than a third that arrives moving something against, or far from,
+where the dimension's derivatives take it — a row of circles held level and
+tangent, a radius made ten times as large, has the next one come out on the
+near side of it, and no one constraint changes side; walked, it keeps the far
+side. A solve that arrives in one go otherwise is untouched by this. An
+assembly solved from its poses walks a large jump of a distance, an angle or a
+mate as well, and moves a part whose holds have all moved alike with them
+first. What a host sees is that driving a width through zero
 now ends where it asked rather than mirrored, and that a value out of
 reach leaves the geometry at the furthest it got with the value it asked
 for still in place (2D and 3D sketches; see `Sketch::solve`).
@@ -191,15 +198,15 @@ not:
 
 | | dimension jumps | far moves | drags (frames) |
 |---|---:|---:|---:|
-| 2D sketches | 12 016: 13 said, 18 not | 425: 6 said | 43 (1 032): none |
-| 3D sketches | 116: none | 60: none | 33 (792): none |
-| assemblies | 576: 29 not | 347: 11 not | 15 (360): 2 said |
+| 2D sketches | 12 016: 13 said | 425: 6 said | 43 (1 032): none |
+| 3D sketches | 116: none | 60: none | 36 (864): none |
+| assemblies | 576: 9 not | 347: none | 15 (360): 2 said |
 
-The 2D trips that turn over without saying are a chain of circles held level:
-a radius ten times as large puts the next circle on the far side of it. Those
-of assemblies are links held at a right angle, which has no sign in space,
-coming back the other way round about their hinge line, and screws and racks
-moved far that come round a number of turns off.
+Of the nine trips of assemblies that turn over without saying, eight are a
+link held at a right angle made ten times that, a half turn, where the two
+ways round about its hinge line meet, so that from there back either is as
+near; the ninth is a drive taken round three times, which `Motion::drive_to`
+is for.
 
 An assembly (`rigid3d::ConstraintSystem`) is edited the same way, with
 `remove_component` in place of `remove_entity`. It holds no poses, so
@@ -296,7 +303,8 @@ let pose = s.workplane_pose(top);                     // origin, axes, normal()
 A plane can be let move: where it is, its origin and how it is turned, becomes
 an entity of the 3D sketch (its frame, whose point is the plane's origin), found
 by a solve with the rest as the 3D constraints on the points of its sketch have
-it, the sketch going with it. A drag of a sketch with planes is of all of it: a
+it, the sketch going with it (and what is drawn on it is under-defined where
+the plane can still take it). A drag of a sketch with planes is of all of it: a
 handle may be a point of a plane, the 3D constraints on its points are followed,
 and a plane that moves turns and slides with them.
 
@@ -864,10 +872,12 @@ tells which of each body's six coordinates can still move.
   variable. Copy keeps an entity the mirrored, moved or turned image of
   another, Rigid a group of them one body. Offset keeps a curve at a distance
   from another.
-- **3D geometric** (54): point / line / plane / sphere / cylinder / cone /
+- **3D geometric** (55): point / line / plane / sphere / cylinder / cone /
   torus / circle / arc / spline incidence, distances (point to point, line or
-  plane, line to line, plane to plane), length / angle / radius families,
-  tangency, symmetry about a line or a plane, midpoint. Any dimension can be a
+  plane, line to line, plane to plane), length / angle / radius families, the
+  angle of the axis of a cylinder, a cone or a torus to a direction, tangency,
+  symmetry about a line or a plane, midpoint; a spline's control points are
+  points like any other. Any dimension can be a
   range instead of a value (`SpaceSketch::set_constraint_limits`), or have an
   expression of variables for it (`SpaceSketch::set_constraint_expression`);
   VariableValue is the dimension of a variable. Copy keeps an entity the
