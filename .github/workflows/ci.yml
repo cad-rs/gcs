@@ -40,9 +40,10 @@ jobs:
       - name: test (the crate alone, default features)
         if: matrix.os == 'ubuntu-latest'
         run: cargo test -p gcs
-      # What is too slow unoptimised, and the 2D corpus again with it.
-      - name: test (optimised corpus)
-        run: cargo test --release --all-features --test corpus
+      # What is too slow unoptimised, and the corpora again with it: the
+      # branch stability of every case of the three (C-51) is counted there.
+      - name: test (optimised corpora)
+        run: cargo test --release --all-features --test corpus --test space3d_corpus --test assembly_corpus
       - name: doc
         run: cargo doc --no-deps --all-features
 

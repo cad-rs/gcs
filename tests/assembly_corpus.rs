@@ -2163,3 +2163,223 @@ fn alternatives_are_other_solutions() {
     };
     assert_eq!((cases, with_some, offered), all);
 }
+
+/// What a change did to the cases it was tried on (C-51; as the 2D corpus
+/// counts it): how many, how many turned over and said so, how many ended
+/// elsewhere without saying.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct Flips {
+    tried: usize,
+    said: usize,
+    silent: usize,
+}
+
+impl Flips {
+    fn count(&mut self, said: bool, elsewhere: bool) {
+        self.tried += 1;
+        self.said += usize::from(said);
+        self.silent += usize::from(elsewhere && !said);
+    }
+}
+
+/// How far two sets of poses are apart: the most a body is moved, and the
+/// most it is turned (radians).
+fn poses_apart(a: (&[DVec3], &[DQuat]), b: (&[DVec3], &[DQuat])) -> f64 {
+    let moved = (a.0.iter().zip(b.0)).map(|(p, q)| (*p - *q).length());
+    let turned = (a.1.iter().zip(b.1))
+        .map(|(p, q)| (*q * p.inverse()).normalize().to_scaled_axis().length());
+    moved.chain(turned).fold(0.0, f64::max)
+}
+
+/// Branch stability (C-51), as the 2D corpus measures it: every dimension and
+/// drive of a case its constraints determine jumped to ten times and to a
+/// tenth of its value and back, each solved from the last; every case with
+/// nothing left free moved far by its holds (1000, −500, 300), the rest left
+/// where it was, and solved from there, against its solution moved with them;
+/// every case left free dragged by a point of its first free body 0.4 out and
+/// back, twelve frames each way. A trip turns over when a solve or a frame says
+/// so (`BranchFlip`), or when it ends elsewhere without saying (further than
+/// the round-trip tolerance back at its value, 1e-4 from its moved solution, a
+/// frame that does not converge; how far a drag is back from where it was is
+/// reported). Rates exact; every fourth case unoptimised.
+#[test]
+fn branch_stability() {
+    use gcs::rigid3d::{ConstraintKind, Cursor, Grip, Motion};
+    use gcs::SolveStatus;
+    let solver = tight_solver();
+    let (mut jumps, mut far, mut drags) = (Flips::default(), Flips::default(), Flips::default());
+    let (mut reached, mut frames, mut worst_drag) = (0usize, 0usize, 0.0_f64);
+    let by = DVec3::new(1000.0, -500.0, 300.0);
+    let moved = |system: &mut ConstraintSystem| {
+        for c in 0..system.constraints.len() {
+            if let ConstraintKind::Fixed {
+                body,
+                position,
+                orientation,
+            } = system.constraints[c].kind
+            {
+                let kind = ConstraintKind::Fixed {
+                    body,
+                    position: position + by,
+                    orientation,
+                };
+                system.replace_constraint(c, Constraint::new(kind));
+            }
+        }
+    };
+    let every = if cfg!(debug_assertions) { 4 } else { 1 };
+    for case in generate_all().into_iter().step_by(every) {
+        if case.expect == Expect::Conflict {
+            continue;
+        }
+        let system = (case.build)();
+        let solved = solver.solve(&system);
+        if !solved.converged {
+            continue;
+        }
+        let start = (&solved.positions[..], &solved.rotations[..]);
+        if case.expect == Expect::Solve {
+            for c in 0..system.constraints.len() {
+                let Some(value) = system.constraint_value(c).filter(|v| *v != 0.0) else {
+                    continue;
+                };
+                for f in [10.0, 0.1] {
+                    let mut changed = system.clone();
+                    assert!(changed.set_constraint_value(c, value * f));
+                    let there = solver.solve_from(
+                        &changed,
+                        solved.positions.clone(),
+                        solved.rotations.clone(),
+                    );
+                    reached += usize::from(there.converged);
+                    assert!(changed.set_constraint_value(c, value));
+                    let back = solver.solve_from(
+                        &changed,
+                        there.positions.clone(),
+                        there.rotations.clone(),
+                    );
+                    let said = [there.status, back.status].contains(&SolveStatus::BranchFlip);
+                    let drift = poses_apart((&back.positions, &back.rotations), start);
+                    let elsewhere = !back.converged || drift > round_trip_tol(case.family);
+                    if said || elsewhere {
+                        println!(
+                            "JUMP {} {c} ×{f}: {:?} {:?} {drift:e}",
+                            case.id, there.status, back.status
+                        );
+                    }
+                    jumps.count(said, elsewhere);
+                }
+            }
+        }
+        // Far, its holds moved and the rest left where it was, against its
+        // solution moved with its holds (a case with something left free, or
+        // whose solution does not go with its holds, is not compared).
+        let mut far_off = system.clone();
+        moved(&mut far_off);
+        let shifted: Vec<DVec3> = solved.positions.iter().map(|p| *p + by).collect();
+        let there = solver.solve_from(&far_off, shifted.clone(), solved.rotations.clone());
+        let determined = diagnose_assembly(&system, &solved.positions, &solved.rotations).dof == 0;
+        if determined && there.converged && there.iterations == 0 {
+            let r = solver.solve_from(&far_off, solved.positions.clone(), solved.rotations.clone());
+            let drift = poses_apart((&r.positions, &r.rotations), (&shifted, &solved.rotations));
+            let said = r.status == SolveStatus::BranchFlip;
+            let elsewhere = !r.converged || drift > 1e-4;
+            if said || elsewhere {
+                println!("FAR {}: {:?} {drift:e}", case.id, r.status);
+            }
+            far.count(said, elsewhere);
+        }
+        if case.expect == Expect::Under {
+            let status =
+                gcs::rigid3d::assembly_status(&system, &solved.positions, &solved.rotations);
+            let Some(body) = status
+                .entities
+                .iter()
+                .position(|s| *s == Some(EntityStatus::UnderDefined))
+            else {
+                continue;
+            };
+            let grip = Grip {
+                body,
+                point: DVec3::new(0.5, 0.3, 0.2),
+            };
+            let from = solved.positions[body] + solved.rotations[body] * grip.point;
+            let out = DVec3::new(0.48, 0.6, 0.64) * 0.4;
+            let mut motion =
+                Motion::new(&system, solved.positions.clone(), solved.rotations.clone());
+            let (mut said, mut failed) = (false, 0usize);
+            for k in (1..=12).chain((0..12).rev()) {
+                let t = f64::from(k) / 12.0;
+                let frame = motion.drag_to(&[(grip, Cursor::At(from + out * t))]);
+                frames += 1;
+                said |= frame.status == SolveStatus::BranchFlip;
+                failed += usize::from(!matches!(
+                    frame.status,
+                    SolveStatus::Converged
+                        | SolveStatus::ConvergedToPrecision
+                        | SolveStatus::ConvergedRedundant
+                        | SolveStatus::BranchFlip
+                ));
+            }
+            let (positions, rotations) = motion.poses();
+            let drift = poses_apart((&positions, &rotations), start);
+            worst_drag = worst_drag.max(drift);
+            let elsewhere = failed > 0;
+            if said || elsewhere {
+                println!("DRAG {} body {body}: {failed} failed, {drift:e}", case.id);
+            }
+            drags.count(said, elsewhere);
+        }
+    }
+    println!(
+        "branch stability assemblies: jumps {} ({reached} reached) flipped {}+{} | far {} flipped {}+{} | drags {} ({frames} frames) flipped {}+{}, back within {worst_drag:.1e}",
+        jumps.tried, jumps.said, jumps.silent, far.tried, far.said, far.silent, drags.tried, drags.said, drags.silent
+    );
+    // (Silent: a chain's links, held at a right angle that has no sign in space,
+    // come back the other way round about their hinge line, and a cam; screws
+    // and racks moved far come round a number of turns off, crossed rods on
+    // the other side, C-78. Said: the drag of a part held at one point stops
+    // short where it would turn over.)
+    let want = if cfg!(debug_assertions) {
+        (
+            Flips {
+                tried: 122,
+                said: 0,
+                silent: 6,
+            },
+            121,
+            Flips {
+                tried: 85,
+                said: 0,
+                silent: 3,
+            },
+            Flips {
+                tried: 4,
+                said: 1,
+                silent: 0,
+            },
+            96,
+        )
+    } else {
+        (
+            Flips {
+                tried: 576,
+                said: 0,
+                silent: 29,
+            },
+            571,
+            Flips {
+                tried: 347,
+                said: 0,
+                silent: 11,
+            },
+            Flips {
+                tried: 15,
+                said: 2,
+                silent: 0,
+            },
+            360,
+        )
+    };
+    assert_eq!((jumps, reached, far, drags, frames), want);
+}

@@ -1212,6 +1212,32 @@ impl SpaceSketch {
         system::residual_rms(&whole, &whole.params_of(&self.plain_params()))
     }
 
+    /// The parameters of the 3D sketch and then of each workplane's sketch in
+    /// turn: as [`SpaceSketch::derivatives`], [`SpaceSketch::alternatives`] and
+    /// [`SpaceSketch::solve_variants`] number theirs, and as
+    /// [`crate::interchange::Model::numbers`] has them. Without workplanes,
+    /// [`SpaceSketch::params_snapshot`].
+    pub fn all_params(&self) -> Vec<f64> {
+        self.plain_params()
+    }
+
+    /// Puts [`SpaceSketch::all_params`] back: where an alternative is, or a
+    /// variant came to.
+    ///
+    /// # Panics
+    ///
+    /// If `params` is not as long as [`SpaceSketch::all_params`].
+    pub fn set_all_params(&mut self, params: &[f64]) {
+        let length = self.params.len()
+            + self
+                .workplanes
+                .iter()
+                .map(|w| w.sketch.params.len())
+                .sum::<usize>();
+        assert_eq!(params.len(), length, "param vector length mismatch");
+        self.set_plain_params(params);
+    }
+
     /// The parameters of the 3D sketch and of each workplane in turn.
     pub(crate) fn plain_params(&self) -> Vec<f64> {
         let mut params = self.params.clone();

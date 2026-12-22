@@ -30,6 +30,22 @@ are allowed with an entry here).
   a limit by being within it and a dimension an expression gives by measuring
   what that comes to, and stays where it is when solved again. Seeds 1 to 12
   pass at twenty times the cases; the four faults below were found so.
+- The 3D corpus has cylinders, cones, tori, splines and workplanes that move
+  (C-50): 180 cases in fifteen families, gated as the ten before were, and
+  every case left free dragged out and back by a point of it (33 cases, 792
+  frames: every one converges, none turns over, each is back within 2.2e-9).
+- Branch stability as a number (C-51). Each corpus has `branch_stability`:
+  every dimension of a case its dimensions determine jumped to ten times and to
+  a tenth of its value and back, every such case moved far by its holds, and
+  every case left free dragged out and back, counting the trips that turn over,
+  those that say so (`BranchFlip`) and those that do not. `cargo test --release
+  --test corpus --test space3d_corpus --test assembly_corpus branch_stability
+  -- --nocapture` reports the three families; the counts are gated exactly, and
+  written in `benches/BASELINE.md` and the README.
+- `SpaceSketch::all_params` and `set_all_params`: the parameters of a 3D sketch
+  and of each workplane's in turn, as `derivatives`, `alternatives` and
+  `solve_variants` number theirs, so that an alternative of a sketch with
+  workplanes can be put in place.
 
 ### Fixed
 

@@ -2416,6 +2416,54 @@ The 2D sketches of SketchGraphs are more and larger, and many of their
 dimensions repeat others: a variant of one of those no longer meets the rest,
 which is most of the variants that do not converge, and the slowest.
 
+## Branch stability (C-51, 2026-12-22)
+
+How often a change turns a model over, on the three corpora: `cargo test
+--release --test corpus --test space3d_corpus --test assembly_corpus
+branch_stability -- --nocapture` (each gated exactly; unoptimised, every
+eighth 2D case and every fourth assembly). Three changes:
+
+- **Dimension jumps.** Every dimension (and drive) of a case its dimensions
+  determine set to ten times its value and solved, set back and solved; then a
+  tenth of it the same. A value out of reach is no flip (counted as not
+  reached).
+- **Far moves.** Every case with nothing left free, each hold moved by (1000,
+  −500) or (1000, −500, 300): a sketch solved from where it is drawn, an
+  assembly from where it stood; compared with its solution moved with its
+  holds (a case whose solution does not go with its holds is left out).
+- **Drags.** Every case left free, dragged by its first free point (a 2D or 3D
+  sketch) or a point of its first free body (an assembly) 0.4 out along a slant
+  and back, twelve frames each way.
+
+A trip turns over when a solve or a frame says so (`BranchFlip`: said), or when
+it ends elsewhere without saying (silent): back at its value further than the
+round-trip tolerance from where it was, more than 1e-4 from the moved solution,
+a 2D drag with a constraint on another side (`Sketch::sides`), a frame that
+does not converge.
+
+| | jumps (reached) | said | silent | far | said | silent | drags (frames) | said | silent | back within |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2D | 12 016 (11 867) | 13 | 18 | 425 | 6 | 0 | 43 (1 032) | 0 | 0 | 4.1e-3 |
+| 3D | 116 (59) | 0 | 0 | 60 | 0 | 0 | 33 (792) | 0 | 0 | 2.2e-9 |
+| assemblies | 576 (571) | 0 | 29 | 347 | 0 | 11 | 15 (360) | 2 | 0 | 1.5e-2 |
+
+What turns over:
+
+- 2D, said: a fillet's length, an inner circle's distance and a round offset
+  driven ten times out (13), and four copies and two parabolic dishes drawn
+  with their holds apart, moved far (6). Silent: the circle chain, its circles
+  held level and tangent in a row: a radius ten times as large puts the next
+  circle on the far side of it, as near from where it stood; neither the
+  tangency nor the level has a side, only the two together (18; C-77).
+- Assemblies, silent: the chain's links, held by a hinge line and a right angle
+  between two directions, which has no sign in space — a tenth of it and back,
+  or ten times it, brings a link back the other way round about its hinge (28);
+  a cam (1); screws, racks and lead screws moved far come round a number of
+  turns off (9); crossed rods on their other side (2) (C-78). Said: the drag of
+  a part held at a point stops short where it would turn over (2).
+- Back at its cursor's start, a 2D sketch or an assembly left free is where the
+  path took its free motions (4.1e-3, 1.5e-2): no side has changed.
+
 ## Rigid groups and sub-assemblies (C-19, 2026-12-21)
 
 A rigid group is bodies that move as one (`ConstraintSystem::add_rigid_group`).

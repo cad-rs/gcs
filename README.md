@@ -182,6 +182,25 @@ sketch keeps its branch, but its free motions end where the path took
 them: a solve moves them as little as it can from where they stand, and
 does not remember where they were.
 
+How often a change turns a model over is counted on the three corpora
+(`branch_stability` in each; `benches/BASELINE.md`): every dimension of a
+case its dimensions determine jumped to ten times and to a tenth of its value
+and back, every such case moved far by its holds, every case left free dragged
+out and back. A trip that turns over either says so (`BranchFlip`) or does
+not:
+
+| | dimension jumps | far moves | drags (frames) |
+|---|---:|---:|---:|
+| 2D sketches | 12 016: 13 said, 18 not | 425: 6 said | 43 (1 032): none |
+| 3D sketches | 116: none | 60: none | 33 (792): none |
+| assemblies | 576: 29 not | 347: 11 not | 15 (360): 2 said |
+
+The 2D trips that turn over without saying are a chain of circles held level:
+a radius ten times as large puts the next circle on the far side of it. Those
+of assemblies are links held at a right angle, which has no sign in space,
+coming back the other way round about their hinge line, and screws and racks
+moved far that come round a number of turns off.
+
 An assembly (`rigid3d::ConstraintSystem`) is edited the same way, with
 `remove_component` in place of `remove_entity`. It holds no poses, so
 `measure` takes them, and a re-solve continues from the last result through
@@ -1105,7 +1124,7 @@ there and of its kind) reading the document checks.
 
 ### A benchmark, and a judge for it
 
-The three corpora are a benchmark: 558 2D sketches, 120 3D sketches and 373
+The three corpora are a benchmark: 558 2D sketches, 180 3D sketches and 391
 assemblies, each drawn off its solution and labelled (solves, can still move,
 conflicts, repeats itself), written out as documents with
 

@@ -5408,3 +5408,218 @@ fn moved_far_by_their_holds_every_case_keeps_its_sides() {
     assert!(compared > 40, "{compared}");
     assert!(astray.is_empty(), "{} astray: {astray:#?}", astray.len());
 }
+
+/// What a change did to the cases it was tried on (C-51): how many it was
+/// tried on, how many of those turned over and said so (a solve or a frame
+/// reported [`SolveStatus::BranchFlip`]) and how many ended elsewhere without
+/// saying so.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct Flips {
+    tried: usize,
+    said: usize,
+    silent: usize,
+}
+
+impl Flips {
+    fn count(&mut self, said: bool, elsewhere: bool) {
+        self.tried += 1;
+        self.said += usize::from(said);
+        self.silent += usize::from(elsewhere && !said);
+    }
+}
+
+/// The free point of `sk` a drag takes: the first entity the status says is
+/// not defined, by its point, the end of a line, or the centre of what is
+/// round.
+fn drag_handle(sk: &Sketch) -> Option<PointRef> {
+    let status = sk.status();
+    status.entities.iter().enumerate().find_map(|(e, state)| {
+        if *state != Some(EntityStatus::UnderDefined) {
+            return None;
+        }
+        match sk.entities[e].kind {
+            EntityKind::Point => Some(PointRef::Point(e)),
+            EntityKind::Line => Some(PointRef::LineEnd(e)),
+            EntityKind::Circle | EntityKind::Arc | EntityKind::Ellipse => Some(PointRef::Center(e)),
+            _ => None,
+        }
+    })
+}
+
+/// Branch stability, the number users of every sketcher feel (C-51): how
+/// often a change turns a case of the corpus over. Three changes: every
+/// dimension of a case its dimensions determine jumped to ten times its value
+/// and to a tenth of it, solved, and set back and solved again (a value out of
+/// reach is no flip, and is counted); every case with nothing left free moved
+/// far by its holds (1000, −500) and solved from where it is drawn, against its
+/// solution moved with them; every case left free dragged by a free point of it
+/// 0.4 out and back, twelve frames each way. A trip turns over when a solve or
+/// a frame says so (`BranchFlip`), or when it ends elsewhere without saying:
+/// back at its value further than the round-trip tolerance from where it was,
+/// 1e-4 from its moved solution, a drag with a constraint on another side
+/// ([`Sketch::sides`]) or a frame that does not converge. (Back at its cursor's
+/// start a case left free is where the path took its free motions: how far is
+/// reported, and is no flip.) Every eighth case unoptimised.
+/// `cargo test --release --test corpus --test space3d_corpus --test
+/// assembly_corpus branch_stability -- --nocapture` reports the three families
+/// together.
+#[test]
+fn branch_stability() {
+    let every = if cfg!(debug_assertions) { 8 } else { 1 };
+    let (mut jumps, mut far, mut drags) = (Flips::default(), Flips::default(), Flips::default());
+    let (mut reached, mut frames, mut worst_drag) = (0usize, 0usize, 0.0_f64);
+    let by = (1000.0, -500.0);
+    let moved = |sk: &mut Sketch| {
+        for c in 0..sk.constraints_len() {
+            if let Constraint::Fixed { point, x, y } = sk.constraints()[c] {
+                sk.replace_constraint(c, Constraint::fix_point(point, x + by.0, y + by.1));
+            }
+        }
+    };
+    let off = |a: &[f64], b: &[f64]| {
+        (a.iter().zip(b))
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f64::max)
+    };
+    for case in generate_all().into_iter().step_by(every) {
+        if case.expect == Expect::Conflict {
+            continue;
+        }
+        let mut solved = (case.build)();
+        if !solved.solve().converged {
+            continue;
+        }
+        let start = solved.params_snapshot();
+        if case.expect == Expect::Solve {
+            for j in 0..solved.constraints_len() {
+                let Some(value) = solved.constraint_value(j).filter(|v| *v != 0.0) else {
+                    continue;
+                };
+                if solved.constraint_expression(j).is_some()
+                    || solved.constraint_limits(j).is_some()
+                {
+                    continue;
+                }
+                for f in [10.0, 0.1] {
+                    let mut sk = solved.clone();
+                    sk.set_constraint_value(j, value * f);
+                    let there = sk.solve();
+                    reached += usize::from(there.converged);
+                    sk.set_constraint_value(j, value);
+                    let back = sk.solve();
+                    let said = [there.status, back.status].contains(&SolveStatus::BranchFlip);
+                    let drift = off(&sk.params_snapshot(), &start);
+                    let elsewhere = !back.converged || drift > round_trip_tol(case.family);
+                    if said || elsewhere {
+                        println!(
+                            "JUMP {} {j} ×{f}: {:?} {:?} {drift:e}",
+                            case.id, there.status, back.status
+                        );
+                    }
+                    jumps.count(said, elsewhere);
+                }
+            }
+        }
+        // Far, from where it is drawn, against where the solution goes with
+        // its holds (a case whose solution does not go with them is not
+        // compared).
+        let mut there = solved.clone();
+        moved(&mut there);
+        let r = there.solve();
+        if solved.dof() == 0 && r.converged && r.iterations == 0 {
+            let mut rough = (case.build)();
+            moved(&mut rough);
+            let r = rough.solve();
+            let drift = off(&rough.params_snapshot(), &there.params_snapshot());
+            let said = r.status == SolveStatus::BranchFlip;
+            let elsewhere = !r.converged || drift > 1e-4;
+            if said || elsewhere {
+                println!("FAR {}: {r:?} {drift:e}", case.id);
+            }
+            far.count(said, elsewhere);
+        }
+        if case.expect == Expect::Under {
+            let Some(h) = drag_handle(&solved) else {
+                continue;
+            };
+            let mut sk = solved.clone();
+            let sides = sk.sides();
+            let from = sk.point_coords(h);
+            let drag = sk.begin_drag(&[h]);
+            let (mut said, mut converged) = (false, true);
+            for k in (1..=12).chain((0..12).rev()) {
+                let t = f64::from(k) / 12.0;
+                let frame = sk.drag_to(&drag, &[(from.x + 0.24 * t, from.y + 0.32 * t)]);
+                frames += 1;
+                said |= frame.status == SolveStatus::BranchFlip;
+                converged &= matches!(
+                    frame.status,
+                    SolveStatus::Converged
+                        | SolveStatus::ConvergedToPrecision
+                        | SolveStatus::ConvergedRedundant
+                        | SolveStatus::BranchFlip
+                );
+            }
+            let ended = sk.end_drag(drag).converged && converged;
+            // (Back at its cursor's start a sketch left free keeps its sides,
+            // but its free motions are where the path took them.)
+            let drift = off(&sk.params_snapshot(), &start);
+            worst_drag = worst_drag.max(drift);
+            let elsewhere = !ended || sk.sides() != sides;
+            if said || elsewhere {
+                println!("DRAG {}: ended {ended} {drift:e}", case.id);
+            }
+            drags.count(said, elsewhere);
+        }
+    }
+    println!(
+        "branch stability 2D: jumps {} ({reached} reached) flipped {}+{} | far {} flipped {}+{} | drags {} ({frames} frames) flipped {}+{}, back within {worst_drag:.1e}",
+        jumps.tried, jumps.said, jumps.silent, far.tried, far.said, far.silent, drags.tried, drags.said, drags.silent
+    );
+    // (Said: a fillet, an inner circle, a round offset driven past where their
+    // sides hold, and copies and a dish drawn with their holds apart. Silent: a
+    // chain of circles level with each other, a radius made ten times as large
+    // turning the next one over to the far side of it, C-77.)
+    let want = if cfg!(debug_assertions) {
+        (
+            Flips {
+                tried: 1428,
+                said: 2,
+                silent: 4,
+            },
+            1413,
+            Flips {
+                tried: 53,
+                said: 2,
+                silent: 0,
+            },
+            Flips {
+                tried: 6,
+                said: 0,
+                silent: 0,
+            },
+            144,
+        )
+    } else {
+        (
+            Flips {
+                tried: 12016,
+                said: 13,
+                silent: 18,
+            },
+            11867,
+            Flips {
+                tried: 425,
+                said: 6,
+                silent: 0,
+            },
+            Flips {
+                tried: 43,
+                said: 0,
+                silent: 0,
+            },
+            1032,
+        )
+    };
+    assert_eq!((jumps, reached, far, drags, frames), want);
+}

@@ -12,10 +12,12 @@ use std::time::Instant;
 #[path = "support/schema.rs"]
 mod schema;
 
+use gcs::entity::PointRef;
 use gcs::space3d::constraint::SpaceConstraint;
 use gcs::space3d::entity::SpacePointRef;
 use gcs::space3d::{SpaceBy, SpaceSketch};
 use gcs::{EntityStatus, Expr, SolveStatus};
+use glam::DVec3;
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -1808,8 +1810,424 @@ fn generate() -> Vec<Case> {
                 sk
             }),
         );
+
+        // ── C-50: the shapes, splines and planes that move ──────────────────
+        // A frame across a unit axis: two unit directions square to it and to
+        // each other.
+        let across = |u: DVec3| {
+            let e1 = u.any_orthonormal_vector();
+            (e1, u.cross(e1))
+        };
+        let v3 = |p: DVec3| (p.x, p.y, p.z);
+
+        // A point on a held cylinder, on the plane square to its axis at a
+        // height, and at a distance from a held point beside the cylinder: of
+        // the two places the circle there meets the sphere round that point,
+        // the one it is drawn near.
+        let u = [
+            DVec3::Z,
+            DVec3::new(0.0, 1.0, 1.0),
+            DVec3::new(1.0, 2.0, 2.0),
+        ][k]
+            .normalize();
+        let (e1, e2) = across(u);
+        let centre = DVec3::new(0.5, -0.5, 0.25) * s;
+        let (rho, h) = (1.5 * s, 1.0 * s);
+        let foot = centre + u * h;
+        let target = foot + (e1 * 1.0_f64.cos() + e2 * 1.0_f64.sin()) * rho;
+        let beside = foot + e1 * (2.0 * rho);
+        let cylinder = move |far: bool| {
+            let mut sk = SpaceSketch::new();
+            let c = (centre.x, centre.y, centre.z);
+            let cyl = sk.add_cylinder(c.0, c.1, c.2, u.x, u.y, u.z, rho);
+            sk.fix_entity(cyl);
+            let level = sk.add_plane(u.x, u.y, u.z, u.dot(foot));
+            sk.fix_entity(level);
+            let q = sk.add_point(beside.x, beside.y, beside.z);
+            sk.fix_entity(q);
+            let start = target + DVec3::new(0.3, -0.2, 0.25);
+            let p = sk.add_point(start.x, start.y, start.z);
+            sk.add_constraint(SpaceConstraint::PointOnCylinder {
+                point: SpacePointRef::Point(p),
+                cylinder: cyl,
+            });
+            sk.add_constraint(SpaceConstraint::PointOnPlane {
+                point: SpacePointRef::Point(p),
+                plane: level,
+            });
+            if far {
+                let d = (target - beside).length();
+                sk.add_constraint(SpaceConstraint::point_distance(p, q, d));
+            }
+            (sk, p)
+        };
+        push("cylinder", Solve, k, Box::new(move || cylinder(true).0));
+        push("cylinder", Under, k, Box::new(move || cylinder(false).0));
+        // On a second plane, a unit above the first.
+        push(
+            "cylinder",
+            Conflict,
+            k,
+            Box::new(move || {
+                let (mut sk, p) = cylinder(true);
+                let above = sk.add_plane(u.x, u.y, u.z, u.dot(foot) + 1.0);
+                sk.fix_entity(above);
+                sk.add_constraint(SpaceConstraint::PointOnPlane {
+                    point: SpacePointRef::Point(p),
+                    plane: above,
+                });
+                sk
+            }),
+        );
+        // Its distance from the axis, which being on the cylinder is.
+        push(
+            "cylinder",
+            Redundant,
+            k,
+            Box::new(move || {
+                let (mut sk, p) = cylinder(true);
+                let (a, b) = (centre, centre + u);
+                let axis = sk.add_line(a.x, a.y, a.z, b.x, b.y, b.z);
+                sk.fix_entity(axis);
+                sk.add_constraint(SpaceConstraint::PointLineDistance {
+                    point: SpacePointRef::Point(p),
+                    line: axis,
+                    distance: rho,
+                });
+                sk
+            }),
+        );
+
+        // A cone of a given angle from a held apex, turned so that two held
+        // points are on it: of the two ways its axis can be, the one it is
+        // drawn near.
+        let alpha: f64 = [0.5, 0.6, 0.7][k];
+        let apex = DVec3::new(0.2, 0.1, -0.3) * s;
+        let axis = [
+            DVec3::new(0.2, 0.3, 1.0),
+            DVec3::new(1.0, 0.2, 0.4),
+            DVec3::new(-0.3, 1.0, 0.5),
+        ][k]
+            .normalize();
+        let (f1, f2) = across(axis);
+        let on_cone = move |t: f64, phi: f64| {
+            apex + (axis * alpha.cos() + (f1 * phi.cos() + f2 * phi.sin()) * alpha.sin()) * t
+        };
+        let cone = move |points: &[(f64, f64)]| {
+            let mut sk = SpaceSketch::new();
+            let tilt = (axis + f1 * 0.08 - f2 * 0.05).normalize() * 2.0;
+            let at = apex + DVec3::new(0.05, -0.04, 0.03);
+            let cone = sk.add_cone(at.to_array(), tilt.to_array(), alpha + 0.05);
+            let (x, y, z) = v3(apex);
+            sk.add_constraint(SpaceConstraint::fix_point(
+                SpacePointRef::ConeApex(cone),
+                x,
+                y,
+                z,
+            ));
+            sk.add_constraint(SpaceConstraint::ConeAngle { cone, angle: alpha });
+            for &(t, phi) in points {
+                let p = on_cone(t * s, phi);
+                let p = sk.add_point(p.x, p.y, p.z);
+                sk.fix_entity(p);
+                sk.add_constraint(SpaceConstraint::PointOnCone {
+                    point: SpacePointRef::Point(p),
+                    cone,
+                });
+            }
+            sk
+        };
+        let two = [(2.0, 0.3), (1.5, 2.0)];
+        push("cone", Solve, k, Box::new(move || cone(&two)));
+        push("cone", Under, k, Box::new(move || cone(&two[..1])));
+        // A third point, off the cone: between the two, near enough that a
+        // cone of the angle goes through it and either of them.
+        push(
+            "cone",
+            Conflict,
+            k,
+            Box::new(move || {
+                let mut sk = cone(&two);
+                let way = f1 * 1.15_f64.cos() + f2 * 1.15_f64.sin();
+                let off = on_cone(1.8 * s, 1.15) + way * 0.2;
+                let p = sk.add_point(off.x, off.y, off.z);
+                sk.fix_entity(p);
+                let cone = 0;
+                sk.add_constraint(SpaceConstraint::PointOnCone {
+                    point: SpacePointRef::Point(p),
+                    cone,
+                });
+                sk
+            }),
+        );
+        // A third point on it.
+        push(
+            "cone",
+            Redundant,
+            k,
+            Box::new(move || cone(&[(2.0, 0.3), (1.5, 2.0), (1.8, 4.0)])),
+        );
+
+        // A torus of given radii round a held centre, turned so that two held
+        // points are on it.
+        let (major, minor) = (2.0 * s, 0.6 * s);
+        let middle = DVec3::new(-0.4, 0.3, 0.2) * s;
+        let normal = [
+            DVec3::new(0.1, 0.2, 1.0),
+            DVec3::new(0.3, 1.0, 0.2),
+            DVec3::new(1.0, -0.4, 0.3),
+        ][k]
+            .normalize();
+        let (g1, g2) = across(normal);
+        let on_torus = move |phi: f64, psi: f64| {
+            let out = g1 * phi.cos() + g2 * phi.sin();
+            middle + out * (major + minor * psi.cos()) + normal * (minor * psi.sin())
+        };
+        let torus = move |points: &[(f64, f64)]| {
+            let mut sk = SpaceSketch::new();
+            let tilt = (normal + g1 * 0.07 + g2 * 0.04).normalize();
+            let at = middle + DVec3::new(-0.04, 0.05, 0.03);
+            let torus = sk.add_torus(at.to_array(), tilt.to_array(), major + 0.1, minor - 0.05);
+            let (x, y, z) = v3(middle);
+            sk.add_constraint(SpaceConstraint::fix_point(
+                SpacePointRef::TorusCenter(torus),
+                x,
+                y,
+                z,
+            ));
+            sk.add_constraint(SpaceConstraint::TorusMajorRadius {
+                torus,
+                radius: major,
+            });
+            sk.add_constraint(SpaceConstraint::TorusMinorRadius {
+                torus,
+                radius: minor,
+            });
+            for &(phi, psi) in points {
+                let p = on_torus(phi, psi);
+                let p = sk.add_point(p.x, p.y, p.z);
+                sk.fix_entity(p);
+                sk.add_constraint(SpaceConstraint::PointOnTorus {
+                    point: SpacePointRef::Point(p),
+                    torus,
+                });
+            }
+            sk
+        };
+        let pair = [(0.4, 0.8), (2.3, -1.1)];
+        push("torus", Solve, k, Box::new(move || torus(&pair)));
+        push("torus", Under, k, Box::new(move || torus(&pair[..1])));
+        // A third point, off the torus.
+        push(
+            "torus",
+            Conflict,
+            k,
+            Box::new(move || {
+                let mut sk = torus(&pair);
+                let off = on_torus(4.0, 0.5) + normal * 0.4;
+                let p = sk.add_point(off.x, off.y, off.z);
+                sk.fix_entity(p);
+                sk.add_constraint(SpaceConstraint::PointOnTorus {
+                    point: SpacePointRef::Point(p),
+                    torus: 0,
+                });
+                sk
+            }),
+        );
+        // A third point on it.
+        push(
+            "torus",
+            Redundant,
+            k,
+            Box::new(move || torus(&[(0.4, 0.8), (2.3, -1.1), (4.0, 0.5)])),
+        );
+
+        // A cubic from a held point to another, through three held points
+        // on the way: its two inner control points found.
+        let control = [
+            DVec3::ZERO,
+            DVec3::new(1.0, 2.0, 0.5) * s,
+            DVec3::new(3.0, -1.0, 1.0) * s,
+            DVec3::new(4.0, 1.0, 0.0) * s,
+        ];
+        let bezier = move |t: f64| {
+            let b = [
+                (1.0 - t).powi(3),
+                3.0 * (1.0 - t).powi(2) * t,
+                3.0 * (1.0 - t) * t * t,
+                t.powi(3),
+            ];
+            control.iter().zip(b).map(|(c, b)| *c * b).sum::<DVec3>()
+        };
+        let spline = move |through: &[f64]| {
+            let mut sk = SpaceSketch::new();
+            let drawn: Vec<(f64, f64, f64)> = control
+                .iter()
+                .enumerate()
+                .map(|(i, c)| {
+                    let off = if i == 0 || i == 3 {
+                        DVec3::ZERO
+                    } else {
+                        DVec3::new(0.3, -0.25, 0.2)
+                    };
+                    v3(*c + off)
+                })
+                .collect();
+            let spline = sk.add_spline(&drawn);
+            for (at_start, c) in [(true, control[0]), (false, control[3])] {
+                let p = sk.add_point(c.x, c.y, c.z);
+                sk.fix_entity(p);
+                sk.add_constraint(SpaceConstraint::SplineEndpoint {
+                    point: SpacePointRef::Point(p),
+                    spline,
+                    at_start,
+                });
+            }
+            for &t in through {
+                let q = bezier(t);
+                let q = sk.add_point(q.x, q.y, q.z);
+                sk.fix_entity(q);
+                sk.add_constraint(SpaceConstraint::PointOnSpline {
+                    point: SpacePointRef::Point(q),
+                    spline,
+                });
+            }
+            sk
+        };
+        let three = [0.25, 0.5, 0.75];
+        push("spline", Solve, k, Box::new(move || spline(&three)));
+        push("spline", Under, k, Box::new(move || spline(&three[..2])));
+        // Its start held at a second place too.
+        push(
+            "spline",
+            Conflict,
+            k,
+            Box::new(move || {
+                let mut sk = spline(&three);
+                let p = sk.add_point(0.4, -0.3, 0.2);
+                sk.fix_entity(p);
+                sk.add_constraint(SpaceConstraint::SplineEndpoint {
+                    point: SpacePointRef::Point(p),
+                    spline: 0,
+                    at_start: true,
+                });
+                sk
+            }),
+        );
+        // A fourth point it goes through.
+        push(
+            "spline",
+            Redundant,
+            k,
+            Box::new(move || spline(&[0.25, 0.5, 0.75, 0.6])),
+        );
+
+        // A workplane that moves, held by its origin at a point, a point of
+        // its sketch on a line and another on a plane: the plane is turned
+        // into place, its sketch with it.
+        let turn = [(0.4, -0.7, 1.1), (-0.3, 0.5, 0.2), (1.0, 0.3, -0.6)][k];
+        let turn = glam::DQuat::from_euler(glam::EulerRot::XYZ, turn.0, turn.1, turn.2);
+        let origin = DVec3::new(1.0, -2.0, 3.0) * s;
+        let (wb, wc) = ((3.0 * s, 0.0), (0.0, 4.0 * s));
+        let b = origin + turn * DVec3::new(wb.0, wb.1, 0.0);
+        let c = origin + turn * DVec3::new(wc.0, wc.1, 0.0);
+        let flat_normal = DVec3::new(0.3, 0.9, -0.2).normalize();
+        let plane = move |held: bool| {
+            let mut sk = SpaceSketch::new();
+            let w = sk.add_workplane([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+            let frame = sk.free_workplane(w);
+            let near = turn * glam::DQuat::from_scaled_axis(DVec3::new(0.05, -0.03, 0.04));
+            sk.place_workplane(w, origin + DVec3::splat(0.1), near);
+            let on = sk.workplane_mut(w);
+            let pb = on.add_point(wb.0, wb.1);
+            let pc = on.add_point(wc.0, wc.1);
+            on.add_constraint(gcs::constraint::Constraint::fix_point(
+                PointRef::Point(pb),
+                wb.0,
+                wb.1,
+            ));
+            on.add_constraint(gcs::constraint::Constraint::fix_point(
+                PointRef::Point(pc),
+                wc.0,
+                wc.1,
+            ));
+            let o = sk.add_point(origin.x, origin.y, origin.z);
+            sk.fix_entity(o);
+            sk.add_constraint(SpaceConstraint::Coincident(
+                SpacePointRef::Point(frame),
+                SpacePointRef::Point(o),
+            ));
+            let along = sk.add_line(b.x, b.y, b.z, b.x + 1.0, b.y + 2.0, b.z - 1.0);
+            sk.fix_entity(along);
+            sk.add_constraint(SpaceConstraint::PointOnLine {
+                point: SpacePointRef::on(w, PointRef::Point(pb)),
+                line: along,
+            });
+            if held {
+                let n = flat_normal;
+                let flat = sk.add_plane(n.x, n.y, n.z, n.dot(c));
+                sk.fix_entity(flat);
+                sk.add_constraint(SpaceConstraint::PointOnPlane {
+                    point: SpacePointRef::on(w, PointRef::Point(pc)),
+                    plane: flat,
+                });
+            }
+            (sk, w, pb, pc)
+        };
+        push("workplane", Solve, k, Box::new(move || plane(true).0));
+        push("workplane", Under, k, Box::new(move || plane(false).0));
+        // Its origin held at a second point too.
+        push(
+            "workplane",
+            Conflict,
+            k,
+            Box::new(move || {
+                let (mut sk, w, _, _) = plane(true);
+                let frame = sk.workplanes()[w].frame().expect("it moves");
+                let o = origin + DVec3::new(0.3, 0.2, -0.1);
+                let o = sk.add_point(o.x, o.y, o.z);
+                sk.fix_entity(o);
+                sk.add_constraint(SpaceConstraint::Coincident(
+                    SpacePointRef::Point(frame),
+                    SpacePointRef::Point(o),
+                ));
+                sk
+            }),
+        );
+        // The first point on a plane through where it is to be.
+        push(
+            "workplane",
+            Redundant,
+            k,
+            Box::new(move || {
+                let (mut sk, w, pb, _) = plane(true);
+                let n = DVec3::new(0.7, -0.2, 0.5).normalize();
+                let through = sk.add_plane(n.x, n.y, n.z, n.dot(b));
+                sk.fix_entity(through);
+                sk.add_constraint(SpaceConstraint::PointOnPlane {
+                    point: SpacePointRef::on(w, PointRef::Point(pb)),
+                    plane: through,
+                });
+                sk
+            }),
+        );
     }
     cases
+}
+
+/// The parameters of `sk`, the axis of a cone or a torus as a unit: the
+/// length it is stored at is no shape's, and a solve leaves it as it finds it.
+fn shape_of(sk: &SpaceSketch) -> Vec<f64> {
+    use gcs::space3d::SpaceEntityKind::{Cone, Torus};
+    let mut params = sk.params.clone();
+    for e in &sk.entities {
+        if matches!(e.kind, Cone | Torus) {
+            let at = e.param_start + 3;
+            let axis = DVec3::from_slice(&params[at..at + 3]).normalize();
+            params[at..at + 3].copy_from_slice(&axis.to_array());
+        }
+    }
+    params
 }
 
 /// The limits of `sk` that it is out of, as it stands.
@@ -1932,11 +2350,11 @@ fn space3d_corpus_metrics_within_thresholds() {
             println!("REDUNDANT MISSED {}: {after:?}", case.id);
         }
         if matches!(case.expect, Expect::Solve | Expect::Redundant) {
-            let solved = sk.params.clone();
+            let solved = shape_of(&sk);
             sk.drift_free_params(0.05, 0x5EED ^ case.id.len() as u64);
             round_trips += 1;
             let back = sk.solve();
-            let off = (sk.params.iter().zip(&solved))
+            let off = (shape_of(&sk).iter().zip(&solved))
                 .map(|(a, b)| (a - b).abs())
                 .fold(0.0, f64::max);
             if !back.converged || off > 1e-9 {
@@ -1957,6 +2375,94 @@ fn space3d_corpus_metrics_within_thresholds() {
     assert_eq!(wrong_dof, 0, "freedoms not as built");
     assert_eq!(missed_redundant, 0, "a redundant constraint not named");
     assert_eq!(drifted_away, 0, "a held case did not come back");
+}
+
+/// A point of `sk` that can still move, to drag: the first that the status
+/// says is not defined, a point, the end of a line, or a point of the sketch
+/// of a workplane; none where nothing that moves is a point.
+fn handle(sk: &mut SpaceSketch) -> Option<SpacePointRef> {
+    use gcs::space3d::{Slot, SpaceEntityKind};
+    let status = sk.status();
+    for (index, state) in status.entities.iter().enumerate() {
+        if *state != Some(EntityStatus::UnderDefined) {
+            continue;
+        }
+        match sk.entity_slot(index)? {
+            Slot::Space(e) => match sk.entities[e].kind {
+                SpaceEntityKind::SpacePoint => return Some(SpacePointRef::Point(e)),
+                SpaceEntityKind::SpaceLine => return Some(SpacePointRef::LineEnd(e)),
+                _ => {}
+            },
+            Slot::Workplane { workplane, index } => {
+                let kind = sk.workplane_mut(workplane).entities[index].kind;
+                if kind == gcs::entity::EntityKind::Point {
+                    return Some(SpacePointRef::on(workplane, PointRef::Point(index)));
+                }
+            }
+        }
+    }
+    // A point of a plane that moves turns with it, which its status does not
+    // say yet (C-76): the last point drawn on the first such plane.
+    let moving = (0..sk.workplanes().len()).find(|&w| sk.workplanes()[w].frame().is_some())?;
+    let on = sk.workplane_mut(moving);
+    let last = (0..on.entities.len())
+        .rev()
+        .find(|&e| on.entities[e].kind == gcs::entity::EntityKind::Point)?;
+    Some(SpacePointRef::on(moving, PointRef::Point(last)))
+}
+
+/// Every case that is left free, dragged by a point of it that can move a
+/// little way out and back (C-50): every frame converges, none comes out on
+/// another side of a constraint, the drag ends solved, and back at its cursor's
+/// start the case is where it was. A case where nothing that moves is a point
+/// (a sphere's radius, a cone or a torus turning about its held apex or centre,
+/// the inner control points of a spline) is counted, not dragged. Rates exact.
+#[test]
+fn every_free_case_is_dragged_out_and_back() {
+    let (mut dragged, mut frames, mut failed, mut flipped) = (0, 0, 0, 0);
+    let (mut unended, mut away, mut worst) = (0, 0, 0.0_f64);
+    let mut no_handle = Vec::new();
+    for case in generate() {
+        if case.expect != Expect::Under {
+            continue;
+        }
+        let mut sk = (case.build)();
+        assert!(sk.solve().converged, "{}", case.id);
+        let Some(h) = handle(&mut sk) else {
+            no_handle.push(case.id.clone());
+            continue;
+        };
+        dragged += 1;
+        let (n, bad, said, ended, off) = out_and_back(&mut sk, h);
+        frames += n;
+        failed += bad;
+        flipped += usize::from(said);
+        unended += usize::from(!ended);
+        worst = worst.max(off);
+        away += usize::from(off > 1e-6);
+        if bad > 0 || said || !ended || off > 1e-6 {
+            println!(
+                "DRAG {}: {bad} failed, flipped {said}, ended {ended}, {off:e} away",
+                case.id
+            );
+        }
+    }
+    println!(
+        "space3d drags: {dragged} cases, {frames} frames | failed {failed}, flipped {flipped}, not ended {unended} | back where they were but {away} (worst {worst:.1e}) | no point to drag: {no_handle:?}"
+    );
+    assert_eq!((failed, flipped, unended, away), (0, 0, 0, 0));
+    let families: std::collections::BTreeSet<&str> = no_handle
+        .iter()
+        .map(|id| id.split('-').nth(1).unwrap())
+        .collect();
+    assert_eq!(
+        (
+            dragged,
+            no_handle.len(),
+            families.into_iter().collect::<Vec<_>>()
+        ),
+        (33, 12, vec!["cone", "sphere", "spline", "torus"])
+    );
 }
 
 /// The limits and levels of the corpus where they cannot be met. A "range"
@@ -2167,6 +2673,7 @@ fn advice_mends_every_case() {
     use gcs::{Fix, Problem, Verdict};
     let (mut conflicts, mut values, mut dimensions) = (0, 0, 0);
     let (mut free, mut defined, mut given_way) = (0, 0, 0);
+    let mut undefined = Vec::new();
     for case in generate() {
         let sk = (case.build)();
         match case.expect {
@@ -2225,7 +2732,11 @@ fn advice_mends_every_case() {
                     with.add_constraint(constraint.clone());
                 }
                 free += 1;
-                defined += usize::from(with.dof() == 0);
+                if with.dof() == 0 {
+                    defined += 1;
+                } else {
+                    undefined.push(case.family);
+                }
             }
             _ => {}
         }
@@ -2234,15 +2745,19 @@ fn advice_mends_every_case() {
         "space advice: {conflicts} conflicts mended; {values} values for the \
          {dimensions} dimensions in them; {defined} of {free} free cases defined"
     );
-    assert_eq!((conflicts, given_way, free), (27, 3, 30));
+    assert_eq!((conflicts, given_way, free), (42, 3, 45));
     assert_eq!(
         values, dimensions,
         "every dimension of a conflict has a value that mends it"
     );
-    assert_eq!(
-        defined, free,
-        "the dimensions offered define every free case"
-    );
+    // The dimensions offered define every free case but those whose freedom
+    // no 3D dimension holds (C-75): a cone's or a torus's axis turning about
+    // its apex or centre, the inner control points of a spline, a plane that
+    // moves turning about the line through two of its points that are held.
+    undefined.sort_unstable();
+    undefined.dedup();
+    assert_eq!(defined, free - 12);
+    assert_eq!(undefined, ["cone", "spline", "torus", "workplane"]);
 }
 
 /// How each parameter follows each dimension (`SpaceSketch::derivatives`),
@@ -2258,7 +2773,7 @@ fn derivatives_match_differences_of_solves() {
         let mut sk = (case.build)();
         assert!(sk.solve().converged, "{}", case.id);
         let d = sk.derivatives();
-        assert_eq!(d.len(), sk.params.len(), "{}", case.id);
+        assert_eq!(d.len(), sk.all_params().len(), "{}", case.id);
         undetermined += d.iter().filter(|p| p.is_none()).count();
         for c in 0..sk.constraints.len() {
             // (A dimension with an expression drives nothing: what gives its
@@ -2274,7 +2789,7 @@ fn derivatives_match_differences_of_solves() {
                 let mut moved = sk.clone();
                 assert!(moved.set_constraint_value(c, v));
                 assert!(moved.solve().converged, "{} {c}", case.id);
-                moved.params.clone()
+                moved.all_params()
             };
             let (up, down) = (at(value + h), at(value - h));
             for (p, by) in d.iter().enumerate() {
@@ -2316,7 +2831,7 @@ fn alternatives_are_other_solutions() {
         with_some += usize::from(!found.is_empty());
         for (k, a) in found.iter().enumerate() {
             let mut at = sk.clone();
-            at.set_params(a.params.clone());
+            at.set_all_params(&a.params);
             let r = at.solve();
             assert!(
                 r.converged && r.iterations == 0,
@@ -2331,8 +2846,11 @@ fn alternatives_are_other_solutions() {
     eprintln!("space alternatives: {cases} defined cases, {with_some} with some, {offered} in all");
     // (The mirror image of a "range" case's apex is out of its range; an
     // "expression" case's is as much a solution as a "tetra" one's; a "copy"
-    // case's copy is where its original puts it.)
-    assert_eq!((cases, with_some, offered), (30, 11, 11));
+    // case's copy is where its original puts it. A cone's axis and a
+    // cylinder's point have one other place each, a torus's axis three, a
+    // plane that moves one to three turns; a spline's inner control points
+    // none near.)
+    assert_eq!((cases, with_some, offered), (45, 23, 32));
 }
 
 /// Every case that solves, moved far by its holds (each `Fixed` held 1000,
@@ -2493,4 +3011,198 @@ fn a_scripted_drag_keeps_every_case_on_its_branch() {
     println!("scripted drags: {dragged} cases, {frames} frames, {still} with nothing to move");
     assert!(dragged > 30, "{dragged}");
     assert!(astray.is_empty(), "{} astray: {astray:#?}", astray.len());
+}
+
+/// What a change did to the cases it was tried on (C-51; as the 2D corpus
+/// counts it): how many, how many turned over and said so, how many ended
+/// elsewhere without saying.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct Flips {
+    tried: usize,
+    said: usize,
+    silent: usize,
+}
+
+impl Flips {
+    fn count(&mut self, said: bool, elsewhere: bool) {
+        self.tried += 1;
+        self.said += usize::from(said);
+        self.silent += usize::from(elsewhere && !said);
+    }
+}
+
+/// `sk` dragged by `h` 0.4 out along a slant and back, twelve frames each way:
+/// the frames, those that did not converge, whether one came out on another
+/// side (`BranchFlip`), whether the drag ended solved, and how far the case
+/// is from where it was.
+fn out_and_back(sk: &mut SpaceSketch, h: SpacePointRef) -> (usize, usize, bool, bool, f64) {
+    use gcs::rigid3d::Cursor;
+    let converges = |s: SolveStatus| {
+        matches!(
+            s,
+            SolveStatus::Converged
+                | SolveStatus::ConvergedToPrecision
+                | SolveStatus::ConvergedRedundant
+                | SolveStatus::BranchFlip
+        )
+    };
+    let out = DVec3::new(0.48, 0.6, 0.64) * 0.4;
+    let before = shape_of(sk);
+    let from = DVec3::from(sk.point_position(h).expect("a point"));
+    let drag = sk.begin_drag(&[h]);
+    let (mut frames, mut failed, mut said) = (0, 0, false);
+    for k in (1..=12).chain((0..12).rev()) {
+        let t = f64::from(k) / 12.0;
+        let frame = sk.drag_to(&drag, &[Cursor::At(from + out * t)]);
+        frames += 1;
+        failed += usize::from(!converges(frame.status));
+        said |= frame.status == SolveStatus::BranchFlip;
+    }
+    let ended = sk.end_drag(drag).converged;
+    let off = (shape_of(sk).iter().zip(&before))
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0, f64::max);
+    (frames, failed, said, ended, off)
+}
+
+/// Branch stability (C-51), as the 2D corpus measures it: every dimension of
+/// a case its dimensions determine (of the 3D sketch and of its workplanes)
+/// jumped to ten times and to a tenth of its value and back; every case with
+/// nothing left free moved far by its holds (1000, −500, 300) and solved from
+/// where it is drawn; every case left free dragged by a free point 0.4 out and
+/// back. A trip turns over when a solve or a frame says so (`BranchFlip`), or
+/// when it ends elsewhere without saying (further than 1e-9 back at its value,
+/// 1e-4 from its moved solution, a frame or the drag's end not converging; how
+/// far a drag is back from where it was is reported). Rates exact.
+#[test]
+fn branch_stability() {
+    let (mut jumps, mut far, mut drags) = (Flips::default(), Flips::default(), Flips::default());
+    let (mut reached, mut frames, mut worst_drag) = (0usize, 0usize, 0.0_f64);
+    let by = [1000.0, -500.0, 300.0];
+    let moved = |sk: &mut SpaceSketch| {
+        for c in 0..sk.constraints.len() {
+            if let SpaceConstraint::Fixed { point, x, y, z } = sk.constraints[c] {
+                let to = SpaceConstraint::Fixed {
+                    point,
+                    x: x + by[0],
+                    y: y + by[1],
+                    z: z + by[2],
+                };
+                sk.replace_constraint(c, to);
+            }
+        }
+    };
+    let off = |a: &[f64], b: &[f64]| {
+        (a.iter().zip(b))
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f64::max)
+    };
+    for case in generate() {
+        if case.expect == Expect::Conflict {
+            continue;
+        }
+        let mut solved = (case.build)();
+        if !solved.solve().converged {
+            continue;
+        }
+        let start = shape_of(&solved);
+        if case.expect == Expect::Solve {
+            // The dimensions: of the 3D sketch, then of each workplane.
+            let mut dimensions: Vec<(Option<usize>, usize, f64)> = (0..solved.constraints.len())
+                .filter(|&c| {
+                    solved.constraint_expression(c).is_none()
+                        && solved.constraint_limits(c).is_none()
+                })
+                .filter_map(|c| Some((None, c, solved.constraint_value(c).filter(|v| *v != 0.0)?)))
+                .collect();
+            for w in 0..solved.workplanes().len() {
+                let on = solved.workplane_mut(w);
+                for c in 0..on.constraints_len() {
+                    if let Some(v) = on.constraint_value(c).filter(|v| *v != 0.0) {
+                        dimensions.push((Some(w), c, v));
+                    }
+                }
+            }
+            for &(w, c, value) in &dimensions {
+                for f in [10.0, 0.1] {
+                    let mut sk = solved.clone();
+                    let set = |sk: &mut SpaceSketch, v: f64| match w {
+                        None => assert!(sk.set_constraint_value(c, v)),
+                        Some(w) => assert!(sk.workplane_mut(w).set_constraint_value(c, v)),
+                    };
+                    set(&mut sk, value * f);
+                    let there = sk.solve();
+                    reached += usize::from(there.converged);
+                    set(&mut sk, value);
+                    let back = sk.solve();
+                    let said = [there.status, back.status].contains(&SolveStatus::BranchFlip);
+                    let drift = off(&shape_of(&sk), &start);
+                    let elsewhere = !back.converged || drift > 1e-9;
+                    if said || elsewhere {
+                        println!(
+                            "JUMP {} {w:?} {c} ×{f}: {:?} {:?} {drift:e}",
+                            case.id, there.status, back.status
+                        );
+                    }
+                    jumps.count(said, elsewhere);
+                }
+            }
+        }
+        let mut there = solved.clone();
+        moved(&mut there);
+        let r = there.solve();
+        if solved.dof() == 0 && r.converged && r.iterations == 0 {
+            let mut rough = (case.build)();
+            moved(&mut rough);
+            let r = rough.solve();
+            let drift = off(&shape_of(&rough), &shape_of(&there));
+            let said = r.status == SolveStatus::BranchFlip;
+            let elsewhere = !r.converged || drift > 1e-4;
+            if said || elsewhere {
+                println!("FAR {}: {r:?} {drift:e}", case.id);
+            }
+            far.count(said, elsewhere);
+        }
+        if case.expect == Expect::Under {
+            let Some(h) = handle(&mut solved) else {
+                continue;
+            };
+            let (n, failed, said, ended, drift) = out_and_back(&mut solved, h);
+            frames += n;
+            worst_drag = worst_drag.max(drift);
+            let elsewhere = failed > 0 || !ended;
+            if said || elsewhere {
+                println!(
+                    "DRAG {}: {failed} failed, ended {ended}, {drift:e}",
+                    case.id
+                );
+            }
+            drags.count(said, elsewhere);
+        }
+    }
+    println!(
+        "branch stability 3D: jumps {} ({reached} reached) flipped {}+{} | far {} flipped {}+{} | drags {} ({frames} frames) flipped {}+{}, back within {worst_drag:.1e}",
+        jumps.tried, jumps.said, jumps.silent, far.tried, far.said, far.silent, drags.tried, drags.said, drags.silent
+    );
+    // (Nothing turns over.)
+    let want = (
+        Flips {
+            tried: 116,
+            said: 0,
+            silent: 0,
+        },
+        59,
+        Flips {
+            tried: 60,
+            said: 0,
+            silent: 0,
+        },
+        Flips {
+            tried: 33,
+            said: 0,
+            silent: 0,
+        },
+        792,
+    );
+    assert_eq!((jumps, reached, far, drags, frames), want);
 }

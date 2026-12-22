@@ -202,6 +202,106 @@
     },
     {
       "expect": "solve",
+      "family": "cylinder",
+      "id": "solve-cylinder-0"
+    },
+    {
+      "expect": "under",
+      "family": "cylinder",
+      "id": "under-cylinder-0"
+    },
+    {
+      "expect": "conflict",
+      "family": "cylinder",
+      "id": "conflict-cylinder-0"
+    },
+    {
+      "expect": "redundant",
+      "family": "cylinder",
+      "id": "redundant-cylinder-0"
+    },
+    {
+      "expect": "solve",
+      "family": "cone",
+      "id": "solve-cone-0"
+    },
+    {
+      "expect": "under",
+      "family": "cone",
+      "id": "under-cone-0"
+    },
+    {
+      "expect": "conflict",
+      "family": "cone",
+      "id": "conflict-cone-0"
+    },
+    {
+      "expect": "redundant",
+      "family": "cone",
+      "id": "redundant-cone-0"
+    },
+    {
+      "expect": "solve",
+      "family": "torus",
+      "id": "solve-torus-0"
+    },
+    {
+      "expect": "under",
+      "family": "torus",
+      "id": "under-torus-0"
+    },
+    {
+      "expect": "conflict",
+      "family": "torus",
+      "id": "conflict-torus-0"
+    },
+    {
+      "expect": "redundant",
+      "family": "torus",
+      "id": "redundant-torus-0"
+    },
+    {
+      "expect": "solve",
+      "family": "spline",
+      "id": "solve-spline-0"
+    },
+    {
+      "expect": "under",
+      "family": "spline",
+      "id": "under-spline-0"
+    },
+    {
+      "expect": "conflict",
+      "family": "spline",
+      "id": "conflict-spline-0"
+    },
+    {
+      "expect": "redundant",
+      "family": "spline",
+      "id": "redundant-spline-0"
+    },
+    {
+      "expect": "solve",
+      "family": "workplane",
+      "id": "solve-workplane-0"
+    },
+    {
+      "expect": "under",
+      "family": "workplane",
+      "id": "under-workplane-0"
+    },
+    {
+      "expect": "conflict",
+      "family": "workplane",
+      "id": "conflict-workplane-0"
+    },
+    {
+      "expect": "redundant",
+      "family": "workplane",
+      "id": "redundant-workplane-0"
+    },
+    {
+      "expect": "solve",
       "family": "tetra",
       "id": "solve-tetra-1"
     },
@@ -402,6 +502,106 @@
     },
     {
       "expect": "solve",
+      "family": "cylinder",
+      "id": "solve-cylinder-1"
+    },
+    {
+      "expect": "under",
+      "family": "cylinder",
+      "id": "under-cylinder-1"
+    },
+    {
+      "expect": "conflict",
+      "family": "cylinder",
+      "id": "conflict-cylinder-1"
+    },
+    {
+      "expect": "redundant",
+      "family": "cylinder",
+      "id": "redundant-cylinder-1"
+    },
+    {
+      "expect": "solve",
+      "family": "cone",
+      "id": "solve-cone-1"
+    },
+    {
+      "expect": "under",
+      "family": "cone",
+      "id": "under-cone-1"
+    },
+    {
+      "expect": "conflict",
+      "family": "cone",
+      "id": "conflict-cone-1"
+    },
+    {
+      "expect": "redundant",
+      "family": "cone",
+      "id": "redundant-cone-1"
+    },
+    {
+      "expect": "solve",
+      "family": "torus",
+      "id": "solve-torus-1"
+    },
+    {
+      "expect": "under",
+      "family": "torus",
+      "id": "under-torus-1"
+    },
+    {
+      "expect": "conflict",
+      "family": "torus",
+      "id": "conflict-torus-1"
+    },
+    {
+      "expect": "redundant",
+      "family": "torus",
+      "id": "redundant-torus-1"
+    },
+    {
+      "expect": "solve",
+      "family": "spline",
+      "id": "solve-spline-1"
+    },
+    {
+      "expect": "under",
+      "family": "spline",
+      "id": "under-spline-1"
+    },
+    {
+      "expect": "conflict",
+      "family": "spline",
+      "id": "conflict-spline-1"
+    },
+    {
+      "expect": "redundant",
+      "family": "spline",
+      "id": "redundant-spline-1"
+    },
+    {
+      "expect": "solve",
+      "family": "workplane",
+      "id": "solve-workplane-1"
+    },
+    {
+      "expect": "under",
+      "family": "workplane",
+      "id": "under-workplane-1"
+    },
+    {
+      "expect": "conflict",
+      "family": "workplane",
+      "id": "conflict-workplane-1"
+    },
+    {
+      "expect": "redundant",
+      "family": "workplane",
+      "id": "redundant-workplane-1"
+    },
+    {
+      "expect": "solve",
       "family": "tetra",
       "id": "solve-tetra-2"
     },
@@ -599,6 +799,106 @@
       "expect": "redundant",
       "family": "copy",
       "id": "redundant-copy-2"
+    },
+    {
+      "expect": "solve",
+      "family": "cylinder",
+      "id": "solve-cylinder-2"
+    },
+    {
+      "expect": "under",
+      "family": "cylinder",
+      "id": "under-cylinder-2"
+    },
+    {
+      "expect": "conflict",
+      "family": "cylinder",
+      "id": "conflict-cylinder-2"
+    },
+    {
+      "expect": "redundant",
+      "family": "cylinder",
+      "id": "redundant-cylinder-2"
+    },
+    {
+      "expect": "solve",
+      "family": "cone",
+      "id": "solve-cone-2"
+    },
+    {
+      "expect": "under",
+      "family": "cone",
+      "id": "under-cone-2"
+    },
+    {
+      "expect": "conflict",
+      "family": "cone",
+      "id": "conflict-cone-2"
+    },
+    {
+      "expect": "redundant",
+      "family": "cone",
+      "id": "redundant-cone-2"
+    },
+    {
+      "expect": "solve",
+      "family": "torus",
+      "id": "solve-torus-2"
+    },
+    {
+      "expect": "under",
+      "family": "torus",
+      "id": "under-torus-2"
+    },
+    {
+      "expect": "conflict",
+      "family": "torus",
+      "id": "conflict-torus-2"
+    },
+    {
+      "expect": "redundant",
+      "family": "torus",
+      "id": "redundant-torus-2"
+    },
+    {
+      "expect": "solve",
+      "family": "spline",
+      "id": "solve-spline-2"
+    },
+    {
+      "expect": "under",
+      "family": "spline",
+      "id": "under-spline-2"
+    },
+    {
+      "expect": "conflict",
+      "family": "spline",
+      "id": "conflict-spline-2"
+    },
+    {
+      "expect": "redundant",
+      "family": "spline",
+      "id": "redundant-spline-2"
+    },
+    {
+      "expect": "solve",
+      "family": "workplane",
+      "id": "solve-workplane-2"
+    },
+    {
+      "expect": "under",
+      "family": "workplane",
+      "id": "under-workplane-2"
+    },
+    {
+      "expect": "conflict",
+      "family": "workplane",
+      "id": "conflict-workplane-2"
+    },
+    {
+      "expect": "redundant",
+      "family": "workplane",
+      "id": "redundant-workplane-2"
     }
   ]
 }

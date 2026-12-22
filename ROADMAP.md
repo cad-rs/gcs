@@ -571,13 +571,19 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   stored (`tests/properties.proptest-regressions`, eight of them) and replayed
   first by every run after, so one found exploring stays a test once the file
   is committed.
-- **The 3D sketch corpus** is 120 generated cases in ten families with gates
-  on rates (`tests/space3d_corpus.rs`; a family with a range, one with soft
-  constraints, one whose distances are expressions of variables and one with a
-  copy among them, every limit kept and every level met that can be), beside
-  the handwritten tests there. Left: it is small next to the 2D corpus
-  (514) and the assembly one (373); no cylinders, cones, tori, splines or
-  workplanes in it.
+- **The 3D sketch corpus** is 180 generated cases in fifteen families with
+  gates on rates (`tests/space3d_corpus.rs`; a family with a range, one with
+  soft constraints, one whose distances are expressions of variables, one with a
+  copy, and cylinders, cones, tori, splines and workplanes that move, every
+  limit kept and every level met that can be), and every case left free is
+  dragged out and back, beside the handwritten tests there. Left: it is small
+  next to the 2D corpus (558) and the assembly one (391); the dimensions the
+  advice offers define every free case but the cone, torus, spline and
+  moving-workplane ones (C-75); the status of what is drawn on a plane that
+  moves does not say it turns with it (C-76).
+- **Branch stability** is counted on the three corpora (`branch_stability`;
+  `benches/BASELINE.md`). Left: 18 jumps of a 2D circle chain turn it over
+  without saying (C-77), and 40 trips of assemblies (C-78).
 - **A gate on performance.** `tests/work.rs` fails when a benchmark fixture
   takes more Newton iterations than `benches/work.json` records. Left: time
   itself is not gated (a slower iteration, a dearer factorisation, the
