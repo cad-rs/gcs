@@ -1747,8 +1747,7 @@ impl ConstraintSystem {
         let ConstraintKind::Joint { joint, .. } = kind else {
             return None;
         };
-        kind.between()
-            .filter(|_| joint.coordinates().contains(&coordinate))
+        kind.between().filter(|_| joint.has_coordinate(coordinate))
     }
 
     /// The joints that a drive, a gear or a rack names, with the coordinates it

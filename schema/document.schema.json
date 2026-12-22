@@ -2708,6 +2708,11 @@
           "const": "Z",
           "description": "The same along Z: of a prismatic, a cylindrical and a screw joint.",
           "type": "string"
+        },
+        {
+          "const": "Tilt",
+          "description": "How far the Z axis of the second frame is tilted from that of the\nfirst, in radians, from nothing to a half turn: of a ball joint, for a\nlimit that keeps it in a cone about the first Z axis (`Limit` with\n`max` the cone's half angle), or a drive. It does not go round: at\nnothing, the tip of the cone, it has no slope, so a limit or a drive\nthat ends there is held at a double root.",
+          "type": "string"
         }
       ]
     },

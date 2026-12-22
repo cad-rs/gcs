@@ -406,9 +406,11 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   a sphere of none. A gap or an angle with a range is `TouchWithin` and
   `AngleWithin`, and is held at an end as a joint limit is: where the solve
   comes out, not on the way there. A slot mate is two mates: the pin's axis on
-  the middle of the walls, and a range from the slot's end. A ball joint has
-  no coordinates, so a cone that it stays in cannot be said. A limit is on where a
-  solve comes out, not on the way there.
+  the middle of the walls, and a range from the slot's end. A ball joint is
+  kept in a cone by a limit of its tilt (`Coordinate::Tilt`, C-20), and driven
+  by it; at the cone's tip the tilt has no slope. A solve is held at a limit
+  where it comes out, not on the way there; a `Motion`, driven or dragged,
+  stops at one on the way (`tests/ball_cone.rs`).
 - **Curves of the host's (2D), beyond what there is:** a contact on one is
   dragged by a point held to it, not itself (a drag pulls a point by what it
   stores, and the curve stores nothing); inference does not read the

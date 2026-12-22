@@ -118,11 +118,24 @@ pub enum Coordinate {
     Y,
     /// The same along Z: of a prismatic, a cylindrical and a screw joint.
     Z,
+    /// How far the Z axis of the second frame is tilted from that of the
+    /// first, in radians, from nothing to a half turn: of a ball joint, for a
+    /// limit that keeps it in a cone about the first Z axis (`Limit` with
+    /// `max` the cone's half angle), or a drive. It does not go round: at
+    /// nothing, the tip of the cone, it has no slope, so a limit or a drive
+    /// that ends there is held at a double root.
+    Tilt,
 }
 
 impl Coordinate {
+    /// Whether it is an angle that goes round, read a turn apart as the same.
     pub(crate) fn is_angle(self) -> bool {
         matches!(self, Coordinate::Angle | Coordinate::Bend)
+    }
+
+    /// Whether it is in radians.
+    pub(crate) fn in_radians(self) -> bool {
+        self.is_angle() || self == Coordinate::Tilt
     }
 
     /// How far the coordinate is from a value: for an angle the short way.
@@ -156,6 +169,14 @@ impl Joint {
             Joint::Planar => &[X, Y, Angle],
             Joint::Universal => &[Angle, Bend],
         }
+    }
+
+    /// Whether a drive or a limit can be of its coordinate `coordinate`: one
+    /// of its [`Joint::coordinates`], or the tilt of a ball joint
+    /// ([`Coordinate::Tilt`]), which no pose is made of but a cone limits.
+    pub fn has_coordinate(self, coordinate: Coordinate) -> bool {
+        self.coordinates().contains(&coordinate)
+            || (self == Joint::Ball && coordinate == Coordinate::Tilt)
     }
 
     /// How many of the six freedoms between two bodies it takes.
@@ -316,6 +337,7 @@ impl Placed {
                 Moving::angle(s, c)
             }
             Coordinate::Bend => Moving::angle(self.dot(2, 1), self.dot(2, 2)),
+            Coordinate::Tilt => self.angle_between(),
             Coordinate::X => self.offset(0),
             Coordinate::Y => self.offset(1),
             Coordinate::Z => self.offset(2),

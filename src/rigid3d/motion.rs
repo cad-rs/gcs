@@ -759,7 +759,7 @@ impl Motion {
     fn is_angle(&self, index: usize) -> bool {
         match self.solved.constraints[index].kind {
             ConstraintKind::Drive { coordinate, .. } | ConstraintKind::Limit { coordinate, .. } => {
-                coordinate.is_angle()
+                coordinate.in_radians()
             }
             ConstraintKind::Angle { .. } => true,
             ConstraintKind::Mate { relation, .. } => {

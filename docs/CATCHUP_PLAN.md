@@ -4438,3 +4438,13 @@ C-71 当时先试过按半径计价、没采用，理由是 `tests/degenerate.rs
 - macOS 测试自 `f8ef731` 前后失败或被取消：失败的是 C-39 的 `the_wasm_agreement_is_what_this_build_solves`，语料生成器用平台自己的三角函数建图，arm64 上 `contact-normal-r2` 的文档末位不同，而测试不论平台都断言文档相同。按它的文档（别的平台只计数），文档在记录平台以外不同时只记为“drawn otherwise”。被取消的几次是任务排队 15 分钟后取消、一步没跑，像是 runner 没分到，不是代码问题。
 
 **门禁**：全部通过。第 2 步起初失败（clippy：类型过复杂、测试模块后还有条目），起类型别名、把 `SensitivityProbe` 挪到 `mod tests` 之前后通过；第 3 步 1203 → 1207（二阶导 4 个）；第 4 步 1204；第 4a 步 1113；第 5、6、7 步通过；第 8 步 wasm 一致 67/67、planegcs 74/74、体积 5 031 686；第 9 步不变；第 10 步 pytest 70、stubtest 通过。改 agreement 测试在第 3、4、4a 步之后，单独在 debug 下跑过它。
+
+### 18.92 球副锥限位；运动中限位生效（C-20）（2026-12-22）
+
+**先量**：铰链加 ±0.5 rad 的角度限位，`Motion::drag_to` 把臂末端沿圆往 1.2 rad 拖 20 帧：到 0.48 前每帧 `reached`，之后停在 0.5000、`reached` false；`drive_to` 到 1.0 停在 0.49999998。也就是“运动途中限位生效”早已如此，只缺测试。
+
+**锥限位**：球副没有坐标（`Joint::coordinates` 为空，位姿由三个转动给出），锥限位无从说起。加 `Coordinate::Tilt`：第二框架 Z 轴偏离第一框架 Z 轴的角度，用现成的 `Placed::angle_between()`（带两体的导数）；`is_angle()`（会按整圈回绕）不含它，另加 `in_radians()` 给 `Motion` 定步长单位用。`Joint::has_coordinate(c)`：`coordinates()` 里有，或球副的 `Tilt`；驱动、限位、齿轮等按它检查（`coordinates()` 不变，所以自动尺寸不会给球副补倾角驱动）。倾角为零处（锥尖）没有斜率，限位或驱动在那里是二重根（文档写明）。
+
+**测试**（`tests/ball_cone.rs`，新文件：起初误写进了已有的 `tests/joint_limits.rs`、把它覆盖了，第 3 步测试数因此少了 9 个才发现，已从 HEAD 恢复）：球副加 0.4 的锥限位，锥内 dof 3；绕 X 偏 1 rad 再绕 Z 0.3 求解，回到锥面 0.4，`measure` 也是 0.4；`Motion` 抓 Z 轴上一点绕圈往外拉到 0.9，倾角始终 ≤ 0.4 + 1e-7、超出锥面的帧 `reached` false；按倾角驱动到 0.3（dof 2），`Motion` 驱动到 0.8；铰链不能有倾角驱动（检查报错）；铰链被拖、被驱动过 0.5 都停在 0.5。schema 四个文件重写（`Coordinate` 多一个值）。
+
+**门禁**：全部通过。第 3 步 1207 → 1210（重跑：第一次 1201，因为原 `tests/joint_limits.rs` 被覆盖，恢复后对上）；第 4 步 1207；第 4a 步 1116；第 5、6、7 步通过；第 8 步 wasm 一致 67/67、planegcs 74/74、体积 5 032 738；第 9 步三份语料和分支稳定性不变；第 10 步 pytest 70、stubtest 通过。

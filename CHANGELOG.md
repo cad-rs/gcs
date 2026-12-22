@@ -9,6 +9,13 @@ are allowed with an entry here).
 
 ### Added
 
+- A ball joint kept in a cone (C-20): `Coordinate::Tilt`, how far the Z axis
+  of its second frame is tilted from that of its first, from nothing to a
+  half turn; a `Limit` of it keeps the joint in a cone, a `Drive` of it sets
+  the tilt (`Joint::has_coordinate` says what a joint's drives and limits can
+  be of). Solved, the arm is brought back to the cone; dragged by a
+  `Motion`, it follows inside and stops at the edge. A hinge dragged or
+  driven past its limit stops at it too (as it did; now tested).
 - Second derivatives, and sensitivities from one factorisation (C-27).
   `Sketch::second_derivatives(dimension)`: per parameter, how fast its
   derivative changes with the dimension (`∂²p/∂v²`), from the same
