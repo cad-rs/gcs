@@ -871,7 +871,8 @@ tells which of each body's six coordinates can still move.
   (`Sketch::set_constraint_expression`); VariableValue is the dimension of a
   variable. Copy keeps an entity the mirrored, moved or turned image of
   another, Rigid a group of them one body. Offset keeps a curve at a distance
-  from another.
+  from another; of two lines with their ends free it is the signed distance
+  between them (`Constraint::line_distance`).
 - **3D geometric** (55): point / line / plane / sphere / cylinder / cone /
   torus / circle / arc / spline incidence, distances (point to point, line or
   plane, line to line, plane to plane), length / angle / radius families, the

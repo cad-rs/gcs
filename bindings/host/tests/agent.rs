@@ -1001,3 +1001,45 @@ fn construction_external_and_crossings_by_name() {
     // The centre line is free, four; the rest held.
     assert_eq!(answers["results"][1], 4);
 }
+
+/// Two lines a distance apart by name (C-23): an `Offset` with no ends said,
+/// the second line kept parallel to the first and that far to its left, its
+/// value measured and set like any dimension's.
+#[test]
+fn two_lines_are_kept_a_distance_apart_by_name() {
+    let built = ask(json!({ "request": "edit", "edits": [
+        { "edit": "add_line", "name": "base", "x1": 0, "y1": 0, "x2": 6, "y2": 0 },
+        { "edit": "fix", "entity": "base" },
+        { "edit": "add_line", "name": "rail", "x1": 1, "y1": 2.6, "x2": 5, "y2": 3.3 },
+        { "edit": "constrain", "name": "gap",
+          "constraint": { "Offset": { "of": "base", "is": "rail", "distance": 3 } } },
+        { "edit": "solve" },
+        { "edit": "set_value", "constraint": "gap", "value": -2 },
+        { "edit": "solve" }
+    ] }));
+    assert_eq!(built["answer"], "edited", "{built}");
+    let asked = ask(
+        json!({ "request": "query", "model": built["model"], "queries": [
+        { "query": "measure", "constraint": "gap" }, { "query": "describe" }
+    ] }),
+    );
+    let near = |v: &Value, want: f64| (v.as_f64().unwrap() - want).abs() < 1e-12;
+    assert!(near(&asked["results"][0], -2.0), "{asked}");
+    let rail = (asked["results"][1]["entities"].as_array().unwrap().iter())
+        .find(|e| e["entity"] == "rail")
+        .unwrap();
+    let params = rail["params"].as_array().unwrap();
+    let want = [1.0, -2.0, 5.0, -2.0];
+    assert!(params.iter().zip(want).all(|(v, w)| near(v, w)), "{rail}");
+    let gap = (asked["results"][1]["constraints"]
+        .as_array()
+        .unwrap()
+        .iter())
+    .find(|c| c["constraint"] == "gap")
+    .unwrap();
+    assert_eq!(
+        gap["is"]["Offset"]["opposite"],
+        json!([false, false]),
+        "{gap}"
+    );
+}

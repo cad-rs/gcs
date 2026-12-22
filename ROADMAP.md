@@ -579,7 +579,7 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   copy, and cylinders, cones, tori, splines and workplanes that move, every
   limit kept and every level met that can be), and every case left free is
   dragged out and back, beside the handwritten tests there. Left: it is small
-  next to the 2D corpus (558) and the assembly one (391); a cone or a torus
+  next to the 2D corpus (564) and the assembly one (391); a cone or a torus
   left free is not dragged (no point of it moves).
 - **Branch stability** is counted on the three corpora (`branch_stability`;
   `benches/BASELINE.md`). Left: nine trips of assemblies turn over without

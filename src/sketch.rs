@@ -3088,6 +3088,13 @@ impl Sketch {
     /// solve walks a changed dimension to its value, and one that another
     /// dimension already holds at that value is a contradiction at every step
     /// of the walk).
+    ///
+    /// A dimension of more than one equation (the distance between two
+    /// lines, an [`Constraint::Offset`]) holds more than its value: without
+    /// it, what it measures may be anything. Where measuring finds no value
+    /// that mends, its value is let go instead, the rest of it kept (the
+    /// dimension given a variable of its own, which the solve finds), and
+    /// the value the variable comes to is asked the same.
     fn value_that_mends(&self, c: usize) -> Option<crate::advice::Fix> {
         let now = self.constraint_value(c)?;
         if self.constraint_expression(c).is_some() {
@@ -3096,24 +3103,50 @@ impl Sketch {
         let mut without = self.clone();
         without.set_constraint_enabled(c, false);
         let solved = without.solve();
-        if !solved.converged {
-            return None;
-        }
-        let value = without.measure(c)?;
-        let mut mended = without;
-        mended.set_constraint_enabled(c, true);
-        if !mended.set_constraint_value(c, value) {
-            return None;
-        }
-        let still = mended
-            .conflicts()
-            .iter()
-            .any(|k| k.constraints.contains(&c));
-        (!still).then_some(crate::advice::Fix::SetValue {
+        let measured = solved.converged.then(|| without.measure(c)).flatten();
+        let mends = |at: &Sketch, value: f64| {
+            let mut mended = at.clone();
+            mended.set_constraint_enabled(c, true);
+            if !mended.set_constraint_value(c, value) {
+                return false;
+            }
+            let conflicts = mended.conflicts();
+            !conflicts.iter().any(|k| k.constraints.contains(&c))
+        };
+        let found = match measured {
+            Some(value) if mends(&without, value) => Some(value),
+            _ if self.constraints[c].equation_count(&self.entities) > 1 => self
+                .value_let_go(c)
+                .filter(|(at, value)| mends(at, *value))
+                .map(|(_, value)| value),
+            _ => None,
+        };
+        found.map(|value| crate::advice::Fix::SetValue {
             constraint: c,
             value,
             now,
         })
+    }
+
+    /// The sketch solved with the value of dimension `c` let go (a variable
+    /// of its own gives it, which the solve finds), as it was but for where
+    /// its geometry is; and the value it came to.
+    fn value_let_go(&self, c: usize) -> Option<(Sketch, f64)> {
+        let now = self.constraint_value(c)?;
+        let mut free = self.clone();
+        let v = free.add_variable(now);
+        if !free.set_constraint_expression(c, Some(Expr::Variable(v))) {
+            return None;
+        }
+        if !free.solve().converged {
+            return None;
+        }
+        let value = free.params[free.entities[v].param_start];
+        // The variable is the last entity and its parameter the last: the
+        // rest is laid out as in `self`.
+        let mut at = self.clone();
+        at.set_params(free.params[..self.params.len()].to_vec());
+        Some((at, value))
     }
 
     /// Adds to the constraints `slots` those that give the variables their

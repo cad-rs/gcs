@@ -9,6 +9,14 @@ are allowed with an entry here).
 
 ### Added
 
+- The distance between two lines (C-23): `Constraint::line_distance(of, is,
+  distance)`, the second line parallel to the first and that far to its left
+  (negative: to its right), the ends of both free. It is the `Offset` of two
+  lines with neither end across, which is what a line–line dimension is, so
+  no new kind: measured, set, soft, flipped by its sign, in the protocol by
+  name, `{"Offset": {"of": "base", "is": "rail", "distance": 3}}`. A family
+  of the 2D corpus (a ladder, a tilted rectangle, a redundancy and a
+  conflict; 558 cases to 564) solves and diagnoses as labelled.
 - Typed 3D sketches and assemblies in the bindings (C-40). Python and
   WebAssembly have, beside `Sketch`, a `SpaceSketch`: a 3D sketch with its
   workplanes, its points, lines, planes, spheres, cylinders, cones, tori,
@@ -101,6 +109,8 @@ are allowed with an entry here).
 
 ### Changed
 
+- `Offset`'s `opposite` may be left out when a constraint is read (both
+  ends free); the schemas say so.
 - A 3D plane, cylinder, cone or torus along no direction (a normal or an axis
   of zeros) is refused, by a request and by a typed call, as a workplane's
   normal was. `rigid3d::DriveFrame` is written and read under `serde`.
@@ -134,6 +144,11 @@ are allowed with an entry here).
 
 ### Fixed
 
+- `Sketch::advise` offers a value that mends a conflict for a dimension of
+  more than one equation too (the distance between two lines): where what
+  it measures without it mends nothing (the second line could tilt), its
+  value is let go, the lines kept parallel, and the value the solve finds is
+  offered.
 - What is drawn on a workplane that moves is under-defined where the plane can
   take it (C-76): the status and the freedoms of an entity of its sketch now
   count the motions of the frame that move a point of it, or turn what is

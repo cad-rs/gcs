@@ -205,8 +205,10 @@ pub(super) enum Edit {
     /// "base"}, {"LineStart": "side"}]}`, `{"LineLength": {"line": "base",
     /// "length": 40}}`, `{"Fixed": {"point": {"Point": "p"}, "x": 0, "y": 0}}`,
     /// `{"PointDistance": {"p1": {"Point": "p"}, "p2": {"Point": "q"},
-    /// "distance": 5}}`, `{"Tangent": {"circle": "c", "line": "base"}}`; every
-    /// kind there is is in the schema of a document.
+    /// "distance": 5}}`, `{"Tangent": {"circle": "c", "line": "base"}}`, two
+    /// lines 3 apart, the second to the left of the first `{"Offset": {"of":
+    /// "base", "is": "rail", "distance": 3}}`; every kind there is is in the
+    /// schema of a document.
     Constrain {
         /// The constraint, its entities by name or number.
         constraint: Value,

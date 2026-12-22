@@ -85,8 +85,8 @@ pub enum Constraint {
     ///
     /// Signed for the same reason as [`Constraint::DistanceX`], and so that
     /// the point stays on the side it is asked for. Two lines a distance
-    /// apart are [`Constraint::Parallel`] and the distance of one's start
-    /// from the other.
+    /// apart are an [`Constraint::Offset`] of one from the other
+    /// ([`Constraint::line_distance`]).
     PointLineDistance {
         point: PointRef,
         line: EntityId,
@@ -419,9 +419,17 @@ pub enum Constraint {
     ///
     /// `opposite` says of the start and of the end whether it is straight
     /// across from that of the original (of a whole ellipse both are at its
-    /// major end). An end that is not is free to be where the offset meets its
-    /// neighbour.
+    /// major end); neither, if it is not given. An end that is not is free to
+    /// be where the offset meets its neighbour.
     /// [`crate::Sketch::add_offset`] knows which is which along an outline.
+    ///
+    /// Of two lines with neither end across, it is the distance between two
+    /// lines, a dimension like any other ([`Constraint::line_distance`]): `is`
+    /// parallel to `of` and that far to its left, its ends free to slide.
+    /// Flipped to the other side by its sign, as a
+    /// [`Constraint::PointLineDistance`] is. Two equations, so not a limit:
+    /// a gap kept in a range is a [`Constraint::Parallel`] and a
+    /// [`Constraint::PointLineDistance`] with limits.
     ///
     /// Further in than a piece of an outline is long, there is nothing left of
     /// its offset: the equations go on to hold with a line that runs
@@ -431,6 +439,7 @@ pub enum Constraint {
         of: EntityId,
         is: EntityId,
         distance: f64,
+        #[cfg_attr(feature = "serde", serde(default))]
         opposite: [bool; 2],
     },
 
@@ -596,6 +605,19 @@ impl Constraint {
     /// [`Constraint::Coincident`]: `p1` and `p2` in one place.
     pub fn coincident(p1: impl Into<PointRef>, p2: impl Into<PointRef>) -> Self {
         Constraint::Coincident(p1.into(), p2.into())
+    }
+
+    /// The distance between two lines: `is` parallel to `of` and `distance`
+    /// to its left, seen from its start to its end (negative: to its right),
+    /// the ends of both free. An [`Constraint::Offset`] of `of` with neither
+    /// end across.
+    pub fn line_distance(of: EntityId, is: EntityId, distance: f64) -> Self {
+        Constraint::Offset {
+            of,
+            is,
+            distance,
+            opposite: [false, false],
+        }
     }
 
     // ── Equation count ───────────────────────────────────────────────────────

@@ -2521,7 +2521,129 @@ fn generate_all() -> Vec<Case> {
     push_copy_families(&mut cases);
     push_offset_families(&mut cases);
     push_conic_families(&mut cases);
+    push_line_distance_families(&mut cases);
     cases
+}
+
+/// Distances between lines (C-23): `Constraint::line_distance`, an offset of
+/// a line with its ends free, signed to the left of the first.
+fn push_line_distance_families(cases: &mut Vec<Case>) {
+    let mut push = pusher(cases);
+    for j in [0.0, 0.1] {
+        let tag = format!("j{}", j * 100.0);
+        // A ladder of four rungs, each so far above the one below.
+        let build = move || {
+            let mut sk = Sketch::new();
+            let mut rungs = Vec::new();
+            let mut y = 0.0;
+            for (k, gap) in [0.0, 1.5, 2.0, 2.5].into_iter().enumerate() {
+                y += gap;
+                let tilt = j * (k as f64 - 1.5);
+                let rung = sk.add_line(j * k as f64, y + j, 6.0 - j, y + tilt);
+                if let Some(&below) = rungs.last() {
+                    sk.add_constraint(Constraint::line_distance(below, rung, gap));
+                    sk.add_constraint(Constraint::distance_x(
+                        PointRef::LineStart(rung),
+                        PointRef::LineStart(below),
+                        0.0,
+                    ));
+                }
+                sk.add_constraint(Constraint::LineLength {
+                    line: rung,
+                    length: 6.0,
+                });
+                rungs.push(rung);
+            }
+            sk.add_constraint(Constraint::fix_point(
+                PointRef::LineStart(rungs[0]),
+                0.0,
+                0.0,
+            ));
+            sk.add_constraint(Constraint::Horizontal(rungs[0]));
+            sk
+        };
+        push(
+            format!("line-distance-ladder-{tag}"),
+            "line-distance",
+            Expect::Solve,
+            Box::new(build),
+        );
+        // A tilted rectangle whose long sides are 3 apart, the second to the
+        // right of the first.
+        let build = move || {
+            let mut sk = Sketch::new();
+            let (c, s) = (30.0_f64.to_radians().cos(), 30.0_f64.to_radians().sin());
+            let at = |x: f64, y: f64| (x * c - y * s, x * s + y * c);
+            let ((x0, y0), (x1, y1)) = (at(0.0, 0.0), at(8.0, 0.0));
+            let ((x2, y2), (x3, y3)) = (at(j, -3.0 + j), at(8.0 - j, -3.0));
+            let a = sk.add_line(x0, y0, x1, y1);
+            let b = sk.add_line(x2, y2, x3, y3);
+            let start = sk.add_line(x0, y0, x2 + j, y2);
+            let end = sk.add_line(x1, y1 - j, x3, y3);
+            sk.add_constraint(Constraint::fix_point(PointRef::LineStart(a), 0.0, 0.0));
+            sk.add_constraint(Constraint::LineAngle {
+                line: a,
+                angle_rad: 30.0_f64.to_radians(),
+            });
+            sk.add_constraint(Constraint::LineLength {
+                line: a,
+                length: 8.0,
+            });
+            sk.add_constraint(Constraint::line_distance(a, b, -3.0));
+            for (cap, from, to) in [
+                (start, PointRef::LineStart(a), PointRef::LineStart(b)),
+                (end, PointRef::LineEnd(a), PointRef::LineEnd(b)),
+            ] {
+                sk.add_constraint(Constraint::coincident(PointRef::LineStart(cap), from));
+                sk.add_constraint(Constraint::coincident(PointRef::LineEnd(cap), to));
+                sk.add_constraint(Constraint::Perpendicular(a, cap));
+            }
+            sk
+        };
+        push(
+            format!("line-distance-rectangle-{tag}"),
+            "line-distance",
+            Expect::Solve,
+            Box::new(build),
+        );
+    }
+    // Lines a distance apart, and parallel again; and a point of the second
+    // as far from the first as something else.
+    for (id, family, expect) in [
+        ("redundant-line-distance", "redundant", Expect::Redundant),
+        ("conflict-line-distance", "conflict", Expect::Conflict),
+    ] {
+        let conflict = expect == Expect::Conflict;
+        let build = move || {
+            let mut sk = Sketch::new();
+            let a = sk.add_line(0.0, 0.0, 5.0, 0.5);
+            let b = sk.add_line(0.5, 2.0, 4.0, 2.6);
+            sk.add_constraint(Constraint::line_distance(a, b, 2.0));
+            if conflict {
+                sk.add_constraint(PointLineDistance {
+                    point: PointRef::LineEnd(b),
+                    line: a,
+                    distance: 2.5,
+                });
+            } else {
+                sk.add_constraint(Constraint::Parallel(a, b));
+            }
+            // Both held, but for what is in question.
+            sk.add_constraint(Constraint::fix_point(PointRef::LineStart(a), 0.0, 0.0));
+            sk.add_constraint(Constraint::fix_point(PointRef::LineEnd(a), 5.0, 0.5));
+            sk.add_constraint(Constraint::LineLength {
+                line: b,
+                length: 3.5,
+            });
+            sk.add_constraint(Constraint::distance_x(
+                PointRef::LineStart(b),
+                PointRef::LineStart(a),
+                0.5,
+            ));
+            sk
+        };
+        push(id.to_string(), family, expect, Box::new(build));
+    }
 }
 
 // ── hyperbolas, parabolas, foci, means ──────────────────────────────────────
@@ -3872,6 +3994,9 @@ fn expected_conflict(id: &str) -> Vec<usize> {
     } else if id == "conflict-offset" {
         // Both radii and the distance.
         vec![2, 1, 0]
+    } else if id == "conflict-line-distance" {
+        // The distance between the lines and that of the second's end.
+        vec![1, 0]
     } else {
         panic!("{id}: no conflict label")
     }
@@ -3904,7 +4029,7 @@ fn conflicts_match_the_labels() {
             assert_eq!(sk.conflicts(), Vec::new(), "{}", case.id);
         }
     }
-    assert_eq!(checked, 38);
+    assert_eq!(checked, 39);
 }
 
 /// Every case drawn off its solution, by three sizes of drift: the
@@ -4990,7 +5115,7 @@ fn advice_mends_every_case() {
          too; {values} values for the {dimensions} dimensions in them; {free} free \
          cases defined"
     );
-    assert_eq!(conflicts, 38);
+    assert_eq!(conflicts, 39);
     assert_eq!(
         values, dimensions,
         "every dimension of a conflict has a value that mends it"
@@ -5156,7 +5281,7 @@ fn inference_gives_back_what_was_taken() {
             m.solved,
             m.cases
         );
-        assert_eq!(m.cases, 374);
+        assert_eq!(m.cases, 378);
         assert!(m.given_back as f64 >= back * m.taken as f64, "{noise}");
         assert!(m.holding as f64 >= 0.999 * m.offered as f64, "{noise}");
         assert_eq!(m.solved, m.cases, "{noise}");
@@ -5582,13 +5707,13 @@ fn branch_stability() {
     let want = if cfg!(debug_assertions) {
         (
             Flips {
-                tried: 1428,
+                tried: 1442,
                 said: 2,
                 silent: 0,
             },
-            1413,
+            1427,
             Flips {
-                tried: 53,
+                tried: 54,
                 said: 2,
                 silent: 0,
             },
@@ -5602,13 +5727,13 @@ fn branch_stability() {
     } else {
         (
             Flips {
-                tried: 12016,
+                tried: 12056,
                 said: 13,
                 silent: 0,
             },
-            11867,
+            11907,
             Flips {
-                tried: 425,
+                tried: 430,
                 said: 6,
                 silent: 0,
             },

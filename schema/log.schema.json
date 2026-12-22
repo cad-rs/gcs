@@ -369,7 +369,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Distance from a line (infinite extension) to a point equals\n`distance`: positive when the point is on the line's left, seen from\nits start to its end, negative on its right. (1 equation)\n\nSigned for the same reason as [`Constraint::DistanceX`], and so that\nthe point stays on the side it is asked for. Two lines a distance\napart are [`Constraint::Parallel`] and the distance of one's start\nfrom the other.",
+          "description": "Distance from a line (infinite extension) to a point equals\n`distance`: positive when the point is on the line's left, seen from\nits start to its end, negative on its right. (1 equation)\n\nSigned for the same reason as [`Constraint::DistanceX`], and so that\nthe point stays on the side it is asked for. Two lines a distance\napart are an [`Constraint::Offset`] of one from the other\n([`Constraint::line_distance`]).",
           "properties": {
             "PointLineDistance": {
               "properties": {
@@ -1519,7 +1519,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "A line is at a distance from another, or a circle or an arc from\nanother of those, all along it: parallel and the distance to the side,\nor about the same centre and that much smaller. Of any other curve, how\nfar its offset ([`crate::Sketch::add_offset_curve`]) is from it, or\nfrom another offset of the same. (2 equations for a line, 3 for a\ncircle, 1 for the rest, and one for each end that is `opposite`)\n\nThe distance is signed, like that of a\n[`Constraint::PointLineDistance`]: positive to the left of the\noriginal, seen the way it runs, and a circle, an ellipse and an arc\nrun counter-clockwise, so that a positive one is inside.\n\n`opposite` says of the start and of the end whether it is straight\nacross from that of the original (of a whole ellipse both are at its\nmajor end). An end that is not is free to be where the offset meets its\nneighbour.\n[`crate::Sketch::add_offset`] knows which is which along an outline.\n\nFurther in than a piece of an outline is long, there is nothing left of\nits offset: the equations go on to hold with a line that runs\nbackwards and an arc of a negative radius, and the solve says\n[`crate::SolveStatus::BranchFlip`].",
+          "description": "A line is at a distance from another, or a circle or an arc from\nanother of those, all along it: parallel and the distance to the side,\nor about the same centre and that much smaller. Of any other curve, how\nfar its offset ([`crate::Sketch::add_offset_curve`]) is from it, or\nfrom another offset of the same. (2 equations for a line, 3 for a\ncircle, 1 for the rest, and one for each end that is `opposite`)\n\nThe distance is signed, like that of a\n[`Constraint::PointLineDistance`]: positive to the left of the\noriginal, seen the way it runs, and a circle, an ellipse and an arc\nrun counter-clockwise, so that a positive one is inside.\n\n`opposite` says of the start and of the end whether it is straight\nacross from that of the original (of a whole ellipse both are at its\nmajor end); neither, if it is not given. An end that is not is free to\nbe where the offset meets its neighbour.\n[`crate::Sketch::add_offset`] knows which is which along an outline.\n\nOf two lines with neither end across, it is the distance between two\nlines, a dimension like any other ([`Constraint::line_distance`]): `is`\nparallel to `of` and that far to its left, its ends free to slide.\nFlipped to the other side by its sign, as a\n[`Constraint::PointLineDistance`] is. Two equations, so not a limit:\na gap kept in a range is a [`Constraint::Parallel`] and a\n[`Constraint::PointLineDistance`] with limits.\n\nFurther in than a piece of an outline is long, there is nothing left of\nits offset: the equations go on to hold with a line that runs\nbackwards and an arc of a negative radius, and the solve says\n[`crate::SolveStatus::BranchFlip`].",
           "properties": {
             "Offset": {
               "properties": {
@@ -1538,6 +1538,10 @@
                   "type": "integer"
                 },
                 "opposite": {
+                  "default": [
+                    false,
+                    false
+                  ],
                   "items": {
                     "type": "boolean"
                   },
@@ -1549,8 +1553,7 @@
               "required": [
                 "of",
                 "is",
-                "distance",
-                "opposite"
+                "distance"
               ],
               "type": "object"
             }
