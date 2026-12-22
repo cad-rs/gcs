@@ -1,11 +1,17 @@
 """The MCP server (`python -m gcs.mcp`), run as a client runs it: a process
-spoken to a JSON-RPC message a line."""
+spoken to a JSON-RPC message a line, and over streamable HTTP (`--http`), a
+message a POST; every tool's test runs over both."""
 
 import json
 import subprocess
 import sys
+import threading
+import urllib.error
+import urllib.request
 
 import pytest
+
+from gcs.mcp import HttpServer
 
 
 class Client:
@@ -44,9 +50,45 @@ class Client:
         assert self.process.wait(timeout=10) == 0
 
 
-@pytest.fixture
-def client():
-    c = Client()
+class HttpClient:
+    """The same, over streamable HTTP: the server in this process, a
+    session of its own."""
+
+    def __init__(self) -> None:
+        self.server = HttpServer(("127.0.0.1", 0))
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.session = None
+        self.next = 0
+
+    def send(self, method, params=None, notify=False):
+        message = {"jsonrpc": "2.0", "method": method}
+        if params is not None:
+            message["params"] = params
+        if not notify:
+            self.next += 1
+            message["id"] = self.next
+        status, headers, reply = post(self.server, message, self.session)
+        if method == "initialize":
+            self.session = headers["Mcp-Session-Id"]
+        if notify:
+            assert (status, reply) == (202, None), reply
+            return None
+        assert status == 200 and reply["id"] == self.next, reply
+        return reply
+
+    def call(self, tool, **arguments):
+        reply = self.send("tools/call", {"name": tool, "arguments": arguments})
+        result = reply["result"]
+        return result["isError"], json.loads(result["content"][0]["text"])
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+@pytest.fixture(params=["stdio", "http"])
+def client(request):
+    c = Client() if request.param == "stdio" else HttpClient()
     reply = c.send(
         "initialize",
         {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}},
@@ -320,3 +362,131 @@ def test_a_call_out_of_time_is_told_so():
     assert _ask({"request": "query", "model": model, "queries": [{"query": "dof"}], "seconds": 60})[
         "results"
     ] == [0]
+
+
+# ── Over streamable HTTP ─────────────────────────────────────────────────────
+
+@pytest.fixture
+def http():
+    server = HttpServer(("127.0.0.1", 0))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield server
+    server.shutdown()
+    server.server_close()
+
+
+def post(server, message, session=None, accept="application/json, text/event-stream", **headers):
+    """POSTs `message`: the status, the headers and the body read as JSON (or
+    the data of its one event), none where there is none."""
+    request = urllib.request.Request(server.url, data=json.dumps(message).encode(), method="POST")
+    request.add_header("Content-Type", "application/json")
+    request.add_header("Accept", accept)
+    if session is not None:
+        request.add_header("Mcp-Session-Id", session)
+    for k, v in headers.items():
+        request.add_header(k.replace("_", "-"), v)
+    try:
+        with urllib.request.urlopen(request, timeout=30) as reply:
+            status, got, text = reply.status, dict(reply.headers), reply.read().decode()
+    except urllib.error.HTTPError as e:
+        status, got, text = e.code, dict(e.headers), e.read().decode()
+    if got.get("Content-Type") == "text/event-stream":
+        text = text.split("data: ", 1)[1].strip()
+    return status, got, (json.loads(text) if text else None)
+
+
+INITIALIZE = {
+    "jsonrpc": "2.0", "id": 1, "method": "initialize",
+    "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}},
+}
+
+
+def test_over_http_a_client_has_a_session_of_its_own(http):
+    status, headers, reply = post(http, INITIALIZE)
+    assert status == 200 and reply["result"]["protocolVersion"] == "2025-06-18", reply
+    session = headers["Mcp-Session-Id"]
+    status, _, body = post(http, {"jsonrpc": "2.0", "method": "notifications/initialized"}, session)
+    assert (status, body) == (202, None)
+    status, _, reply = post(http, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, session,
+                            MCP_Protocol_Version="2025-06-18")
+    assert status == 200 and any(t["name"] == "edit_sketch" for t in reply["result"]["tools"])
+
+    def call(tool, session, **arguments):
+        message = {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                   "params": {"name": tool, "arguments": arguments}}
+        status, _, reply = post(http, message, session)
+        assert status == 200, reply
+        result = reply["result"]
+        return result["isError"], json.loads(result["content"][0]["text"])
+
+    assert call("new_model", session, model="r") == (False, {"model": "r", "family": "sketch"})
+    error, built = call("edit_sketch", session, model="r", edits=RECTANGLE)
+    assert not error, built
+    error, asked = call("query_sketch", session, model="r", queries=[{"query": "dof"}])
+    assert (error, asked["results"]) == (False, [0])
+
+    # Another client's models are its own.
+    _, headers, _ = post(http, INITIALIZE)
+    other = headers["Mcp-Session-Id"]
+    assert other != session
+    assert call("list_models", other) == (False, {"models": []})
+    assert call("list_models", session) == (False, {"models": [{"model": "r", "family": "sketch"}]})
+
+    # A client that takes only an event stream is answered with one event.
+    status, headers, reply = post(http, {"jsonrpc": "2.0", "id": 4, "method": "ping"}, session,
+                                  accept="text/event-stream")
+    assert (status, headers["Content-Type"], reply["result"]) == (200, "text/event-stream", {})
+
+    # Ended, the session is no more.
+    request = urllib.request.Request(http.url, method="DELETE")
+    request.add_header("Mcp-Session-Id", session)
+    with urllib.request.urlopen(request, timeout=30) as reply:
+        assert reply.status == 200
+    status, _, reply = post(http, {"jsonrpc": "2.0", "id": 5, "method": "ping"}, session)
+    assert status == 404, reply
+
+
+def test_over_http_what_is_no_call_is_refused(http):
+    ping = {"jsonrpc": "2.0", "id": 1, "method": "ping"}
+    assert post(http, ping)[0] == 400  # no session
+    assert post(http, ping, "nowhere")[0] == 404
+    assert post(http, INITIALIZE, Origin="https://example.com")[0] == 403
+    assert post(http, INITIALIZE, Origin="http://localhost:3000")[0] == 200
+    assert post(http, INITIALIZE, MCP_Protocol_Version="1999-01-01")[0] == 400
+    request = urllib.request.Request(http.url, method="GET")
+    with pytest.raises(urllib.error.HTTPError) as e:
+        urllib.request.urlopen(request, timeout=30)
+    assert e.value.code == 405
+    request = urllib.request.Request(http.url.replace("/mcp", "/elsewhere"), data=b"{}", method="POST")
+    with pytest.raises(urllib.error.HTTPError) as e:
+        urllib.request.urlopen(request, timeout=30)
+    assert e.value.code == 404
+    request = urllib.request.Request(http.url, data=b"{not json", method="POST")
+    with pytest.raises(urllib.error.HTTPError) as e:
+        urllib.request.urlopen(request, timeout=30)
+    assert e.value.code == 400
+
+
+def test_the_command_serves_http_where_it_says():
+    process = subprocess.Popen(
+        [sys.executable, "-m", "gcs.mcp", "--http", "--port", "0"],
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+    )
+    try:
+        said = process.stderr.readline()
+        url = said.strip().rsplit(" ", 1)[1]
+        assert url.startswith("http://127.0.0.1:") and url.endswith("/mcp"), said
+
+        class At:
+            pass
+
+        at = At()
+        at.url = url
+        status, headers, reply = post(at, INITIALIZE)
+        assert status == 200 and "Mcp-Session-Id" in headers, reply
+    finally:
+        process.terminate()
+        process.wait(timeout=10)

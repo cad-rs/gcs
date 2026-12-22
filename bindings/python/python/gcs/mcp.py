@@ -1,13 +1,22 @@
 """An MCP server of the solver: an agent builds, solves and asks about 2D
 sketches, 3D sketches and assemblies through it, calling everything by name.
 
-    python -m gcs.mcp
+    python -m gcs.mcp                           # standard input and output
+    python -m gcs.mcp --http --port 8000        # http://127.0.0.1:8000/mcp
 
 It speaks the Model Context Protocol over standard input and output (JSON-RPC
-2.0, a message a line) and needs nothing but this package. It holds models by
-name for as long as it runs, each of a family: a 2D sketch (``sketch``), a 3D
-sketch with the 2D sketches on its workplanes (``space``), or an assembly of
-rigid bodies (``assembly``). Its tools:
+2.0, a message a line), or over HTTP as the protocol's streamable HTTP has it
+(one endpoint, ``/mcp``: a message POSTed, a request answered with JSON, or
+as an event stream to a client that takes only that; a notification with 202;
+a session for each client that initializes, its ``Mcp-Session-Id`` on every
+call after, ended by DELETE; no stream of the server's own, so GET is 405). It
+listens on 127.0.0.1 unless told otherwise, and refuses a call from a page
+of another origin. It needs nothing but this package and Python's own
+library. It holds models by name, a client's for as long as its session lasts
+(over standard input and output, the one client's for as long as it runs),
+each of a family: a 2D sketch (``sketch``), a 3D sketch with the 2D sketches
+on its workplanes (``space``), or an assembly of rigid bodies (``assembly``).
+Its tools:
 
 - ``new_model``: an empty model of a name and a family.
 - ``edit_sketch``, ``edit_space``, ``edit_assembly``: a list of edits of a
@@ -28,9 +37,14 @@ constraint a text is the name of what it stands for, and the answers call by
 name what has one.
 """
 
+import argparse
 import json
 import sys
-from typing import Any, Callable, Dict, List, Optional, TextIO
+import threading
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any, Callable, Dict, List, Optional, TextIO, Tuple
+from urllib.parse import urlsplit
 
 from ._gcs import agent_schema, request, schema
 
@@ -490,8 +504,174 @@ def serve(input: TextIO = sys.stdin, output: TextIO = sys.stdout) -> None:
             output.flush()
 
 
+#: The hosts a page may be served from to call the server over HTTP: this
+#: machine's.
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "[::1]"}
+
+
+class _Session:
+    """A client's server and models over HTTP, one call at a time."""
+
+    def __init__(self) -> None:
+        self.server = Server()
+        self.lock = threading.Lock()
+
+
+class HttpServer(ThreadingHTTPServer):
+    """The MCP server over streamable HTTP (see the module docs): its
+    sessions, by their ids."""
+
+    daemon_threads = True
+
+    def __init__(self, address: Tuple[str, int], path: str = "/mcp") -> None:
+        super().__init__(address, _Handler)
+        self.path = path
+        self.sessions: Dict[str, _Session] = {}
+        self.sessions_lock = threading.Lock()
+
+    @property
+    def url(self) -> str:
+        """Where it listens: ``http://host:port/mcp``."""
+        host, port = self.server_address[:2]
+        return f"http://{host}:{port}{self.path}"
+
+
+class _Handler(BaseHTTPRequestHandler):
+    server: HttpServer
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, format: str, *args: Any) -> None:
+        # Nothing on standard error for each call.
+        pass
+
+    def _reply(self, status: int, body: Optional[Any] = None,
+               headers: Optional[Dict[str, str]] = None, stream: bool = False) -> None:
+        data = b""
+        if body is not None and stream:
+            data = ("event: message\ndata: " + json.dumps(body) + "\n\n").encode()
+        elif body is not None:
+            data = json.dumps(body).encode()
+        self.send_response(status)
+        if body is not None:
+            kind = "text/event-stream" if stream else "application/json"
+            self.send_header("Content-Type", kind)
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _error(self, status: int, code: int, message: str) -> None:
+        error = {"jsonrpc": "2.0", "id": None, "error": {"code": code, "message": message}}
+        self._reply(status, error)
+
+    def _checked(self) -> bool:
+        """That the call is to the endpoint, from no page of another origin;
+        else answered."""
+        if urlsplit(self.path).path != self.server.path:
+            self._reply(404)
+            return False
+        origin = self.headers.get("Origin")
+        if origin is not None and urlsplit(origin).hostname not in LOCAL_HOSTS:
+            self._error(403, -32000, f"a call from the origin {origin!r}, not this machine's")
+            return False
+        version = self.headers.get("MCP-Protocol-Version")
+        if version is not None and version not in PROTOCOL_VERSIONS:
+            self._error(400, -32000, f"protocol version {version!r}: this speaks {PROTOCOL_VERSIONS}")
+            return False
+        return True
+
+    def _session(self) -> Optional[_Session]:
+        """The session the call names; answered, and none, where it names
+        none or one that is not."""
+        name = self.headers.get("Mcp-Session-Id")
+        if name is None:
+            self._error(400, -32000, "no Mcp-Session-Id: initialize first")
+            return None
+        with self.server.sessions_lock:
+            session = self.server.sessions.get(name)
+        if session is None:
+            self._error(404, -32001, f"no session {name!r}: initialize again")
+        return session
+
+    def do_GET(self) -> None:
+        if self._checked():
+            # No stream of the server's own to listen to.
+            self._reply(405, headers={"Allow": "POST, DELETE"})
+
+    def do_DELETE(self) -> None:
+        if not self._checked():
+            return
+        name = self.headers.get("Mcp-Session-Id")
+        with self.server.sessions_lock:
+            gone = name is not None and self.server.sessions.pop(name, None) is not None
+        self._reply(200 if gone else 404)
+
+    def do_POST(self) -> None:
+        if not self._checked():
+            return
+        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            message = json.loads(self.rfile.read(length) or b"null")
+        except (json.JSONDecodeError, UnicodeDecodeError) as e:
+            self._error(400, -32700, f"not JSON: {e}")
+            return
+        messages = message if isinstance(message, list) else [message]
+        if not messages or not all(isinstance(m, dict) for m in messages):
+            self._error(400, -32600, "a message is a JSON-RPC object")
+            return
+        accept = self.headers.get("Accept", "")
+        stream = "text/event-stream" in accept and "application/json" not in accept
+        headers: Dict[str, str] = {}
+        if any(m.get("method") == "initialize" for m in messages):
+            # A session of its own for each client that begins.
+            name = uuid.uuid4().hex
+            session = _Session()
+            with self.server.sessions_lock:
+                self.server.sessions[name] = session
+            headers["Mcp-Session-Id"] = name
+        else:
+            found = self._session()
+            if found is None:
+                return
+            session = found
+        with session.lock:
+            replies = [r for r in map(session.server.answer, messages) if r is not None]
+        if not replies:
+            # Notifications and responses only.
+            self._reply(202, headers=headers)
+            return
+        body = replies if isinstance(message, list) else replies[0]
+        self._reply(200, body, headers, stream)
+
+
+def serve_http(host: str = "127.0.0.1", port: int = 8000, path: str = "/mcp") -> None:
+    """Answers MCP clients over streamable HTTP at ``http://host:port/path``
+    until interrupted."""
+    server = HttpServer((host, port), path)
+    print(f"gcs MCP server at {server.url}", file=sys.stderr, flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
 def main(argv: Optional[List[str]] = None) -> None:
-    serve()
+    parser = argparse.ArgumentParser(
+        prog="gcs-mcp",
+        description="The MCP server of the gcs solver: over standard input and output, or HTTP.",
+    )
+    parser.add_argument("--http", action="store_true", help="speak streamable HTTP")
+    parser.add_argument("--host", default="127.0.0.1", help="where to listen (127.0.0.1)")
+    parser.add_argument("--port", type=int, default=8000, help="the port (8000)")
+    parser.add_argument("--path", default="/mcp", help="the endpoint (/mcp)")
+    args = parser.parse_args(argv)
+    if args.http:
+        serve_http(args.host, args.port, args.path)
+    else:
+        serve()
 
 
 if __name__ == "__main__":

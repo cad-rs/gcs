@@ -699,8 +699,7 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   frames are all in one request, which holds no session; a workplane is
   called by its number or its name, and an outline is offset with its corners
   (`add_offset`), by name (C-61). Not yet: a drag of a 3D sketch with
-  workplanes that stops at limits (the solve at its end meets them); the MCP
-  server over HTTP as well as standard input and output; a type for each
-  constraint kind
+  workplanes that stops at limits (the solve at its end meets them); a type
+  for each constraint kind
   rather than one for all; an npm package and wheels for every platform (CI
   makes the Linux one); the C ABI typed as well.

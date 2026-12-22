@@ -4402,3 +4402,15 @@ C-71 当时先试过按半径计价、没采用，理由是 `tests/degenerate.rs
 **语料**：精确图 22739 → 22753 / 22774（多读回的来自样条控制点和延长线相切），单实体 0.1% 噪声 22183 / 22774（97.4%），378 例全部能解，耗时约 9 s。
 
 **门禁**：全部通过。第 3 步 1199 → 1203（`infer_kinds` 4 个）；第 4 步 1200；第 4a 步 1109；第 5、6、7 步通过；第 8 步 wasm 一致 67/67、planegcs 74/74、体积 5 026 684（+17 KB，离 5 MiB 还剩 216 KB）；第 9 步三份语料和分支稳定性不变；第 10 步 pytest 54、stubtest 通过。
+
+### 18.89 MCP 走 streamable HTTP（C-34）（2026-12-22）
+
+**做法**（`bindings/python/python/gcs/mcp.py`，只用标准库）：`HttpServer(ThreadingHTTPServer)` 和 `_Handler`：
+- 端点一个（默认 `/mcp`，别的路径 404）。POST：读一条 JSON-RPC 消息（也收 2025-03-26 的数组），交给会话的 `Server.answer`；有回答就 200 + `application/json`，`Accept` 里只有 `text/event-stream` 时回一个 `event: message` 事件；全是通知或回应就 202、无正文。解析失败 400（-32700），不是对象 400（-32600）。
+- 会话：含 `initialize` 的 POST 新建会话（`uuid4().hex`，回 `Mcp-Session-Id` 头），每个会话一个 `Server()`，模型互不相干，一个会话内的调用串行（锁）；其余 POST 没带会话头 400，带了不存在的 404（-32001，“initialize again”）。DELETE 结束会话（200，不存在 404）。GET 405（`Allow: POST, DELETE`），没有服务器主动推送的流。
+- 安全：默认只听 127.0.0.1；带 `Origin` 头且主机不是本机的 403（防 DNS 重绑定）；`MCP-Protocol-Version` 头不在支持列表里的 400。
+- 命令行：`gcs-mcp --http [--host] [--port] [--path]`，启动时在标准错误打印地址（`--port 0` 时是实际端口）；不带 `--http` 照旧走标准输入输出。
+
+**测试**：`tests/test_mcp.py` 的 `client` 夹具参数化为 `stdio` 和 `http`（`HttpClient` 在进程内起服务、端口 0），原有 13 个工具测试两边都跑、全过；另加：两个客户端各自的模型、通知 202、只收事件流时回事件、DELETE 后 404；无会话 400、未知会话 404、外来 Origin 403、本机 Origin 200、未知协议版本 400、GET 405、别的路径 404、坏 JSON 400；命令行 `--http --port 0` 起来后能 initialize。Python 测试 54 → 70。
+
+**门禁**：只改了 Python 文件和文档（Rust、wasm、JSON 与上一次完整门禁 `c578b90` 相同，第 3、4、4a、8、9 步的结果随之不变），跑了第 1、2、3d、4d、5、6、7、10 步，全部通过；第 10 步 pytest 70、stubtest 通过。

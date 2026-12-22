@@ -1077,8 +1077,12 @@ made of; `variants` solves a batch of dimension values on copies. The bindings:
 The Python package has a server of the Model Context Protocol, so that an
 agent (Claude, or any MCP client) builds, solves and asks about 2D sketches, 3D
 sketches and assemblies as tools: `python -m gcs.mcp`, or `gcs-mcp` where the
-package is installed. It needs nothing but the package, speaks over standard
-input and output, and holds models by name while it runs. Its tools are
+package is installed. It needs nothing but the package and speaks over standard
+input and output, or with `--http` (`--host`, `--port`, `--path`) over the
+protocol's streamable HTTP at `http://127.0.0.1:8000/mcp`: a session for each
+client that initializes, a page of another origin refused. It holds models by
+name while it runs (over HTTP, a client's for as long as its session lasts).
+Its tools are
 `new_model` (of a family: `sketch`, `space` or `assembly`), `edit_sketch`,
 `edit_space` and `edit_assembly`, `query_sketch`, `query_space` and
 `query_assembly` (the edits and queries above, each with the JSON Schema of its

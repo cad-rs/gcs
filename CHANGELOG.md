@@ -9,6 +9,16 @@ are allowed with an entry here).
 
 ### Added
 
+- The MCP server over HTTP (C-34): `gcs-mcp --http` (`--host`, `--port`,
+  `--path`; 127.0.0.1:8000, `/mcp`) speaks the protocol's streamable HTTP with
+  nothing but Python's own library: a message POSTed, a request answered with
+  JSON (or one event to a client that takes only an event stream), a
+  notification with 202; a session for each client that initializes (its
+  `Mcp-Session-Id` on every call after, ended by DELETE), each with models of
+  its own; a call from a page of another origin, of an unknown protocol
+  version, or of a session that is not, refused; GET is 405 (the server has no
+  stream of its own). Every tool's test runs over both standard input and
+  output and HTTP (`gcs.mcp.HttpServer`).
 - More that inference reads (C-33). A spline's control points are points
   like any other (joined to a line's end, on a line, also where it goes on: a
   spline leaving it the way it runs), and the first and last legs of its
