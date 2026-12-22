@@ -212,7 +212,7 @@ impl Expr {
     }
 
     /// Whether every number written in it is finite.
-    pub(crate) fn has_finite_values(&self) -> bool {
+    pub fn has_finite_values(&self) -> bool {
         match self {
             Expr::Number(v) => v.is_finite(),
             Expr::Variable(_) => true,

@@ -121,6 +121,13 @@ pub struct Workplane {
         serde(default, skip_serializing_if = "Option::is_none")
     )]
     pub(crate) frame: Option<usize>,
+    /// What a host calls it (see [`SpaceSketch::set_workplane_name`]): no
+    /// other workplane's name.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub(crate) name: Option<String>,
 }
 
 /// Where a workplane is: its origin and the directions of the x and the y of
@@ -194,6 +201,7 @@ impl Workplane {
             axes: [x, normal.cross(x)],
             sketch: Sketch::new(),
             frame: None,
+            name: None,
         }
     }
 
@@ -219,6 +227,11 @@ impl Workplane {
     /// [`SpaceSketch::free_workplane`]).
     pub fn frame(&self) -> Option<usize> {
         self.frame
+    }
+
+    /// Its name, if it has one (see [`SpaceSketch::set_workplane_name`]).
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
     }
 
     /// Holds it at `pose`, where it stands: no frame any more.

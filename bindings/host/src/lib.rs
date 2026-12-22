@@ -311,6 +311,46 @@ impl Sketch {
         Ok(self.sketch.add_offset_curve(of, distance))
     }
 
+    /// Draws the outline `outline` again at the distance `distance` from it
+    /// and keeps it there (see [`gcs::Sketch::add_offset`]): the curves one
+    /// after the other as they meet, or one by itself, each once; the
+    /// distance a number or an expression of variables, to the left of the
+    /// outline as it runs. The offset of each piece in turn, with the
+    /// constraint that keeps it so; where two pieces meet at a corner their
+    /// offsets are made to meet too.
+    pub fn add_offset(
+        &mut self,
+        outline: &[EntityId],
+        distance: gcs::Expr,
+    ) -> Result<Vec<(EntityId, usize)>> {
+        if outline.is_empty() {
+            return Err(Error::new("an offset of no outline"));
+        }
+        for (k, &id) in outline.iter().enumerate() {
+            let kind = self.entity(id)?;
+            if !kind.is_curve() {
+                return Err(Error::new(format!(
+                    "entity {id} is a {kind:?}, not a curve"
+                )));
+            }
+            if outline[..k].contains(&id) {
+                return Err(Error::new(format!("entity {id} is in the outline twice")));
+            }
+        }
+        for id in distance.variables() {
+            let kind = self.entity(id)?;
+            if kind != EntityKind::Variable {
+                return Err(Error::new(format!(
+                    "an offset of variables: entity {id} is a {kind:?}"
+                )));
+            }
+        }
+        if !distance.has_finite_values() {
+            return Err(Error::new("an offset that is not finite"));
+        }
+        Ok(self.sketch.add_offset(outline, distance))
+    }
+
     /// That entity `id` is one that can be copied or put in a rigid group:
     /// there, and not a contact, a variable or an offset.
     fn shape(&self, id: EntityId) -> Result<()> {

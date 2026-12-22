@@ -755,9 +755,26 @@ impl SpaceSketch {
         self.host.workplane_count()
     }
 
-    /// Where workplane `workplane` is: `{origin, axes, frame}`.
+    /// Where workplane `workplane` is: `{origin, axes, frame, name}`.
     fn workplane_at(&self, py: Python<'_>, workplane: usize) -> PyResult<Py<PyAny>> {
         to_py(py, &self.host.workplane_at(workplane).map_err(raised)?)
+    }
+
+    /// Names workplane `workplane` `name`: no other workplane's.
+    fn set_workplane_name(&mut self, workplane: usize, name: &str) -> PyResult<()> {
+        self.host
+            .set_workplane_name(workplane, name)
+            .map_err(raised)
+    }
+
+    /// The name of workplane `workplane`, if it has one.
+    fn workplane_name(&self, workplane: usize) -> Option<String> {
+        self.host.workplane_name(workplane)
+    }
+
+    /// The workplane named `name`, if one is.
+    fn workplane_named(&self, name: &str) -> Option<usize> {
+        self.host.workplane_named(name)
     }
 
     /// A copy of the 2D sketch on workplane `workplane`, to read (it is

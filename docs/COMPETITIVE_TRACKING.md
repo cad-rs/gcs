@@ -207,7 +207,7 @@
 | C-33 | 推断补齐：样条控制点、对称、直线延长线上的相切、屏幕空间容差 | `ROADMAP.md:270-280` | 低 | 新类别达到现有类别的水平（精确图 22,707/22,741，单实体 0.1% 噪声 97.3%，`CHANGELOG.md:305-319`） | 未开始 | 装配推断要宿主提供面信息，不在本条 |
 | C-34 | MCP 走 streamable HTTP | `ROADMAP.md:516`；BREP_mcp 支持 stdio 和 streamable HTTP [RC-BREPMCP] | 低 | 现有 MCP 工具测试在 HTTP 传输上全部通过 | 未开始 | |
 | C-35 | 智能体端到端实验：有没有诊断和修法工具，成功率差多少 | 没找到测过这一点的研究；ReliCAD 用运行时证据定位并修错 [AI-RELI]；大模型自己判断不了全局约束状态 [AI-DECOD] | 低 | 固定一组任务（比如向语料草图注入冲突），同一个大模型智能体分别带和不带 `conflicts` / `advise` 跑，报告成功率和轮数 | 需用户决定 | 要调用外部大模型，有费用 |
-| C-61 | 协议余项：工作面命名；带角的轮廓偏置（`Sketch::add_offset`） | 工作面只按编号称呼（`bindings/host/src/agent/space.rs` 的 `workplane` 编辑；`ROADMAP.md` §5）；协议有偏置曲线和 `Offset` 约束，没有一次给一圈轮廓配好角的 `add_offset`（C-28 之后） | 低：编号稳定，偏置可以逐段组合 | 工作面能命名，嵌套编辑和回答里按名字称呼，名字随文档写出读回；`add_offset` 进协议，带角的矩形轮廓偏置后按名字可查 | 未开始 | C-28 拆出来的 |
+| C-61 | 协议余项：工作面命名；带角的轮廓偏置（`Sketch::add_offset`） | 工作面只按编号称呼（`bindings/host/src/agent/space.rs` 的 `workplane` 编辑；`ROADMAP.md` §5）；协议有偏置曲线和 `Offset` 约束，没有一次给一圈轮廓配好角的 `add_offset`（C-28 之后） | 低：编号稳定，偏置可以逐段组合 | 工作面能命名，嵌套编辑和回答里按名字称呼，名字随文档写出读回；`add_offset` 进协议，带角的矩形轮廓偏置后按名字可查 | 完成 | C-28 拆出来的。2026-12-22（计划 §18.87）：工作平面有名字（存在 `Workplane` 里，随文档写出读回，读入时查重名和空名）；`add_workplane` 可带名字，新编辑 `name_workplane`；`workplane`、`free_workplane` 编辑、`OnWorkplane` 点、工作平面的约束（`{"workplane": "deck", "constraint": …}`）都可按名字，所有回答按名字称呼。2D 编辑 `add_offset`（轮廓、距离可为数或按名字的变量表达式、各段和约束的名字），`gcs_host::Sketch::add_offset` 先检查（空轮廓、重复、非曲线、非变量、非有限数）。Python / WASM 的 `SpaceSketch` 也能给工作平面命名 |
 
 ### 5.5 绑定与发布 / 生态
 

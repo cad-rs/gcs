@@ -66,7 +66,10 @@ def test_a_workplane_is_added_and_its_sketch_edited_by_name():
     assert made["results"][0] == {"entity": "c"}
     c = {"OnWorkplane": {"workplane": w, "point": {"Point": 0}}}
     assert sk.point_coords(c) == (1, 3, 2)
-    assert sk.workplane_at(w) == {"origin": [0, 0, 2], "axes": [[1, 0, 0], [0, 1, 0]], "frame": None}
+    assert sk.workplane_at(w) == {
+        "origin": [0, 0, 2], "axes": [[1, 0, 0], [0, 1, 0]], "frame": None, "name": None}
+    sk.set_workplane_name(w, "deck")
+    assert (sk.workplane_named("deck"), sk.workplane_name(w)) == (w, "deck")
     frame = sk.free_workplane(w)
     floor = sk.add_plane((0, 0, 0), (0, 0, 1))
     sk.fix_entity(floor)

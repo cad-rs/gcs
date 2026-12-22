@@ -136,14 +136,19 @@ pub(super) enum SpaceEdit {
     /// Add a workplane: the plane through `origin` across `normal`, held
     /// where it is, with an empty 2D sketch on it. The x of that sketch is
     /// along `x_axis` (as near to it as is across the normal; any, if none),
-    /// its y the normal turned a quarter turn about the x. Its number, from
-    /// 0 in the order they are added, is what it is called by: workplanes are
-    /// not removed, and keep their numbers.
+    /// its y the normal turned a quarter turn about the x. It is called by
+    /// its number, from 0 in the order they are added (workplanes are not
+    /// removed, and keep their numbers), or by its name: wherever a workplane
+    /// is taken, and in what is answered.
     AddWorkplane {
         origin: [f64; 3],
         normal: [f64; 3],
         x_axis: Option<[f64; 3]>,
+        /// A name for it, no other workplane's.
+        name: Option<String>,
     },
+    /// Name a workplane (or give it another name).
+    NameWorkplane { workplane: Ref, name: String },
     /// Let workplane `workplane` move: where it is, its origin and how it is
     /// turned, becomes six unknowns that a solve finds with the rest, as the
     /// 3D constraints on the points of its sketch have it, its sketch going
@@ -154,7 +159,7 @@ pub(super) enum SpaceEdit {
     /// it stands. A description gives a workplane where it is now, and its
     /// `frame` if it moves.
     FreeWorkplane {
-        workplane: usize,
+        workplane: Ref,
         /// A name for its frame, its own in the sketch.
         name: Option<String>,
     },
@@ -163,9 +168,10 @@ pub(super) enum SpaceEdit {
     /// solve, a flip and a compact are of the whole 3D sketch, made by its
     /// own edits). Its entities and constraints are named apart from those
     /// of the 3D sketch and of other workplanes; a 3D constraint takes a
-    /// point of it as `{"OnWorkplane": {"workplane": 0, "point": …}}`.
+    /// point of it as `{"OnWorkplane": {"workplane": 0, "point": …}}` (the
+    /// workplane by its number or its name).
     Workplane {
-        workplane: usize,
+        workplane: Ref,
         #[cfg_attr(feature = "schema", schemars(with = "Vec<PlaneEdit>"))]
         edits: Vec<Value>,
     },
@@ -389,7 +395,7 @@ pub(super) enum SpaceQuery {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct OnPlane {
-    workplane: usize,
+    workplane: Ref,
     constraint: Ref,
 }
 
@@ -402,7 +408,7 @@ impl Calls for Space {
                 let called = names
                     .entity(index)
                     .map_or_else(|| index.into(), Value::from);
-                json!({ "workplane": workplane, "entity": called })
+                json!({ "workplane": self.workplane_ref(workplane), "entity": called })
             }
             None => index.into(),
         }
@@ -416,7 +422,7 @@ impl Calls for Space {
             Some(Slot::Workplane { workplane, index }) => {
                 let names = self.sketch.workplane(workplane).names();
                 let called = (names.constraint(index)).map_or_else(|| index.into(), Value::from);
-                json!({ "workplane": workplane, "constraint": called })
+                json!({ "workplane": self.workplane_ref(workplane), "constraint": called })
             }
             None => index.into(),
         }
@@ -435,6 +441,24 @@ impl Calls for Space {
 }
 
 impl Space {
+    /// Workplane `w` as an answer calls it: its name, or its number.
+    fn workplane_ref(&self, w: usize) -> Value {
+        (self.sketch.workplane_name(w)).map_or_else(|| w.into(), Value::from)
+    }
+
+    /// The workplane `r` names, by number or by name, there.
+    fn workplane_of(&self, r: &Ref) -> Result<usize> {
+        let w = r.number("workplane", |name| self.sketch.workplane_named(name))?;
+        self.workplane(w)?;
+        Ok(w)
+    }
+
+    /// The workplane `value` names, by number or by name, there.
+    fn workplane_in(&self, value: &Value) -> Result<usize> {
+        let r: Ref = serde_json::from_value(value.clone()).map_err(read_error)?;
+        self.workplane_of(&r)
+    }
+
     /// Entity `id` of the 3D sketch as an answer calls it.
     fn space_entity_ref(&self, id: usize) -> Value {
         (self.sketch.names().entity(id)).map_or_else(|| id.into(), Value::from)
@@ -454,13 +478,12 @@ impl Space {
         let (slot, valued) = match c {
             Value::Object(map) if map.contains_key("workplane") => {
                 let on: OnPlane = serde_json::from_value(Value::Object(map)).map_err(read_error)?;
+                let w = self.workplane_of(&on.workplane)?;
                 let plane = Sketch {
-                    sketch: self.workplane(on.workplane)?.clone(),
+                    sketch: self.workplane(w)?.clone(),
                 };
                 let index = plane.constraint_of(&on.constraint)?;
-                let before: usize = (0..on.workplane)
-                    .map(|w| sk.workplane(w).constraints().len())
-                    .sum();
+                let before: usize = (0..w).map(|w| sk.workplane(w).constraints().len()).sum();
                 let valued = plane.sketch().constraint_value(index).is_some()
                     && plane.sketch().constraint_expression(index).is_none();
                 (sk.constraints.len() + before + index, valued)
@@ -503,7 +526,7 @@ impl Space {
                 let range = e.param_start..e.param_start + e.param_count();
                 let called = names.entity(id).map_or_else(|| id.into(), Value::from);
                 out.push(json!({
-                    "entity": { "workplane": w, "entity": called },
+                    "entity": { "workplane": self.workplane_ref(w), "entity": called },
                     "params": plain[offset + range.start..offset + range.end],
                 }));
             }
@@ -535,6 +558,9 @@ impl Space {
         Ok(match value {
             Value::Object(mut map) if map.len() == 1 && map.contains_key("OnWorkplane") => {
                 let mut on = map.remove("OnWorkplane").expect("it is there");
+                if let Some(called) = on.get("workplane").filter(|w| w.is_string()) {
+                    on["workplane"] = self.workplane_in(called)?.into();
+                }
                 if let Some(w) = on.get("workplane").and_then(Value::as_u64) {
                     let plane = self.workplane(w as usize)?;
                     if let Some(point) = on.get_mut("point") {
@@ -585,6 +611,7 @@ impl Space {
                     let call = |id: usize| names.entity(id).map_or_else(|| id.into(), Value::from);
                     *point = unstanding(point.take(), &call);
                 }
+                on["workplane"] = self.workplane_ref(w);
                 json!({ "OnWorkplane": on })
             }
             Value::Array(items) => items.into_iter().map(|v| self.unstanding(v)).collect(),
@@ -605,7 +632,7 @@ impl Space {
                 let names = self.sketch.workplane(workplane).names();
                 e["constraint"] =
                     (names.constraint(index)).map_or_else(|| index.into(), Value::from);
-                json!({ "edit": "workplane", "workplane": workplane, "edits": [e] })
+                json!({ "edit": "workplane", "workplane": self.workplane_ref(workplane), "edits": [e] })
             }
             _ => super::of_constraint(self, slot, e),
         }
@@ -786,15 +813,31 @@ impl Space {
                 origin,
                 normal,
                 x_axis,
+                name,
             } => {
-                json!({ "workplane": self.add_workplane(origin, normal, x_axis)? })
+                if let Some(other) = name.as_deref().and_then(|n| self.sketch.workplane_named(n)) {
+                    return Err(Error::new(format!(
+                        "a workplane named {:?}: workplane {other} is",
+                        name.unwrap_or_default()
+                    )));
+                }
+                let w = self.add_workplane(origin, normal, x_axis)?;
+                if let Some(name) = name {
+                    self.set_workplane_name(w, &name)?;
+                }
+                json!({ "workplane": self.workplane_ref(w) })
+            }
+            SpaceEdit::NameWorkplane { workplane, name } => {
+                let w = self.workplane_of(&workplane)?;
+                self.set_workplane_name(w, &name)?;
+                done
             }
             SpaceEdit::FreeWorkplane { workplane, name } => {
-                let frame = self.free_workplane(workplane)?;
+                let frame = self.free_workplane(self.workplane_of(&workplane)?)?;
                 self.added_entity(frame, name)?
             }
             SpaceEdit::Workplane { workplane, edits } => {
-                self.workplane(workplane)?;
+                let workplane = self.workplane_of(&workplane)?;
                 let mut results = Vec::with_capacity(edits.len());
                 for (at, edit) in edits.into_iter().enumerate() {
                     let kind = (edit.get("edit").and_then(Value::as_str))
@@ -1045,7 +1088,7 @@ impl Space {
                 sketch: sk.workplane(w).clone(),
             };
             let mut d = on.describe()?;
-            d["workplane"] = w.into();
+            d["workplane"] = self.workplane_ref(w);
             let pose = sk.workplane_pose(w);
             d["origin"] = pose.origin.to_array().into();
             d["axes"] = json!([pose.axes[0].to_array(), pose.axes[1].to_array()]);
@@ -1260,7 +1303,7 @@ impl Agent for Space {
                     let on: OnPlane =
                         serde_json::from_value(Value::Object(map)).map_err(read_error)?;
                     let plane = Sketch {
-                        sketch: self.workplane(on.workplane)?.clone(),
+                        sketch: self.workplane(self.workplane_of(&on.workplane)?)?.clone(),
                     };
                     plane.measure(plane.constraint_of(&on.constraint)?)?.into()
                 }

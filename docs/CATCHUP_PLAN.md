@@ -4375,3 +4375,16 @@ C-71 当时先试过按半径计价、没采用，理由是 `tests/degenerate.rs
 **测试**：`tests/line_distance.rs`（冲突里线距也给出 2.5；两侧按符号、长度和滑动自由、改值换边、不能翻转、`would_add` 给 `Parallel` 冗余和另一距离冲突、设为软约束让位、不能做上下限、读入省略 `opposite`）；`bindings/host/tests/agent.rs` 按名字建、改值、`describe`。
 
 **门禁**：全部通过。第 3 步 1191 → 1196（线距 4 个、按名字 1 个）；第 4 步 1193；第 4a 步 1105；第 5、6、7 步通过；第 8 步 wasm 一致 67/67、planegcs 74/74、体积 4 971 008（建议的回退多 1 KB）；第 9 步 2D 语料 564 例，分支稳定性 12056 / 11907 / 430（报出的 13、6 和静默的 0 都不变），3D、装配不变；第 10 步 pytest 54、stubtest 通过。
+
+### 18.87 协议余项：工作平面的名字；带角的轮廓偏置（C-61）（2026-12-22）
+
+**工作平面的名字**：
+- 核心：`Workplane` 加 `name: Option<String>`（serde 缺省、为空不写，schema 跟着变）；`SpaceSketch::set_workplane_name`（空名、无此工作平面、被别的工作平面占用时报错，什么都不改）、`workplane_name`、`workplane_named`；`malformed()` 查空名和重名，读入的文档有重名就是不能解的模型。工作平面从不删除、编号不变，名字也就不随 `compact` 变。
+- agent：`add_workplane` 可带 `name`；新编辑 `name_workplane`；`workplane`、`free_workplane` 编辑的 `workplane` 收编号或名字；`OnWorkplane` 点里的 `workplane` 可写名字（读入时换成编号）；工作平面约束的引用 `{"workplane": …, "constraint": …}`（`measure`、`variants` 用）也收名字。回答里凡是工作平面都按名字称呼（`describe`、实体和约束的引用、约束里的 `OnWorkplane` 点、建议里的 `workplane` 编辑）。
+- 类型化：`gcs_host::SpaceSketch::set_workplane_name` / `workplane_name` / `workplane_named`，`WorkplaneAt` 加 `name`；Python、WASM 的 `SpaceSketch` 同样三个方法。
+
+**带角的轮廓偏置**：2D 编辑 `add_offset { outline, distance, names, constraint_names }`：距离是数，或按名字的变量表达式（`{"Variable": "wall"}`）；回答 `{"entities": […], "constraints": […]}`。`gcs_host::Sketch::add_offset` 先查：空轮廓（核心里会除以零）、同一实体出现两次、不是曲线、已删除、表达式里不是变量的实体、非有限数。`Expr::has_finite_values` 改为公开。
+
+**测试**：`bindings/host/tests/names.rs` 3 个：甲板工作平面按名字建、嵌套编辑、3D 约束按名字引用其上的点，`describe`/`status`/`measure` 都按名字，文档里存着名字；改名、按名字放开、重名/空名/无此名被拒；文档里两个同名工作平面读入即报错；类型化 `SpaceSketch` 命名并随 JSON 往返；10 × 6 的矩形按名字、按变量 `wall` 向内偏置 1，四段四约束按名字回答，内角在 (1, 1)、(9, 1)…，把 `wall` 改成 2 后四段一起移。Python、WASM 测试加命名的几行。
+
+**门禁**：全部通过。第 3 步 1196 → 1199；第 4 步 1196；第 4a 步 1105；第 5、6、7 步通过；第 8 步 wasm 一致 67/67、planegcs 74/74、体积 5 009 345（+38 KB：`add_offset` 编辑和工作平面名字；离 CI 的 5 MiB 上限还剩 233 KB）；第 9 步三份语料和分支稳定性不变；第 10 步 pytest 54、stubtest 通过。

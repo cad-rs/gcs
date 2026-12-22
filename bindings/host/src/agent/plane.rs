@@ -172,6 +172,23 @@ pub(super) enum Edit {
         /// A name for it, its own in the sketch.
         name: Option<String>,
     },
+    /// Draw the outline `outline` again `distance` to the left of it (to the
+    /// right, below 0) and keep it there: the curves one after the other as
+    /// they meet (closed if the last meets the first), or one by itself. Where
+    /// it goes on smoothly the offset does too; at a corner the pieces go on
+    /// to where they meet, and are coincident there. The distance is a number,
+    /// or an expression of variables by name (`{"Variable": "wall"}`), so that
+    /// one variable moves all of it. Answers with the offset of each piece in
+    /// turn and the constraint (an `Offset`) that keeps it.
+    AddOffset {
+        outline: Vec<Ref>,
+        #[cfg_attr(feature = "schema", schemars(with = "serde_json::Value"))]
+        distance: Value,
+        /// Names for the offsets, one for each piece.
+        names: Option<Vec<String>>,
+        /// Names for their constraints, one for each piece.
+        constraint_names: Option<Vec<String>>,
+    },
     /// Add a copy of the entity `of` that lies to it as `by` says, and the
     /// constraint that keeps it so: `{"Mirror": "axis"}`, `{"Move": {"from":
     /// {"Point": "a"}, "to": {"Point": "b"}, "times": 2}}`, `{"Turn":
@@ -681,6 +698,42 @@ impl Agent for Sketch {
                     .collect();
                 added["constraints"] = constraints.into();
                 added
+            }
+            Edit::AddOffset {
+                outline,
+                distance,
+                names,
+                constraint_names,
+            } => {
+                let outline =
+                    (outline.iter().map(|r| self.entity_of(r))).collect::<Result<Vec<_>>>()?;
+                for (what, given) in [("names", &names), ("constraint names", &constraint_names)] {
+                    if let Some(given) = given.as_ref().filter(|g| g.len() != outline.len()) {
+                        return Err(Error::new(format!(
+                            "{} {what} for {} pieces: one each",
+                            given.len(),
+                            outline.len()
+                        )));
+                    }
+                }
+                let distance = match distance {
+                    Value::Number(n) => gcs::Expr::Number(n.as_f64().unwrap_or(f64::NAN)),
+                    other => self.expression_from(other)?,
+                };
+                let made = self.add_offset(&outline, distance)?;
+                for (k, &(id, c)) in made.iter().enumerate() {
+                    if let Some(name) = names.as_ref().map(|n| &n[k]) {
+                        self.set_entity_name(id, name)?;
+                    }
+                    if let Some(name) = constraint_names.as_ref().map(|n| &n[k]) {
+                        self.set_constraint_name(c, name)?;
+                    }
+                }
+                let entities: Vec<Value> =
+                    made.iter().map(|&(id, _)| self.entity_ref(id)).collect();
+                let constraints: Vec<Value> =
+                    made.iter().map(|&(_, c)| self.constraint_ref(c)).collect();
+                json!({ "entities": entities, "constraints": constraints })
             }
             Edit::AddOffsetCurve { of, distance, name } => {
                 let of = self.entity_of(&of)?;

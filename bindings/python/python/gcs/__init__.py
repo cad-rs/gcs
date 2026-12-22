@@ -195,11 +195,12 @@ class SpaceRenumbering(TypedDict):
 
 class WorkplaneAt(TypedDict):
     """Where a workplane is: the origin and the directions of the x and the y
-    of its sketch; the entity of its frame, for one that moves."""
+    of its sketch; the entity of its frame, for one that moves; its name."""
 
     origin: List[float]
     axes: List[List[float]]
     frame: Optional[int]
+    name: Optional[str]
 
 
 class Pose(TypedDict):

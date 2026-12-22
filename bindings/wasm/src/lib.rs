@@ -192,11 +192,12 @@ export type SpaceEntityKind =
  */
 export type Cursor =
   | Vec3 | { At: Vec3 } | { On: { origin: Vec3; direction: Vec3 } };
-/** Where a workplane is; the entity of its frame, for one that moves. */
+/** Where a workplane is; the entity of its frame, for one that moves; its name. */
 export interface WorkplaneAt {
   origin: [number, number, number];
   axes: [[number, number, number], [number, number, number]];
   frame: number | null;
+  name: string | null;
 }
 /** Of the 3D sketch, and of the sketch on each workplane. */
 export interface SpaceRenumbering {
@@ -1035,10 +1036,30 @@ impl SpaceSketch {
         self.host.workplane_count()
     }
 
-    /// Where workplane `workplane` is: `{ origin, axes, frame }`.
+    /// Where workplane `workplane` is: `{ origin, axes, frame, name }`.
     #[wasm_bindgen(js_name = workplaneAt, unchecked_return_type = "WorkplaneAt")]
     pub fn workplane_at(&self, workplane: usize) -> Result<JsValue, JsError> {
         to_js(&self.host.workplane_at(workplane).map_err(thrown)?)
+    }
+
+    /// Names workplane `workplane` `name`: no other workplane's.
+    #[wasm_bindgen(js_name = setWorkplaneName)]
+    pub fn set_workplane_name(&mut self, workplane: usize, name: &str) -> Result<(), JsError> {
+        self.host
+            .set_workplane_name(workplane, name)
+            .map_err(thrown)
+    }
+
+    /// The name of workplane `workplane`, if it has one.
+    #[wasm_bindgen(js_name = workplaneName)]
+    pub fn workplane_name(&self, workplane: usize) -> Option<String> {
+        self.host.workplane_name(workplane)
+    }
+
+    /// The workplane named `name`, if one is.
+    #[wasm_bindgen(js_name = workplaneNamed)]
+    pub fn workplane_named(&self, name: &str) -> Option<usize> {
+        self.host.workplane_named(name)
     }
 
     /// A copy of the 2D sketch on workplane `workplane`, to read (it is

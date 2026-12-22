@@ -6654,6 +6654,13 @@
             "null"
           ]
         },
+        "name": {
+          "description": "What a host calls it (see [`SpaceSketch::set_workplane_name`]): no\nother workplane's name.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "origin": {
           "items": {
             "format": "double",

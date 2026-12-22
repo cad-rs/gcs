@@ -272,7 +272,9 @@ are exact all the same: an entity that is the curve at a distance from another
 curve has. Either side can be dimensioned or dragged, or the distance left to be
 found. Where the outline goes on smoothly the offset does, at a corner its
 pieces go on until they meet, and a piece that there is nothing left of is told
-by `SolveStatus::BranchFlip`.
+by `SolveStatus::BranchFlip`. By name, it is the edit `add_offset` (the
+outline, the distance a number or an expression of variables, names for the
+pieces and for their constraints).
 
 ### Workplanes
 
@@ -966,18 +968,19 @@ constraint would add, what one measures, sensitivities and dimensions that
 would define it, and advice: each problem with its fixes, as edits
 (`gcs_host::agent`). A model's `family` says which edits there are; an edit
 request with `"family": "space"` and no model starts a 3D sketch, whose 2D
-sketches on workplanes are edited inside it:
+sketches on workplanes are edited inside it, a workplane called by its number
+or by its name:
 
 ```json
 { "format": "gcs", "version": 1, "request": "edit", "family": "space", "edits": [
     { "edit": "add_line", "name": "post", "from": [0, 0, 0], "to": [0.2, 0.1, 4] },
-    { "edit": "add_workplane", "origin": [0, 0, 5], "normal": [0, 0, 1], "x_axis": [1, 0, 0] },
-    { "edit": "workplane", "workplane": 0, "edits": [
+    { "edit": "add_workplane", "name": "top", "origin": [0, 0, 5], "normal": [0, 0, 1], "x_axis": [1, 0, 0] },
+    { "edit": "workplane", "workplane": "top", "edits": [
         { "edit": "add_line", "name": "beam", "x1": 0, "y1": 0, "x2": 3, "y2": 0.2 },
         { "edit": "constrain", "constraint": { "Horizontal": "beam" } } ] },
     { "edit": "constrain", "name": "joint", "constraint": { "Coincident": [
         { "LineEnd": "post" },
-        { "OnWorkplane": { "workplane": 0, "point": { "LineStart": "beam" } } } ] } },
+        { "OnWorkplane": { "workplane": "top", "point": { "LineStart": "beam" } } } ] } },
     { "edit": "solve" } ] }
 ```
 

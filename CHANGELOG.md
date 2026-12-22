@@ -9,6 +9,18 @@ are allowed with an entry here).
 
 ### Added
 
+- Workplanes by name, and outlines offset by name (C-61). A workplane has a
+  name (`SpaceSketch::set_workplane_name`, `workplane_named`; the edits
+  `add_workplane` with a `name` and `name_workplane`), written with the model
+  and read back, no two alike; wherever a request takes a workplane (the
+  edits `workplane` and `free_workplane`, a point `{"OnWorkplane":
+  {"workplane": "deck", …}}`, a constraint of a workplane's sketch) its name
+  will do, and every answer calls it by its name. The 2D edit `add_offset`
+  draws an outline again at a distance with its corners, as
+  `Sketch::add_offset` does (the distance a number or an expression of
+  variables by name), and names each piece and its constraint;
+  `gcs_host::Sketch::add_offset` checks it first. The typed `SpaceSketch` of
+  Python and WebAssembly names its workplanes too.
 - The distance between two lines (C-23): `Constraint::line_distance(of, is,
   distance)`, the second line parallel to the first and that far to its left
   (negative: to its right), the ends of both free. It is the `Offset` of two

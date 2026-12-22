@@ -589,6 +589,41 @@ impl SpaceSketch {
         &self.workplanes
     }
 
+    /// Names workplane `id` `name`, or gives it another name: what a host
+    /// calls it, written with the sketch and read back. Workplanes keep their
+    /// numbers, and so their names. An error where `name` is empty, there is
+    /// no workplane `id`, or another workplane has the name (its number);
+    /// then nothing is named.
+    pub fn set_workplane_name(
+        &mut self,
+        id: WorkplaneId,
+        name: impl Into<String>,
+    ) -> Result<(), crate::names::NameError> {
+        use crate::names::NameError;
+        let name = name.into();
+        if name.is_empty() {
+            return Err(NameError::Empty);
+        }
+        if id >= self.workplanes.len() {
+            return Err(NameError::NoSuch);
+        }
+        if let Some(other) = self.workplane_named(&name).filter(|&w| w != id) {
+            return Err(NameError::Taken(other));
+        }
+        self.workplanes[id].name = Some(name);
+        Ok(())
+    }
+
+    /// The name of workplane `id`, if it has one.
+    pub fn workplane_name(&self, id: WorkplaneId) -> Option<&str> {
+        self.workplanes.get(id)?.name()
+    }
+
+    /// The workplane named `name`, if one is.
+    pub fn workplane_named(&self, name: &str) -> Option<WorkplaneId> {
+        (self.workplanes.iter()).position(|w| w.name() == Some(name))
+    }
+
     /// Lets workplane `id` move (see [`crate::space3d::workplane`]): from now
     /// on where it is, its origin and how it is turned, is an entity of this
     /// sketch ([`SpaceEntityKind::Frame`]), six unknowns that a solve finds
@@ -1443,9 +1478,14 @@ impl SpaceSketch {
             |index| index < constraints && self.constraint_state(index) != ConstraintState::Removed,
         ));
         for (k, plane) in self.workplanes.iter().enumerate() {
-            let of_plane = plane
-                .malformed()
-                .into_iter()
+            let named = match plane.name() {
+                Some("") => Some("its name is empty".to_string()),
+                Some(name) => (self.workplane_named(name).filter(|&w| w != k))
+                    .map(|w| format!("its name {name:?} is workplane {w}'s too")),
+                None => None,
+            };
+            let of_plane = (plane.malformed().into_iter())
+                .chain(named)
                 .chain(plane.sketch.malformed());
             out.extend(of_plane.map(|what| format!("workplane {k}: {what}")));
             // Where it is, for one that moves: a frame of its own, there.

@@ -231,7 +231,9 @@ const madeOn = space.edit({ edit: "workplane", workplane: w, edits: [
   { edit: "add_point", name: "c", x: 1, y: 3 }] });
 assert.deepEqual(madeOn.results[0], { entity: "c" });
 assert.deepEqual(space.pointCoords({ OnWorkplane: { workplane: w, point: { Point: 0 } } }), [1, 3, 2]);
-assert.deepEqual(space.workplaneAt(w), { origin: [0, 0, 2], axes: [[1, 0, 0], [0, 1, 0]], frame: null });
+assert.deepEqual(space.workplaneAt(w), { origin: [0, 0, 2], axes: [[1, 0, 0], [0, 1, 0]], frame: null, name: null });
+space.setWorkplaneName(w, "deck");
+assert.deepEqual([space.workplaneNamed("deck"), space.workplaneName(w)], [w, "deck"]);
 assert.equal(space.workplaneSketch(w).entityNamed("c"), 0);
 const spaceBefore = space.toJson();
 for (const [call, said] of [

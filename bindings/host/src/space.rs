@@ -34,7 +34,7 @@ pub struct SpaceSketch {
 }
 
 /// Where a workplane is: its origin and the directions of the x and the y of
-/// its sketch; and, for one that moves, the entity of its frame.
+/// its sketch; for one that moves, the entity of its frame; and its name.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct WorkplaneAt {
     /// Where `(0, 0)` of its sketch is.
@@ -43,6 +43,8 @@ pub struct WorkplaneAt {
     pub axes: [[f64; 3]; 2],
     /// The entity that says where it is, for a workplane that moves.
     pub frame: Option<usize>,
+    /// Its name, if it has one.
+    pub name: Option<String>,
 }
 
 /// That the direction `d` has a length.
@@ -249,7 +251,26 @@ impl SpaceSketch {
             origin: pose.origin.to_array(),
             axes: [pose.axes[0].to_array(), pose.axes[1].to_array()],
             frame: self.sketch.workplanes()[w].frame(),
+            name: self.sketch.workplane_name(w).map(str::to_owned),
         })
+    }
+
+    /// Names workplane `w` `name`: no other workplane's, written with the
+    /// sketch.
+    pub fn set_workplane_name(&mut self, w: usize, name: &str) -> Result<()> {
+        self.workplane(w)?;
+        let named = self.sketch.set_workplane_name(w, name);
+        named.map_err(|e| Error::new(format!("workplane {w} cannot be named {name:?}: {e}")))
+    }
+
+    /// The name of workplane `w`, if it has one.
+    pub fn workplane_name(&self, w: usize) -> Option<String> {
+        self.sketch.workplane_name(w).map(str::to_owned)
+    }
+
+    /// The workplane named `name`, if one is.
+    pub fn workplane_named(&self, name: &str) -> Option<usize> {
+        self.sketch.workplane_named(name)
     }
 
     /// A copy of the 2D sketch on workplane `w`, to read (its edits are made
