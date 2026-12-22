@@ -2790,3 +2790,18 @@ point or a cursor, each type had a reader of text of its own beside the reader
 of a JSON value the requests use. Read as a value first, the two are one: 76
 KB less. The classes cost 285 KB (6%; 35 KB gzipped). CI fails past 5 MiB,
 273 KB on.
+
+## Sensitivities from one factorisation (C-27, 2026-12-22)
+
+A hundred `sensitivities` of a chain of 44 rectangles (706 parameters, one
+component), each the distance of a corner from the origin, the best of five
+runs (optimised, Windows; `tests/second_derivatives.rs`, ignored, with
+`--ignored --nocapture`):
+
+| how | a hundred |
+|---|---:|
+| `Sketch::sensitivities`, each on its own | 55.8 ms |
+| one `Sketch::sensitivity_probe`, asked a hundred times | 5.5 ms |
+
+The answers are the same to the last bit; the probe keeps the components and
+the elimination of each set of them a driven dimension reaches.

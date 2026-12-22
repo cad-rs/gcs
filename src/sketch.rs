@@ -4483,28 +4483,89 @@ impl Sketch {
     /// also for a dimension that does not fit the sketch
     /// ([`Sketch::check_constraint`]).
     pub fn sensitivities(&self, driven: &Constraint) -> Option<Vec<(usize, f64)>> {
-        if self.check_constraint(driven).is_err() || driven.equation_count(&self.entities) != 1 {
+        self.sensitivity_probe().sensitivities(driven)
+    }
+
+    /// What [`Sketch::sensitivities`] works out of the sketch where it stands,
+    /// kept for every driven dimension asked of it after: its components,
+    /// and the factorisation of each one a driven dimension reaches, made the
+    /// first time and used again (a host that asks of many reference
+    /// dimensions at once, or of the same as a cursor hovers). It borrows the
+    /// sketch, which stays as it is while it is kept.
+    pub fn sensitivity_probe(&self) -> SensitivityProbe<'_> {
+        let eqs = self.equations();
+        let probe = crate::sensitivity::Probe::new(&eqs, &self.params);
+        SensitivityProbe {
+            sketch: self,
+            eqs,
+            probe,
+        }
+    }
+
+    /// How the solution follows dimension `dimension` to the second order,
+    /// where the sketch stands (solved): per parameter, `∂²p/∂v²`, how fast
+    /// its derivative ([`Sketch::derivatives`]) changes per unit change of
+    /// the dimension's value, the others held. Worked out as the first
+    /// derivatives are, from one factorisation of the dimension's component,
+    /// with the second derivative of the residuals along the way the solution
+    /// goes, from their values a small step either way along it. `Some(0.0)`
+    /// for a parameter that does not move with the dimension (held, or of
+    /// another component); `None` for each of a component that is not fully
+    /// determined. `None` altogether for what is no active dimension with a
+    /// value of its own (none, an expression's, or a limit).
+    pub fn second_derivatives(&self, dimension: usize) -> Option<Vec<Option<f64>>> {
+        let c = self.constraints.get(dimension)?;
+        let value = c.value()?;
+        let driving = self.constraint_state(dimension) == ConstraintState::Active
+            && self.constraint_expression(dimension).is_none()
+            && self.constraint_limits(dimension).is_none();
+        if !driving {
             return None;
         }
-        // Linearized where the driven dimension holds.
-        let mut at = driven.clone();
-        at.set_value(self.measure_constraint(&at)?);
-        let slope = at.value_slope(0, &self.params, &self.entities);
-        let one = [at];
-        let mut rows: Vec<system::SparseRow> = vec![Vec::new()];
-        SketchEquations::new(&self.entities, &one).jacobian(0, &self.params, &mut rows);
         let eqs = self.equations();
         let slope_of = |j: usize, row: usize| eqs.driven_slope(j, row, &self.params);
-        let by = crate::sensitivity::sensitivities(
+        // The second derivative of the residuals along (x', 1), from a step
+        // either way along it.
+        let curvature = |group: &[usize], way: &[f64]| {
+            let size = (self.params.iter()).fold(1.0_f64, |m, v| m.max(v.abs()));
+            let fastest = way.iter().fold(1.0_f64, |m, v| m.max(v.abs()));
+            let h = 1.0e-4 * size / fastest;
+            let at = |sign: f64| -> Vec<f64> {
+                (self.params.iter().zip(way))
+                    .map(|(x, w)| x + sign * h * w)
+                    .collect()
+            };
+            let moved = |sign: f64| {
+                let mut constraints = self.constraints.clone();
+                constraints[dimension].set_value(value + sign * h);
+                constraints
+            };
+            let (ahead, behind) = (moved(1.0), moved(-1.0));
+            let (to_ahead, to_behind) = (self.equations_of(&ahead), self.equations_of(&behind));
+            let (x_ahead, x_behind) = (at(1.0), at(-1.0));
+            let mut b = Vec::new();
+            for &j in group {
+                let count = eqs.equation_count(j);
+                let (mut here, mut fore, mut back) =
+                    (vec![0.0; count], vec![0.0; count], vec![0.0; count]);
+                eqs.residuals(j, &self.params, &mut here);
+                to_ahead.residuals(j, &x_ahead, &mut fore);
+                to_behind.residuals(j, &x_behind, &mut back);
+                for k in 0..count {
+                    b.push((fore[k] + back[k] - 2.0 * here[k]) / (h * h));
+                }
+            }
+            b
+        };
+        Some(crate::sensitivity::second_derivatives(
             &eqs,
             &self.params,
             &self.fixed,
             &NoGauge,
-            &rows[0],
-            slope,
             &slope_of,
-        )?;
-        Some(self.driving(&eqs, by))
+            dimension,
+            &curvature,
+        ))
     }
 
     /// How the solution follows its dimensions, where the sketch stands
@@ -4878,6 +4939,38 @@ impl Moved {
     /// rather than drawn roughly: a rough start of the corpus has its holds
     /// as far off as the rest.
     pub(crate) const FAR: f64 = 10.0;
+}
+
+/// What [`Sketch::sensitivities`] works out of a sketch where it stands, kept
+/// for the next driven dimension (see [`Sketch::sensitivity_probe`]).
+pub struct SensitivityProbe<'a> {
+    sketch: &'a Sketch,
+    eqs: SketchEquations<'a>,
+    probe: crate::sensitivity::Probe,
+}
+
+impl SensitivityProbe<'_> {
+    /// [`Sketch::sensitivities`] of `driven`, the factorisations it needs
+    /// made once for every call.
+    pub fn sensitivities(&self, driven: &Constraint) -> Option<Vec<(usize, f64)>> {
+        let sk = self.sketch;
+        if sk.check_constraint(driven).is_err() || driven.equation_count(&sk.entities) != 1 {
+            return None;
+        }
+        // Linearized where the driven dimension holds.
+        let mut at = driven.clone();
+        at.set_value(sk.measure_constraint(&at)?);
+        let slope = at.value_slope(0, &sk.params, &sk.entities);
+        let one = [at];
+        let mut rows: Vec<system::SparseRow> = vec![Vec::new()];
+        SketchEquations::new(&sk.entities, &one).jacobian(0, &sk.params, &mut rows);
+        let eqs = &self.eqs;
+        let slope_of = |j: usize, row: usize| eqs.driven_slope(j, row, &sk.params);
+        let by = self.probe.sensitivities(
+            eqs, &sk.params, &sk.fixed, &NoGauge, &rows[0], slope, &slope_of,
+        )?;
+        Some(sk.driving(eqs, by))
+    }
 }
 
 #[cfg(test)]

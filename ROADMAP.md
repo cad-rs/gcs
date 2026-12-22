@@ -309,9 +309,15 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
 - **Derivatives, beyond what there is.** `Sketch::derivatives`,
   `SpaceSketch::derivatives` and `assembly_derivatives` give how every
   parameter (every body's move and turn) follows the dimensions;
-  `solve_variants` is of every family. Not yet: a 3D dimension of more than
-  one equation as a driver (none has a value now); second derivatives; derivatives of what a parameter is not (a derived point,
-  an arc's end: `sensitivities` of a dimension that measures it).
+  `solve_variants` is of every family; of a 2D sketch, the second
+  derivatives with respect to a dimension (`Sketch::second_derivatives`) and
+  the sensitivities of many reference dimensions from one factorisation
+  (`Sketch::sensitivity_probe`, C-27). Not yet: a 3D dimension of more than
+  one equation as a driver (none has a value now); second derivatives and a
+  probe of 3D sketches and assemblies, and in the protocol; mixed second
+  derivatives (of two dimensions); derivatives of what a parameter is not (a
+  derived point, an arc's end: `sensitivities` of a dimension that measures
+  it).
 - **Inference, beyond what there is.** `Sketch::infer` and
   `SpaceSketch::infer` offer the relations a rough 2D or 3D drawing nearly
   has; a spline's control points, a circle touching where a line goes on,

@@ -4424,3 +4424,17 @@ C-71 当时先试过按半径计价、没采用，理由是 `tests/degenerate.rs
 **本机试**（Windows，基线 `66de7bc`，过滤 9 个基准，两轮、每轮 0.5 s）：比值 0.85–1.00，通过；阈值 0.5、一轮时 3/3 判慢、退出码 1。Windows 控制台是 cp932，表格里的单位改成 ASCII（`us`）。CI 上的实际运行要推送后才看得到。
 
 **门禁**：只改了 CI 配置、`tools/timegate.py` 和文档（Rust、wasm、Python 包与 `6833abf` 相同），跑了第 1、2、3d、4d、5、6、7 步，全部通过。
+
+### 18.91 灵敏度探针和二阶导（C-27）（2026-12-22）
+
+**探针**：`sensitivity::sensitivities` 原来每次都重算分量划分、对所到分量消元。拆出 `sensitivity::Probe`（分量、列所属分量，和按“合并的分量集合”缓存的 `(group, Eliminated)`，`RefCell` + `Rc`），`sensitivities` 改为新建探针用一次。公开 `Sketch::sensitivity_probe() -> SensitivityProbe<'_>`：借用草图（借用检查保证探针存活期间草图不变，缓存不会过期），持有方程组和 `Probe`；`SensitivityProbe::sensitivities(driven)` 与 `Sketch::sensitivities` 同样的检查和线性化。量（release，706 参数、单分量的矩形链，100 个不同的被驱动距离，五次取最好）：逐次 55.8 ms，一个探针 5.5 ms；结果逐位相同（测试）。
+
+**二阶导**：`sensitivity::second_derivatives`：沿解随尺寸 v 走的路径 x(v)，残差恒为零，求两次导得 `J x'' + b = 0`，b 是残差沿切向 (x', 1) 的二阶方向导数（x'' 取零）。x' 照 `parameter_derivatives` 求（每个参数一次 `coefficients_by`，得到 y 满足 Jᵀy = e_p），b 由 `Sketch::second_derivatives` 用残差的二阶中心差分给出：步长 h = 1e-4 × 参数最大绝对值 / max(|x'|, 1)，x ± h x'，尺寸值 ± h（另建 `equations_of` 两份），再用同一个 y：`∂²p/∂v² = −Σ y_r b_r / scale_r`。整个分量只消元一次。分量里有参数未确定时整个分量给 None（切向不唯一）；被固定的、别的分量的参数给 0。尺寸须是有效的、自带数值的（无表达式、非上下限）。
+
+**测试**（`tests/second_derivatives.rs`）：长 3 的转臂，角度为尺寸，末端 x'' = −3cosθ、y'' = −3sinθ，误差 < 1e-6；底边 4 固定的三角形，顶点到一端距离为尺寸，x'' = 1/4、y'' 按手算，< 1e-6；带角度、长度和圆的图对三个尺寸各比中心差分（步长 1e-3），相对误差 < 1e-4；加一个只用距离连上的自由点后整个分量 None，单独由 `Radius` 定的半径仍是 0；探针与逐次调用逐位相同；计时测试（ignored）。
+
+**顺带修的 CI**（用 GitHub API 看了推送后的运行）：`timegate` 任务在 `dc4c5f0` 上通过。另两处早已失败、本地门禁看不到：
+- fuzz 任务自 C-48 起每次失败：`fuzz/corpus/<目标>` 不入库，libFuzzer 不会自己建目录（“The required directory … does not exist”）。CI 里先 `mkdir -p`。
+- macOS 测试自 `f8ef731` 前后失败或被取消：失败的是 C-39 的 `the_wasm_agreement_is_what_this_build_solves`，语料生成器用平台自己的三角函数建图，arm64 上 `contact-normal-r2` 的文档末位不同，而测试不论平台都断言文档相同。按它的文档（别的平台只计数），文档在记录平台以外不同时只记为“drawn otherwise”。被取消的几次是任务排队 15 分钟后取消、一步没跑，像是 runner 没分到，不是代码问题。
+
+**门禁**：全部通过。第 2 步起初失败（clippy：类型过复杂、测试模块后还有条目），起类型别名、把 `SensitivityProbe` 挪到 `mod tests` 之前后通过；第 3 步 1203 → 1207（二阶导 4 个）；第 4 步 1204；第 4a 步 1113；第 5、6、7 步通过；第 8 步 wasm 一致 67/67、planegcs 74/74、体积 5 031 686；第 9 步不变；第 10 步 pytest 70、stubtest 通过。改 agreement 测试在第 3、4、4a 步之后，单独在 debug 下跑过它。

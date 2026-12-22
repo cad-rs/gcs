@@ -145,7 +145,7 @@ pub use infer::{Inference, Tolerances};
 pub use names::{NameError, Names};
 pub use numerics::{FailurePolicy, SolveOptions, SolveResult, SolveStatus, Stop};
 pub use sensitivity::Derivatives;
-pub use sketch::{DofReport, Sides, Sketch, SplineHandles, WhatIf};
+pub use sketch::{DofReport, SensitivityProbe, Sides, Sketch, SplineHandles, WhatIf};
 pub use space3d::SpaceSketch;
 pub use spline::{Spline, SplineThrough};
 pub use status::{ConstraintStatus, EntityStatus, Status};

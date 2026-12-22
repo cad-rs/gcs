@@ -9,6 +9,18 @@ are allowed with an entry here).
 
 ### Added
 
+- Second derivatives, and sensitivities from one factorisation (C-27).
+  `Sketch::second_derivatives(dimension)`: per parameter, how fast its
+  derivative changes with the dimension (`∂²p/∂v²`), from the same
+  factorisation as the first derivatives and the second derivative of the
+  residuals along the way the solution goes (a step either way along it);
+  against the geometry by hand (an arm's tip, a triangle's apex) to 1e-6 and
+  against central differences of solves (lengths and an angle) to 1e-4. None
+  for a component that is not fully determined. `Sketch::sensitivity_probe()`
+  keeps what `sensitivities` works out (the components, the factorisation of
+  each one reached) for every driven dimension asked after: a hundred of a
+  chain of 706 parameters take 5.5 ms rather than 55.8, the answers the same
+  to the last bit. `Sketch::sensitivities` is one probe asked once.
 - A gate on time in CI (C-52): `tools/timegate.py` runs the benchmarks of
   `benches/solve.rs` in two checkouts, the commit to compare with and the one
   to check, on the same machine in turns (three rounds, the first of each

@@ -92,8 +92,11 @@ jobs:
           workspaces: fuzz
       - run: cargo install cargo-fuzz --locked
       # Each target from its seeds (C-48); what it finds is kept as an artifact.
+      # (The corpus it grows is not kept in the repository: its directory is
+      # made here, libFuzzer will not.)
       - run: |
           for t in request_sketch request_space request_assembly read_document; do
+            mkdir -p "fuzz/corpus/$t"
             cargo fuzz run "$t" "fuzz/corpus/$t" "fuzz/seeds/$t" -- -max_total_time=60 -timeout=60 -rss_limit_mb=4096
           done
       - uses: actions/upload-artifact@v4

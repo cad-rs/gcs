@@ -5838,6 +5838,10 @@ fn the_wasm_agreement_is_what_this_build_solves() {
             .collect()
     };
     let (mut same, mut differ) = (0usize, Vec::new());
+    let here = recorded["made_on"] == platform();
+    // (Elsewhere the corpus is drawn with the platform's own sines, which the
+    // solver does not use: a case drawn a bit otherwise is counted apart.)
+    let mut drawn_otherwise = Vec::new();
     for (r, n) in recorded["cases"]
         .as_array()
         .unwrap()
@@ -5845,11 +5849,16 @@ fn the_wasm_agreement_is_what_this_build_solves() {
         .zip(now["cases"].as_array().unwrap())
     {
         assert_eq!(r["id"], n["id"], "regenerate with write_wasm_agreement");
-        assert_eq!(
-            r["document"], n["document"],
-            "{}: regenerate with write_wasm_agreement",
-            n["id"]
-        );
+        if here {
+            assert_eq!(
+                r["document"], n["document"],
+                "{}: regenerate with write_wasm_agreement",
+                n["id"]
+            );
+        } else if r["document"] != n["document"] {
+            drawn_otherwise.push(n["id"].as_str().unwrap().to_string());
+            continue;
+        }
         let agrees = r["status"] == n["status"]
             && r["iterations"] == n["iterations"]
             && r["residual"].as_f64().map(f64::to_bits) == n["residual"].as_f64().map(f64::to_bits)
@@ -5861,12 +5870,13 @@ fn the_wasm_agreement_is_what_this_build_solves() {
         }
     }
     println!(
-        "wasm agreement: {same} of {} cases as recorded on {} (here {}); differ: {differ:?}",
+        "wasm agreement: {same} of {} cases as recorded on {} (here {}); differ: {differ:?}; \
+         drawn otherwise here: {drawn_otherwise:?}",
         same + differ.len(),
         recorded["made_on"],
         platform()
     );
-    if recorded["made_on"] == platform() {
+    if here {
         assert!(
             differ.is_empty(),
             "regenerate with write_wasm_agreement: {differ:?}"
