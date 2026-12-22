@@ -123,6 +123,9 @@ jobs:
       - run: node bindings/wasm/test.mjs
       # It solves as a native build does, to the last bit (C-39).
       - run: node bindings/wasm/agreement.mjs
+      # planegcs's sketches, translated by planegcs.mjs, solved as planegcs
+      # solved them (C-41).
+      - run: node bindings/wasm/planegcs_check.mjs
       # How large it is, in the job's summary; past 5 MiB the job fails, so
       # that what makes it grow is looked at.
       - name: size

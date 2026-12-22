@@ -9,6 +9,22 @@ are allowed with an entry here).
 
 ### Added
 
+- A guide to embedding gcs in an editor, and a way over from planegcs
+  (C-41). `docs/EMBEDDING.md`: what a host keeps and what gcs keeps, what to
+  call and show after each action, conflicts and their fixes, dimensions,
+  drags, undo, deletion and `compact`, saving, time and threads, the same by
+  requests; `examples/editor.rs` is its loop as a program, and `cargo test`
+  runs it. `docs/FROM_PLANEGCS.md` maps the primitives and the 83 constraints
+  of planegcs (FreeCAD's solver; its npm build `@salusoft89/planegcs`) to gcs,
+  and `bindings/wasm/planegcs.mjs` is the map as a translator: planegcs's JSON
+  in, the edits of a gcs request out (its ids the names), and an answer back
+  as planegcs primitives. 77 of the 83 are translated. 74 small sketches, run
+  through both by `tools/vs-planegcs/migration.mjs`, come out the same (52) or
+  each takes the other's answer with the same freedoms (16); 6 planegcs 1.3.0
+  cannot run (three trap its WebAssembly, it reads every alignment type as the
+  first, a tangency at an end knot fails) meet FreeCAD's definitions.
+  `bindings/wasm/planegcs_check.mjs` holds the binding to planegcs's answers
+  without planegcs, in CI.
 - Batches and rewards (C-32). `SpaceSketch::solve_variants` (dimensions by
   the numbering of the reports, a workplane's too) and
   `rigid3d::assembly_solve_variants` solve a batch of dimension and drive values

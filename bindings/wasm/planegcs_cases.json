@@ -1,0 +1,10241 @@
+{
+ "planegcs": "@salusoft89/planegcs 1.3.0",
+ "cases": [
+  {
+   "name": "p2p_coincident",
+   "of": [
+    "p2p_coincident"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 0.3,
+     "y": -0.2,
+     "fixed": false
+    },
+    {
+     "id": "3",
+     "type": "p2p_coincident",
+     "p1_id": "1",
+     "p2_id": "2"
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": false
+     },
+     {
+      "id": "3",
+      "type": "p2p_coincident",
+      "p1_id": "1",
+      "p2_id": "2"
+     }
+    ]
+   }
+  },
+  {
+   "name": "p2p_distance",
+   "of": [
+    "p2p_distance"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 3,
+     "y": 1,
+     "fixed": false
+    },
+    {
+     "id": "3",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "2",
+     "distance": 5
+    },
+    {
+     "id": "4",
+     "type": "p2p_angle",
+     "p1_id": "1",
+     "p2_id": "2",
+     "angle": 0.4
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 4.605304970014425,
+      "y": 1.9470917115432524,
+      "fixed": false
+     },
+     {
+      "id": "3",
+      "type": "p2p_distance",
+      "p1_id": "1",
+      "p2_id": "2",
+      "distance": 5
+     },
+     {
+      "id": "4",
+      "type": "p2p_angle",
+      "p1_id": "1",
+      "p2_id": "2",
+      "angle": 0.4
+     }
+    ]
+   }
+  },
+  {
+   "name": "p2p_distance by a param",
+   "of": [
+    "p2p_distance",
+    "param"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "type": "param",
+     "name": "d",
+     "value": 4.5
+    },
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 3,
+     "y": 1,
+     "fixed": false
+    },
+    {
+     "id": "3",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "2",
+     "distance": "d"
+    },
+    {
+     "id": "4",
+     "type": "horizontal_pp",
+     "p1_id": "1",
+     "p2_id": "2"
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 4.5,
+      "y": 0,
+      "fixed": false
+     },
+     {
+      "id": "3",
+      "type": "p2p_distance",
+      "p1_id": "1",
+      "p2_id": "2",
+      "distance": "d"
+     },
+     {
+      "id": "4",
+      "type": "horizontal_pp",
+      "p1_id": "1",
+      "p2_id": "2"
+     }
+    ]
+   }
+  },
+  {
+   "name": "p2p_angle",
+   "of": [
+    "p2p_angle"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 3,
+     "y": 1,
+     "fixed": false
+    },
+    {
+     "id": "3",
+     "type": "p2p_angle",
+     "p1_id": "1",
+     "p2_id": "2",
+     "angle": 1.1
+    },
+    {
+     "id": "4",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "2",
+     "distance": 3
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 1.3607883642767318,
+      "y": 2.6736220801843062,
+      "fixed": false
+     },
+     {
+      "id": "3",
+      "type": "p2p_angle",
+      "p1_id": "1",
+      "p2_id": "2",
+      "angle": 1.1
+     },
+     {
+      "id": "4",
+      "type": "p2p_distance",
+      "p1_id": "1",
+      "p2_id": "2",
+      "distance": 3
+     }
+    ]
+   }
+  },
+  {
+   "name": "p2p_angle_incr_angle",
+   "of": [
+    "p2p_angle_incr_angle"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 3,
+     "y": 1,
+     "fixed": false
+    },
+    {
+     "id": "3",
+     "type": "p2p_angle_incr_angle",
+     "p1_id": "1",
+     "p2_id": "2",
+     "angle": 0.9,
+     "incrAngle": 0.2
+    },
+    {
+     "id": "4",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "2",
+     "distance": 3
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 1.3607883642767318,
+      "y": 2.6736220801843062,
+      "fixed": false
+     },
+     {
+      "id": "3",
+      "type": "p2p_angle_incr_angle",
+      "p1_id": "1",
+      "p2_id": "2",
+      "angle": 0.9,
+      "incrAngle": 0.2
+     },
+     {
+      "id": "4",
+      "type": "p2p_distance",
+      "p1_id": "1",
+      "p2_id": "2",
+      "distance": 3
+     }
+    ]
+   }
+  },
+  {
+   "name": "p2l_distance, left",
+   "of": [
+    "p2l_distance"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 4,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "3",
+     "type": "line",
+     "p1_id": "1",
+     "p2_id": "2"
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 1,
+     "y": 2,
+     "fixed": false
+    },
+    {
+     "id": "5",
+     "type": "p2l_distance",
+     "p_id": "4",
+     "l_id": "3",
+     "distance": 3
+    },
+    {
+     "id": "6",
+     "type": "coordinate_x",
+     "p_id": "4",
+     "x": 1
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 4,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "3",
+      "type": "line",
+      "p1_id": "1",
+      "p2_id": "2"
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": 1,
+      "y": 3,
+      "fixed": false
+     },
+     {
+      "id": "5",
+      "type": "p2l_distance",
+      "p_id": "4",
+      "l_id": "3",
+      "distance": 3
+     },
+     {
+      "id": "6",
+      "type": "coordinate_x",
+      "p_id": "4",
+      "x": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "p2l_distance, right",
+   "of": [
+    "p2l_distance"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 4,
+     "y": 1,
+     "fixed": true
+    },
+    {
+     "id": "3",
+     "type": "line",
+     "p1_id": "1",
+     "p2_id": "2"
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 1,
+     "y": -2,
+     "fixed": false
+    },
+    {
+     "id": "5",
+     "type": "p2l_distance",
+     "p_id": "4",
+     "l_id": "3",
+     "distance": 1.5
+    },
+    {
+     "id": "6",
+     "type": "coordinate_x",
+     "p_id": "4",
+     "x": 1
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 4,
+      "y": 1,
+      "fixed": true
+     },
+     {
+      "id": "3",
+      "type": "line",
+      "p1_id": "1",
+      "p2_id": "2"
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": 1,
+      "y": -1.2961646096066226,
+      "fixed": false
+     },
+     {
+      "id": "5",
+      "type": "p2l_distance",
+      "p_id": "4",
+      "l_id": "3",
+      "distance": 1.5
+     },
+     {
+      "id": "6",
+      "type": "coordinate_x",
+      "p_id": "4",
+      "x": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "point_on_line_pl",
+   "of": [
+    "point_on_line_pl"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 4,
+     "y": 1,
+     "fixed": true
+    },
+    {
+     "id": "3",
+     "type": "line",
+     "p1_id": "1",
+     "p2_id": "2"
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 1,
+     "y": 0.8,
+     "fixed": false
+    },
+    {
+     "id": "5",
+     "type": "point_on_line_pl",
+     "p_id": "4",
+     "l_id": "3"
+    },
+    {
+     "id": "6",
+     "type": "coordinate_x",
+     "p_id": "4",
+     "x": 2
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 4,
+      "y": 1,
+      "fixed": true
+     },
+     {
+      "id": "3",
+      "type": "line",
+      "p1_id": "1",
+      "p2_id": "2"
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": 2,
+      "y": 0.5,
+      "fixed": false
+     },
+     {
+      "id": "5",
+      "type": "point_on_line_pl",
+      "p_id": "4",
+      "l_id": "3"
+     },
+     {
+      "id": "6",
+      "type": "coordinate_x",
+      "p_id": "4",
+      "x": 2
+     }
+    ]
+   }
+  },
+  {
+   "name": "point_on_line_ppp",
+   "of": [
+    "point_on_line_ppp"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 4,
+     "y": 1,
+     "fixed": true
+    },
+    {
+     "id": "3",
+     "type": "point",
+     "x": 2,
+     "y": 2,
+     "fixed": false
+    },
+    {
+     "id": "4",
+     "type": "point_on_line_ppp",
+     "p_id": "3",
+     "lp1_id": "1",
+     "lp2_id": "2"
+    },
+    {
+     "id": "5",
+     "type": "coordinate_y",
+     "p_id": "3",
+     "y": 0.25
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 4,
+      "y": 1,
+      "fixed": true
+     },
+     {
+      "id": "3",
+      "type": "point",
+      "x": 0.9999999999999998,
+      "y": 0.25,
+      "fixed": false
+     },
+     {
+      "id": "4",
+      "type": "point_on_line_ppp",
+      "p_id": "3",
+      "lp1_id": "1",
+      "lp2_id": "2"
+     },
+     {
+      "id": "5",
+      "type": "coordinate_y",
+      "p_id": "3",
+      "y": 0.25
+     }
+    ]
+   }
+  },
+  {
+   "name": "point_on_perp_bisector_pl",
+   "of": [
+    "point_on_perp_bisector_pl"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 4,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "3",
+     "type": "line",
+     "p1_id": "1",
+     "p2_id": "2"
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 1,
+     "y": 2,
+     "fixed": false
+    },
+    {
+     "id": "5",
+     "type": "point_on_perp_bisector_pl",
+     "p_id": "4",
+     "l_id": "3"
+    },
+    {
+     "id": "6",
+     "type": "coordinate_y",
+     "p_id": "4",
+     "y": 3
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 4,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "3",
+      "type": "line",
+      "p1_id": "1",
+      "p2_id": "2"
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": 2,
+      "y": 3,
+      "fixed": false
+     },
+     {
+      "id": "5",
+      "type": "point_on_perp_bisector_pl",
+      "p_id": "4",
+      "l_id": "3"
+     },
+     {
+      "id": "6",
+      "type": "coordinate_y",
+      "p_id": "4",
+      "y": 3
+     }
+    ]
+   }
+  },
+  {
+   "name": "point_on_perp_bisector_ppp",
+   "of": [
+    "point_on_perp_bisector_ppp"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 4,
+     "y": 2,
+     "fixed": true
+    },
+    {
+     "id": "3",
+     "type": "point",
+     "x": 1,
+     "y": 3,
+     "fixed": false
+    },
+    {
+     "id": "4",
+     "type": "point_on_perp_bisector_ppp",
+     "p_id": "3",
+     "lp1_id": "1",
+     "lp2_id": "2"
+    },
+    {
+     "id": "5",
+     "type": "coordinate_x",
+     "p_id": "3",
+     "x": 1.5
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 4,
+      "y": 2,
+      "fixed": true
+     },
+     {
+      "id": "3",
+      "type": "point",
+      "x": 1.5,
+      "y": 2,
+      "fixed": false
+     },
+     {
+      "id": "4",
+      "type": "point_on_perp_bisector_ppp",
+      "p_id": "3",
+      "lp1_id": "1",
+      "lp2_id": "2"
+     },
+     {
+      "id": "5",
+      "type": "coordinate_x",
+      "p_id": "3",
+      "x": 1.5
+     }
+    ]
+   }
+  },
+  {
+   "name": "parallel",
+   "of": [
+    "parallel"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 4,
+     "y": 1,
+     "fixed": true
+    },
+    {
+     "id": "3",
+     "type": "line",
+     "p1_id": "1",
+     "p2_id": "2"
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 0,
+     "y": 2,
+     "fixed": false
+    },
+    {
+     "id": "5",
+     "type": "point",
+     "x": 4,
+     "y": 4,
+     "fixed": false
+    },
+    {
+     "id": "6",
+     "type": "line",
+     "p1_id": "4",
+     "p2_id": "5"
+    },
+    {
+     "id": "7",
+     "type": "coordinate_x",
+     "p_id": "4",
+     "x": 0
+    },
+    {
+     "id": "8",
+     "type": "coordinate_y",
+     "p_id": "4",
+     "y": 2
+    },
+    {
+     "id": "9",
+     "type": "parallel",
+     "l1_id": "3",
+     "l2_id": "6"
+    },
+    {
+     "id": "10",
+     "type": "p2p_distance",
+     "p1_id": "4",
+     "p2_id": "5",
+     "distance": 4
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 4,
+      "y": 1,
+      "fixed": true
+     },
+     {
+      "id": "3",
+      "type": "line",
+      "p1_id": "1",
+      "p2_id": "2"
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": 0,
+      "y": 2,
+      "fixed": false
+     },
+     {
+      "id": "5",
+      "type": "point",
+      "x": 3.8805700005813275,
+      "y": 2.970142500145332,
+      "fixed": false
+     },
+     {
+      "id": "6",
+      "type": "line",
+      "p1_id": "4",
+      "p2_id": "5"
+     },
+     {
+      "id": "7",
+      "type": "coordinate_x",
+      "p_id": "4",
+      "x": 0
+     },
+     {
+      "id": "8",
+      "type": "coordinate_y",
+      "p_id": "4",
+      "y": 2
+     },
+     {
+      "id": "9",
+      "type": "parallel",
+      "l1_id": "3",
+      "l2_id": "6"
+     },
+     {
+      "id": "10",
+      "type": "p2p_distance",
+      "p1_id": "4",
+      "p2_id": "5",
+      "distance": 4
+     }
+    ]
+   }
+  },
+  {
+   "name": "perpendicular_ll",
+   "of": [
+    "perpendicular_ll"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 4,
+     "y": 1,
+     "fixed": true
+    },
+    {
+     "id": "3",
+     "type": "line",
+     "p1_id": "1",
+     "p2_id": "2"
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 2,
+     "y": 0.5,
+     "fixed": false
+    },
+    {
+     "id": "5",
+     "type": "point",
+     "x": 1,
+     "y": 3,
+     "fixed": false
+    },
+    {
+     "id": "6",
+     "type": "line",
+     "p1_id": "4",
+     "p2_id": "5"
+    },
+    {
+     "id": "7",
+     "type": "point_on_line_pl",
+     "p_id": "4",
+     "l_id": "3"
+    },
+    {
+     "id": "8",
+     "type": "coordinate_x",
+     "p_id": "4",
+     "x": 2
+    },
+    {
+     "id": "9",
+     "type": "perpendicular_ll",
+     "l1_id": "3",
+     "l2_id": "6"
+    },
+    {
+     "id": "10",
+     "type": "p2p_distance",
+     "p1_id": "4",
+     "p2_id": "5",
+     "distance": 2
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 4,
+      "y": 1,
+      "fixed": true
+     },
+     {
+      "id": "3",
+      "type": "line",
+      "p1_id": "1",
+      "p2_id": "2"
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": 2,
+      "y": 0.5,
+      "fixed": false
+     },
+     {
+      "id": "5",
+      "type": "point",
+      "x": 1.514928749927334,
+      "y": 2.4402850002906638,
+      "fixed": false
+     },
+     {
+      "id": "6",
+      "type": "line",
+      "p1_id": "4",
+      "p2_id": "5"
+     },
+     {
+      "id": "7",
+      "type": "point_on_line_pl",
+      "p_id": "4",
+      "l_id": "3"
+     },
+     {
+      "id": "8",
+      "type": "coordinate_x",
+      "p_id": "4",
+      "x": 2
+     },
+     {
+      "id": "9",
+      "type": "perpendicular_ll",
+      "l1_id": "3",
+      "l2_id": "6"
+     },
+     {
+      "id": "10",
+      "type": "p2p_distance",
+      "p1_id": "4",
+      "p2_id": "5",
+      "distance": 2
+     }
+    ]
+   }
+  },
+  {
+   "name": "perpendicular_pppp",
+   "of": [
+    "perpendicular_pppp"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 4,
+     "y": 1,
+     "fixed": true
+    },
+    {
+     "id": "3",
+     "type": "point",
+     "x": 2,
+     "y": 0.5,
+     "fixed": true
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 1,
+     "y": 3,
+     "fixed": false
+    },
+    {
+     "id": "5",
+     "type": "perpendicular_pppp",
+     "l1p1_id": "1",
+     "l1p2_id": "2",
+     "l2p1_id": "3",
+     "l2p2_id": "4"
+    },
+    {
+     "id": "6",
+     "type": "p2p_distance",
+     "p1_id": "3",
+     "p2_id": "4",
+     "distance": 2
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 4,
+      "y": 1,
+      "fixed": true
+     },
+     {
+      "id": "3",
+      "type": "point",
+      "x": 2,
+      "y": 0.5,
+      "fixed": true
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": 1.514928749927334,
+      "y": 2.4402850002906638,
+      "fixed": false
+     },
+     {
+      "id": "5",
+      "type": "perpendicular_pppp",
+      "l1p1_id": "1",
+      "l1p2_id": "2",
+      "l2p1_id": "3",
+      "l2p2_id": "4"
+     },
+     {
+      "id": "6",
+      "type": "p2p_distance",
+      "p1_id": "3",
+      "p2_id": "4",
+      "distance": 2
+     }
+    ]
+   }
+  },
+  {
+   "name": "l2l_angle_ll",
+   "of": [
+    "l2l_angle_ll"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 4,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "3",
+     "type": "line",
+     "p1_id": "1",
+     "p2_id": "2"
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 0,
+     "y": 0.01,
+     "fixed": false
+    },
+    {
+     "id": "5",
+     "type": "point",
+     "x": 3,
+     "y": 2,
+     "fixed": false
+    },
+    {
+     "id": "6",
+     "type": "line",
+     "p1_id": "4",
+     "p2_id": "5"
+    },
+    {
+     "id": "7",
+     "type": "p2p_coincident",
+     "p1_id": "4",
+     "p2_id": "1"
+    },
+    {
+     "id": "8",
+     "type": "l2l_angle_ll",
+     "l1_id": "3",
+     "l2_id": "6",
+     "angle": 0.7
+    },
+    {
+     "id": "9",
+     "type": "p2p_distance",
+     "p1_id": "4",
+     "p2_id": "5",
+     "distance": 3
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 4,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "3",
+      "type": "line",
+      "p1_id": "1",
+      "p2_id": "2"
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": false
+     },
+     {
+      "id": "5",
+      "type": "point",
+      "x": 2.294526561877608,
+      "y": 1.9326530617902495,
+      "fixed": false
+     },
+     {
+      "id": "6",
+      "type": "line",
+      "p1_id": "4",
+      "p2_id": "5"
+     },
+     {
+      "id": "7",
+      "type": "p2p_coincident",
+      "p1_id": "4",
+      "p2_id": "1"
+     },
+     {
+      "id": "8",
+      "type": "l2l_angle_ll",
+      "l1_id": "3",
+      "l2_id": "6",
+      "angle": 0.7
+     },
+     {
+      "id": "9",
+      "type": "p2p_distance",
+      "p1_id": "4",
+      "p2_id": "5",
+      "distance": 3
+     }
+    ]
+   }
+  },
+  {
+   "name": "l2l_angle_pppp",
+   "of": [
+    "l2l_angle_pppp"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 4,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "3",
+     "type": "point",
+     "x": 1,
+     "y": 1,
+     "fixed": true
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 3,
+     "y": 3,
+     "fixed": false
+    },
+    {
+     "id": "5",
+     "type": "l2l_angle_pppp",
+     "l1p1_id": "1",
+     "l1p2_id": "2",
+     "l2p1_id": "3",
+     "l2p2_id": "4",
+     "angle": 1.2
+    },
+    {
+     "id": "6",
+     "type": "p2p_distance",
+     "p1_id": "3",
+     "p2_id": "4",
+     "distance": 2
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 4,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "3",
+      "type": "point",
+      "x": 1,
+      "y": 1,
+      "fixed": true
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": 1.7247155089533348,
+      "y": 2.8640781719344584,
+      "fixed": false
+     },
+     {
+      "id": "5",
+      "type": "l2l_angle_pppp",
+      "l1p1_id": "1",
+      "l1p2_id": "2",
+      "l2p1_id": "3",
+      "l2p2_id": "4",
+      "angle": 1.2
+     },
+     {
+      "id": "6",
+      "type": "p2p_distance",
+      "p1_id": "3",
+      "p2_id": "4",
+      "distance": 2
+     }
+    ]
+   }
+  },
+  {
+   "name": "midpoint_on_line_ll",
+   "of": [
+    "midpoint_on_line_ll"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": false
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 4,
+     "y": 1,
+     "fixed": false
+    },
+    {
+     "id": "3",
+     "type": "line",
+     "p1_id": "1",
+     "p2_id": "2"
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 2.5,
+     "y": -2,
+     "fixed": true
+    },
+    {
+     "id": "5",
+     "type": "point",
+     "x": 2.5,
+     "y": 3,
+     "fixed": true
+    },
+    {
+     "id": "6",
+     "type": "line",
+     "p1_id": "4",
+     "p2_id": "5"
+    },
+    {
+     "id": "7",
+     "type": "coordinate_x",
+     "p_id": "1",
+     "x": 0
+    },
+    {
+     "id": "8",
+     "type": "coordinate_y",
+     "p_id": "1",
+     "y": 0
+    },
+    {
+     "id": "9",
+     "type": "horizontal_l",
+     "l_id": "3"
+    },
+    {
+     "id": "10",
+     "type": "midpoint_on_line_ll",
+     "l1_id": "3",
+     "l2_id": "6"
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": false
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 4.999999999999999,
+      "y": 0,
+      "fixed": false
+     },
+     {
+      "id": "3",
+      "type": "line",
+      "p1_id": "1",
+      "p2_id": "2"
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": 2.5,
+      "y": -2,
+      "fixed": true
+     },
+     {
+      "id": "5",
+      "type": "point",
+      "x": 2.5,
+      "y": 3,
+      "fixed": true
+     },
+     {
+      "id": "6",
+      "type": "line",
+      "p1_id": "4",
+      "p2_id": "5"
+     },
+     {
+      "id": "7",
+      "type": "coordinate_x",
+      "p_id": "1",
+      "x": 0
+     },
+     {
+      "id": "8",
+      "type": "coordinate_y",
+      "p_id": "1",
+      "y": 0
+     },
+     {
+      "id": "9",
+      "type": "horizontal_l",
+      "l_id": "3"
+     },
+     {
+      "id": "10",
+      "type": "midpoint_on_line_ll",
+      "l1_id": "3",
+      "l2_id": "6"
+     }
+    ]
+   }
+  },
+  {
+   "name": "midpoint_on_line_pppp",
+   "of": [
+    "midpoint_on_line_pppp"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 4,
+     "y": 1,
+     "fixed": false
+    },
+    {
+     "id": "3",
+     "type": "point",
+     "x": 2.5,
+     "y": -2,
+     "fixed": true
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 2.5,
+     "y": 3,
+     "fixed": true
+    },
+    {
+     "id": "5",
+     "type": "horizontal_pp",
+     "p1_id": "1",
+     "p2_id": "2"
+    },
+    {
+     "id": "6",
+     "type": "midpoint_on_line_pppp",
+     "l1p1_id": "1",
+     "l1p2_id": "2",
+     "l2p1_id": "3",
+     "l2p2_id": "4"
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 5,
+      "y": 0,
+      "fixed": false
+     },
+     {
+      "id": "3",
+      "type": "point",
+      "x": 2.5,
+      "y": -2,
+      "fixed": true
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": 2.5,
+      "y": 3,
+      "fixed": true
+     },
+     {
+      "id": "5",
+      "type": "horizontal_pp",
+      "p1_id": "1",
+      "p2_id": "2"
+     },
+     {
+      "id": "6",
+      "type": "midpoint_on_line_pppp",
+      "l1p1_id": "1",
+      "l1p2_id": "2",
+      "l2p1_id": "3",
+      "l2p2_id": "4"
+     }
+    ]
+   }
+  },
+  {
+   "name": "horizontal_l, vertical_l",
+   "of": [
+    "horizontal_l",
+    "vertical_l"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": false
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 4,
+     "y": 0.5,
+     "fixed": false
+    },
+    {
+     "id": "3",
+     "type": "line",
+     "p1_id": "1",
+     "p2_id": "2"
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 4.2,
+     "y": 0.3,
+     "fixed": false
+    },
+    {
+     "id": "5",
+     "type": "point",
+     "x": 4.5,
+     "y": 3,
+     "fixed": false
+    },
+    {
+     "id": "6",
+     "type": "line",
+     "p1_id": "4",
+     "p2_id": "5"
+    },
+    {
+     "id": "7",
+     "type": "coordinate_x",
+     "p_id": "1",
+     "x": 0
+    },
+    {
+     "id": "8",
+     "type": "coordinate_y",
+     "p_id": "1",
+     "y": 0
+    },
+    {
+     "id": "9",
+     "type": "p2p_coincident",
+     "p1_id": "2",
+     "p2_id": "4"
+    },
+    {
+     "id": "10",
+     "type": "horizontal_l",
+     "l_id": "3"
+    },
+    {
+     "id": "11",
+     "type": "vertical_l",
+     "l_id": "6"
+    },
+    {
+     "id": "12",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "2",
+     "distance": 4
+    },
+    {
+     "id": "13",
+     "type": "p2p_distance",
+     "p1_id": "4",
+     "p2_id": "5",
+     "distance": 3
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": false
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 4,
+      "y": 0,
+      "fixed": false
+     },
+     {
+      "id": "3",
+      "type": "line",
+      "p1_id": "1",
+      "p2_id": "2"
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": 4,
+      "y": 0,
+      "fixed": false
+     },
+     {
+      "id": "5",
+      "type": "point",
+      "x": 4,
+      "y": 3,
+      "fixed": false
+     },
+     {
+      "id": "6",
+      "type": "line",
+      "p1_id": "4",
+      "p2_id": "5"
+     },
+     {
+      "id": "7",
+      "type": "coordinate_x",
+      "p_id": "1",
+      "x": 0
+     },
+     {
+      "id": "8",
+      "type": "coordinate_y",
+      "p_id": "1",
+      "y": 0
+     },
+     {
+      "id": "9",
+      "type": "p2p_coincident",
+      "p1_id": "2",
+      "p2_id": "4"
+     },
+     {
+      "id": "10",
+      "type": "horizontal_l",
+      "l_id": "3"
+     },
+     {
+      "id": "11",
+      "type": "vertical_l",
+      "l_id": "6"
+     },
+     {
+      "id": "12",
+      "type": "p2p_distance",
+      "p1_id": "1",
+      "p2_id": "2",
+      "distance": 4
+     },
+     {
+      "id": "13",
+      "type": "p2p_distance",
+      "p1_id": "4",
+      "p2_id": "5",
+      "distance": 3
+     }
+    ]
+   }
+  },
+  {
+   "name": "horizontal_pp, vertical_pp",
+   "of": [
+    "horizontal_pp",
+    "vertical_pp"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 3,
+     "y": 0.4,
+     "fixed": false
+    },
+    {
+     "id": "3",
+     "type": "point",
+     "x": 3.3,
+     "y": 2,
+     "fixed": false
+    },
+    {
+     "id": "4",
+     "type": "horizontal_pp",
+     "p1_id": "1",
+     "p2_id": "2"
+    },
+    {
+     "id": "5",
+     "type": "vertical_pp",
+     "p1_id": "2",
+     "p2_id": "3"
+    },
+    {
+     "id": "6",
+     "type": "coordinate_x",
+     "p_id": "2",
+     "x": 3
+    },
+    {
+     "id": "7",
+     "type": "coordinate_y",
+     "p_id": "3",
+     "y": 2
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 3,
+      "y": 0,
+      "fixed": false
+     },
+     {
+      "id": "3",
+      "type": "point",
+      "x": 3,
+      "y": 2,
+      "fixed": false
+     },
+     {
+      "id": "4",
+      "type": "horizontal_pp",
+      "p1_id": "1",
+      "p2_id": "2"
+     },
+     {
+      "id": "5",
+      "type": "vertical_pp",
+      "p1_id": "2",
+      "p2_id": "3"
+     },
+     {
+      "id": "6",
+      "type": "coordinate_x",
+      "p_id": "2",
+      "x": 3
+     },
+     {
+      "id": "7",
+      "type": "coordinate_y",
+      "p_id": "3",
+      "y": 2
+     }
+    ]
+   }
+  },
+  {
+   "name": "coordinate_x, coordinate_y",
+   "of": [
+    "coordinate_x",
+    "coordinate_y"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 1,
+     "y": 1,
+     "fixed": false
+    },
+    {
+     "id": "2",
+     "type": "coordinate_x",
+     "p_id": "1",
+     "x": -2
+    },
+    {
+     "id": "3",
+     "type": "coordinate_y",
+     "p_id": "1",
+     "y": 3.5
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": -2,
+      "y": 3.5,
+      "fixed": false
+     },
+     {
+      "id": "2",
+      "type": "coordinate_x",
+      "p_id": "1",
+      "x": -2
+     },
+     {
+      "id": "3",
+      "type": "coordinate_y",
+      "p_id": "1",
+      "y": 3.5
+     }
+    ]
+   }
+  },
+  {
+   "name": "difference of x and of y",
+   "of": [
+    "difference"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 1,
+     "y": 1,
+     "fixed": false
+    },
+    {
+     "id": "3",
+     "type": "difference",
+     "param1": {
+      "o_id": "1",
+      "prop": "x"
+     },
+     "param2": {
+      "o_id": "2",
+      "prop": "x"
+     },
+     "difference": 2.5
+    },
+    {
+     "id": "4",
+     "type": "difference",
+     "param1": {
+      "o_id": "1",
+      "prop": "y"
+     },
+     "param2": {
+      "o_id": "2",
+      "prop": "y"
+     },
+     "difference": -1.5
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 2.5,
+      "y": -1.5,
+      "fixed": false
+     },
+     {
+      "id": "3",
+      "type": "difference",
+      "param1": {
+       "o_id": "1",
+       "prop": "x"
+      },
+      "param2": {
+       "o_id": "2",
+       "prop": "x"
+      },
+      "difference": 2.5
+     },
+     {
+      "id": "4",
+      "type": "difference",
+      "param1": {
+       "o_id": "1",
+       "prop": "y"
+      },
+      "param2": {
+       "o_id": "2",
+       "prop": "y"
+      },
+      "difference": -1.5
+     }
+    ]
+   }
+  },
+  {
+   "name": "equal x, equal y, equal radius",
+   "of": [
+    "equal"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 1,
+     "y": 2,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 1.5,
+     "y": 5,
+     "fixed": false
+    },
+    {
+     "id": "3",
+     "type": "point",
+     "x": 4,
+     "y": 2.5,
+     "fixed": false
+    },
+    {
+     "id": "4",
+     "type": "equal",
+     "param1": {
+      "o_id": "1",
+      "prop": "x"
+     },
+     "param2": {
+      "o_id": "2",
+      "prop": "x"
+     }
+    },
+    {
+     "id": "5",
+     "type": "equal",
+     "param1": {
+      "o_id": "1",
+      "prop": "y"
+     },
+     "param2": {
+      "o_id": "3",
+      "prop": "y"
+     }
+    },
+    {
+     "id": "6",
+     "type": "coordinate_y",
+     "p_id": "2",
+     "y": 5
+    },
+    {
+     "id": "7",
+     "type": "coordinate_x",
+     "p_id": "3",
+     "x": 4
+    },
+    {
+     "id": "8",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "9",
+     "type": "circle",
+     "c_id": "8",
+     "radius": 1
+    },
+    {
+     "id": "10",
+     "type": "point",
+     "x": 5,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "11",
+     "type": "circle",
+     "c_id": "10",
+     "radius": 1.5
+    },
+    {
+     "id": "12",
+     "type": "circle_radius",
+     "c_id": "9",
+     "radius": 2
+    },
+    {
+     "id": "13",
+     "type": "equal",
+     "param1": {
+      "o_id": "9",
+      "prop": "radius"
+     },
+     "param2": {
+      "o_id": "11",
+      "prop": "radius"
+     }
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 1,
+      "y": 2,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 1,
+      "y": 5,
+      "fixed": false
+     },
+     {
+      "id": "3",
+      "type": "point",
+      "x": 4,
+      "y": 2,
+      "fixed": false
+     },
+     {
+      "id": "4",
+      "type": "equal",
+      "param1": {
+       "o_id": "1",
+       "prop": "x"
+      },
+      "param2": {
+       "o_id": "2",
+       "prop": "x"
+      }
+     },
+     {
+      "id": "5",
+      "type": "equal",
+      "param1": {
+       "o_id": "1",
+       "prop": "y"
+      },
+      "param2": {
+       "o_id": "3",
+       "prop": "y"
+      }
+     },
+     {
+      "id": "6",
+      "type": "coordinate_y",
+      "p_id": "2",
+      "y": 5
+     },
+     {
+      "id": "7",
+      "type": "coordinate_x",
+      "p_id": "3",
+      "x": 4
+     },
+     {
+      "id": "8",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "9",
+      "type": "circle",
+      "c_id": "8",
+      "radius": 2
+     },
+     {
+      "id": "10",
+      "type": "point",
+      "x": 5,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "11",
+      "type": "circle",
+      "c_id": "10",
+      "radius": 2
+     },
+     {
+      "id": "12",
+      "type": "circle_radius",
+      "c_id": "9",
+      "radius": 2
+     },
+     {
+      "id": "13",
+      "type": "equal",
+      "param1": {
+       "o_id": "9",
+       "prop": "radius"
+      },
+      "param2": {
+       "o_id": "11",
+       "prop": "radius"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "point_on_circle",
+   "of": [
+    "point_on_circle"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "circle",
+     "c_id": "1",
+     "radius": 2
+    },
+    {
+     "id": "3",
+     "type": "circle_radius",
+     "c_id": "2",
+     "radius": 2
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 1,
+     "y": 2.5,
+     "fixed": false
+    },
+    {
+     "id": "5",
+     "type": "point_on_circle",
+     "p_id": "4",
+     "c_id": "2"
+    },
+    {
+     "id": "6",
+     "type": "coordinate_x",
+     "p_id": "4",
+     "x": 1
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "circle",
+      "c_id": "1",
+      "radius": 2
+     },
+     {
+      "id": "3",
+      "type": "circle_radius",
+      "c_id": "2",
+      "radius": 2
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": 1,
+      "y": 1.732050807615958,
+      "fixed": false
+     },
+     {
+      "id": "5",
+      "type": "point_on_circle",
+      "p_id": "4",
+      "c_id": "2"
+     },
+     {
+      "id": "6",
+      "type": "coordinate_x",
+      "p_id": "4",
+      "x": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "point_on_arc",
+   "of": [
+    "point_on_arc"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 2,
+     "y": 0,
+     "fixed": false
+    },
+    {
+     "id": "3",
+     "type": "point",
+     "x": 1.2246467991473532e-16,
+     "y": 2,
+     "fixed": false
+    },
+    {
+     "id": "4",
+     "type": "arc",
+     "c_id": "1",
+     "radius": 2,
+     "start_angle": 0,
+     "end_angle": 1.5707963267948966,
+     "start_id": "2",
+     "end_id": "3"
+    },
+    {
+     "id": "5",
+     "type": "arc_rules",
+     "a_id": "4"
+    },
+    {
+     "id": "6",
+     "type": "arc_radius",
+     "a_id": "4",
+     "radius": 2
+    },
+    {
+     "id": "7",
+     "type": "point",
+     "x": 1,
+     "y": 2.5,
+     "fixed": false
+    },
+    {
+     "id": "8",
+     "type": "point_on_arc",
+     "p_id": "7",
+     "a_id": "4"
+    },
+    {
+     "id": "9",
+     "type": "coordinate_x",
+     "p_id": "7",
+     "x": 1
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 2,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 2,
+      "y": 0,
+      "fixed": false
+     },
+     {
+      "id": "3",
+      "type": "point",
+      "x": 1.2390358000965154e-16,
+      "y": 2,
+      "fixed": false
+     },
+     {
+      "id": "4",
+      "type": "arc",
+      "c_id": "1",
+      "radius": 2,
+      "start_angle": 0,
+      "end_angle": 1.5707963267948966,
+      "start_id": "2",
+      "end_id": "3"
+     },
+     {
+      "id": "5",
+      "type": "arc_rules",
+      "a_id": "4"
+     },
+     {
+      "id": "6",
+      "type": "arc_radius",
+      "a_id": "4",
+      "radius": 2
+     },
+     {
+      "id": "7",
+      "type": "point",
+      "x": 1,
+      "y": 1.7320508075928212,
+      "fixed": false
+     },
+     {
+      "id": "8",
+      "type": "point_on_arc",
+      "p_id": "7",
+      "a_id": "4"
+     },
+     {
+      "id": "9",
+      "type": "coordinate_x",
+      "p_id": "7",
+      "x": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "arc and its rules",
+   "of": [
+    "arc",
+    "arc_rules",
+    "arc_radius"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 1.9900083305560514,
+     "y": 0.1996668332936563,
+     "fixed": false
+    },
+    {
+     "id": "3",
+     "type": "point",
+     "x": 0.33993428580048207,
+     "y": 1.9708994599769203,
+     "fixed": false
+    },
+    {
+     "id": "4",
+     "type": "arc",
+     "c_id": "1",
+     "radius": 2,
+     "start_angle": 0.1,
+     "end_angle": 1.4,
+     "start_id": "2",
+     "end_id": "3"
+    },
+    {
+     "id": "5",
+     "type": "arc_rules",
+     "a_id": "4"
+    },
+    {
+     "id": "6",
+     "type": "arc_radius",
+     "a_id": "4",
+     "radius": 3
+    },
+    {
+     "id": "7",
+     "type": "coordinate_y",
+     "p_id": "2",
+     "y": 0
+    },
+    {
+     "id": "8",
+     "type": "coordinate_x",
+     "p_id": "3",
+     "x": 0
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 3,
+      "y": 0,
+      "fixed": false
+     },
+     {
+      "id": "3",
+      "type": "point",
+      "x": 0,
+      "y": 3,
+      "fixed": false
+     },
+     {
+      "id": "4",
+      "type": "arc",
+      "c_id": "1",
+      "radius": 3,
+      "start_angle": 0,
+      "end_angle": 1.5707963267948966,
+      "start_id": "2",
+      "end_id": "3"
+     },
+     {
+      "id": "5",
+      "type": "arc_rules",
+      "a_id": "4"
+     },
+     {
+      "id": "6",
+      "type": "arc_radius",
+      "a_id": "4",
+      "radius": 3
+     },
+     {
+      "id": "7",
+      "type": "coordinate_y",
+      "p_id": "2",
+      "y": 0
+     },
+     {
+      "id": "8",
+      "type": "coordinate_x",
+      "p_id": "3",
+      "x": 0
+     }
+    ]
+   }
+  },
+  {
+   "name": "tangent_lc",
+   "of": [
+    "tangent_lc"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "circle",
+     "c_id": "1",
+     "radius": 2
+    },
+    {
+     "id": "3",
+     "type": "circle_radius",
+     "c_id": "2",
+     "radius": 2
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": -3,
+     "y": 2.4,
+     "fixed": false
+    },
+    {
+     "id": "5",
+     "type": "point",
+     "x": 3,
+     "y": 2.6,
+     "fixed": false
+    },
+    {
+     "id": "6",
+     "type": "line",
+     "p1_id": "4",
+     "p2_id": "5"
+    },
+    {
+     "id": "7",
+     "type": "tangent_lc",
+     "l_id": "6",
+     "c_id": "2"
+    },
+    {
+     "id": "8",
+     "type": "horizontal_l",
+     "l_id": "6"
+    },
+    {
+     "id": "9",
+     "type": "coordinate_x",
+     "p_id": "4",
+     "x": -3
+    },
+    {
+     "id": "10",
+     "type": "coordinate_x",
+     "p_id": "5",
+     "x": 3
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "circle",
+      "c_id": "1",
+      "radius": 2
+     },
+     {
+      "id": "3",
+      "type": "circle_radius",
+      "c_id": "2",
+      "radius": 2
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": -3,
+      "y": 2,
+      "fixed": false
+     },
+     {
+      "id": "5",
+      "type": "point",
+      "x": 3,
+      "y": 2,
+      "fixed": false
+     },
+     {
+      "id": "6",
+      "type": "line",
+      "p1_id": "4",
+      "p2_id": "5"
+     },
+     {
+      "id": "7",
+      "type": "tangent_lc",
+      "l_id": "6",
+      "c_id": "2"
+     },
+     {
+      "id": "8",
+      "type": "horizontal_l",
+      "l_id": "6"
+     },
+     {
+      "id": "9",
+      "type": "coordinate_x",
+      "p_id": "4",
+      "x": -3
+     },
+     {
+      "id": "10",
+      "type": "coordinate_x",
+      "p_id": "5",
+      "x": 3
+     }
+    ]
+   }
+  },
+  {
+   "name": "tangent_la",
+   "of": [
+    "tangent_la"
+   ],
+   "verdict": "agree",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 1.910672978251212,
+     "y": 0.5910404133226791,
+     "fixed": false
+    },
+    {
+     "id": "3",
+     "type": "point",
+     "x": -1.8844446813373161,
+     "y": 0.6699763003118102,
+     "fixed": false
+    },
+    {
+     "id": "4",
+     "type": "arc",
+     "c_id": "1",
+     "radius": 2,
+     "start_angle": 0.3,
+     "end_angle": 2.8,
+     "start_id": "2",
+     "end_id": "3"
+    },
+    {
+     "id": "5",
+     "type": "arc_rules",
+     "a_id": "4"
+    },
+    {
+     "id": "6",
+     "type": "arc_radius",
+     "a_id": "4",
+     "radius": 2
+    },
+    {
+     "id": "7",
+     "type": "point",
+     "x": -3,
+     "y": 2.4,
+     "fixed": false
+    },
+    {
+     "id": "8",
+     "type": "point",
+     "x": 3,
+     "y": 2.6,
+     "fixed": false
+    },
+    {
+     "id": "9",
+     "type": "line",
+     "p1_id": "7",
+     "p2_id": "8"
+    },
+    {
+     "id": "10",
+     "type": "tangent_la",
+     "l_id": "9",
+     "a_id": "4"
+    },
+    {
+     "id": "11",
+     "type": "horizontal_l",
+     "l_id": "9"
+    },
+    {
+     "id": "12",
+     "type": "coordinate_x",
+     "p_id": "7",
+     "x": -3
+    },
+    {
+     "id": "13",
+     "type": "coordinate_x",
+     "p_id": "8",
+     "x": 3
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 2,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 1.9091801479908077,
+      "y": 0.5958449148207922,
+      "fixed": false
+     },
+     {
+      "id": "3",
+      "type": "point",
+      "x": -1.8824995343216342,
+      "y": 0.6754224628177758,
+      "fixed": false
+     },
+     {
+      "id": "4",
+      "type": "arc",
+      "c_id": "1",
+      "radius": 2,
+      "start_angle": 0.3025155412031701,
+      "end_angle": 2.7971084473782875,
+      "start_id": "2",
+      "end_id": "3"
+     },
+     {
+      "id": "5",
+      "type": "arc_rules",
+      "a_id": "4"
+     },
+     {
+      "id": "6",
+      "type": "arc_radius",
+      "a_id": "4",
+      "radius": 2
+     },
+     {
+      "id": "7",
+      "type": "point",
+      "x": -3,
+      "y": 2,
+      "fixed": false
+     },
+     {
+      "id": "8",
+      "type": "point",
+      "x": 3,
+      "y": 2,
+      "fixed": false
+     },
+     {
+      "id": "9",
+      "type": "line",
+      "p1_id": "7",
+      "p2_id": "8"
+     },
+     {
+      "id": "10",
+      "type": "tangent_la",
+      "l_id": "9",
+      "a_id": "4"
+     },
+     {
+      "id": "11",
+      "type": "horizontal_l",
+      "l_id": "9"
+     },
+     {
+      "id": "12",
+      "type": "coordinate_x",
+      "p_id": "7",
+      "x": -3
+     },
+     {
+      "id": "13",
+      "type": "coordinate_x",
+      "p_id": "8",
+      "x": 3
+     }
+    ]
+   }
+  },
+  {
+   "name": "tangent_cc, outside",
+   "of": [
+    "tangent_cc"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "circle",
+     "c_id": "1",
+     "radius": 2
+    },
+    {
+     "id": "3",
+     "type": "circle_radius",
+     "c_id": "2",
+     "radius": 2
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 3.5,
+     "y": 0.5,
+     "fixed": false
+    },
+    {
+     "id": "5",
+     "type": "circle",
+     "c_id": "4",
+     "radius": 1
+    },
+    {
+     "id": "6",
+     "type": "circle_radius",
+     "c_id": "5",
+     "radius": 1
+    },
+    {
+     "id": "7",
+     "type": "coordinate_y",
+     "p_id": "4",
+     "y": 0.5
+    },
+    {
+     "id": "8",
+     "type": "tangent_cc",
+     "c1_id": "2",
+     "c2_id": "5"
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "circle",
+      "c_id": "1",
+      "radius": 2
+     },
+     {
+      "id": "3",
+      "type": "circle_radius",
+      "c_id": "2",
+      "radius": 2
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": 2.9580398915498143,
+      "y": 0.5,
+      "fixed": false
+     },
+     {
+      "id": "5",
+      "type": "circle",
+      "c_id": "4",
+      "radius": 1
+     },
+     {
+      "id": "6",
+      "type": "circle_radius",
+      "c_id": "5",
+      "radius": 1
+     },
+     {
+      "id": "7",
+      "type": "coordinate_y",
+      "p_id": "4",
+      "y": 0.5
+     },
+     {
+      "id": "8",
+      "type": "tangent_cc",
+      "c1_id": "2",
+      "c2_id": "5"
+     }
+    ]
+   }
+  },
+  {
+   "name": "tangent_cc, inside",
+   "of": [
+    "tangent_cc"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "circle",
+     "c_id": "1",
+     "radius": 3
+    },
+    {
+     "id": "3",
+     "type": "circle_radius",
+     "c_id": "2",
+     "radius": 3
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 1.2,
+     "y": 0.3,
+     "fixed": false
+    },
+    {
+     "id": "5",
+     "type": "circle",
+     "c_id": "4",
+     "radius": 1
+    },
+    {
+     "id": "6",
+     "type": "circle_radius",
+     "c_id": "5",
+     "radius": 1
+    },
+    {
+     "id": "7",
+     "type": "coordinate_y",
+     "p_id": "4",
+     "y": 0.3
+    },
+    {
+     "id": "8",
+     "type": "tangent_cc",
+     "c1_id": "2",
+     "c2_id": "5"
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "circle",
+      "c_id": "1",
+      "radius": 3
+     },
+     {
+      "id": "3",
+      "type": "circle_radius",
+      "c_id": "2",
+      "radius": 3
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": 1.9773719933285194,
+      "y": 0.3,
+      "fixed": false
+     },
+     {
+      "id": "5",
+      "type": "circle",
+      "c_id": "4",
+      "radius": 1
+     },
+     {
+      "id": "6",
+      "type": "circle_radius",
+      "c_id": "5",
+      "radius": 1
+     },
+     {
+      "id": "7",
+      "type": "coordinate_y",
+      "p_id": "4",
+      "y": 0.3
+     },
+     {
+      "id": "8",
+      "type": "tangent_cc",
+      "c1_id": "2",
+      "c2_id": "5"
+     }
+    ]
+   }
+  },
+  {
+   "name": "tangent_ca",
+   "of": [
+    "tangent_ca"
+   ],
+   "verdict": "agree",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "circle",
+     "c_id": "1",
+     "radius": 2
+    },
+    {
+     "id": "3",
+     "type": "circle_radius",
+     "c_id": "2",
+     "radius": 2
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 3.5,
+     "y": 0.5,
+     "fixed": false
+    },
+    {
+     "id": "5",
+     "type": "point",
+     "x": 3.0838531634528574,
+     "y": 1.4092974268256817,
+     "fixed": false
+    },
+    {
+     "id": "6",
+     "type": "point",
+     "x": 3.28920420056922,
+     "y": -0.477530117665097,
+     "fixed": false
+    },
+    {
+     "id": "7",
+     "type": "arc",
+     "c_id": "4",
+     "radius": 1,
+     "start_angle": 2,
+     "end_angle": 4.5,
+     "start_id": "5",
+     "end_id": "6"
+    },
+    {
+     "id": "8",
+     "type": "arc_rules",
+     "a_id": "7"
+    },
+    {
+     "id": "9",
+     "type": "arc_radius",
+     "a_id": "7",
+     "radius": 1
+    },
+    {
+     "id": "10",
+     "type": "coordinate_y",
+     "p_id": "4",
+     "y": 0.5
+    },
+    {
+     "id": "11",
+     "type": "tangent_ca",
+     "c_id": "2",
+     "a_id": "7"
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 2,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "circle",
+      "c_id": "1",
+      "radius": 2
+     },
+     {
+      "id": "3",
+      "type": "circle_radius",
+      "c_id": "2",
+      "radius": 2
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": 2.958039891549808,
+      "y": 0.5,
+      "fixed": false
+     },
+     {
+      "id": "5",
+      "type": "point",
+      "x": 2.95016210743321,
+      "y": 1.4999689697772687,
+      "fixed": false
+     },
+     {
+      "id": "6",
+      "type": "point",
+      "x": 3.288771926305593,
+      "y": -0.44372470624981486,
+      "fixed": false
+     },
+     {
+      "id": "7",
+      "type": "arc",
+      "c_id": "4",
+      "radius": 1,
+      "start_angle": 1.5786741923956378,
+      "end_angle": 5.049468136968584,
+      "start_id": "5",
+      "end_id": "6"
+     },
+     {
+      "id": "8",
+      "type": "arc_rules",
+      "a_id": "7"
+     },
+     {
+      "id": "9",
+      "type": "arc_radius",
+      "a_id": "7",
+      "radius": 1
+     },
+     {
+      "id": "10",
+      "type": "coordinate_y",
+      "p_id": "4",
+      "y": 0.5
+     },
+     {
+      "id": "11",
+      "type": "tangent_ca",
+      "c_id": "2",
+      "a_id": "7"
+     }
+    ]
+   }
+  },
+  {
+   "name": "tangent_aa",
+   "of": [
+    "tangent_aa"
+   ],
+   "verdict": "agree",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 1.0806046117362795,
+     "y": -1.682941969615793,
+     "fixed": false
+    },
+    {
+     "id": "3",
+     "type": "point",
+     "x": 1.0806046117362795,
+     "y": 1.682941969615793,
+     "fixed": false
+    },
+    {
+     "id": "4",
+     "type": "arc",
+     "c_id": "1",
+     "radius": 2,
+     "start_angle": -1,
+     "end_angle": 1,
+     "start_id": "2",
+     "end_id": "3"
+    },
+    {
+     "id": "5",
+     "type": "arc_rules",
+     "a_id": "4"
+    },
+    {
+     "id": "6",
+     "type": "arc_radius",
+     "a_id": "4",
+     "radius": 2
+    },
+    {
+     "id": "7",
+     "type": "point",
+     "x": 3.5,
+     "y": 0.5,
+     "fixed": false
+    },
+    {
+     "id": "8",
+     "type": "point",
+     "x": 3.0838531634528574,
+     "y": 1.4092974268256817,
+     "fixed": false
+    },
+    {
+     "id": "9",
+     "type": "point",
+     "x": 3.28920420056922,
+     "y": -0.477530117665097,
+     "fixed": false
+    },
+    {
+     "id": "10",
+     "type": "arc",
+     "c_id": "7",
+     "radius": 1,
+     "start_angle": 2,
+     "end_angle": 4.5,
+     "start_id": "8",
+     "end_id": "9"
+    },
+    {
+     "id": "11",
+     "type": "arc_rules",
+     "a_id": "10"
+    },
+    {
+     "id": "12",
+     "type": "arc_radius",
+     "a_id": "10",
+     "radius": 1
+    },
+    {
+     "id": "13",
+     "type": "coordinate_y",
+     "p_id": "7",
+     "y": 0.5
+    },
+    {
+     "id": "14",
+     "type": "tangent_aa",
+     "a1_id": "4",
+     "a2_id": "10"
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 4,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 1.0807731001203815,
+      "y": -1.682833772556333,
+      "fixed": false
+     },
+     {
+      "id": "3",
+      "type": "point",
+      "x": 1.0807731001203815,
+      "y": 1.682833772556333,
+      "fixed": false
+     },
+     {
+      "id": "4",
+      "type": "arc",
+      "c_id": "1",
+      "radius": 2,
+      "start_angle": -0.999899881396226,
+      "end_angle": 0.999899881396226,
+      "start_id": "2",
+      "end_id": "3"
+     },
+     {
+      "id": "5",
+      "type": "arc_rules",
+      "a_id": "4"
+     },
+     {
+      "id": "6",
+      "type": "arc_radius",
+      "a_id": "4",
+      "radius": 2
+     },
+     {
+      "id": "7",
+      "type": "point",
+      "x": 2.958039891549808,
+      "y": 0.5,
+      "fixed": false
+     },
+     {
+      "id": "8",
+      "type": "point",
+      "x": 2.542230969024405,
+      "y": 1.4094519998044226,
+      "fixed": false
+     },
+     {
+      "id": "9",
+      "type": "point",
+      "x": 3.2887746513658334,
+      "y": -0.44372375123731883,
+      "fixed": false
+     },
+     {
+      "id": "10",
+      "type": "arc",
+      "c_id": "7",
+      "radius": 1,
+      "start_angle": 1.9996284105848738,
+      "end_angle": 5.0494710245284855,
+      "start_id": "8",
+      "end_id": "9"
+     },
+     {
+      "id": "11",
+      "type": "arc_rules",
+      "a_id": "10"
+     },
+     {
+      "id": "12",
+      "type": "arc_radius",
+      "a_id": "10",
+      "radius": 1
+     },
+     {
+      "id": "13",
+      "type": "coordinate_y",
+      "p_id": "7",
+      "y": 0.5
+     },
+     {
+      "id": "14",
+      "type": "tangent_aa",
+      "a1_id": "4",
+      "a2_id": "10"
+     }
+    ]
+   }
+  },
+  {
+   "name": "tangent_circumf",
+   "of": [
+    "tangent_circumf"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "circle",
+     "c_id": "1",
+     "radius": 2
+    },
+    {
+     "id": "3",
+     "type": "circle_radius",
+     "c_id": "2",
+     "radius": 2
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 3.5,
+     "y": 0.5,
+     "fixed": false
+    },
+    {
+     "id": "5",
+     "type": "circle",
+     "c_id": "4",
+     "radius": 1
+    },
+    {
+     "id": "6",
+     "type": "circle_radius",
+     "c_id": "5",
+     "radius": 1
+    },
+    {
+     "id": "7",
+     "type": "coordinate_y",
+     "p_id": "4",
+     "y": 0.5
+    },
+    {
+     "id": "8",
+     "type": "tangent_circumf",
+     "p1_id": "1",
+     "p2_id": "4",
+     "rd1": {
+      "o_id": "2",
+      "prop": "radius"
+     },
+     "rd2": {
+      "o_id": "5",
+      "prop": "radius"
+     },
+     "internal": false
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "circle",
+      "c_id": "1",
+      "radius": 2
+     },
+     {
+      "id": "3",
+      "type": "circle_radius",
+      "c_id": "2",
+      "radius": 2
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": 2.9580398915498143,
+      "y": 0.5,
+      "fixed": false
+     },
+     {
+      "id": "5",
+      "type": "circle",
+      "c_id": "4",
+      "radius": 1
+     },
+     {
+      "id": "6",
+      "type": "circle_radius",
+      "c_id": "5",
+      "radius": 1
+     },
+     {
+      "id": "7",
+      "type": "coordinate_y",
+      "p_id": "4",
+      "y": 0.5
+     },
+     {
+      "id": "8",
+      "type": "tangent_circumf",
+      "p1_id": "1",
+      "p2_id": "4",
+      "rd1": {
+       "o_id": "2",
+       "prop": "radius"
+      },
+      "rd2": {
+       "o_id": "5",
+       "prop": "radius"
+      },
+      "internal": false
+     }
+    ]
+   }
+  },
+  {
+   "name": "circle_radius, circle_diameter",
+   "of": [
+    "circle_radius",
+    "circle_diameter"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "circle",
+     "c_id": "1",
+     "radius": 1
+    },
+    {
+     "id": "3",
+     "type": "point",
+     "x": 5,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "4",
+     "type": "circle",
+     "c_id": "3",
+     "radius": 1
+    },
+    {
+     "id": "5",
+     "type": "circle_radius",
+     "c_id": "2",
+     "radius": 2.5
+    },
+    {
+     "id": "6",
+     "type": "circle_diameter",
+     "c_id": "4",
+     "diameter": 3
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "circle",
+      "c_id": "1",
+      "radius": 2.5
+     },
+     {
+      "id": "3",
+      "type": "point",
+      "x": 5,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "4",
+      "type": "circle",
+      "c_id": "3",
+      "radius": 1.5
+     },
+     {
+      "id": "5",
+      "type": "circle_radius",
+      "c_id": "2",
+      "radius": 2.5
+     },
+     {
+      "id": "6",
+      "type": "circle_diameter",
+      "c_id": "4",
+      "diameter": 3
+     }
+    ]
+   }
+  },
+  {
+   "name": "arc_diameter",
+   "of": [
+    "arc_diameter"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 1,
+     "y": 0,
+     "fixed": false
+    },
+    {
+     "id": "3",
+     "type": "point",
+     "x": -0.4161468365471424,
+     "y": 0.9092974268256817,
+     "fixed": false
+    },
+    {
+     "id": "4",
+     "type": "arc",
+     "c_id": "1",
+     "radius": 1,
+     "start_angle": 0,
+     "end_angle": 2,
+     "start_id": "2",
+     "end_id": "3"
+    },
+    {
+     "id": "5",
+     "type": "arc_rules",
+     "a_id": "4"
+    },
+    {
+     "id": "6",
+     "type": "arc_diameter",
+     "a_id": "4",
+     "diameter": 3
+    },
+    {
+     "id": "7",
+     "type": "coordinate_y",
+     "p_id": "2",
+     "y": 0
+    },
+    {
+     "id": "8",
+     "type": "p2p_angle",
+     "p1_id": "1",
+     "p2_id": "3",
+     "angle": 2
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 1.5,
+      "y": 0,
+      "fixed": false
+     },
+     {
+      "id": "3",
+      "type": "point",
+      "x": -0.6242202548207136,
+      "y": 1.3639461402385225,
+      "fixed": false
+     },
+     {
+      "id": "4",
+      "type": "arc",
+      "c_id": "1",
+      "radius": 1.5,
+      "start_angle": 0,
+      "end_angle": 2,
+      "start_id": "2",
+      "end_id": "3"
+     },
+     {
+      "id": "5",
+      "type": "arc_rules",
+      "a_id": "4"
+     },
+     {
+      "id": "6",
+      "type": "arc_diameter",
+      "a_id": "4",
+      "diameter": 3
+     },
+     {
+      "id": "7",
+      "type": "coordinate_y",
+      "p_id": "2",
+      "y": 0
+     },
+     {
+      "id": "8",
+      "type": "p2p_angle",
+      "p1_id": "1",
+      "p2_id": "3",
+      "angle": 2
+     }
+    ]
+   }
+  },
+  {
+   "name": "equal_length",
+   "of": [
+    "equal_length"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 4,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "3",
+     "type": "line",
+     "p1_id": "1",
+     "p2_id": "2"
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 0,
+     "y": 1,
+     "fixed": false
+    },
+    {
+     "id": "5",
+     "type": "point",
+     "x": 3,
+     "y": 1,
+     "fixed": false
+    },
+    {
+     "id": "6",
+     "type": "line",
+     "p1_id": "4",
+     "p2_id": "5"
+    },
+    {
+     "id": "7",
+     "type": "coordinate_x",
+     "p_id": "4",
+     "x": 0
+    },
+    {
+     "id": "8",
+     "type": "coordinate_y",
+     "p_id": "4",
+     "y": 1
+    },
+    {
+     "id": "9",
+     "type": "horizontal_l",
+     "l_id": "6"
+    },
+    {
+     "id": "10",
+     "type": "equal_length",
+     "l1_id": "3",
+     "l2_id": "6"
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 4,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "3",
+      "type": "line",
+      "p1_id": "1",
+      "p2_id": "2"
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": 0,
+      "y": 1,
+      "fixed": false
+     },
+     {
+      "id": "5",
+      "type": "point",
+      "x": 4,
+      "y": 1,
+      "fixed": false
+     },
+     {
+      "id": "6",
+      "type": "line",
+      "p1_id": "4",
+      "p2_id": "5"
+     },
+     {
+      "id": "7",
+      "type": "coordinate_x",
+      "p_id": "4",
+      "x": 0
+     },
+     {
+      "id": "8",
+      "type": "coordinate_y",
+      "p_id": "4",
+      "y": 1
+     },
+     {
+      "id": "9",
+      "type": "horizontal_l",
+      "l_id": "6"
+     },
+     {
+      "id": "10",
+      "type": "equal_length",
+      "l1_id": "3",
+      "l2_id": "6"
+     }
+    ]
+   }
+  },
+  {
+   "name": "equal_radius_cc, _ca, _aa",
+   "of": [
+    "equal_radius_cc",
+    "equal_radius_ca",
+    "equal_radius_aa"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "circle",
+     "c_id": "1",
+     "radius": 2
+    },
+    {
+     "id": "3",
+     "type": "circle_radius",
+     "c_id": "2",
+     "radius": 2
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 5,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "5",
+     "type": "circle",
+     "c_id": "4",
+     "radius": 1
+    },
+    {
+     "id": "6",
+     "type": "point",
+     "x": 10,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "7",
+     "type": "point",
+     "x": 11.5,
+     "y": 0,
+     "fixed": false
+    },
+    {
+     "id": "8",
+     "type": "point",
+     "x": 9.375779745179287,
+     "y": 1.3639461402385225,
+     "fixed": false
+    },
+    {
+     "id": "9",
+     "type": "arc",
+     "c_id": "6",
+     "radius": 1.5,
+     "start_angle": 0,
+     "end_angle": 2,
+     "start_id": "7",
+     "end_id": "8"
+    },
+    {
+     "id": "10",
+     "type": "arc_rules",
+     "a_id": "9"
+    },
+    {
+     "id": "11",
+     "type": "point",
+     "x": 15,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "12",
+     "type": "point",
+     "x": 16,
+     "y": 0,
+     "fixed": false
+    },
+    {
+     "id": "13",
+     "type": "point",
+     "x": 14.583853163452858,
+     "y": 0.9092974268256817,
+     "fixed": false
+    },
+    {
+     "id": "14",
+     "type": "arc",
+     "c_id": "11",
+     "radius": 1,
+     "start_angle": 0,
+     "end_angle": 2,
+     "start_id": "12",
+     "end_id": "13"
+    },
+    {
+     "id": "15",
+     "type": "arc_rules",
+     "a_id": "14"
+    },
+    {
+     "id": "16",
+     "type": "equal_radius_cc",
+     "c1_id": "2",
+     "c2_id": "5"
+    },
+    {
+     "id": "17",
+     "type": "equal_radius_ca",
+     "c1_id": "2",
+     "a2_id": "9"
+    },
+    {
+     "id": "18",
+     "type": "equal_radius_aa",
+     "a1_id": "9",
+     "a2_id": "14"
+    },
+    {
+     "id": "19",
+     "type": "coordinate_y",
+     "p_id": "7",
+     "y": 0
+    },
+    {
+     "id": "20",
+     "type": "p2p_angle",
+     "p1_id": "6",
+     "p2_id": "8",
+     "angle": 2
+    },
+    {
+     "id": "21",
+     "type": "coordinate_y",
+     "p_id": "12",
+     "y": 0
+    },
+    {
+     "id": "22",
+     "type": "p2p_angle",
+     "p1_id": "11",
+     "p2_id": "13",
+     "angle": 2
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "circle",
+      "c_id": "1",
+      "radius": 2
+     },
+     {
+      "id": "3",
+      "type": "circle_radius",
+      "c_id": "2",
+      "radius": 2
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": 5,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "5",
+      "type": "circle",
+      "c_id": "4",
+      "radius": 2
+     },
+     {
+      "id": "6",
+      "type": "point",
+      "x": 10,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "7",
+      "type": "point",
+      "x": 12,
+      "y": 0,
+      "fixed": false
+     },
+     {
+      "id": "8",
+      "type": "point",
+      "x": 9.167706326905716,
+      "y": 1.8185948536513632,
+      "fixed": false
+     },
+     {
+      "id": "9",
+      "type": "arc",
+      "c_id": "6",
+      "radius": 2,
+      "start_angle": 0,
+      "end_angle": 2.0000000000000004,
+      "start_id": "7",
+      "end_id": "8"
+     },
+     {
+      "id": "10",
+      "type": "arc_rules",
+      "a_id": "9"
+     },
+     {
+      "id": "11",
+      "type": "point",
+      "x": 15,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "12",
+      "type": "point",
+      "x": 17,
+      "y": 0,
+      "fixed": false
+     },
+     {
+      "id": "13",
+      "type": "point",
+      "x": 14.167706326905716,
+      "y": 1.8185948536513634,
+      "fixed": false
+     },
+     {
+      "id": "14",
+      "type": "arc",
+      "c_id": "11",
+      "radius": 2,
+      "start_angle": 0,
+      "end_angle": 2.0000000000000004,
+      "start_id": "12",
+      "end_id": "13"
+     },
+     {
+      "id": "15",
+      "type": "arc_rules",
+      "a_id": "14"
+     },
+     {
+      "id": "16",
+      "type": "equal_radius_cc",
+      "c1_id": "2",
+      "c2_id": "5"
+     },
+     {
+      "id": "17",
+      "type": "equal_radius_ca",
+      "c1_id": "2",
+      "a2_id": "9"
+     },
+     {
+      "id": "18",
+      "type": "equal_radius_aa",
+      "a1_id": "9",
+      "a2_id": "14"
+     },
+     {
+      "id": "19",
+      "type": "coordinate_y",
+      "p_id": "7",
+      "y": 0
+     },
+     {
+      "id": "20",
+      "type": "p2p_angle",
+      "p1_id": "6",
+      "p2_id": "8",
+      "angle": 2
+     },
+     {
+      "id": "21",
+      "type": "coordinate_y",
+      "p_id": "12",
+      "y": 0
+     },
+     {
+      "id": "22",
+      "type": "p2p_angle",
+      "p1_id": "11",
+      "p2_id": "13",
+      "angle": 2
+     }
+    ]
+   }
+  },
+  {
+   "name": "p2p_symmetric_ppl",
+   "of": [
+    "p2p_symmetric_ppl"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 4,
+     "y": 1,
+     "fixed": true
+    },
+    {
+     "id": "3",
+     "type": "line",
+     "p1_id": "1",
+     "p2_id": "2"
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 1,
+     "y": 2,
+     "fixed": true
+    },
+    {
+     "id": "5",
+     "type": "point",
+     "x": 2,
+     "y": -1,
+     "fixed": false
+    },
+    {
+     "id": "6",
+     "type": "p2p_symmetric_ppl",
+     "p1_id": "4",
+     "p2_id": "5",
+     "l_id": "3"
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 4,
+      "y": 1,
+      "fixed": true
+     },
+     {
+      "id": "3",
+      "type": "line",
+      "p1_id": "1",
+      "p2_id": "2"
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": 1,
+      "y": 2,
+      "fixed": true
+     },
+     {
+      "id": "5",
+      "type": "point",
+      "x": 1.8235294117647058,
+      "y": -1.2941176470588236,
+      "fixed": false
+     },
+     {
+      "id": "6",
+      "type": "p2p_symmetric_ppl",
+      "p1_id": "4",
+      "p2_id": "5",
+      "l_id": "3"
+     }
+    ]
+   }
+  },
+  {
+   "name": "p2p_symmetric_ppp",
+   "of": [
+    "p2p_symmetric_ppp"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 1,
+     "y": 1,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "3",
+     "type": "point",
+     "x": 2.5,
+     "y": 1.5,
+     "fixed": false
+    },
+    {
+     "id": "4",
+     "type": "p2p_symmetric_ppp",
+     "p1_id": "2",
+     "p2_id": "3",
+     "p_id": "1"
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 1,
+      "y": 1,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "3",
+      "type": "point",
+      "x": 2,
+      "y": 2,
+      "fixed": false
+     },
+     {
+      "id": "4",
+      "type": "p2p_symmetric_ppp",
+      "p1_id": "2",
+      "p2_id": "3",
+      "p_id": "1"
+     }
+    ]
+   }
+  },
+  {
+   "name": "c2cdistance, outside",
+   "of": [
+    "c2cdistance"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "circle",
+     "c_id": "1",
+     "radius": 2
+    },
+    {
+     "id": "3",
+     "type": "circle_radius",
+     "c_id": "2",
+     "radius": 2
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 4,
+     "y": 0.5,
+     "fixed": false
+    },
+    {
+     "id": "5",
+     "type": "circle",
+     "c_id": "4",
+     "radius": 1
+    },
+    {
+     "id": "6",
+     "type": "circle_radius",
+     "c_id": "5",
+     "radius": 1
+    },
+    {
+     "id": "7",
+     "type": "coordinate_y",
+     "p_id": "4",
+     "y": 0.5
+    },
+    {
+     "id": "8",
+     "type": "c2cdistance",
+     "c1_id": "2",
+     "c2_id": "5",
+     "dist": 1.5
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "circle",
+      "c_id": "1",
+      "radius": 2
+     },
+     {
+      "id": "3",
+      "type": "circle_radius",
+      "c_id": "2",
+      "radius": 2
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": 4.472135955001685,
+      "y": 0.5,
+      "fixed": false
+     },
+     {
+      "id": "5",
+      "type": "circle",
+      "c_id": "4",
+      "radius": 1
+     },
+     {
+      "id": "6",
+      "type": "circle_radius",
+      "c_id": "5",
+      "radius": 1
+     },
+     {
+      "id": "7",
+      "type": "coordinate_y",
+      "p_id": "4",
+      "y": 0.5
+     },
+     {
+      "id": "8",
+      "type": "c2cdistance",
+      "c1_id": "2",
+      "c2_id": "5",
+      "dist": 1.5
+     }
+    ]
+   }
+  },
+  {
+   "name": "c2cdistance, inside",
+   "of": [
+    "c2cdistance"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "circle",
+     "c_id": "1",
+     "radius": 4
+    },
+    {
+     "id": "3",
+     "type": "circle_radius",
+     "c_id": "2",
+     "radius": 4
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 1,
+     "y": 0.5,
+     "fixed": false
+    },
+    {
+     "id": "5",
+     "type": "circle",
+     "c_id": "4",
+     "radius": 1
+    },
+    {
+     "id": "6",
+     "type": "circle_radius",
+     "c_id": "5",
+     "radius": 1
+    },
+    {
+     "id": "7",
+     "type": "coordinate_y",
+     "p_id": "4",
+     "y": 0.5
+    },
+    {
+     "id": "8",
+     "type": "c2cdistance",
+     "c1_id": "2",
+     "c2_id": "5",
+     "dist": 0.8
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "circle",
+      "c_id": "1",
+      "radius": 4
+     },
+     {
+      "id": "3",
+      "type": "circle_radius",
+      "c_id": "2",
+      "radius": 4
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": 2.1424285285628546,
+      "y": 0.5,
+      "fixed": false
+     },
+     {
+      "id": "5",
+      "type": "circle",
+      "c_id": "4",
+      "radius": 1
+     },
+     {
+      "id": "6",
+      "type": "circle_radius",
+      "c_id": "5",
+      "radius": 1
+     },
+     {
+      "id": "7",
+      "type": "coordinate_y",
+      "p_id": "4",
+      "y": 0.5
+     },
+     {
+      "id": "8",
+      "type": "c2cdistance",
+      "c1_id": "2",
+      "c2_id": "5",
+      "dist": 0.8
+     }
+    ]
+   }
+  },
+  {
+   "name": "c2ldistance, both sides",
+   "of": [
+    "c2ldistance"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 6,
+     "y": 1,
+     "fixed": true
+    },
+    {
+     "id": "3",
+     "type": "line",
+     "p1_id": "1",
+     "p2_id": "2"
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 2,
+     "y": 2,
+     "fixed": false
+    },
+    {
+     "id": "5",
+     "type": "circle",
+     "c_id": "4",
+     "radius": 1
+    },
+    {
+     "id": "6",
+     "type": "point",
+     "x": 4,
+     "y": -2,
+     "fixed": false
+    },
+    {
+     "id": "7",
+     "type": "circle",
+     "c_id": "6",
+     "radius": 1
+    },
+    {
+     "id": "8",
+     "type": "circle_radius",
+     "c_id": "5",
+     "radius": 1
+    },
+    {
+     "id": "9",
+     "type": "coordinate_x",
+     "p_id": "4",
+     "x": 2
+    },
+    {
+     "id": "10",
+     "type": "circle_radius",
+     "c_id": "7",
+     "radius": 1
+    },
+    {
+     "id": "11",
+     "type": "coordinate_x",
+     "p_id": "6",
+     "x": 4
+    },
+    {
+     "id": "12",
+     "type": "c2ldistance",
+     "c_id": "5",
+     "l_id": "3",
+     "dist": 1.5
+    },
+    {
+     "id": "13",
+     "type": "c2ldistance",
+     "c_id": "7",
+     "l_id": "3",
+     "dist": 0.5
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 6,
+      "y": 1,
+      "fixed": true
+     },
+     {
+      "id": "3",
+      "type": "line",
+      "p1_id": "1",
+      "p2_id": "2"
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": 2,
+      "y": 2.8678177209575915,
+      "fixed": false
+     },
+     {
+      "id": "5",
+      "type": "circle",
+      "c_id": "4",
+      "radius": 1
+     },
+     {
+      "id": "6",
+      "type": "point",
+      "x": 4,
+      "y": -0.8540239659078881,
+      "fixed": false
+     },
+     {
+      "id": "7",
+      "type": "circle",
+      "c_id": "6",
+      "radius": 1
+     },
+     {
+      "id": "8",
+      "type": "circle_radius",
+      "c_id": "5",
+      "radius": 1
+     },
+     {
+      "id": "9",
+      "type": "coordinate_x",
+      "p_id": "4",
+      "x": 2
+     },
+     {
+      "id": "10",
+      "type": "circle_radius",
+      "c_id": "7",
+      "radius": 1
+     },
+     {
+      "id": "11",
+      "type": "coordinate_x",
+      "p_id": "6",
+      "x": 4
+     },
+     {
+      "id": "12",
+      "type": "c2ldistance",
+      "c_id": "5",
+      "l_id": "3",
+      "dist": 1.5
+     },
+     {
+      "id": "13",
+      "type": "c2ldistance",
+      "c_id": "7",
+      "l_id": "3",
+      "dist": 0.5
+     }
+    ]
+   }
+  },
+  {
+   "name": "p2cdistance, outside",
+   "of": [
+    "p2cdistance"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "circle",
+     "c_id": "1",
+     "radius": 2
+    },
+    {
+     "id": "3",
+     "type": "circle_radius",
+     "c_id": "2",
+     "radius": 2
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 3,
+     "y": 1,
+     "fixed": false
+    },
+    {
+     "id": "5",
+     "type": "p2cdistance",
+     "p_id": "4",
+     "c_id": "2",
+     "distance": 1.5
+    },
+    {
+     "id": "6",
+     "type": "coordinate_y",
+     "p_id": "4",
+     "y": 1
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "circle",
+      "c_id": "1",
+      "radius": 2
+     },
+     {
+      "id": "3",
+      "type": "circle_radius",
+      "c_id": "2",
+      "radius": 2
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": 3.3541019662496843,
+      "y": 1,
+      "fixed": false
+     },
+     {
+      "id": "5",
+      "type": "p2cdistance",
+      "p_id": "4",
+      "c_id": "2",
+      "distance": 1.5
+     },
+     {
+      "id": "6",
+      "type": "coordinate_y",
+      "p_id": "4",
+      "y": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "p2cdistance, inside",
+   "of": [
+    "p2cdistance"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "circle",
+     "c_id": "1",
+     "radius": 3
+    },
+    {
+     "id": "3",
+     "type": "circle_radius",
+     "c_id": "2",
+     "radius": 3
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 1,
+     "y": 1,
+     "fixed": false
+    },
+    {
+     "id": "5",
+     "type": "p2cdistance",
+     "p_id": "4",
+     "c_id": "2",
+     "distance": 1.2
+    },
+    {
+     "id": "6",
+     "type": "coordinate_y",
+     "p_id": "4",
+     "y": 1
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "circle",
+      "c_id": "1",
+      "radius": 3
+     },
+     {
+      "id": "3",
+      "type": "circle_radius",
+      "c_id": "2",
+      "radius": 3
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": 1.4966629547105856,
+      "y": 1,
+      "fixed": false
+     },
+     {
+      "id": "5",
+      "type": "p2cdistance",
+      "p_id": "4",
+      "c_id": "2",
+      "distance": 1.2
+     },
+     {
+      "id": "6",
+      "type": "coordinate_y",
+      "p_id": "4",
+      "y": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "arc_length",
+   "of": [
+    "arc_length"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 2,
+     "y": 0,
+     "fixed": false
+    },
+    {
+     "id": "3",
+     "type": "point",
+     "x": 0.7247155089533472,
+     "y": 1.8640781719344526,
+     "fixed": false
+    },
+    {
+     "id": "4",
+     "type": "arc",
+     "c_id": "1",
+     "radius": 2,
+     "start_angle": 0,
+     "end_angle": 1.2,
+     "start_id": "2",
+     "end_id": "3"
+    },
+    {
+     "id": "5",
+     "type": "arc_rules",
+     "a_id": "4"
+    },
+    {
+     "id": "6",
+     "type": "arc_radius",
+     "a_id": "4",
+     "radius": 2
+    },
+    {
+     "id": "7",
+     "type": "coordinate_y",
+     "p_id": "2",
+     "y": 0
+    },
+    {
+     "id": "8",
+     "type": "arc_length",
+     "a_id": "4",
+     "dist": 3
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 2,
+      "y": 0,
+      "fixed": false
+     },
+     {
+      "id": "3",
+      "type": "point",
+      "x": 0.14147440333540603,
+      "y": 1.994989973208109,
+      "fixed": false
+     },
+     {
+      "id": "4",
+      "type": "arc",
+      "c_id": "1",
+      "radius": 2,
+      "start_angle": 0,
+      "end_angle": 1.5,
+      "start_id": "2",
+      "end_id": "3"
+     },
+     {
+      "id": "5",
+      "type": "arc_rules",
+      "a_id": "4"
+     },
+     {
+      "id": "6",
+      "type": "arc_radius",
+      "a_id": "4",
+      "radius": 2
+     },
+     {
+      "id": "7",
+      "type": "coordinate_y",
+      "p_id": "2",
+      "y": 0
+     },
+     {
+      "id": "8",
+      "type": "arc_length",
+      "a_id": "4",
+      "dist": 3
+     }
+    ]
+   }
+  },
+  {
+   "name": "angle_via_point, two arcs end to end",
+   "of": [
+    "angle_via_point"
+   ],
+   "verdict": "agree",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 2,
+     "y": 0,
+     "fixed": false
+    },
+    {
+     "id": "3",
+     "type": "point",
+     "x": 1.2246467991473532e-16,
+     "y": 2,
+     "fixed": false
+    },
+    {
+     "id": "4",
+     "type": "arc",
+     "c_id": "1",
+     "radius": 2,
+     "start_angle": 0,
+     "end_angle": 1.5707963267948966,
+     "start_id": "2",
+     "end_id": "3"
+    },
+    {
+     "id": "5",
+     "type": "arc_rules",
+     "a_id": "4"
+    },
+    {
+     "id": "6",
+     "type": "arc_radius",
+     "a_id": "4",
+     "radius": 2
+    },
+    {
+     "id": "7",
+     "type": "point",
+     "x": 0.1,
+     "y": 0.9,
+     "fixed": false
+    },
+    {
+     "id": "8",
+     "type": "point",
+     "x": -1.0969939839248652,
+     "y": 0.9848846420012436,
+     "fixed": false
+    },
+    {
+     "id": "9",
+     "type": "arc",
+     "c_id": "7",
+     "radius": 1.2,
+     "start_angle": 1.5707963267948966,
+     "end_angle": 3.0707963267948966,
+     "start_id": "3",
+     "end_id": "8"
+    },
+    {
+     "id": "10",
+     "type": "arc_rules",
+     "a_id": "9"
+    },
+    {
+     "id": "11",
+     "type": "arc_radius",
+     "a_id": "9",
+     "radius": 1.2
+    },
+    {
+     "id": "12",
+     "type": "angle_via_point",
+     "crv1_id": "4",
+     "crv2_id": "9",
+     "p_id": "3",
+     "angle": 0
+    },
+    {
+     "id": "13",
+     "type": "p2p_angle",
+     "p1_id": "7",
+     "p2_id": "8",
+     "angle": 3.0707963267948966
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 2,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 2,
+      "y": 0,
+      "fixed": false
+     },
+     {
+      "id": "3",
+      "type": "point",
+      "x": 0.01944886561084308,
+      "y": 1.9999054331708916,
+      "fixed": false
+     },
+     {
+      "id": "4",
+      "type": "arc",
+      "c_id": "1",
+      "radius": 2,
+      "start_angle": 0,
+      "end_angle": 1.561071740718447,
+      "start_id": "2",
+      "end_id": "3"
+     },
+     {
+      "id": "5",
+      "type": "arc_rules",
+      "a_id": "4"
+     },
+     {
+      "id": "6",
+      "type": "arc_radius",
+      "a_id": "4",
+      "radius": 2
+     },
+     {
+      "id": "7",
+      "type": "point",
+      "x": 0.00777954624436606,
+      "y": 0.7999621732682989,
+      "fixed": false
+     },
+     {
+      "id": "8",
+      "type": "point",
+      "x": -1.1892144376804994,
+      "y": 0.8848468152695425,
+      "fixed": false
+     },
+     {
+      "id": "9",
+      "type": "arc",
+      "c_id": "7",
+      "radius": 1.2,
+      "start_angle": 1.5610717407184715,
+      "end_angle": 3.0707963267948966,
+      "start_id": "3",
+      "end_id": "8"
+     },
+     {
+      "id": "10",
+      "type": "arc_rules",
+      "a_id": "9"
+     },
+     {
+      "id": "11",
+      "type": "arc_radius",
+      "a_id": "9",
+      "radius": 1.2
+     },
+     {
+      "id": "12",
+      "type": "angle_via_point",
+      "crv1_id": "4",
+      "crv2_id": "9",
+      "p_id": "3",
+      "angle": 0
+     },
+     {
+      "id": "13",
+      "type": "p2p_angle",
+      "p1_id": "7",
+      "p2_id": "8",
+      "angle": 3.0707963267948966
+     }
+    ]
+   }
+  },
+  {
+   "name": "angle_via_point, a line across a circle",
+   "of": [
+    "angle_via_point"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "circle",
+     "c_id": "1",
+     "radius": 2
+    },
+    {
+     "id": "3",
+     "type": "circle_radius",
+     "c_id": "2",
+     "radius": 2
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 1.7,
+     "y": 1.05,
+     "fixed": false
+    },
+    {
+     "id": "5",
+     "type": "point",
+     "x": 0,
+     "y": 1.3,
+     "fixed": false
+    },
+    {
+     "id": "6",
+     "type": "line",
+     "p1_id": "4",
+     "p2_id": "5"
+    },
+    {
+     "id": "7",
+     "type": "point_on_circle",
+     "p_id": "4",
+     "c_id": "2"
+    },
+    {
+     "id": "8",
+     "type": "coordinate_y",
+     "p_id": "4",
+     "y": 1
+    },
+    {
+     "id": "9",
+     "type": "angle_via_point",
+     "crv1_id": "2",
+     "crv2_id": "6",
+     "p_id": "4",
+     "angle": 1.0471975511965976
+    },
+    {
+     "id": "10",
+     "type": "p2p_distance",
+     "p1_id": "4",
+     "p2_id": "5",
+     "distance": 2
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "circle",
+      "c_id": "1",
+      "radius": 2
+     },
+     {
+      "id": "3",
+      "type": "circle_radius",
+      "c_id": "2",
+      "radius": 2
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": 1.7320508075688772,
+      "y": 1,
+      "fixed": false
+     },
+     {
+      "id": "5",
+      "type": "point",
+      "x": -0.2679491924311278,
+      "y": 0.9999999999999988,
+      "fixed": false
+     },
+     {
+      "id": "6",
+      "type": "line",
+      "p1_id": "4",
+      "p2_id": "5"
+     },
+     {
+      "id": "7",
+      "type": "point_on_circle",
+      "p_id": "4",
+      "c_id": "2"
+     },
+     {
+      "id": "8",
+      "type": "coordinate_y",
+      "p_id": "4",
+      "y": 1
+     },
+     {
+      "id": "9",
+      "type": "angle_via_point",
+      "crv1_id": "2",
+      "crv2_id": "6",
+      "p_id": "4",
+      "angle": 1.0471975511965976
+     },
+     {
+      "id": "10",
+      "type": "p2p_distance",
+      "p1_id": "4",
+      "p2_id": "5",
+      "distance": 2
+     }
+    ]
+   }
+  },
+  {
+   "name": "perpendicular_line2arc",
+   "of": [
+    "perpendicular_line2arc"
+   ],
+   "verdict": "agree",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 1.7551651237807455,
+     "y": 0.958851077208406,
+     "fixed": false
+    },
+    {
+     "id": "3",
+     "type": "point",
+     "x": -0.8322936730942848,
+     "y": 1.8185948536513634,
+     "fixed": false
+    },
+    {
+     "id": "4",
+     "type": "arc",
+     "c_id": "1",
+     "radius": 2,
+     "start_angle": 0.5,
+     "end_angle": 2,
+     "start_id": "2",
+     "end_id": "3"
+    },
+    {
+     "id": "5",
+     "type": "arc_rules",
+     "a_id": "4"
+    },
+    {
+     "id": "6",
+     "type": "arc_radius",
+     "a_id": "4",
+     "radius": 2
+    },
+    {
+     "id": "7",
+     "type": "p2p_angle",
+     "p1_id": "1",
+     "p2_id": "2",
+     "angle": 0.5
+    },
+    {
+     "id": "8",
+     "type": "point",
+     "x": 3,
+     "y": 3,
+     "fixed": false
+    },
+    {
+     "id": "9",
+     "type": "point",
+     "x": 1.6,
+     "y": 1.1,
+     "fixed": false
+    },
+    {
+     "id": "10",
+     "type": "perpendicular_line2arc",
+     "p1_id": "8",
+     "p2_id": "9",
+     "a_id": "4"
+    },
+    {
+     "id": "11",
+     "type": "p2p_distance",
+     "p1_id": "8",
+     "p2_id": "9",
+     "distance": 2
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 1,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 1.7551651237807455,
+      "y": 0.958851077208406,
+      "fixed": false
+     },
+     {
+      "id": "3",
+      "type": "point",
+      "x": -0.8314800606335178,
+      "y": 1.8189669894665164,
+      "fixed": false
+     },
+     {
+      "id": "4",
+      "type": "arc",
+      "c_id": "1",
+      "radius": 2,
+      "start_angle": 0.5,
+      "end_angle": 1.999552660555455,
+      "start_id": "2",
+      "end_id": "3"
+     },
+     {
+      "id": "5",
+      "type": "arc_rules",
+      "a_id": "4"
+     },
+     {
+      "id": "6",
+      "type": "arc_radius",
+      "a_id": "4",
+      "radius": 2
+     },
+     {
+      "id": "7",
+      "type": "p2p_angle",
+      "p1_id": "1",
+      "p2_id": "2",
+      "angle": 0.5
+     },
+     {
+      "id": "8",
+      "type": "point",
+      "x": 3.5103302475615066,
+      "y": 1.9177021544167896,
+      "fixed": false
+     },
+     {
+      "id": "9",
+      "type": "point",
+      "x": 1.7551651237807455,
+      "y": 0.958851077208406,
+      "fixed": false
+     },
+     {
+      "id": "10",
+      "type": "perpendicular_line2arc",
+      "p1_id": "8",
+      "p2_id": "9",
+      "a_id": "4"
+     },
+     {
+      "id": "11",
+      "type": "p2p_distance",
+      "p1_id": "8",
+      "p2_id": "9",
+      "distance": 2
+     }
+    ]
+   }
+  },
+  {
+   "name": "perpendicular_arc2line",
+   "of": [
+    "perpendicular_arc2line"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 1.7551651237807455,
+     "y": 0.958851077208406,
+     "fixed": false
+    },
+    {
+     "id": "3",
+     "type": "point",
+     "x": -0.8322936730942848,
+     "y": 1.8185948536513634,
+     "fixed": false
+    },
+    {
+     "id": "4",
+     "type": "arc",
+     "c_id": "1",
+     "radius": 2,
+     "start_angle": 0.5,
+     "end_angle": 2,
+     "start_id": "2",
+     "end_id": "3"
+    },
+    {
+     "id": "5",
+     "type": "arc_rules",
+     "a_id": "4"
+    },
+    {
+     "id": "6",
+     "type": "arc_radius",
+     "a_id": "4",
+     "radius": 2
+    },
+    {
+     "id": "7",
+     "type": "p2p_angle",
+     "p1_id": "1",
+     "p2_id": "3",
+     "angle": 2
+    },
+    {
+     "id": "8",
+     "type": "point",
+     "x": -0.7,
+     "y": 1.9,
+     "fixed": false
+    },
+    {
+     "id": "9",
+     "type": "point",
+     "x": -1.5,
+     "y": 3.5,
+     "fixed": false
+    },
+    {
+     "id": "10",
+     "type": "perpendicular_arc2line",
+     "a_id": "4",
+     "p1_id": "8",
+     "p2_id": "9"
+    },
+    {
+     "id": "11",
+     "type": "p2p_distance",
+     "p1_id": "8",
+     "p2_id": "9",
+     "distance": 2
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 1,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 1.7551651237807455,
+      "y": 0.958851077208406,
+      "fixed": false
+     },
+     {
+      "id": "3",
+      "type": "point",
+      "x": -0.832293673094118,
+      "y": 1.8185948536536345,
+      "fixed": false
+     },
+     {
+      "id": "4",
+      "type": "arc",
+      "c_id": "1",
+      "radius": 2,
+      "start_angle": 0.5,
+      "end_angle": 1.9999999999994515,
+      "start_id": "2",
+      "end_id": "3"
+     },
+     {
+      "id": "5",
+      "type": "arc_rules",
+      "a_id": "4"
+     },
+     {
+      "id": "6",
+      "type": "arc_radius",
+      "a_id": "4",
+      "radius": 2
+     },
+     {
+      "id": "7",
+      "type": "p2p_angle",
+      "p1_id": "1",
+      "p2_id": "3",
+      "angle": 2
+     },
+     {
+      "id": "8",
+      "type": "point",
+      "x": -0.832293673094118,
+      "y": 1.8185948536536345,
+      "fixed": false
+     },
+     {
+      "id": "9",
+      "type": "point",
+      "x": -1.6645873461880785,
+      "y": 3.63718970730738,
+      "fixed": false
+     },
+     {
+      "id": "10",
+      "type": "perpendicular_arc2line",
+      "a_id": "4",
+      "p1_id": "8",
+      "p2_id": "9"
+     },
+     {
+      "id": "11",
+      "type": "p2p_distance",
+      "p1_id": "8",
+      "p2_id": "9",
+      "distance": 2
+     }
+    ]
+   }
+  },
+  {
+   "name": "ellipse and its focus",
+   "of": [
+    "ellipse",
+    "internal_alignment_ellipse_focus1"
+   ],
+   "verdict": "agree",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 2.1361973310708438,
+     "y": 0.6608032708195414,
+     "fixed": false
+    },
+    {
+     "id": "3",
+     "type": "ellipse",
+     "c_id": "1",
+     "focus1_id": "2",
+     "radmin": 2
+    },
+    {
+     "id": "4",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "2",
+     "distance": 2
+    },
+    {
+     "id": "5",
+     "type": "p2p_angle",
+     "p1_id": "1",
+     "p2_id": "2",
+     "angle": 0.5
+    },
+    {
+     "id": "6",
+     "type": "point",
+     "x": 2,
+     "y": 1,
+     "fixed": false
+    },
+    {
+     "id": "7",
+     "type": "internal_alignment_ellipse_focus1",
+     "e_id": "3",
+     "p1_id": "6"
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 1,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 1.7551651237807797,
+      "y": 0.9588510772084214,
+      "fixed": false
+     },
+     {
+      "id": "3",
+      "type": "ellipse",
+      "c_id": "1",
+      "focus1_id": "2",
+      "radmin": 2
+     },
+     {
+      "id": "4",
+      "type": "p2p_distance",
+      "p1_id": "1",
+      "p2_id": "2",
+      "distance": 2
+     },
+     {
+      "id": "5",
+      "type": "p2p_angle",
+      "p1_id": "1",
+      "p2_id": "2",
+      "angle": 0.5
+     },
+     {
+      "id": "6",
+      "type": "point",
+      "x": 1.7551651237807797,
+      "y": 0.9588510772084214,
+      "fixed": false
+     },
+     {
+      "id": "7",
+      "type": "internal_alignment_ellipse_focus1",
+      "e_id": "3",
+      "p1_id": "6"
+     }
+    ]
+   }
+  },
+  {
+   "name": "internal_alignment_ellipse_focus2",
+   "of": [
+    "internal_alignment_ellipse_focus2"
+   ],
+   "verdict": "agree",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 2.1361973310708438,
+     "y": 0.6608032708195414,
+     "fixed": false
+    },
+    {
+     "id": "3",
+     "type": "ellipse",
+     "c_id": "1",
+     "focus1_id": "2",
+     "radmin": 2
+    },
+    {
+     "id": "4",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "2",
+     "distance": 2
+    },
+    {
+     "id": "5",
+     "type": "p2p_angle",
+     "p1_id": "1",
+     "p2_id": "2",
+     "angle": 0.5
+    },
+    {
+     "id": "6",
+     "type": "point",
+     "x": -2,
+     "y": -1,
+     "fixed": false
+    },
+    {
+     "id": "7",
+     "type": "internal_alignment_ellipse_focus2",
+     "e_id": "3",
+     "p1_id": "6"
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 1,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 1.7551651237816406,
+      "y": 0.9588510772173299,
+      "fixed": false
+     },
+     {
+      "id": "3",
+      "type": "ellipse",
+      "c_id": "1",
+      "focus1_id": "2",
+      "radmin": 2
+     },
+     {
+      "id": "4",
+      "type": "p2p_distance",
+      "p1_id": "1",
+      "p2_id": "2",
+      "distance": 2
+     },
+     {
+      "id": "5",
+      "type": "p2p_angle",
+      "p1_id": "1",
+      "p2_id": "2",
+      "angle": 0.5
+     },
+     {
+      "id": "6",
+      "type": "point",
+      "x": -1.7551651237816406,
+      "y": -0.9588510772173299,
+      "fixed": false
+     },
+     {
+      "id": "7",
+      "type": "internal_alignment_ellipse_focus2",
+      "e_id": "3",
+      "p1_id": "6"
+     }
+    ]
+   }
+  },
+  {
+   "name": "ellipse diameters",
+   "of": [
+    "internal_alignment_ellipse_major_diameter",
+    "internal_alignment_ellipse_minor_diameter"
+   ],
+   "verdict": "agree",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 2.1361973310708438,
+     "y": 0.6608032708195414,
+     "fixed": false
+    },
+    {
+     "id": "3",
+     "type": "ellipse",
+     "c_id": "1",
+     "focus1_id": "2",
+     "radmin": 2
+    },
+    {
+     "id": "4",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "2",
+     "distance": 2
+    },
+    {
+     "id": "5",
+     "type": "p2p_angle",
+     "p1_id": "1",
+     "p2_id": "2",
+     "angle": 0.5
+    },
+    {
+     "id": "6",
+     "type": "point",
+     "x": 2.5,
+     "y": 1.2,
+     "fixed": false
+    },
+    {
+     "id": "7",
+     "type": "point",
+     "x": -2.8,
+     "y": -0.6,
+     "fixed": false
+    },
+    {
+     "id": "8",
+     "type": "point",
+     "x": -0.4,
+     "y": 1.8,
+     "fixed": false
+    },
+    {
+     "id": "9",
+     "type": "point",
+     "x": 0.5,
+     "y": -1.9,
+     "fixed": false
+    },
+    {
+     "id": "10",
+     "type": "internal_alignment_ellipse_major_diameter",
+     "e_id": "3",
+     "p1_id": "6",
+     "p2_id": "7"
+    },
+    {
+     "id": "11",
+     "type": "internal_alignment_ellipse_minor_diameter",
+     "e_id": "3",
+     "p1_id": "8",
+     "p2_id": "9"
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 1,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 1.7551651237807453,
+      "y": 0.9588510772084069,
+      "fixed": false
+     },
+     {
+      "id": "3",
+      "type": "ellipse",
+      "c_id": "1",
+      "focus1_id": "2",
+      "radmin": 1.8728952442098188
+     },
+     {
+      "id": "4",
+      "type": "p2p_distance",
+      "p1_id": "1",
+      "p2_id": "2",
+      "distance": 2
+     },
+     {
+      "id": "5",
+      "type": "p2p_angle",
+      "p1_id": "1",
+      "p2_id": "2",
+      "angle": 0.5
+     },
+     {
+      "id": "6",
+      "type": "point",
+      "x": 2.4045980943118477,
+      "y": 1.313637925996197,
+      "fixed": false
+     },
+     {
+      "id": "7",
+      "type": "point",
+      "x": -2.4045980943118477,
+      "y": -1.313637925996197,
+      "fixed": false
+     },
+     {
+      "id": "8",
+      "type": "point",
+      "x": -0.8979138112045428,
+      "y": 1.6436202065659482,
+      "fixed": false
+     },
+     {
+      "id": "9",
+      "type": "point",
+      "x": 0.8979138112045428,
+      "y": -1.6436202065659482,
+      "fixed": false
+     },
+     {
+      "id": "10",
+      "type": "internal_alignment_ellipse_major_diameter",
+      "e_id": "3",
+      "p1_id": "6",
+      "p2_id": "7"
+     },
+     {
+      "id": "11",
+      "type": "internal_alignment_ellipse_minor_diameter",
+      "e_id": "3",
+      "p1_id": "8",
+      "p2_id": "9"
+     }
+    ]
+   }
+  },
+  {
+   "name": "internal_alignment_point2ellipse",
+   "of": [
+    "internal_alignment_point2ellipse"
+   ],
+   "verdict": "agree",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 2.1361973310708438,
+     "y": 0.6608032708195414,
+     "fixed": false
+    },
+    {
+     "id": "3",
+     "type": "ellipse",
+     "c_id": "1",
+     "focus1_id": "2",
+     "radmin": 2
+    },
+    {
+     "id": "4",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "2",
+     "distance": 2
+    },
+    {
+     "id": "5",
+     "type": "p2p_angle",
+     "p1_id": "1",
+     "p2_id": "2",
+     "angle": 0.5
+    },
+    {
+     "id": "6",
+     "type": "point",
+     "x": 2.5,
+     "y": 1.2,
+     "fixed": false
+    },
+    {
+     "id": "7",
+     "type": "internal_alignment_point2ellipse",
+     "e_id": "3",
+     "p1_id": "6",
+     "alignmentType": 0
+    },
+    {
+     "id": "8",
+     "type": "coordinate_y",
+     "p_id": "6",
+     "y": 1.2
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 1,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 1.7551651237818917,
+      "y": 0.9588510772099166,
+      "fixed": false
+     },
+     {
+      "id": "3",
+      "type": "ellipse",
+      "c_id": "1",
+      "focus1_id": "2",
+      "radmin": 1.9395969092149337
+     },
+     {
+      "id": "4",
+      "type": "p2p_distance",
+      "p1_id": "1",
+      "p2_id": "2",
+      "distance": 2
+     },
+     {
+      "id": "5",
+      "type": "p2p_angle",
+      "p1_id": "1",
+      "p2_id": "2",
+      "angle": 0.5
+     },
+     {
+      "id": "6",
+      "type": "point",
+      "x": 2.444982843627376,
+      "y": 1.2,
+      "fixed": false
+     },
+     {
+      "id": "7",
+      "type": "internal_alignment_point2ellipse",
+      "e_id": "3",
+      "p1_id": "6",
+      "alignmentType": 0
+     },
+     {
+      "id": "8",
+      "type": "coordinate_y",
+      "p_id": "6",
+      "y": 1.2
+     }
+    ]
+   }
+  },
+  {
+   "name": "internal_alignment_point2ellipse, every type",
+   "of": [
+    "internal_alignment_point2ellipse"
+   ],
+   "verdict": "means",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 2.1361973310708438,
+     "y": 0.6608032708195414,
+     "fixed": false
+    },
+    {
+     "id": "3",
+     "type": "ellipse",
+     "c_id": "1",
+     "focus1_id": "2",
+     "radmin": 2
+    },
+    {
+     "id": "4",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "2",
+     "distance": 2.23606797749979
+    },
+    {
+     "id": "5",
+     "type": "p2p_angle",
+     "p1_id": "1",
+     "p2_id": "2",
+     "angle": 0.3
+    },
+    {
+     "id": "6",
+     "type": "point",
+     "x": 2.5,
+     "y": 1.2,
+     "fixed": false
+    },
+    {
+     "id": "7",
+     "type": "internal_alignment_point2ellipse",
+     "e_id": "3",
+     "p1_id": "6",
+     "alignmentType": 0
+    },
+    {
+     "id": "8",
+     "type": "internal_alignment_point2ellipse",
+     "e_id": "3",
+     "p1_id": "6",
+     "alignmentType": 1
+    },
+    {
+     "id": "9",
+     "type": "point",
+     "x": -2.8,
+     "y": -0.6,
+     "fixed": false
+    },
+    {
+     "id": "10",
+     "type": "internal_alignment_point2ellipse",
+     "e_id": "3",
+     "p1_id": "9",
+     "alignmentType": 2
+    },
+    {
+     "id": "11",
+     "type": "internal_alignment_point2ellipse",
+     "e_id": "3",
+     "p1_id": "9",
+     "alignmentType": 3
+    },
+    {
+     "id": "12",
+     "type": "point",
+     "x": -0.4,
+     "y": 1.8,
+     "fixed": false
+    },
+    {
+     "id": "13",
+     "type": "internal_alignment_point2ellipse",
+     "e_id": "3",
+     "p1_id": "12",
+     "alignmentType": 4
+    },
+    {
+     "id": "14",
+     "type": "internal_alignment_point2ellipse",
+     "e_id": "3",
+     "p1_id": "12",
+     "alignmentType": 5
+    },
+    {
+     "id": "15",
+     "type": "point",
+     "x": 0.5,
+     "y": -1.9,
+     "fixed": false
+    },
+    {
+     "id": "16",
+     "type": "internal_alignment_point2ellipse",
+     "e_id": "3",
+     "p1_id": "15",
+     "alignmentType": 6
+    },
+    {
+     "id": "17",
+     "type": "internal_alignment_point2ellipse",
+     "e_id": "3",
+     "p1_id": "15",
+     "alignmentType": 7
+    },
+    {
+     "id": "18",
+     "type": "point",
+     "x": -1.5,
+     "y": -1,
+     "fixed": false
+    },
+    {
+     "id": "19",
+     "type": "internal_alignment_point2ellipse",
+     "e_id": "3",
+     "p1_id": "18",
+     "alignmentType": 8
+    },
+    {
+     "id": "20",
+     "type": "internal_alignment_point2ellipse",
+     "e_id": "3",
+     "p1_id": "18",
+     "alignmentType": 9
+    }
+   ],
+   "planegcs": {
+    "says": "planegcs 1.3.0 takes every alignmentType as 0 (EllipsePositiveMajorX)"
+   }
+  },
+  {
+   "name": "internal_alignment_point2hyperbola, every type",
+   "of": [
+    "internal_alignment_point2hyperbola"
+   ],
+   "verdict": "means",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 2.388341222814015,
+     "y": 0.7388005166533489,
+     "fixed": false
+    },
+    {
+     "id": "3",
+     "type": "point",
+     "x": 3.469266021625616,
+     "y": -0.7720458573364123,
+     "fixed": false
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 2.4273789227828084,
+     "y": 2.5960918897192595,
+     "fixed": false
+    },
+    {
+     "id": "5",
+     "type": "arc_of_hyperbola",
+     "c_id": "1",
+     "focus1_id": "2",
+     "radmin": 1.5,
+     "start_angle": -1,
+     "end_angle": 1,
+     "start_id": "3",
+     "end_id": "4"
+    },
+    {
+     "id": "6",
+     "type": "arc_of_hyperbola_rules",
+     "a_id": "5"
+    },
+    {
+     "id": "7",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "2",
+     "distance": 2.5
+    },
+    {
+     "id": "8",
+     "type": "p2p_angle",
+     "p1_id": "1",
+     "p2_id": "2",
+     "angle": 0.3
+    },
+    {
+     "id": "9",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "3",
+     "distance": 2.6
+    },
+    {
+     "id": "10",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "4",
+     "distance": 2.6
+    },
+    {
+     "id": "11",
+     "type": "point",
+     "x": 2.5,
+     "y": 1.2,
+     "fixed": false
+    },
+    {
+     "id": "12",
+     "type": "internal_alignment_point2hyperbola",
+     "e_id": "5",
+     "p1_id": "11",
+     "alignmentType": 10
+    },
+    {
+     "id": "13",
+     "type": "internal_alignment_point2hyperbola",
+     "e_id": "5",
+     "p1_id": "11",
+     "alignmentType": 11
+    },
+    {
+     "id": "14",
+     "type": "point",
+     "x": -2.8,
+     "y": -0.6,
+     "fixed": false
+    },
+    {
+     "id": "15",
+     "type": "internal_alignment_point2hyperbola",
+     "e_id": "5",
+     "p1_id": "14",
+     "alignmentType": 12
+    },
+    {
+     "id": "16",
+     "type": "internal_alignment_point2hyperbola",
+     "e_id": "5",
+     "p1_id": "14",
+     "alignmentType": 13
+    },
+    {
+     "id": "17",
+     "type": "point",
+     "x": -0.4,
+     "y": 1.8,
+     "fixed": false
+    },
+    {
+     "id": "18",
+     "type": "internal_alignment_point2hyperbola",
+     "e_id": "5",
+     "p1_id": "17",
+     "alignmentType": 14
+    },
+    {
+     "id": "19",
+     "type": "internal_alignment_point2hyperbola",
+     "e_id": "5",
+     "p1_id": "17",
+     "alignmentType": 15
+    },
+    {
+     "id": "20",
+     "type": "point",
+     "x": 0.5,
+     "y": -1.9,
+     "fixed": false
+    },
+    {
+     "id": "21",
+     "type": "internal_alignment_point2hyperbola",
+     "e_id": "5",
+     "p1_id": "20",
+     "alignmentType": 16
+    },
+    {
+     "id": "22",
+     "type": "internal_alignment_point2hyperbola",
+     "e_id": "5",
+     "p1_id": "20",
+     "alignmentType": 17
+    }
+   ],
+   "planegcs": {
+    "says": "planegcs 1.3.0 takes every alignmentType as 0 (EllipsePositiveMajorX)"
+   }
+  },
+  {
+   "name": "point_on_ellipse",
+   "of": [
+    "point_on_ellipse"
+   ],
+   "verdict": "agree",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 2.1361973310708438,
+     "y": 0.6608032708195414,
+     "fixed": false
+    },
+    {
+     "id": "3",
+     "type": "ellipse",
+     "c_id": "1",
+     "focus1_id": "2",
+     "radmin": 2
+    },
+    {
+     "id": "4",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "2",
+     "distance": 2
+    },
+    {
+     "id": "5",
+     "type": "p2p_angle",
+     "p1_id": "1",
+     "p2_id": "2",
+     "angle": 0.5
+    },
+    {
+     "id": "6",
+     "type": "point",
+     "x": 1,
+     "y": 2.5,
+     "fixed": false
+    },
+    {
+     "id": "7",
+     "type": "point_on_ellipse",
+     "p_id": "6",
+     "e_id": "3"
+    },
+    {
+     "id": "8",
+     "type": "coordinate_x",
+     "p_id": "6",
+     "x": 1
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 1,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 1.7551651237807453,
+      "y": 0.9588510772084059,
+      "fixed": false
+     },
+     {
+      "id": "3",
+      "type": "ellipse",
+      "c_id": "1",
+      "focus1_id": "2",
+      "radmin": 2.1348879832308834
+     },
+     {
+      "id": "4",
+      "type": "p2p_distance",
+      "p1_id": "1",
+      "p2_id": "2",
+      "distance": 2
+     },
+     {
+      "id": "5",
+      "type": "p2p_angle",
+      "p1_id": "1",
+      "p2_id": "2",
+      "angle": 0.5
+     },
+     {
+      "id": "6",
+      "type": "point",
+      "x": 1,
+      "y": 2.3269434972404888,
+      "fixed": false
+     },
+     {
+      "id": "7",
+      "type": "point_on_ellipse",
+      "p_id": "6",
+      "e_id": "3"
+     },
+     {
+      "id": "8",
+      "type": "coordinate_x",
+      "p_id": "6",
+      "x": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "tangent_le",
+   "of": [
+    "tangent_le"
+   ],
+   "verdict": "agree",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 2.23606797749979,
+     "y": 0,
+     "fixed": false
+    },
+    {
+     "id": "3",
+     "type": "ellipse",
+     "c_id": "1",
+     "focus1_id": "2",
+     "radmin": 2
+    },
+    {
+     "id": "4",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "2",
+     "distance": 2.23606797749979
+    },
+    {
+     "id": "5",
+     "type": "p2p_angle",
+     "p1_id": "1",
+     "p2_id": "2",
+     "angle": 0
+    },
+    {
+     "id": "6",
+     "type": "point",
+     "x": -4,
+     "y": 2.6,
+     "fixed": false
+    },
+    {
+     "id": "7",
+     "type": "point",
+     "x": 4,
+     "y": 2.4,
+     "fixed": false
+    },
+    {
+     "id": "8",
+     "type": "line",
+     "p1_id": "6",
+     "p2_id": "7"
+    },
+    {
+     "id": "9",
+     "type": "tangent_le",
+     "l_id": "8",
+     "e_id": "3"
+    },
+    {
+     "id": "10",
+     "type": "horizontal_l",
+     "l_id": "8"
+    },
+    {
+     "id": "11",
+     "type": "coordinate_x",
+     "p_id": "6",
+     "x": -4
+    },
+    {
+     "id": "12",
+     "type": "coordinate_x",
+     "p_id": "7",
+     "x": 4
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 1,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 2.23606797749979,
+      "y": 0,
+      "fixed": false
+     },
+     {
+      "id": "3",
+      "type": "ellipse",
+      "c_id": "1",
+      "focus1_id": "2",
+      "radmin": 2.067212791504034
+     },
+     {
+      "id": "4",
+      "type": "p2p_distance",
+      "p1_id": "1",
+      "p2_id": "2",
+      "distance": 2.23606797749979
+     },
+     {
+      "id": "5",
+      "type": "p2p_angle",
+      "p1_id": "1",
+      "p2_id": "2",
+      "angle": 0
+     },
+     {
+      "id": "6",
+      "type": "point",
+      "x": -4,
+      "y": 2.0672127915093,
+      "fixed": false
+     },
+     {
+      "id": "7",
+      "type": "point",
+      "x": 4,
+      "y": 2.0672127915093,
+      "fixed": false
+     },
+     {
+      "id": "8",
+      "type": "line",
+      "p1_id": "6",
+      "p2_id": "7"
+     },
+     {
+      "id": "9",
+      "type": "tangent_le",
+      "l_id": "8",
+      "e_id": "3"
+     },
+     {
+      "id": "10",
+      "type": "horizontal_l",
+      "l_id": "8"
+     },
+     {
+      "id": "11",
+      "type": "coordinate_x",
+      "p_id": "6",
+      "x": -4
+     },
+     {
+      "id": "12",
+      "type": "coordinate_x",
+      "p_id": "7",
+      "x": 4
+     }
+    ]
+   }
+  },
+  {
+   "name": "equal_radii_ee",
+   "of": [
+    "equal_radii_ee"
+   ],
+   "verdict": "means",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 2.23606797749979,
+     "y": 0,
+     "fixed": false
+    },
+    {
+     "id": "3",
+     "type": "ellipse",
+     "c_id": "1",
+     "focus1_id": "2",
+     "radmin": 2
+    },
+    {
+     "id": "4",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "2",
+     "distance": 2.23606797749979
+    },
+    {
+     "id": "5",
+     "type": "p2p_angle",
+     "p1_id": "1",
+     "p2_id": "2",
+     "angle": 0
+    },
+    {
+     "id": "6",
+     "type": "point",
+     "x": -4,
+     "y": 2,
+     "fixed": true
+    },
+    {
+     "id": "7",
+     "type": "point",
+     "x": 4,
+     "y": 2,
+     "fixed": true
+    },
+    {
+     "id": "8",
+     "type": "line",
+     "p1_id": "6",
+     "p2_id": "7"
+    },
+    {
+     "id": "9",
+     "type": "tangent_le",
+     "l_id": "8",
+     "e_id": "3"
+    },
+    {
+     "id": "10",
+     "type": "point",
+     "x": 8,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "11",
+     "type": "point",
+     "x": 9.84212198800577,
+     "y": 0.778836684617301,
+     "fixed": false
+    },
+    {
+     "id": "12",
+     "type": "ellipse",
+     "c_id": "10",
+     "focus1_id": "11",
+     "radmin": 1.5
+    },
+    {
+     "id": "13",
+     "type": "p2p_angle",
+     "p1_id": "10",
+     "p2_id": "11",
+     "angle": 0.4
+    },
+    {
+     "id": "14",
+     "type": "equal_radii_ee",
+     "e1_id": "3",
+     "e2_id": "12"
+    }
+   ],
+   "planegcs": {
+    "says": "planegcs 1.3.0 faults on equal_radii_ee (its wasm traps)"
+   }
+  },
+  {
+   "name": "arc_of_ellipse and its rules",
+   "of": [
+    "arc_of_ellipse",
+    "arc_of_ellipse_rules"
+   ],
+   "verdict": "agree",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 2.1361973310708438,
+     "y": 0.6608032708195414,
+     "fixed": false
+    },
+    {
+     "id": "3",
+     "type": "point",
+     "x": 2.6914584873649448,
+     "y": 1.2484805548339215,
+     "fixed": false
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": -1.7301123003473227,
+     "y": 1.3684306252155662,
+     "fixed": false
+    },
+    {
+     "id": "5",
+     "type": "arc_of_ellipse",
+     "c_id": "1",
+     "focus1_id": "2",
+     "radmin": 2,
+     "start_angle": 0.2,
+     "end_angle": 2,
+     "start_id": "3",
+     "end_id": "4"
+    },
+    {
+     "id": "6",
+     "type": "arc_of_ellipse_rules",
+     "a_id": "5"
+    },
+    {
+     "id": "7",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "2",
+     "distance": 2.23606797749979
+    },
+    {
+     "id": "8",
+     "type": "p2p_angle",
+     "p1_id": "1",
+     "p2_id": "2",
+     "angle": 0.3
+    },
+    {
+     "id": "9",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "3",
+     "distance": 2.6
+    },
+    {
+     "id": "10",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "4",
+     "distance": 2.1
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 1,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 2.1361973310708433,
+      "y": 0.6608032708195415,
+      "fixed": false
+     },
+     {
+      "id": "3",
+      "type": "point",
+      "x": 2.3314498525979808,
+      "y": 1.1508004105060332,
+      "fixed": false
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": -2.0380164646321153,
+      "y": 0.5064473219312549,
+      "fixed": false
+     },
+     {
+      "id": "5",
+      "type": "arc_of_ellipse",
+      "c_id": "1",
+      "focus1_id": "2",
+      "radmin": 1.4667823501978539,
+      "start_angle": 0.28358960270196676,
+      "end_angle": 2.3078290079032824,
+      "start_id": "3",
+      "end_id": "4"
+     },
+     {
+      "id": "6",
+      "type": "arc_of_ellipse_rules",
+      "a_id": "5"
+     },
+     {
+      "id": "7",
+      "type": "p2p_distance",
+      "p1_id": "1",
+      "p2_id": "2",
+      "distance": 2.23606797749979
+     },
+     {
+      "id": "8",
+      "type": "p2p_angle",
+      "p1_id": "1",
+      "p2_id": "2",
+      "angle": 0.3
+     },
+     {
+      "id": "9",
+      "type": "p2p_distance",
+      "p1_id": "1",
+      "p2_id": "3",
+      "distance": 2.6
+     },
+     {
+      "id": "10",
+      "type": "p2p_distance",
+      "p1_id": "1",
+      "p2_id": "4",
+      "distance": 2.1
+     }
+    ]
+   }
+  },
+  {
+   "name": "arc_of_hyperbola and its rules",
+   "of": [
+    "arc_of_hyperbola",
+    "arc_of_hyperbola_rules",
+    "internal_alignment_hyperbola_focus"
+   ],
+   "verdict": "agree",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 2.1361973310708438,
+     "y": 0.6608032708195414,
+     "fixed": false
+    },
+    {
+     "id": "3",
+     "type": "point",
+     "x": 2.8178540754667853,
+     "y": -0.05796194753836126,
+     "fixed": false
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 2.793282498101184,
+     "y": 2.262154660505594,
+     "fixed": false
+    },
+    {
+     "id": "5",
+     "type": "arc_of_hyperbola",
+     "c_id": "1",
+     "focus1_id": "2",
+     "radmin": 1,
+     "start_angle": -0.8,
+     "end_angle": 1.1,
+     "start_id": "3",
+     "end_id": "4"
+    },
+    {
+     "id": "6",
+     "type": "arc_of_hyperbola_rules",
+     "a_id": "5"
+    },
+    {
+     "id": "7",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "2",
+     "distance": 2.4
+    },
+    {
+     "id": "8",
+     "type": "p2p_angle",
+     "p1_id": "1",
+     "p2_id": "2",
+     "angle": 0.3
+    },
+    {
+     "id": "9",
+     "type": "point",
+     "x": 2,
+     "y": 1,
+     "fixed": false
+    },
+    {
+     "id": "10",
+     "type": "internal_alignment_hyperbola_focus",
+     "e_id": "5",
+     "p1_id": "9"
+    },
+    {
+     "id": "11",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "3",
+     "distance": 2.6
+    },
+    {
+     "id": "12",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "4",
+     "distance": 3.1
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 1,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 2.292807573901454,
+      "y": 0.7092484959872148,
+      "fixed": false
+     },
+     {
+      "id": "3",
+      "type": "point",
+      "x": 2.5969714416715175,
+      "y": -0.12545649103398412,
+      "fixed": false
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": 2.3236303943119485,
+      "y": 2.052009208222444,
+      "fixed": false
+     },
+     {
+      "id": "5",
+      "type": "arc_of_hyperbola",
+      "c_id": "1",
+      "focus1_id": "2",
+      "radmin": 1.2990212631856044,
+      "start_angle": -0.6387343507393021,
+      "end_angle": 0.8675116265309321,
+      "start_id": "3",
+      "end_id": "4"
+     },
+     {
+      "id": "6",
+      "type": "arc_of_hyperbola_rules",
+      "a_id": "5"
+     },
+     {
+      "id": "7",
+      "type": "p2p_distance",
+      "p1_id": "1",
+      "p2_id": "2",
+      "distance": 2.4
+     },
+     {
+      "id": "8",
+      "type": "p2p_angle",
+      "p1_id": "1",
+      "p2_id": "2",
+      "angle": 0.3
+     },
+     {
+      "id": "9",
+      "type": "point",
+      "x": 2.292807573901454,
+      "y": 0.7092484959872148,
+      "fixed": false
+     },
+     {
+      "id": "10",
+      "type": "internal_alignment_hyperbola_focus",
+      "e_id": "5",
+      "p1_id": "9"
+     },
+     {
+      "id": "11",
+      "type": "p2p_distance",
+      "p1_id": "1",
+      "p2_id": "3",
+      "distance": 2.6
+     },
+     {
+      "id": "12",
+      "type": "p2p_distance",
+      "p1_id": "1",
+      "p2_id": "4",
+      "distance": 3.1
+     }
+    ]
+   }
+  },
+  {
+   "name": "point_on_hyperbolic_arc",
+   "of": [
+    "point_on_hyperbolic_arc"
+   ],
+   "verdict": "agree",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 2.23606797749979,
+     "y": 0,
+     "fixed": false
+    },
+    {
+     "id": "3",
+     "type": "point",
+     "x": 3.0861612696304874,
+     "y": -1.1752011936438014,
+     "fixed": false
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 3.0861612696304874,
+     "y": 1.1752011936438014,
+     "fixed": false
+    },
+    {
+     "id": "5",
+     "type": "arc_of_hyperbola",
+     "c_id": "1",
+     "focus1_id": "2",
+     "radmin": 1,
+     "start_angle": -1,
+     "end_angle": 1,
+     "start_id": "3",
+     "end_id": "4"
+    },
+    {
+     "id": "6",
+     "type": "arc_of_hyperbola_rules",
+     "a_id": "5"
+    },
+    {
+     "id": "7",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "2",
+     "distance": 2.23606797749979
+    },
+    {
+     "id": "8",
+     "type": "p2p_angle",
+     "p1_id": "1",
+     "p2_id": "2",
+     "angle": 0
+    },
+    {
+     "id": "9",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "3",
+     "distance": 3
+    },
+    {
+     "id": "10",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "4",
+     "distance": 3
+    },
+    {
+     "id": "11",
+     "type": "point",
+     "x": 2.1,
+     "y": 0.1,
+     "fixed": false
+    },
+    {
+     "id": "12",
+     "type": "point",
+     "x": -2,
+     "y": 0.2,
+     "fixed": false
+    },
+    {
+     "id": "13",
+     "type": "internal_alignment_hyperbola_major_diameter",
+     "e_id": "5",
+     "p1_id": "11",
+     "p2_id": "12"
+    },
+    {
+     "id": "14",
+     "type": "point",
+     "x": 2.6,
+     "y": 0.9,
+     "fixed": false
+    },
+    {
+     "id": "15",
+     "type": "point_on_hyperbolic_arc",
+     "p_id": "14",
+     "e_id": "5"
+    },
+    {
+     "id": "16",
+     "type": "coordinate_y",
+     "p_id": "14",
+     "y": 0.8
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 1,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 2.23606797749979,
+      "y": -2.1358667755235807e-23,
+      "fixed": false
+     },
+     {
+      "id": "3",
+      "type": "point",
+      "x": 2.8398565932003104,
+      "y": -0.9670649047797847,
+      "fixed": false
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": 2.839856593200295,
+      "y": 0.9670649047798326,
+      "fixed": false
+     },
+     {
+      "id": "5",
+      "type": "arc_of_hyperbola",
+      "c_id": "1",
+      "focus1_id": "2",
+      "radmin": 0.9723771811619183,
+      "start_angle": -0.8775052509542028,
+      "end_angle": 0.8775052509542894,
+      "start_id": "3",
+      "end_id": "4"
+     },
+     {
+      "id": "6",
+      "type": "arc_of_hyperbola_rules",
+      "a_id": "5"
+     },
+     {
+      "id": "7",
+      "type": "p2p_distance",
+      "p1_id": "1",
+      "p2_id": "2",
+      "distance": 2.23606797749979
+     },
+     {
+      "id": "8",
+      "type": "p2p_angle",
+      "p1_id": "1",
+      "p2_id": "2",
+      "angle": 0
+     },
+     {
+      "id": "9",
+      "type": "p2p_distance",
+      "p1_id": "1",
+      "p2_id": "3",
+      "distance": 3
+     },
+     {
+      "id": "10",
+      "type": "p2p_distance",
+      "p1_id": "1",
+      "p2_id": "4",
+      "distance": 3
+     },
+     {
+      "id": "11",
+      "type": "point",
+      "x": 2.0135745870356048,
+      "y": 1.3734506890830472e-20,
+      "fixed": false
+     },
+     {
+      "id": "12",
+      "type": "point",
+      "x": -2.0135745870356048,
+      "y": -1.372928531321373e-20,
+      "fixed": false
+     },
+     {
+      "id": "13",
+      "type": "internal_alignment_hyperbola_major_diameter",
+      "e_id": "5",
+      "p1_id": "11",
+      "p2_id": "12"
+     },
+     {
+      "id": "14",
+      "type": "point",
+      "x": 2.607464873806217,
+      "y": 0.8,
+      "fixed": false
+     },
+     {
+      "id": "15",
+      "type": "point_on_hyperbolic_arc",
+      "p_id": "14",
+      "e_id": "5"
+     },
+     {
+      "id": "16",
+      "type": "coordinate_y",
+      "p_id": "14",
+      "y": 0.8
+     }
+    ]
+   }
+  },
+  {
+   "name": "equal_radii_ahah",
+   "of": [
+    "equal_radii_ahah"
+   ],
+   "verdict": "means",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 2.23606797749979,
+     "y": 0,
+     "fixed": false
+    },
+    {
+     "id": "3",
+     "type": "point",
+     "x": 3.0861612696304874,
+     "y": -1.1752011936438014,
+     "fixed": false
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 3.0861612696304874,
+     "y": 1.1752011936438014,
+     "fixed": false
+    },
+    {
+     "id": "5",
+     "type": "arc_of_hyperbola",
+     "c_id": "1",
+     "focus1_id": "2",
+     "radmin": 1,
+     "start_angle": -1,
+     "end_angle": 1,
+     "start_id": "3",
+     "end_id": "4"
+    },
+    {
+     "id": "6",
+     "type": "arc_of_hyperbola_rules",
+     "a_id": "5"
+    },
+    {
+     "id": "7",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "2",
+     "distance": 2.23606797749979
+    },
+    {
+     "id": "8",
+     "type": "p2p_angle",
+     "p1_id": "1",
+     "p2_id": "2",
+     "angle": 0
+    },
+    {
+     "id": "9",
+     "type": "point",
+     "x": 2.1,
+     "y": 0.1,
+     "fixed": false
+    },
+    {
+     "id": "10",
+     "type": "point",
+     "x": -2,
+     "y": 0.2,
+     "fixed": false
+    },
+    {
+     "id": "11",
+     "type": "internal_alignment_hyperbola_major_diameter",
+     "e_id": "5",
+     "p1_id": "9",
+     "p2_id": "10"
+    },
+    {
+     "id": "12",
+     "type": "point",
+     "x": 8,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "13",
+     "type": "point",
+     "x": 9.76930039245616,
+     "y": 0.7480482078412326,
+     "fixed": false
+    },
+    {
+     "id": "14",
+     "type": "point",
+     "x": 10.681080955843797,
+     "y": -0.3975625211976256,
+     "fixed": false
+    },
+    {
+     "id": "15",
+     "type": "point",
+     "x": 9.582733194144797,
+     "y": 2.2002742297726225,
+     "fixed": false
+    },
+    {
+     "id": "16",
+     "type": "arc_of_hyperbola",
+     "c_id": "12",
+     "focus1_id": "13",
+     "radmin": 1.2,
+     "start_angle": -1,
+     "end_angle": 1,
+     "start_id": "14",
+     "end_id": "15"
+    },
+    {
+     "id": "17",
+     "type": "arc_of_hyperbola_rules",
+     "a_id": "16"
+    },
+    {
+     "id": "18",
+     "type": "p2p_angle",
+     "p1_id": "12",
+     "p2_id": "13",
+     "angle": 0.4
+    },
+    {
+     "id": "19",
+     "type": "equal_radii_ahah",
+     "a1_id": "5",
+     "a2_id": "16"
+    },
+    {
+     "id": "20",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "3",
+     "distance": 3
+    },
+    {
+     "id": "21",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "4",
+     "distance": 3
+    },
+    {
+     "id": "22",
+     "type": "p2p_distance",
+     "p1_id": "12",
+     "p2_id": "14",
+     "distance": 3
+    },
+    {
+     "id": "23",
+     "type": "p2p_distance",
+     "p1_id": "12",
+     "p2_id": "15",
+     "distance": 3
+    }
+   ],
+   "planegcs": {
+    "says": "planegcs 1.3.0 faults on equal_radii_ahah (its wasm traps)"
+   }
+  },
+  {
+   "name": "arc_of_parabola and its rules",
+   "of": [
+    "arc_of_parabola",
+    "arc_of_parabola_rules",
+    "internal_alignment_parabola_focus"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 0.4900332889206208,
+     "y": 0.09933466539753061,
+     "fixed": false
+    },
+    {
+     "id": "3",
+     "type": "point",
+     "x": 1.4005788962639887,
+     "y": -1.2465968696174188,
+     "fixed": false
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 1.5627944940923608,
+     "y": 2.3574718172726055,
+     "fixed": false
+    },
+    {
+     "id": "5",
+     "type": "arc_of_parabola",
+     "vertex_id": "1",
+     "focus1_id": "2",
+     "start_angle": -1.5,
+     "end_angle": 2,
+     "start_id": "3",
+     "end_id": "4"
+    },
+    {
+     "id": "6",
+     "type": "arc_of_parabola_rules",
+     "a_id": "5"
+    },
+    {
+     "id": "7",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "2",
+     "distance": 0.75
+    },
+    {
+     "id": "8",
+     "type": "p2p_angle",
+     "p1_id": "1",
+     "p2_id": "2",
+     "angle": 0.3
+    },
+    {
+     "id": "9",
+     "type": "point",
+     "x": 0.6,
+     "y": 0.3,
+     "fixed": false
+    },
+    {
+     "id": "10",
+     "type": "internal_alignment_parabola_focus",
+     "e_id": "5",
+     "p1_id": "9"
+    },
+    {
+     "id": "11",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "3",
+     "distance": 1.8
+    },
+    {
+     "id": "12",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "4",
+     "distance": 2.4
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 0.7165023668442045,
+      "y": 0.22164015499600467,
+      "fixed": false
+     },
+     {
+      "id": "3",
+      "type": "point",
+      "x": 1.2754018547898918,
+      "y": -1.2701771958268278,
+      "fixed": false
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": 0.6804389139563314,
+      "y": 2.3015218626756373,
+      "fixed": false
+     },
+     {
+      "id": "5",
+      "type": "arc_of_parabola",
+      "vertex_id": "1",
+      "focus1_id": "2",
+      "start_angle": -1.5903536425323734,
+      "end_angle": 1.9976443674615758,
+      "start_id": "3",
+      "end_id": "4"
+     },
+     {
+      "id": "6",
+      "type": "arc_of_parabola_rules",
+      "a_id": "5"
+     },
+     {
+      "id": "7",
+      "type": "p2p_distance",
+      "p1_id": "1",
+      "p2_id": "2",
+      "distance": 0.75
+     },
+     {
+      "id": "8",
+      "type": "p2p_angle",
+      "p1_id": "1",
+      "p2_id": "2",
+      "angle": 0.3
+     },
+     {
+      "id": "9",
+      "type": "point",
+      "x": 0.7165023668442045,
+      "y": 0.22164015499600467,
+      "fixed": false
+     },
+     {
+      "id": "10",
+      "type": "internal_alignment_parabola_focus",
+      "e_id": "5",
+      "p1_id": "9"
+     },
+     {
+      "id": "11",
+      "type": "p2p_distance",
+      "p1_id": "1",
+      "p2_id": "3",
+      "distance": 1.8
+     },
+     {
+      "id": "12",
+      "type": "p2p_distance",
+      "p1_id": "1",
+      "p2_id": "4",
+      "distance": 2.4
+     }
+    ]
+   }
+  },
+  {
+   "name": "point_on_parabolic_arc",
+   "of": [
+    "point_on_parabolic_arc"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 0.5,
+     "y": 0,
+     "fixed": false
+    },
+    {
+     "id": "3",
+     "type": "point",
+     "x": 1.125,
+     "y": -1.5,
+     "fixed": false
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 2,
+     "y": 2,
+     "fixed": false
+    },
+    {
+     "id": "5",
+     "type": "arc_of_parabola",
+     "vertex_id": "1",
+     "focus1_id": "2",
+     "start_angle": -1.5,
+     "end_angle": 2,
+     "start_id": "3",
+     "end_id": "4"
+    },
+    {
+     "id": "6",
+     "type": "arc_of_parabola_rules",
+     "a_id": "5"
+    },
+    {
+     "id": "7",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "2",
+     "distance": 0.75
+    },
+    {
+     "id": "8",
+     "type": "p2p_angle",
+     "p1_id": "1",
+     "p2_id": "2",
+     "angle": 0
+    },
+    {
+     "id": "9",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "3",
+     "distance": 1.8
+    },
+    {
+     "id": "10",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "4",
+     "distance": 2.4
+    },
+    {
+     "id": "11",
+     "type": "point",
+     "x": 1.5,
+     "y": 1.6,
+     "fixed": false
+    },
+    {
+     "id": "12",
+     "type": "point_on_parabolic_arc",
+     "p_id": "11",
+     "e_id": "5"
+    },
+    {
+     "id": "13",
+     "type": "coordinate_x",
+     "p_id": "11",
+     "x": 1.2
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 0.75,
+      "y": -6.7203060515778e-25,
+      "fixed": false
+     },
+     {
+      "id": "3",
+      "type": "point",
+      "x": 0.8430749027719964,
+      "y": -1.5903536425323737,
+      "fixed": false
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": 1.330194339616981,
+      "y": 1.997644367461572,
+      "fixed": false
+     },
+     {
+      "id": "5",
+      "type": "arc_of_parabola",
+      "vertex_id": "1",
+      "focus1_id": "2",
+      "start_angle": -1.5903536425323737,
+      "end_angle": 1.997644367461572,
+      "start_id": "3",
+      "end_id": "4"
+     },
+     {
+      "id": "6",
+      "type": "arc_of_parabola_rules",
+      "a_id": "5"
+     },
+     {
+      "id": "7",
+      "type": "p2p_distance",
+      "p1_id": "1",
+      "p2_id": "2",
+      "distance": 0.75
+     },
+     {
+      "id": "8",
+      "type": "p2p_angle",
+      "p1_id": "1",
+      "p2_id": "2",
+      "angle": 0
+     },
+     {
+      "id": "9",
+      "type": "p2p_distance",
+      "p1_id": "1",
+      "p2_id": "3",
+      "distance": 1.8
+     },
+     {
+      "id": "10",
+      "type": "p2p_distance",
+      "p1_id": "1",
+      "p2_id": "4",
+      "distance": 2.4
+     },
+     {
+      "id": "11",
+      "type": "point",
+      "x": 1.2,
+      "y": 1.8973665961010275,
+      "fixed": false
+     },
+     {
+      "id": "12",
+      "type": "point_on_parabolic_arc",
+      "p_id": "11",
+      "e_id": "5"
+     },
+     {
+      "id": "13",
+      "type": "coordinate_x",
+      "p_id": "11",
+      "x": 1.2
+     }
+    ]
+   }
+  },
+  {
+   "name": "equal_focus",
+   "of": [
+    "equal_focus"
+   ],
+   "verdict": "means",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 0.5,
+     "y": 0,
+     "fixed": false
+    },
+    {
+     "id": "3",
+     "type": "point",
+     "x": 1.125,
+     "y": -1.5,
+     "fixed": false
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 2,
+     "y": 2,
+     "fixed": false
+    },
+    {
+     "id": "5",
+     "type": "arc_of_parabola",
+     "vertex_id": "1",
+     "focus1_id": "2",
+     "start_angle": -1.5,
+     "end_angle": 2,
+     "start_id": "3",
+     "end_id": "4"
+    },
+    {
+     "id": "6",
+     "type": "arc_of_parabola_rules",
+     "a_id": "5"
+    },
+    {
+     "id": "7",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "2",
+     "distance": 0.75
+    },
+    {
+     "id": "8",
+     "type": "p2p_angle",
+     "p1_id": "1",
+     "p2_id": "2",
+     "angle": 0
+    },
+    {
+     "id": "9",
+     "type": "point",
+     "x": 6,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "10",
+     "type": "point",
+     "x": 6.877582561890373,
+     "y": 0.479425538604203,
+     "fixed": false
+    },
+    {
+     "id": "11",
+     "type": "point",
+     "x": 7.212778498969639,
+     "y": -1.046696977370695,
+     "fixed": false
+    },
+    {
+     "id": "12",
+     "type": "point",
+     "x": 5.918731484681967,
+     "y": 2.2345906623849485,
+     "fixed": false
+    },
+    {
+     "id": "13",
+     "type": "arc_of_parabola",
+     "vertex_id": "9",
+     "focus1_id": "10",
+     "start_angle": -1.5,
+     "end_angle": 2,
+     "start_id": "11",
+     "end_id": "12"
+    },
+    {
+     "id": "14",
+     "type": "arc_of_parabola_rules",
+     "a_id": "13"
+    },
+    {
+     "id": "15",
+     "type": "p2p_angle",
+     "p1_id": "9",
+     "p2_id": "10",
+     "angle": 0.5
+    },
+    {
+     "id": "16",
+     "type": "equal_focus",
+     "a1_id": "5",
+     "a2_id": "13"
+    },
+    {
+     "id": "17",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "3",
+     "distance": 1.8
+    },
+    {
+     "id": "18",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "4",
+     "distance": 2.4
+    },
+    {
+     "id": "19",
+     "type": "p2p_distance",
+     "p1_id": "9",
+     "p2_id": "11",
+     "distance": 1.8
+    },
+    {
+     "id": "20",
+     "type": "p2p_distance",
+     "p1_id": "9",
+     "p2_id": "12",
+     "distance": 2.4
+    }
+   ],
+   "planegcs": {
+    "says": "planegcs 1.3.0 faults on equal_focus (its wasm traps)"
+   }
+  },
+  {
+   "name": "bspline and its knots",
+   "of": [
+    "bspline",
+    "internal_alignment_knot_point"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": false
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 1,
+     "y": 2,
+     "fixed": true
+    },
+    {
+     "id": "3",
+     "type": "point",
+     "x": 3,
+     "y": 2.5,
+     "fixed": true
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 4,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "5",
+     "type": "point",
+     "x": 6,
+     "y": 1,
+     "fixed": false
+    },
+    {
+     "id": "6",
+     "type": "bspline",
+     "pole_ids": [
+      "1",
+      "2",
+      "3",
+      "4",
+      "5"
+     ],
+     "weights": [
+      1,
+      1,
+      1,
+      1,
+      1
+     ],
+     "knots": [
+      0,
+      1,
+      2
+     ],
+     "mult": [
+      4,
+      1,
+      4
+     ],
+     "degree": 3,
+     "periodic": false
+    },
+    {
+     "id": "7",
+     "type": "point",
+     "x": 0.2,
+     "y": -0.1,
+     "fixed": false
+    },
+    {
+     "id": "8",
+     "type": "point",
+     "x": 2.9,
+     "y": 1.9,
+     "fixed": false
+    },
+    {
+     "id": "9",
+     "type": "point",
+     "x": 6.3,
+     "y": 1.2,
+     "fixed": false
+    },
+    {
+     "id": "10",
+     "type": "internal_alignment_knot_point",
+     "b_id": "6",
+     "p_id": "7",
+     "knotindex": 0
+    },
+    {
+     "id": "11",
+     "type": "internal_alignment_knot_point",
+     "b_id": "6",
+     "p_id": "8",
+     "knotindex": 1
+    },
+    {
+     "id": "12",
+     "type": "internal_alignment_knot_point",
+     "b_id": "6",
+     "p_id": "9",
+     "knotindex": 2
+    },
+    {
+     "id": "13",
+     "type": "coordinate_x",
+     "p_id": "7",
+     "x": 0
+    },
+    {
+     "id": "14",
+     "type": "coordinate_y",
+     "p_id": "7",
+     "y": 0
+    },
+    {
+     "id": "15",
+     "type": "coordinate_x",
+     "p_id": "9",
+     "x": 6.5
+    },
+    {
+     "id": "16",
+     "type": "coordinate_y",
+     "p_id": "9",
+     "y": 1
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 4,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": false
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 1,
+      "y": 2,
+      "fixed": true
+     },
+     {
+      "id": "3",
+      "type": "point",
+      "x": 3,
+      "y": 2.5,
+      "fixed": true
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": 4,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "5",
+      "type": "point",
+      "x": 6.5,
+      "y": 1,
+      "fixed": false
+     },
+     {
+      "id": "6",
+      "type": "bspline",
+      "pole_ids": [
+       "1",
+       "2",
+       "3",
+       "4",
+       "5"
+      ],
+      "weights": [
+       1,
+       1,
+       1,
+       1,
+       1
+      ],
+      "knots": [
+       0,
+       1,
+       2
+      ],
+      "mult": [
+       4,
+       1,
+       4
+      ],
+      "degree": 3,
+      "periodic": false
+     },
+     {
+      "id": "7",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": false
+     },
+     {
+      "id": "8",
+      "type": "point",
+      "x": 2.75,
+      "y": 1.75,
+      "fixed": false
+     },
+     {
+      "id": "9",
+      "type": "point",
+      "x": 6.5,
+      "y": 1,
+      "fixed": false
+     },
+     {
+      "id": "10",
+      "type": "internal_alignment_knot_point",
+      "b_id": "6",
+      "p_id": "7",
+      "knotindex": 0
+     },
+     {
+      "id": "11",
+      "type": "internal_alignment_knot_point",
+      "b_id": "6",
+      "p_id": "8",
+      "knotindex": 1
+     },
+     {
+      "id": "12",
+      "type": "internal_alignment_knot_point",
+      "b_id": "6",
+      "p_id": "9",
+      "knotindex": 2
+     },
+     {
+      "id": "13",
+      "type": "coordinate_x",
+      "p_id": "7",
+      "x": 0
+     },
+     {
+      "id": "14",
+      "type": "coordinate_y",
+      "p_id": "7",
+      "y": 0
+     },
+     {
+      "id": "15",
+      "type": "coordinate_x",
+      "p_id": "9",
+      "x": 6.5
+     },
+     {
+      "id": "16",
+      "type": "coordinate_y",
+      "p_id": "9",
+      "y": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "tangent_at_bspline_knot, inside",
+   "of": [
+    "tangent_at_bspline_knot"
+   ],
+   "verdict": "agree",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 1,
+     "y": 2,
+     "fixed": true
+    },
+    {
+     "id": "3",
+     "type": "point",
+     "x": 3,
+     "y": 2.5,
+     "fixed": true
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 4,
+     "y": 0,
+     "fixed": false
+    },
+    {
+     "id": "5",
+     "type": "point",
+     "x": 6,
+     "y": 1,
+     "fixed": true
+    },
+    {
+     "id": "6",
+     "type": "bspline",
+     "pole_ids": [
+      "1",
+      "2",
+      "3",
+      "4",
+      "5"
+     ],
+     "weights": [
+      1,
+      1,
+      1,
+      1,
+      1
+     ],
+     "knots": [
+      0,
+      1,
+      2
+     ],
+     "mult": [
+      4,
+      1,
+      4
+     ],
+     "degree": 3,
+     "periodic": false
+    },
+    {
+     "id": "7",
+     "type": "coordinate_y",
+     "p_id": "4",
+     "y": 0
+    },
+    {
+     "id": "8",
+     "type": "point",
+     "x": 2.75,
+     "y": 1.75,
+     "fixed": false
+    },
+    {
+     "id": "9",
+     "type": "internal_alignment_knot_point",
+     "b_id": "6",
+     "p_id": "8",
+     "knotindex": 1
+    },
+    {
+     "id": "10",
+     "type": "point",
+     "x": 4.5,
+     "y": 1.2,
+     "fixed": false
+    },
+    {
+     "id": "11",
+     "type": "line",
+     "p1_id": "8",
+     "p2_id": "10"
+    },
+    {
+     "id": "12",
+     "type": "tangent_at_bspline_knot",
+     "b_id": "6",
+     "l_id": "11",
+     "knotindex": 1
+    },
+    {
+     "id": "13",
+     "type": "p2p_distance",
+     "p1_id": "8",
+     "p2_id": "10",
+     "distance": 2
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 5,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 1,
+      "y": 2,
+      "fixed": true
+     },
+     {
+      "id": "3",
+      "type": "point",
+      "x": 3,
+      "y": 2.5,
+      "fixed": true
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": 4.015083819099659,
+      "y": 0,
+      "fixed": false
+     },
+     {
+      "id": "5",
+      "type": "point",
+      "x": 6,
+      "y": 1,
+      "fixed": true
+     },
+     {
+      "id": "6",
+      "type": "bspline",
+      "pole_ids": [
+       "1",
+       "2",
+       "3",
+       "4",
+       "5"
+      ],
+      "weights": [
+       1,
+       1,
+       1,
+       1,
+       1
+      ],
+      "knots": [
+       0,
+       1,
+       2
+      ],
+      "mult": [
+       4,
+       1,
+       4
+      ],
+      "degree": 3,
+      "periodic": false
+     },
+     {
+      "id": "7",
+      "type": "coordinate_y",
+      "p_id": "4",
+      "y": 0
+     },
+     {
+      "id": "8",
+      "type": "point",
+      "x": 2.7537709547749145,
+      "y": 1.75,
+      "fixed": false
+     },
+     {
+      "id": "9",
+      "type": "internal_alignment_knot_point",
+      "b_id": "6",
+      "p_id": "8",
+      "knotindex": 1
+     },
+     {
+      "id": "10",
+      "type": "point",
+      "x": 4.420432617396587,
+      "y": 0.6444508593127137,
+      "fixed": false
+     },
+     {
+      "id": "11",
+      "type": "line",
+      "p1_id": "8",
+      "p2_id": "10"
+     },
+     {
+      "id": "12",
+      "type": "tangent_at_bspline_knot",
+      "b_id": "6",
+      "l_id": "11",
+      "knotindex": 1
+     },
+     {
+      "id": "13",
+      "type": "p2p_distance",
+      "p1_id": "8",
+      "p2_id": "10",
+      "distance": 2
+     }
+    ]
+   }
+  },
+  {
+   "name": "tangent_at_bspline_knot, at an end",
+   "of": [
+    "tangent_at_bspline_knot"
+   ],
+   "verdict": "means",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 1,
+     "y": 2,
+     "fixed": true
+    },
+    {
+     "id": "3",
+     "type": "point",
+     "x": 3,
+     "y": 2.5,
+     "fixed": true
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 4,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "5",
+     "type": "bspline",
+     "pole_ids": [
+      "1",
+      "2",
+      "3",
+      "4"
+     ],
+     "weights": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "knots": [
+      0,
+      1
+     ],
+     "mult": [
+      4,
+      4
+     ],
+     "degree": 3,
+     "periodic": false
+    },
+    {
+     "id": "6",
+     "type": "point",
+     "x": 4,
+     "y": 0,
+     "fixed": false
+    },
+    {
+     "id": "7",
+     "type": "point",
+     "x": 5,
+     "y": -1,
+     "fixed": false
+    },
+    {
+     "id": "8",
+     "type": "line",
+     "p1_id": "6",
+     "p2_id": "7"
+    },
+    {
+     "id": "9",
+     "type": "p2p_coincident",
+     "p1_id": "6",
+     "p2_id": "4"
+    },
+    {
+     "id": "10",
+     "type": "tangent_at_bspline_knot",
+     "b_id": "5",
+     "l_id": "8",
+     "knotindex": 1
+    },
+    {
+     "id": "11",
+     "type": "p2p_distance",
+     "p1_id": "6",
+     "p2_id": "7",
+     "distance": 2
+    }
+   ],
+   "planegcs": {
+    "says": "planegcs 1.3.0 fails it at an end knot (Failed)"
+   }
+  },
+  {
+   "name": "point_on_bspline",
+   "of": [
+    "point_on_bspline"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 1,
+     "y": 2,
+     "fixed": true
+    },
+    {
+     "id": "3",
+     "type": "point",
+     "x": 3,
+     "y": 2.5,
+     "fixed": true
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 4,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "5",
+     "type": "point",
+     "x": 6,
+     "y": 1,
+     "fixed": true
+    },
+    {
+     "id": "6",
+     "type": "bspline",
+     "pole_ids": [
+      "1",
+      "2",
+      "3",
+      "4",
+      "5"
+     ],
+     "weights": [
+      1,
+      1,
+      1,
+      1,
+      1
+     ],
+     "knots": [
+      0,
+      1,
+      2
+     ],
+     "mult": [
+      4,
+      1,
+      4
+     ],
+     "degree": 3,
+     "periodic": false
+    },
+    {
+     "id": "7",
+     "type": "point",
+     "x": 3.5,
+     "y": 1,
+     "fixed": false
+    },
+    {
+     "id": "8",
+     "type": "point_on_bspline",
+     "p_id": "7",
+     "b_id": "6",
+     "pointparam": 1.5
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 4,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 1,
+      "y": 2,
+      "fixed": true
+     },
+     {
+      "id": "3",
+      "type": "point",
+      "x": 3,
+      "y": 2.5,
+      "fixed": true
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": 4,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "5",
+      "type": "point",
+      "x": 6,
+      "y": 1,
+      "fixed": true
+     },
+     {
+      "id": "6",
+      "type": "bspline",
+      "pole_ids": [
+       "1",
+       "2",
+       "3",
+       "4",
+       "5"
+      ],
+      "weights": [
+       1,
+       1,
+       1,
+       1,
+       1
+      ],
+      "knots": [
+       0,
+       1,
+       2
+      ],
+      "mult": [
+       4,
+       1,
+       4
+      ],
+      "degree": 3,
+      "periodic": false
+     },
+     {
+      "id": "7",
+      "type": "point",
+      "x": 3.90625,
+      "y": 0.8125,
+      "fixed": false
+     },
+     {
+      "id": "8",
+      "type": "point_on_bspline",
+      "p_id": "7",
+      "b_id": "6",
+      "pointparam": 1.5
+     }
+    ]
+   }
+  },
+  {
+   "name": "internal_alignment_bspline_control_point",
+   "of": [
+    "internal_alignment_bspline_control_point"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 1,
+     "y": 2,
+     "fixed": true
+    },
+    {
+     "id": "3",
+     "type": "point",
+     "x": 3,
+     "y": 2.5,
+     "fixed": false
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 4,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "5",
+     "type": "bspline",
+     "pole_ids": [
+      "1",
+      "2",
+      "3",
+      "4"
+     ],
+     "weights": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "knots": [
+      0,
+      1
+     ],
+     "mult": [
+      4,
+      4
+     ],
+     "degree": 3,
+     "periodic": false
+    },
+    {
+     "id": "6",
+     "type": "point",
+     "x": 2.6,
+     "y": 2.2,
+     "fixed": false
+    },
+    {
+     "id": "7",
+     "type": "circle",
+     "c_id": "6",
+     "radius": 0.3
+    },
+    {
+     "id": "8",
+     "type": "internal_alignment_bspline_control_point",
+     "b_id": "5",
+     "c_id": "7",
+     "poleindex": 2,
+     "tag": 0
+    },
+    {
+     "id": "9",
+     "type": "coordinate_x",
+     "p_id": "6",
+     "x": 3
+    },
+    {
+     "id": "10",
+     "type": "coordinate_y",
+     "p_id": "6",
+     "y": 2.5
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 4,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 1,
+      "y": 2,
+      "fixed": true
+     },
+     {
+      "id": "3",
+      "type": "point",
+      "x": 3,
+      "y": 2.5,
+      "fixed": false
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": 4,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "5",
+      "type": "bspline",
+      "pole_ids": [
+       "1",
+       "2",
+       "3",
+       "4"
+      ],
+      "weights": [
+       1,
+       1,
+       1,
+       1
+      ],
+      "knots": [
+       0,
+       1
+      ],
+      "mult": [
+       4,
+       4
+      ],
+      "degree": 3,
+      "periodic": false
+     },
+     {
+      "id": "6",
+      "type": "point",
+      "x": 3,
+      "y": 2.5,
+      "fixed": false
+     },
+     {
+      "id": "7",
+      "type": "circle",
+      "c_id": "6",
+      "radius": 1
+     },
+     {
+      "id": "8",
+      "type": "internal_alignment_bspline_control_point",
+      "b_id": "5",
+      "c_id": "7",
+      "poleindex": 2,
+      "tag": 0
+     },
+     {
+      "id": "9",
+      "type": "coordinate_x",
+      "p_id": "6",
+      "x": 3
+     },
+     {
+      "id": "10",
+      "type": "coordinate_y",
+      "p_id": "6",
+      "y": 2.5
+     }
+    ]
+   }
+  },
+  {
+   "name": "angle_via_two_points",
+   "of": [
+    "angle_via_two_points"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 4,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "3",
+     "type": "line",
+     "p1_id": "1",
+     "p2_id": "2"
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 5,
+     "y": 1,
+     "fixed": false
+    },
+    {
+     "id": "5",
+     "type": "point",
+     "x": 7,
+     "y": 2.5,
+     "fixed": false
+    },
+    {
+     "id": "6",
+     "type": "line",
+     "p1_id": "4",
+     "p2_id": "5"
+    },
+    {
+     "id": "7",
+     "type": "coordinate_x",
+     "p_id": "4",
+     "x": 5
+    },
+    {
+     "id": "8",
+     "type": "coordinate_y",
+     "p_id": "4",
+     "y": 1
+    },
+    {
+     "id": "9",
+     "type": "angle_via_two_points",
+     "crv1_id": "3",
+     "crv2_id": "6",
+     "p1_id": "2",
+     "p2_id": "4",
+     "angle": 0.8
+    },
+    {
+     "id": "10",
+     "type": "p2p_distance",
+     "p1_id": "4",
+     "p2_id": "5",
+     "distance": 2
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 4,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "3",
+      "type": "line",
+      "p1_id": "1",
+      "p2_id": "2"
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": 5,
+      "y": 1,
+      "fixed": false
+     },
+     {
+      "id": "5",
+      "type": "point",
+      "x": 6.393413418699157,
+      "y": 2.43471218183075,
+      "fixed": false
+     },
+     {
+      "id": "6",
+      "type": "line",
+      "p1_id": "4",
+      "p2_id": "5"
+     },
+     {
+      "id": "7",
+      "type": "coordinate_x",
+      "p_id": "4",
+      "x": 5
+     },
+     {
+      "id": "8",
+      "type": "coordinate_y",
+      "p_id": "4",
+      "y": 1
+     },
+     {
+      "id": "9",
+      "type": "angle_via_two_points",
+      "crv1_id": "3",
+      "crv2_id": "6",
+      "p1_id": "2",
+      "p2_id": "4",
+      "angle": 0.8
+     },
+     {
+      "id": "10",
+      "type": "p2p_distance",
+      "p1_id": "4",
+      "p2_id": "5",
+      "distance": 2
+     }
+    ]
+   }
+  },
+  {
+   "name": "angle_via_point_and_param",
+   "of": [
+    "angle_via_point_and_param"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "circle",
+     "c_id": "1",
+     "radius": 2
+    },
+    {
+     "id": "3",
+     "type": "circle_radius",
+     "c_id": "2",
+     "radius": 2
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 1.7,
+     "y": 1.05,
+     "fixed": false
+    },
+    {
+     "id": "5",
+     "type": "point",
+     "x": 0,
+     "y": 1.3,
+     "fixed": false
+    },
+    {
+     "id": "6",
+     "type": "line",
+     "p1_id": "4",
+     "p2_id": "5"
+    },
+    {
+     "id": "7",
+     "type": "point_on_circle",
+     "p_id": "4",
+     "c_id": "2"
+    },
+    {
+     "id": "8",
+     "type": "coordinate_y",
+     "p_id": "4",
+     "y": 1
+    },
+    {
+     "id": "9",
+     "type": "angle_via_point_and_param",
+     "crv1_id": "2",
+     "crv2_id": "6",
+     "p_id": "4",
+     "cparam": 0.5235987755982988,
+     "angle": 1.0471975511965976
+    },
+    {
+     "id": "10",
+     "type": "p2p_distance",
+     "p1_id": "4",
+     "p2_id": "5",
+     "distance": 2
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "circle",
+      "c_id": "1",
+      "radius": 2
+     },
+     {
+      "id": "3",
+      "type": "circle_radius",
+      "c_id": "2",
+      "radius": 2
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": 1.7320508075688776,
+      "y": 1,
+      "fixed": false
+     },
+     {
+      "id": "5",
+      "type": "point",
+      "x": -0.2679491924311261,
+      "y": 0.999999999999999,
+      "fixed": false
+     },
+     {
+      "id": "6",
+      "type": "line",
+      "p1_id": "4",
+      "p2_id": "5"
+     },
+     {
+      "id": "7",
+      "type": "point_on_circle",
+      "p_id": "4",
+      "c_id": "2"
+     },
+     {
+      "id": "8",
+      "type": "coordinate_y",
+      "p_id": "4",
+      "y": 1
+     },
+     {
+      "id": "9",
+      "type": "angle_via_point_and_param",
+      "crv1_id": "2",
+      "crv2_id": "6",
+      "p_id": "4",
+      "cparam": 0.5235987755982988,
+      "angle": 1.0471975511965976
+     },
+     {
+      "id": "10",
+      "type": "p2p_distance",
+      "p1_id": "4",
+      "p2_id": "5",
+      "distance": 2
+     }
+    ]
+   }
+  },
+  {
+   "name": "internal_alignment_hyperbola_minor_diameter",
+   "of": [
+    "internal_alignment_hyperbola_minor_diameter"
+   ],
+   "verdict": "agree",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "point",
+     "x": 2.1361973310708438,
+     "y": 0.6608032708195414,
+     "fixed": false
+    },
+    {
+     "id": "3",
+     "type": "point",
+     "x": 3.2956181718184814,
+     "y": -0.21068956616046697,
+     "fixed": false
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 2.601026772589943,
+     "y": 2.0347355985433144,
+     "fixed": false
+    },
+    {
+     "id": "5",
+     "type": "arc_of_hyperbola",
+     "c_id": "1",
+     "focus1_id": "2",
+     "radmin": 1,
+     "start_angle": -1,
+     "end_angle": 1,
+     "start_id": "3",
+     "end_id": "4"
+    },
+    {
+     "id": "6",
+     "type": "arc_of_hyperbola_rules",
+     "a_id": "5"
+    },
+    {
+     "id": "7",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "2",
+     "distance": 2.4
+    },
+    {
+     "id": "8",
+     "type": "p2p_angle",
+     "p1_id": "1",
+     "p2_id": "2",
+     "angle": 0.3
+    },
+    {
+     "id": "9",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "3",
+     "distance": 2.6
+    },
+    {
+     "id": "10",
+     "type": "p2p_distance",
+     "p1_id": "1",
+     "p2_id": "4",
+     "distance": 2.6
+    },
+    {
+     "id": "11",
+     "type": "point",
+     "x": -0.4,
+     "y": 1.1,
+     "fixed": false
+    },
+    {
+     "id": "12",
+     "type": "point",
+     "x": 0.2,
+     "y": -0.8,
+     "fixed": false
+    },
+    {
+     "id": "13",
+     "type": "internal_alignment_hyperbola_minor_diameter",
+     "e_id": "5",
+     "p1_id": "11",
+     "p2_id": "12"
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 1,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "point",
+      "x": 2.292807573901454,
+      "y": 0.7092484959872148,
+      "fixed": false
+     },
+     {
+      "id": "3",
+      "type": "point",
+      "x": 2.582845309170435,
+      "y": -0.29817798191060424,
+      "fixed": false
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": 1.9633502682428154,
+      "y": 1.7044810718194747,
+      "fixed": false
+     },
+     {
+      "id": "5",
+      "type": "arc_of_hyperbola",
+      "c_id": "1",
+      "focus1_id": "2",
+      "radmin": 1.4369250512309595,
+      "start_angle": -0.6766138493300698,
+      "end_angle": 0.6766138493300697,
+      "start_id": "3",
+      "end_id": "4"
+     },
+     {
+      "id": "6",
+      "type": "arc_of_hyperbola_rules",
+      "a_id": "5"
+     },
+     {
+      "id": "7",
+      "type": "p2p_distance",
+      "p1_id": "1",
+      "p2_id": "2",
+      "distance": 2.4
+     },
+     {
+      "id": "8",
+      "type": "p2p_angle",
+      "p1_id": "1",
+      "p2_id": "2",
+      "angle": 0.3
+     },
+     {
+      "id": "9",
+      "type": "p2p_distance",
+      "p1_id": "1",
+      "p2_id": "3",
+      "distance": 2.6
+     },
+     {
+      "id": "10",
+      "type": "p2p_distance",
+      "p1_id": "1",
+      "p2_id": "4",
+      "distance": 2.6
+     },
+     {
+      "id": "11",
+      "type": "point",
+      "x": 1.411805207963225,
+      "y": 1.9408261268768807,
+      "fixed": false
+     },
+     {
+      "id": "12",
+      "type": "point",
+      "x": 2.2610859841564834,
+      "y": -0.8046677402823519,
+      "fixed": false
+     },
+     {
+      "id": "13",
+      "type": "internal_alignment_hyperbola_minor_diameter",
+      "e_id": "5",
+      "p1_id": "11",
+      "p2_id": "12"
+     }
+    ]
+   }
+  },
+  {
+   "name": "angle_via_point_and_two_params",
+   "of": [
+    "angle_via_point_and_two_params"
+   ],
+   "verdict": "same",
+   "primitives": [
+    {
+     "id": "1",
+     "type": "point",
+     "x": 0,
+     "y": 0,
+     "fixed": true
+    },
+    {
+     "id": "2",
+     "type": "circle",
+     "c_id": "1",
+     "radius": 2
+    },
+    {
+     "id": "3",
+     "type": "circle_radius",
+     "c_id": "2",
+     "radius": 2
+    },
+    {
+     "id": "4",
+     "type": "point",
+     "x": 1.7,
+     "y": 1.05,
+     "fixed": false
+    },
+    {
+     "id": "5",
+     "type": "point",
+     "x": 0,
+     "y": 1.3,
+     "fixed": false
+    },
+    {
+     "id": "6",
+     "type": "line",
+     "p1_id": "4",
+     "p2_id": "5"
+    },
+    {
+     "id": "7",
+     "type": "point_on_circle",
+     "p_id": "4",
+     "c_id": "2"
+    },
+    {
+     "id": "8",
+     "type": "coordinate_y",
+     "p_id": "4",
+     "y": 1
+    },
+    {
+     "id": "9",
+     "type": "angle_via_point_and_two_params",
+     "crv1_id": "2",
+     "crv2_id": "6",
+     "p_id": "4",
+     "cparam1": 0.5235987755982988,
+     "cparam2": 0,
+     "angle": 1.0471975511965976
+    },
+    {
+     "id": "10",
+     "type": "p2p_distance",
+     "p1_id": "4",
+     "p2_id": "5",
+     "distance": 2
+    }
+   ],
+   "planegcs": {
+    "status": 0,
+    "dof": 0,
+    "solved": [
+     {
+      "id": "1",
+      "type": "point",
+      "x": 0,
+      "y": 0,
+      "fixed": true
+     },
+     {
+      "id": "2",
+      "type": "circle",
+      "c_id": "1",
+      "radius": 2
+     },
+     {
+      "id": "3",
+      "type": "circle_radius",
+      "c_id": "2",
+      "radius": 2
+     },
+     {
+      "id": "4",
+      "type": "point",
+      "x": 1.7320508075688776,
+      "y": 1,
+      "fixed": false
+     },
+     {
+      "id": "5",
+      "type": "point",
+      "x": -0.2679491924311261,
+      "y": 0.999999999999999,
+      "fixed": false
+     },
+     {
+      "id": "6",
+      "type": "line",
+      "p1_id": "4",
+      "p2_id": "5"
+     },
+     {
+      "id": "7",
+      "type": "point_on_circle",
+      "p_id": "4",
+      "c_id": "2"
+     },
+     {
+      "id": "8",
+      "type": "coordinate_y",
+      "p_id": "4",
+      "y": 1
+     },
+     {
+      "id": "9",
+      "type": "angle_via_point_and_two_params",
+      "crv1_id": "2",
+      "crv2_id": "6",
+      "p_id": "4",
+      "cparam1": 0.5235987755982988,
+      "cparam2": 0,
+      "angle": 1.0471975511965976
+     },
+     {
+      "id": "10",
+      "type": "p2p_distance",
+      "p1_id": "4",
+      "p2_id": "5",
+      "distance": 2
+     }
+    ]
+   }
+  }
+ ]
+}

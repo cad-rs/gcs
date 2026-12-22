@@ -906,12 +906,18 @@ the API.
 | [`workplane`](examples/workplane.rs) | a 3D sketch with a 2D sketch on a plane, 3D constraints on its points, one numbering of the reports |
 | [`four_bar`](examples/four_bar.rs) | an assembly of four bodies and hinges, its crank driven a whole turn |
 | [`solve_log`](examples/solve_log.rs) | a solve logged to a file and replayed to the last bit (`--features serde`) |
+| [`editor`](examples/editor.rs) | an editor's session: the host's ids as names, a solve and the state after each edit, a conflict and its fixes, a drag and its undo, a deletion and `compact` (run by `cargo test`; [`docs/EMBEDDING.md`](docs/EMBEDDING.md) walks through it) |
 
 ## Using it from an application
 
 The solver knows nothing about a host's element ids, features, BRep or
 documents: a host translates its own model into `Constraint`s (and the 3D and
 assembly equivalents), solves, and reads the geometry and the reports back.
+[`docs/EMBEDDING.md`](docs/EMBEDDING.md) is a guide to keeping a sketch in gcs
+while a user edits it (ids, what to show, drags, undo, deletion, saving);
+[`docs/FROM_PLANEGCS.md`](docs/FROM_PLANEGCS.md) maps planegcs's primitives
+and constraints to gcs, with a translator of its JSON
+(`bindings/wasm/planegcs.mjs`), checked against planegcs.
 
 A constraint is checked as it is added: one that refers to what is not there
 (or was removed, or is of another kind) or has a value that is not finite is

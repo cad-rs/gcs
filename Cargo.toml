@@ -72,6 +72,11 @@ harness = false
 name = "solve_log"
 required-features = ["serde"]
 
+# Its test runs the editor's session through, checking what it prints.
+[[example]]
+name = "editor"
+test = true
+
 [[bin]]
 name = "gcs-replay"
 path = "src/bin/gcs-replay.rs"

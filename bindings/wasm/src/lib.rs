@@ -9,13 +9,16 @@
 //!     target/wasm32-unknown-unknown/wasm/gcs_wasm.wasm
 //! node bindings/wasm/test.mjs
 //! node bindings/wasm/agreement.mjs
+//! node bindings/wasm/planegcs_check.mjs
 //! ```
 //!
 //! (`--target web` or `bundler` for a browser; the TypeScript types are made
 //! with the JavaScript.) The `wasm` profile (in the workspace's `Cargo.toml`)
 //! makes it 4.7 MB, 1.4 gzipped. It solves as a native build does, to the
 //! last bit: `agreement.mjs` solves documents of the 2D corpus a native build
-//! solved (`agreement.json`) and compares every number.
+//! solved (`agreement.json`) and compares every number. `planegcs.mjs` turns
+//! a sketch in planegcs's JSON into a request (`docs/FROM_PLANEGCS.md`), and
+//! `planegcs_check.mjs` solves its cases as planegcs solved them.
 //!
 //! ```js
 //! const sk = new Sketch();

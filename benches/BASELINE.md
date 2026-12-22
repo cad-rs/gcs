@@ -2743,3 +2743,29 @@ runs of one build (427–495 µs on the chain).
   `benches/work.json`, by more than a tenth or one. A count does not depend
   on the machine, so it gates in CI where a time would be noise; a slower
   iteration it does not see.
+
+## planegcs's own sketches, translated (C-41, 2026-12-22)
+
+`tools/vs-planegcs/migration.mjs` (by hand: planegcs is LGPL, installed
+outside the package) builds a small sketch for each kind of geometry and
+constraint `bindings/wasm/planegcs.mjs` translates, in planegcs's JSON, drawn
+off what it asks, and solves it with `@salusoft89/planegcs` 1.3.0 and with the
+WebAssembly binding. Each then solves from the other's answer: taking it means
+nothing moves (1e-7).
+
+| Cases | Same answer | Each takes the other's, same freedoms | Checked against FreeCAD's meaning | Differ |
+|---|---|---|---|---|
+| 74 | 52 | 16 | 6 | 0 |
+
+77 of planegcs's 83 constraint types are translated, and every one is in a
+case. The 16 that agree but differ are under-defined (an ellipse's minor
+radius left free, a circle tangent to a line anywhere along it): each solver
+moves the free part its own way. The 6 checked against FreeCAD's meaning are
+what planegcs 1.3.0 cannot run: `equal_radii_ee`, `equal_radii_ahah` and
+`equal_focus` trap its WebAssembly; it reads every `alignmentType` of
+`internal_alignment_point2ellipse` (and `2hyperbola`) as 0; `tangent_at_bspline_knot`
+at an end knot fails. planegcs's binding gives a B-spline four numbers of its
+own (its ends), which nothing holds: it counts four freedoms more than gcs.
+`bindings/wasm/planegcs_cases.json` keeps the cases and planegcs's answers;
+`bindings/wasm/planegcs_check.mjs` checks a build against them without
+planegcs (74 of 74).

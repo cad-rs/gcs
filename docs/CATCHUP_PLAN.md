@@ -4314,3 +4314,21 @@ C-71 当时先试过按半径计价、没采用，理由是 `tests/degenerate.rs
 - 种子 329 个入库：`bindings/host/tests/agent.rs` 和 `families.rs` 的 `ask` 在设了 `GCS_FUZZ_SEEDS` 时把得到正常回答的请求按族写进种子目录（每族 80 个，按内容哈希命名）；读入目标是一致性夹具里最小的 30 个 2D 文档和导出的 3D、装配语料里各最小的 30 个（去重后 89 个）。libFuzzer 运行时自己加的语料在 `fuzz/corpus/`（忽略）。
 - Windows 上带地址消毒器运行要把 MSVC 的 `clang_rt.asan_dynamic-x86_64.dll` 所在目录放进 PATH（否则 STATUS_DLL_NOT_FOUND）。gcs 本身 `forbid(unsafe_code)`，host 也没有 unsafe。
 - 正式运行：每个目标 1 小时（4 个并行），共 18 430 634 次输入，0 崩溃（各目标的数字见 `benches/BASELINE.md`「Fuzzing」）。CI 加一个任务，每个目标跑 1 分钟，有发现就上传 artifacts。
+
+### 18.84 嵌入指南；从 planegcs 迁移（C-41）（2026-12-22）
+
+用户说“继续”。剩下的中优先级项里选了 C-41（C-40 的类型化 3D / 装配类排在后面）。
+
+**指南**：`docs/EMBEDDING.md`（英文，和 README 一样面向采用者；docs/ 下其余是中文的内部文档）。十一节：选哪个接口；宿主和 gcs 各存什么（编号不因删除而移动、名字承载宿主的 id、线的端点是线的点）；每步之后求解并显示（`SolveStatus` 各值怎么显示、`status()`、`freedoms()`、`try_add_constraint`、`would_add`）；冲突与修法（`conflicts()` 每组最新的在前，`advise()` 的修法按名字读）；尺寸（跳变分步走、范围、优先级、表达式、`measure_constraint`）；拖拽（令牌、逐帧、`drag_to_with` 的预算、圆弧端点不是把手）；撤销（只动几何用 `params_snapshot`/`set_params`，结构改动存克隆或 JSON，类型化绑定用 `toJson`/`fromJson`）；删除与 `compact`（`Renumbering` 重编宿主的表，名字自动跟随）；保存；时间与线程（`Sketch: Send`、`Stop`、`rayon`）；走请求。文中每个接口都对照源码核过（`SolveStatus` 九个值、`EntityStatus`、`Motion2`、`Verdict`、`Stop::after`/`new`、拖拽令牌失效的两种情形）。
+
+**示例**：`examples/editor.rs`，Cargo.toml 里 `test = true`，`cargo test` 运行它的两个测试：整段会话（宿主 id 作名字；逐条加约束、每步求解并列出欠定的实体；越界约束被拒；加一个对角线距离造成冲突，按名字列出冲突和修法后撤掉；拖顶点、撤销回原处；改宽度；删一条线，`compact` 后宿主的表按 `Renumbering` 重编，名字跟着走），以及 `Sketch` 是 `Send`。
+
+**planegcs 对照**：
+- 子代理读了 planegcs 的 README、`sketch_primitive.ts` 和 npm 包 1.3.0 里生成的 `constraints.ts`（83 种约束的类型名和字段）。`npm install --ignore-scripts --no-save` 装进 `tools/vs-planegcs/node_modules`（忽略，不入库；LGPL，和 C-46 一样只在 tools/ 里手动跑）。
+- `bindings/wasm/planegcs.mjs`：`fromPlanegcs(primitives)` → `{edits, skipped}`，`applySolution(primitives, model)`，`idOf(name)`。planegcs 的点保留为 gcs 的点，线、圆、弧自己的端点和圆心与之重合（自由度与 planegcs 完全一致）；辅助几何按约束 id 加 `~` 命名、标为构造几何；参数 → 变量，用同名的 `VariableValue` 约束定住（`set_sketch_param` 就是对它 `set_value`，已验证）；带符号的距离、圆与圆内切外切按画的样子取；B 样条按 de Boor 在 JS 里求点，接触点放在节点或 `pointparam` 处并定住。
+- `tools/vs-planegcs/migration.mjs` + `migration_cases.mjs`：每种约束一个或几个小草图，两边从画的样子各解一次，再各从对方的答案解（不动才算接受），比自由度；planegcs 做不了的用 FreeCAD 定义的含义核对。74 例：52 相同、16 互相接受、6 按含义、0 不同。结果写进 `bindings/wasm/planegcs_cases.json`，`planegcs_check.mjs` 不用 planegcs 核对（门禁第 8 步、CI 的 wasm 任务）。
+- 对拍中查出并改掉的我这边的错：`alignmentType` 以外，双曲线的短轴 FreeCAD 放在顶点处（顶点 ± b），gcs 的 `MinorEnd` 在中心处，改为用三个辅助点按 FreeCAD 的位置构造；B 样条控制点对齐还把圆的半径设为该控制点的权重；角度在 gcs 里加半圈也成立并保持画的一侧，测试草图要画在所问的一侧（FreeCAD 的角度值本来就从几何量出来）。
+- 查出的 planegcs 1.3.0 自身问题（实测）：`equal_radii_ee`、`equal_radii_ahah`、`equal_focus` 使其 wasm 陷入（function signature mismatch / table index out of bounds）；`internal_alignment_point2ellipse`/`2hyperbola` 不论 `alignmentType` 都按 0（长轴正端的 x）处理；`tangent_at_bspline_knot` 在端点节点处 Failed；数值的 `pointparam` 被定住；绑定给每条 B 样条另加 4 个自由参数（端点），自由度比 gcs 多 4。
+- 没转的 6 种：`proportional`（gcs 只有两线长度比）、`curve_value`、`perpendicular_circle2arc`/`arc2circle`/`arc2arc`（FreeCAD 旧的端点对端点形式）、`snells_law`。
+
+**门禁**：全部通过。第 3 步 1182（多出的 2 个是 editor 示例的测试）、第 4 步 1179、第 4a 步 1100 → 1102；第 8 步 wasm 一致 67/67、planegcs 草图 74/74、体积 4 684 539 字节不变；第 9 步三份语料和分支稳定性数字不变。
