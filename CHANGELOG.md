@@ -196,6 +196,11 @@ are allowed with an entry here).
 
 ### Changed
 
+- **glam 0.34** (from 0.29), still with `libm`: the vectors, matrices and
+  quaternions in the API are glam 0.34's, so a crate that passes them in
+  or reads them out moves to glam 0.34 with this release. Every result is
+  unchanged, the corpora to the last bit. (glam 0.34 needs Rust 1.85; this
+  crate's minimum stays 1.88.)
 - `cargo xtask corpus report` counts a solve from a start drawn off that
   did not come back apart where it stopped at a line, circle or arc no
   longer than the start is off (what the start turned over, not a crawl),

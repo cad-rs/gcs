@@ -48,7 +48,7 @@ rayon = ["dep:rayon"]
 [dependencies]
 # Its turns by `libm`, as gcs's own sines are (src/portable.rs): the same
 # on every platform.
-glam = { version = "0.29", features = ["libm"] }
+glam = { version = "0.34", features = ["libm"] }
 libm = "0.2"
 serde = { version = "1.0", features = ["derive"], optional = true }
 # `float_roundtrip`: a number read back is the one written, to the last bit.

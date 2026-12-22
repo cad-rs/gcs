@@ -784,7 +784,7 @@ pub(crate) mod tests {
         let (between, positions, rots) = fixture(6);
         let mut long = between;
         for (frame, by) in long.frames.iter_mut().zip([2.0, -0.3]) {
-            frame.rotation = frame.rotation * by;
+            frame.rotation *= by;
         }
         for joint in JOINTS {
             let [a, b] = [between, long].map(|between| {
