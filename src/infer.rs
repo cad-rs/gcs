@@ -4,15 +4,22 @@
 //! [`crate::space3d::SpaceSketch::infer`] has the same of a 3D sketch).
 //!
 //! Every relation that the geometry has to within a tolerance is a candidate:
-//! points in one place (a focus of a conic among them), a line or the axis of
-//! an ellipse, a hyperbola or a parabola level or upright, two lines parallel
-//! or square
+//! points in one place (a focus of a conic and a control point of a spline
+//! among them), a line, the axis of an ellipse, a hyperbola or a parabola or
+//! the first or last leg of a spline's control polygon level or upright, two
+//! lines parallel or square
 //! (where one of them is not level or upright), two lines that meet of one
-//! length, two circles of one radius or about one centre, a line or a circle
-//! touching a circle, a point on a line or a circle or at the middle of a line,
-//! two centres or points alone level or upright. How near places and sizes have
-//! to be goes with the size of what they are of. How near it comes is its confidence:
-//! one where it holds exactly, falling to nothing at the tolerance.
+//! length, two circles of one radius or about one centre, a line (or where it
+//! goes on, as far again as it is long) or a circle touching a circle, a
+//! point on a line (a spline's control point where it goes on, too) or a
+//! circle or at the middle of a line, two points of two
+//! entities of one kind and size mirrored in a construction line, two
+//! centres or points
+//! alone level or upright. How near places and sizes have to be goes with the
+//! size of what they are of, or is a length of its own (the width of a pixel
+//! of the view the drawing was made in: [`Tolerances::screen`]). How near it
+//! comes is its confidence: one where it holds exactly, falling to nothing at
+//! the tolerance.
 //!
 //! What is offered can be added all at once and solves, repeating and
 //! contradicting nothing. The candidates go in from the most confident down,
@@ -49,6 +56,16 @@ pub struct Tolerances {
     /// the size of what the sketch already puts in one place with it (the
     /// smallest), or of the drawing's if nothing.
     pub length: f64,
+    /// How far apart two points, two lengths or two radii may be in the
+    /// sketch's own units, whatever the size of what they are of, in place of
+    /// `length`: the width of a pixel of the view the drawing was made in,
+    /// say, so that a small feature of a large drawing is read as finely as
+    /// a large one. None (the default): `length`.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub screen: Option<f64>,
 }
 
 impl Default for Tolerances {
@@ -57,6 +74,18 @@ impl Default for Tolerances {
         Self {
             angle_rad: 1f64.to_radians(),
             length: 0.01,
+            screen: None,
+        }
+    }
+}
+
+impl Tolerances {
+    /// How near two places or sizes of things of the sizes `a` and `b` have
+    /// to be, in a drawing of the size `size`.
+    pub(crate) fn near(&self, a: f64, b: f64, size: f64) -> f64 {
+        match self.screen {
+            Some(width) => width,
+            None => self.length * a.min(b).min(size),
         }
     }
 }
@@ -282,7 +311,7 @@ fn rank(c: &Constraint) -> u8 {
         Constraint::Horizontal(_) | Constraint::Vertical(_) => 4,
         Constraint::Parallel(..) | Constraint::Perpendicular(..) => 5,
         Constraint::EqualLength(..) | Constraint::EqualRadius(..) => 6,
-        Constraint::Midpoint { .. } => 7,
+        Constraint::Midpoint { .. } | Constraint::Symmetric { .. } => 7,
         _ => 8,
     }
 }
@@ -479,6 +508,42 @@ impl Sketch {
                 EntityKind::Contact => {
                     spots.push(spot(PointRef::OnCurve(id), false, true, f64::INFINITY))
                 }
+                // Its control points, and its ends where they are not its
+                // first and last; the first and last legs of its control
+                // polygon, which say how it leaves its ends, as lines. Of the
+                // size of what its control points span.
+                EntityKind::Spline => {
+                    let count = (self.entities[id].spline.as_deref()).map_or(0, |s| s.count());
+                    let control = |index| PointRef::Control { spline: id, index };
+                    let at: Vec<DVec2> =
+                        (0..count).map(|k| self.point_coords(control(k))).collect();
+                    let low = at
+                        .iter()
+                        .fold(DVec2::splat(f64::INFINITY), |m, p| m.min(*p));
+                    let high = at
+                        .iter()
+                        .fold(DVec2::splat(f64::NEG_INFINITY), |m, p| m.max(*p));
+                    let extent = (high - low).length();
+                    if count < 2 || !extent.is_finite() {
+                        continue;
+                    }
+                    for k in 0..count {
+                        spots.push(spot(control(k), false, false, extent));
+                    }
+                    let ends = [
+                        (PointRef::SplineStart(id), at[0]),
+                        (PointRef::SplineEnd(id), at[count - 1]),
+                    ];
+                    for (end, first) in ends {
+                        if self.point_coords(end).distance(first) > 1e-9 * extent {
+                            spots.push(spot(end, false, false, extent));
+                        }
+                    }
+                    for (from, to) in [(0, 1), (count - 2, count - 1)] {
+                        axes.push((control(from), control(to), at[to] - at[from]));
+                    }
+                    reaches.push(((low + high) / 2.0, extent / 2.0));
+                }
                 _ => {}
             }
         }
@@ -516,7 +581,7 @@ impl Sketch {
             return Vec::new();
         }
         // How near, for things of the sizes `a` and `b`.
-        let near = |a: f64, b: f64| tolerances.length * a.min(b).min(size);
+        let near = |a: f64, b: f64| tolerances.near(a, b, size);
         let angle = tolerances.angle_rad;
         let mut out = Vec::new();
         let mut offer = |constraint: Constraint, off: f64, within: f64| {
@@ -658,8 +723,10 @@ impl Sketch {
                 if length2 == 0.0 {
                     continue;
                 }
+                // On the line, or where it goes on, as far again as it is
+                // long (a line drawn up to a circle it is to touch).
                 let t = (c.centre - g.a).dot(along) / length2;
-                if !(0.0..=1.0).contains(&t) {
+                if !(-1.0..=2.0).contains(&t) {
                     continue;
                 }
                 let foot = g.a + t * along;
@@ -690,11 +757,19 @@ impl Sketch {
                 let within = near(s.scale, length);
                 let t = (s.at - g.a).dot(along) / (length * length);
                 let inside = within / length;
-                if t <= inside || t >= 1.0 - inside {
+                let on_it = t > inside && t < 1.0 - inside;
+                // A control point of a spline also where the line goes on,
+                // as far again as it is long: the spline leaving the line the
+                // way it runs. (Not at an end: that is a coincidence.)
+                let beyond = matches!(s.point, PointRef::Control { .. })
+                    && (-1.0..=2.0).contains(&t)
+                    && s.at.distance(g.a) > within
+                    && s.at.distance(g.b) > within;
+                if !(on_it || beyond) {
                     continue;
                 }
                 let to_middle = s.at.distance((g.a + g.b) / 2.0);
-                if to_middle <= within {
+                if on_it && to_middle <= within {
                     let middle = Constraint::Midpoint {
                         point: s.point,
                         line: g.id,
@@ -724,6 +799,93 @@ impl Sketch {
                 offer(on, (from.length() - c.r).abs(), within);
             }
         }
+        // Points mirrored in an axis, a line drawn as construction (a centre
+        // line): two points of two entities of one kind and size, alike (two
+        // centres, two ends, two points alone), each where the axis would
+        // mirror the other. How far the mirror of the one is from the other
+        // is how far off. (In any line, rows of like features drawn evenly
+        // are mirrored by chance in their own sides: a corpus roughened by a
+        // thousandth of each entity gave back 86 relations in 100 rather than
+        // 97, every chance symmetry fighting the rest.) The axes are looked
+        // up by their direction, which is square to the way from the one to
+        // the other.
+        let half_turn = std::f64::consts::PI;
+        let mut by_heading: Vec<(f64, usize)> = (segments.iter().enumerate())
+            .filter(|(_, g)| direction(g) != DVec2::ZERO && self.is_construction(g.id))
+            .map(|(k, g)| {
+                let d = direction(g);
+                (d.y.arc_tangent2(d.x).rem_euclid(half_turn), k)
+            })
+            .collect();
+        by_heading.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let headings: Vec<f64> = by_heading.iter().map(|h| h.0).collect();
+        let kind = |s: &Spot| self.entities[s.of].kind;
+        for (i, s) in spots.iter().enumerate() {
+            for t in &spots[i + 1..] {
+                let end = |p: PointRef| matches!(p, PointRef::LineStart(_) | PointRef::LineEnd(_));
+                let same_point = std::mem::discriminant(&s.point)
+                    == std::mem::discriminant(&t.point)
+                    || (end(s.point) && end(t.point));
+                let alike = s.of != t.of
+                    && s.centre == t.centre
+                    && s.alone == t.alone
+                    && kind(s) == kind(t)
+                    && same_point;
+                if !alike {
+                    continue;
+                }
+                let within = near(s.scale, t.scale);
+                let sized = s.scale.is_infinite() || (s.scale - t.scale).abs() <= within;
+                let across = t.at - s.at;
+                let apart = across.length();
+                if !sized || apart <= within || within <= 0.0 {
+                    continue;
+                }
+                let middle = (s.at + t.at) / 2.0;
+                // The heading of the line they would be mirrored in, and how
+                // far off it may be for the mirror to come within reach.
+                let heading = (-across.x).arc_tangent2(across.y).rem_euclid(half_turn);
+                let reach = (2.0 * within / apart).min(1.0).arc_sine();
+                for k in around(&headings, heading, reach) {
+                    let g = &segments[by_heading[k].1];
+                    if g.id == s.of || g.id == t.of {
+                        continue;
+                    }
+                    let d = direction(g);
+                    let normal = d.perp();
+                    let mirrored = s.at - 2.0 * (s.at - g.a).dot(normal) * normal;
+                    let symmetric = Constraint::Symmetric {
+                        p1: s.point,
+                        p2: t.point,
+                        line: g.id,
+                    };
+                    if (middle - g.a).perp_dot(d).abs() <= within {
+                        offer(symmetric, mirrored.distance(t.at), within);
+                    }
+                }
+            }
+        }
         out
     }
+}
+
+/// The places in `headings` (sorted, from 0 up to a half turn, which is 0
+/// again) within `reach` of `heading`.
+fn around(headings: &[f64], heading: f64, reach: f64) -> Vec<usize> {
+    let half_turn = std::f64::consts::PI;
+    let between = |from: f64, to: f64| {
+        let start = headings.partition_point(|&h| h < from);
+        let end = headings.partition_point(|&h| h <= to);
+        start..end.max(start)
+    };
+    let mut out: Vec<usize> = between(heading - reach, heading + reach).collect();
+    if heading - reach < 0.0 {
+        out.extend(between(heading - reach + half_turn, half_turn));
+    }
+    if heading + reach >= half_turn {
+        out.extend(between(0.0, heading + reach - half_turn));
+    }
+    out.sort_unstable();
+    out.dedup();
+    out
 }

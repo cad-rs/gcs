@@ -805,10 +805,13 @@ own solve still stalls there: separate the points first).
 
 `sk.infer(Tolerances::default())` reads what a rough drawing means: the
 relations it nearly has (corners nearly joined, sides nearly level, a circle
-nearly touching a line, the axis of an ellipse nearly upright, a point nearly at
-a focus, ...), each with a confidence, as constraints that can be
-added all at once and then solve, repeating and contradicting nothing; for a
-sketch a model wrote with coordinates a little off, or one read from a scan.
+nearly touching a line or where it goes on, the axis of an ellipse nearly
+upright, a point nearly at a focus, a spline leaving a line the way it runs,
+features nearly mirrored in a centre line, ...), each with a confidence, as
+constraints that can be added all at once and then solve, repeating and
+contradicting nothing; for a sketch a model wrote with coordinates a little
+off, or one read from a scan. How near is a share of what is related, or a
+length of its own (`Tolerances::screen`: a pixel of the view it was drawn in).
 `SpaceSketch::infer` does the same in 3D (points together, lines along the
 axes, parallel or square, points on planes, lines and spheres, ...).
 

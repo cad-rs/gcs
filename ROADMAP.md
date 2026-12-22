@@ -314,15 +314,17 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   an arc's end: `sensitivities` of a dimension that measures it).
 - **Inference, beyond what there is.** `Sketch::infer` and
   `SpaceSketch::infer` offer the relations a rough 2D or 3D drawing nearly
-  has. Not yet: assemblies (a mate is between faces a body does not have, so
-  there is nothing to read one from); in 3D tangencies, cones, tori and
-  circles' planes; a 2D sketch's splines (their control points), offsets, a point level with a
-  line's end (only centres and points alone are aligned), a tangency on the
-  extension of a line; symmetry; a tolerance set on screen rather than as a
-  share of what is related. Roughened by a share of the whole drawing rather
-  than of each entity, coincidences between small features of a large drawing
-  are missed (0.1% of the drawing: 68 in 100 relations come back), since the
-  tolerance goes with the size of what is related.
+  has; a spline's control points, a circle touching where a line goes on,
+  points mirrored in a centre line and a tolerance of a pixel
+  (`Tolerances::screen`) among them (C-33). Not yet: assemblies (a mate is
+  between faces a body does not have, so there is nothing to read one from);
+  in 3D tangencies, cones, tori and circles' planes; a 2D sketch's offsets, a
+  point level with a line's end (only centres and points alone are aligned),
+  symmetry in a line that is not construction (rows of like features are
+  mirrored by chance in their own sides, and fight the rest). Of a closed
+  figure whose equal sides are read too, the least confident of the loop goes,
+  at times a joint, and it solves open: with a tolerance of a pixel, 19 joints
+  in 20 of small squares of a large drawing come back (3 in 4 by a share).
 
 ## 3. Constraint vocabulary
 

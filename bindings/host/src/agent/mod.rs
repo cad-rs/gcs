@@ -845,8 +845,9 @@ fn asked_alternatives(count: Option<usize>, tries: Option<usize>) -> Result<(usi
 /// `tolerances` (the defaults if none): finite, not below 0.
 fn tolerances(tolerances: Option<gcs::Tolerances>) -> Result<gcs::Tolerances> {
     let t = tolerances.unwrap_or_default();
-    crate::finite("tolerances", &[t.angle_rad, t.length])?;
-    if t.angle_rad < 0.0 || t.length < 0.0 {
+    let screen = t.screen.unwrap_or(0.0);
+    crate::finite("tolerances", &[t.angle_rad, t.length, screen])?;
+    if t.angle_rad < 0.0 || t.length < 0.0 || screen < 0.0 {
         return Err(Error::new("tolerances are not negative"));
     }
     Ok(t)

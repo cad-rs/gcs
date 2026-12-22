@@ -9,6 +9,19 @@ are allowed with an entry here).
 
 ### Added
 
+- More that inference reads (C-33). A spline's control points are points
+  like any other (joined to a line's end, on a line, also where it goes on: a
+  spline leaving it the way it runs), and the first and last legs of its
+  control polygon level or upright; a circle touching a line where the line
+  goes on, as far again as it is long; two points of two like entities of one
+  size mirrored in a construction line (`Symmetric`); and a tolerance in the
+  sketch's own units, `Tolerances::screen` (a pixel of the view the drawing
+  was made in), in place of a share of what is related. Each comes back as the
+  corpus's relations do (`tests/infer_kinds.rs`: symmetry 180/180 exactly and
+  roughened by a thousandth of each entity, a circle beyond a line's end
+  60/60, a spline 180/180 and 179/180; small squares of a large drawing 192
+  of 200 by a pixel, 148 by a share); the corpus gives back 22753 of 22774
+  (22739) exactly and 22183 (97.4%) roughened.
 - Workplanes by name, and outlines offset by name (C-61). A workplane has a
   name (`SpaceSketch::set_workplane_name`, `workplane_named`; the edits
   `add_workplane` with a `name` and `name_workplane`), written with the model

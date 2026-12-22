@@ -419,7 +419,7 @@ impl SpaceSketch {
         if !size.is_finite() || size <= 0.0 {
             return Vec::new();
         }
-        let near = |a: f64, b: f64| tolerances.length * a.min(b).min(size);
+        let near = |a: f64, b: f64| tolerances.near(a, b, size);
         let angle = tolerances.angle_rad;
         let mut out = Vec::new();
         let mut offer = |constraint: SpaceConstraint, off: f64, within: f64| {
