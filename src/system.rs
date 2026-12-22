@@ -1919,6 +1919,21 @@ fn debug_check_jacobian<E: Equations + ?Sized>(
     // of those is a large constant.
     let mut size = vec![0.0_f64; n_eq];
     row_magnitudes(eqs, group, params, &mut size);
+    // A column whose terms all but cancel is still added and taken away at
+    // its whole size, and rounds as large as it is: the centre of an arc far
+    // out, in the coincidence of an end of the arc with that centre; the
+    // centre of a long ellipse, in a point of it near the far end.
+    let mut scratch: Vec<SparseRow> = Vec::new();
+    let mut row = 0;
+    for &c in group {
+        for entries in jacobian_rows(eqs, c, params, &mut scratch) {
+            let short = entries.iter().map(|&(column, v)| {
+                (1.0 - v.abs()).max(0.0) * eqs.column_magnitude(column, params)
+            });
+            size[row] += short.sum::<f64>();
+            row += 1;
+        }
+    }
     let residuals = eval_residuals(eqs, group, params);
     size.iter_mut()
         .zip(residuals)
@@ -1944,7 +1959,6 @@ fn debug_check_jacobian<E: Equations + ?Sized>(
     // from here to there changes on a scale shorter than the steps (a line far
     // shorter than they are), where no difference can follow it.
     let mut analytic_nearby: Vec<SparseRow> = Vec::new();
-    let mut scratch: Vec<SparseRow> = Vec::new();
     for &c in group {
         analytic_nearby.extend(jacobian_rows(eqs, c, &nearby, &mut scratch).iter().cloned());
     }
@@ -1994,12 +2008,22 @@ fn debug_check_jacobian<E: Equations + ?Sized>(
             let closer = (f_fine_above[ri] - f_fine_below[ri]) / (fine_above - fine_below);
             // (Its rounding, over its shorter step.)
             let noise = 4.0 * f64::EPSILON * size[ri] / (fine_above - fine_below);
+            // (The analytic Jacobian there against here has no rounding of a
+            // difference in it: held to a part of itself. A line of no length
+            // gives entries so large that the rounding the others allow
+            // would let any change of it through.)
             let smooth = (closer - vf).abs() <= limit + noise
                 && (difference_nearby(param, ri) - vf).abs() <= limit + noise
-                && (analytic_there(param, ri) - va).abs() <= limit;
+                && (analytic_there(param, ri) - va).abs() <= 1.0e-4 * (1.0 + va.abs());
             let extrapolated = (4.0 * half - vf) / 3.0;
+            // An entry that a difference to one side agrees with is the
+            // derivative on that side of a corner nearer than the steps reach
+            // (the centre of a circle a billionth off its tangent), which the
+            // central differences take the mean across.
+            let one_side = (va - up).abs() <= limit || (va - down).abs() <= limit;
             let wrong = smooth
                 && !corner
+                && !one_side
                 && (va - extrapolated).abs() > limit
                 && (half - vf).abs() <= 0.25 * limit;
             assert!(
@@ -2883,6 +2907,61 @@ mod row_tests {
         assert_eq!(size, [3.0, 400.0, 100.0, 4.0, 450.0]);
         row_magnitudes(&eqs, &[2, 0], &sk.params, &mut size[..4]);
         assert_eq!(size[..4], [4.0, 450.0, 3.0, 400.0]);
+    }
+}
+
+#[cfg(all(test, debug_assertions))]
+mod jacobian_check_tests {
+    use super::*;
+
+    /// `x² + y = 2`, its derivative over `x` off by `wrong`.
+    struct Parabola {
+        wrong: f64,
+    }
+
+    impl Equations for Parabola {
+        fn constraint_count(&self) -> usize {
+            1
+        }
+
+        fn equation_count(&self, _index: usize) -> usize {
+            1
+        }
+
+        fn residuals(&self, _index: usize, params: &[f64], out: &mut [f64]) {
+            out[0] = params[0] * params[0] + params[1] - 2.0;
+        }
+
+        fn jacobian(&self, _index: usize, params: &[f64], out: &mut [SparseRow]) {
+            out[0].extend([(0, 2.0 * params[0] + self.wrong), (1, 1.0)]);
+        }
+    }
+
+    fn check(wrong: f64, at: [f64; 2]) {
+        let eqs = Parabola { wrong };
+        let mut params = at.to_vec();
+        let analytic = [vec![2.0 * at[0] + wrong, 1.0]];
+        debug_check_jacobian(&eqs, &[0], &mut params, &[0, 1], &analytic);
+    }
+
+    /// A wrong entry is caught where the residual is smooth, also a long way
+    /// out (by more than a ten-thousandth of itself, which the check allows).
+    #[test]
+    #[should_panic(expected = "drifts from finite differences")]
+    fn a_wrong_entry_is_caught() {
+        check(0.01, [1.5, -0.25]);
+    }
+
+    #[test]
+    #[should_panic(expected = "drifts from finite differences")]
+    fn a_wrong_entry_is_caught_far_out() {
+        check(1.0, [1000.0, -999_998.0]);
+    }
+
+    #[test]
+    fn a_right_one_is_not() {
+        check(0.0, [1.5, -0.25]);
+        check(0.0, [1000.0, -999_998.0]);
     }
 }
 

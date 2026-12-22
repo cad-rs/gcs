@@ -428,3 +428,31 @@ fn variables_are_stored_and_read_back() {
     let wrong: SpaceSketch = serde_json::from_value(wrong).unwrap();
     assert!(wrong.validate().is_err());
 }
+
+/// As in 2D: a soft value of a variable that is not met is not what an
+/// expression of the variable comes to.
+#[test]
+fn a_soft_value_not_met_is_not_the_value_of_an_expression() {
+    let mut s = SpaceSketch::new();
+    let a = SpacePointRef::Point(s.add_point(0.0, 0.0, 0.0));
+    let b = SpacePointRef::Point(s.add_point(0.3, 0.0, 0.0));
+    let v = s.add_variable(0.0);
+    let apart = s.add_constraint(SpaceConstraint::point_distance(a, b, 0.5));
+    let wish = s.add_constraint(SpaceConstraint::VariableValue {
+        variable: v,
+        value: -4.0,
+    });
+    assert!(s.set_constraint_priority(wish, 1));
+    assert!(s.set_constraint_expression(apart, Some(0.25 * var(v))));
+    let result = s.solve();
+    assert!(result.converged);
+    assert_eq!(result.satisfied_level, 0);
+    let (value, measured) = (
+        s.constraint_value(apart).unwrap(),
+        s.measure(apart).unwrap(),
+    );
+    assert!(
+        value >= 0.0 && (value - measured).abs() < 1e-9,
+        "{value} {measured}"
+    );
+}

@@ -842,9 +842,15 @@ impl SpaceSketch {
     /// [`SpaceConstraint::value`]); `None` also for one that is not there. Of
     /// one with an expression it is what that comes to: with the values the
     /// variables are given, and as they stand where they are not.
+    /// Given by a constraint that has to hold: one of priority 0; a soft one
+    /// ([`SpaceSketch::set_constraint_priority`]) may not have been met, and
+    /// the variable is as the last solve left it.
     pub fn constraint_value(&self, index: usize) -> Option<f64> {
         match self.constraint_expression(index) {
-            Some(_) => self.equations().value(index, &self.params),
+            Some(_) => {
+                let hard = self.states_up_to(0);
+                self.equations_with(&hard).value(index, &self.params)
+            }
             None => self.constraints.get(index)?.value(),
         }
     }

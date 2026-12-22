@@ -1489,9 +1489,15 @@ impl Sketch {
     /// [`Constraint::value`]). Of one with an expression it is what that
     /// comes to: with the values the variables are given, and as they stand
     /// where they are not.
+    /// Given by a constraint that has to hold: one of priority 0; a soft one
+    /// ([`Sketch::set_constraint_priority`]) may not have been met, and
+    /// the variable is as the last solve left it.
     pub fn constraint_value(&self, index: usize) -> Option<f64> {
         match self.constraint_expression(index) {
-            Some(_) => self.equations().value(index, &self.params),
+            Some(_) => {
+                let hard = self.states_up_to(0);
+                self.equations_with(&hard).value(index, &self.params)
+            }
             None => self.constraints.get(index)?.value(),
         }
     }
@@ -3367,6 +3373,21 @@ impl Sketch {
             // Checked without the holds (they are met, so is all the rest).
             let mut found = self.clone();
             found.params = t.params;
+            // The tolerance was met with the holds counted among the
+            // equations, which they are not: from there a solve without them
+            // (a step or two) meets the rest to it on their own.
+            let solved = if held.is_empty() {
+                solved
+            } else {
+                let rest = found.solve_selected_inner(Some(&which.components), &damped, &pending);
+                if !rest.converged {
+                    return (rest, Err(None));
+                }
+                SolveResult {
+                    iterations: solved.iterations + rest.iterations,
+                    ..rest
+                }
+            };
             let mut check = solved.clone();
             match found.reject_collapsed(before, size, &mut check, options) {
                 Some(again) => (solved, Err(Some(again))),

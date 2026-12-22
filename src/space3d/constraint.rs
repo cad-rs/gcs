@@ -2211,33 +2211,67 @@ fn bezier_second_deriv(cp: &[DVec3], t: f64) -> DVec3 {
     out
 }
 
-/// Find the parameter `t` of the point on the Bezier curve nearest to `p`,
-/// by a coarse sampling followed by Newton refinement on the distance.
+/// Find the parameter `t` of the point on the Bezier curve nearest to `p`:
+/// the nearer of the ends and of the nearest points between two samples
+/// where the distance stops falling and starts to rise.
+///
+/// (A Newton step from the nearest sample alone runs to whatever point the
+/// distance is level at: from an end that is nearest, to a farthest point
+/// within, the bottom of a trough seen from beyond its centre of curvature.)
 fn nearest_on_bezier(cp: &[DVec3], p: DVec3) -> f64 {
     const SAMPLES: usize = 20;
-    let mut t = 0.0;
-    let mut best = f64::INFINITY;
-    for i in 0..=SAMPLES {
-        let at = i as f64 / SAMPLES as f64;
-        let distance = (p - bezier_eval(cp, at)).length();
-        if distance < best {
-            best = distance;
-            t = at;
-        }
+    // Half the square of the distance, and its slope (C − p)·C'.
+    let far = |t: f64| (p - bezier_eval(cp, t)).length_squared();
+    let slope = |t: f64| (bezier_eval(cp, t) - p).dot(bezier_deriv(cp, t));
+    let mut best = (0.0, far(0.0));
+    if far(1.0) < best.1 {
+        best = (1.0, far(1.0));
     }
-    // Newton refinement on f(t) = (p - C(t)) . C'(t) = 0.
-    for _ in 0..10 {
-        let v = p - bezier_eval(cp, t);
-        let d1 = bezier_deriv(cp, t);
-        // f'(t) = -|C'(t)|^2 + (p - C(t)) . C''(t), with C'' by differences.
-        let h = 1.0e-6;
-        let (t0, t1) = ((t - h).max(0.0), (t + h).min(1.0));
-        let d2 = (bezier_deriv(cp, t1) - bezier_deriv(cp, t0)) / (t1 - t0);
-        let df = -d1.length_squared() + v.x * d2.x + v.y * d2.y + v.z * d2.z;
-        if df.abs() < 1.0e-12 {
-            break;
+    let (mut a, mut at_a) = (0.0, slope(0.0));
+    for i in 1..=SAMPLES {
+        let b = i as f64 / SAMPLES as f64;
+        let at_b = slope(b);
+        if at_a < 0.0 && at_b >= 0.0 {
+            let t = nearest_between(cp, p, a, b);
+            let d = far(t);
+            if d < best.1 {
+                best = (t, d);
+            }
         }
-        t = (t - v.dot(d1) / df).clamp(0.0, 1.0);
+        (a, at_a) = (b, at_b);
+    }
+    best.0
+}
+
+/// The nearest point to `p` on the Bezier curve between `lo` and `hi`, where
+/// the distance falls at `lo` and rises at `hi`: by Newton steps on the slope
+/// of the distance, halving the stretch instead where a step would leave it
+/// or the distance does not curve up.
+fn nearest_between(cp: &[DVec3], p: DVec3, mut lo: f64, mut hi: f64) -> f64 {
+    let mut t = 0.5 * (lo + hi);
+    for _ in 0..64 {
+        let v = bezier_eval(cp, t) - p;
+        let d1 = bezier_deriv(cp, t);
+        let slope = v.dot(d1);
+        if slope == 0.0 {
+            return t;
+        }
+        if slope < 0.0 {
+            lo = t;
+        } else {
+            hi = t;
+        }
+        let curving = d1.length_squared() + v.dot(bezier_second_deriv(cp, t));
+        let step = t - slope / curving;
+        let next = if curving > 0.0 && lo < step && step < hi {
+            step
+        } else {
+            0.5 * (lo + hi)
+        };
+        if next == t || hi - lo <= f64::EPSILON * hi.abs().max(1.0) {
+            return next;
+        }
+        t = next;
     }
     t
 }

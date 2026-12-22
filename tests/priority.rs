@@ -340,3 +340,46 @@ fn a_soft_relation_is_kept_by_a_drag() {
     assert!((a.y - b.y).abs() < 1e-9, "the soft horizontal held");
     sk.end_drag(drag);
 }
+
+/// A soft value of a variable that is not met gives a dimension whose
+/// expression is of it nothing: the dimension is what the variable is where
+/// the solve left it, as the geometry measures it.
+#[test]
+fn a_soft_value_not_met_is_not_the_value_of_an_expression() {
+    let mut sk = Sketch::new();
+    let (a, b) = (sk.add_point(0.0, 0.0), sk.add_point(0.3, 0.0));
+    let v = sk.add_variable(0.0);
+    let apart = sk.add_constraint(Constraint::point_distance(a, b, 0.5));
+    // A distance can be no less than nothing, so this cannot be met.
+    let wish = sk.add_constraint(VariableValue {
+        variable: v,
+        value: -4.0,
+    });
+    assert!(sk.set_constraint_priority(wish, 1));
+    assert!(sk.set_constraint_expression(apart, Some(0.25 * gcs::Expr::var(v))));
+    let result = sk.solve();
+    assert!(result.converged);
+    assert_eq!(result.satisfied_level, 0);
+    let (value, measured) = (
+        sk.constraint_value(apart).unwrap(),
+        sk.measure(apart).unwrap(),
+    );
+    assert!(
+        value >= 0.0 && (value - measured).abs() < 1e-9,
+        "{value} {measured}"
+    );
+    // Met, it is: the same wish made possible (a constraint put in a slot
+    // takes the level of none).
+    sk.replace_constraint(
+        wish,
+        VariableValue {
+            variable: v,
+            value: 4.0,
+        },
+    );
+    assert!(sk.set_constraint_priority(wish, 1));
+    let result = sk.solve();
+    assert_eq!(result.satisfied_level, 1);
+    assert!((sk.constraint_value(apart).unwrap() - 1.0).abs() < 1e-12);
+    assert!((sk.measure(apart).unwrap() - 1.0).abs() < 1e-9);
+}

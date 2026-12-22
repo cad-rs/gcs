@@ -23,6 +23,38 @@ are allowed with an entry here).
 - The C ABI says its version (C-40): `gcs_version()`, as `GCS_VERSION` in
   `gcs.h` is written, so that a host sees that it is linked to another library
   than its header's.
+- Property tests of every kind (C-49). `tests/properties.rs` draws 2D sketches
+  with arcs, ellipses and splines, limits, soft constraints and expressions of
+  variables, and 3D sketches with an arc, a spline, limits, soft constraints and
+  expressions: what converges meets every constraint of a level it says it met,
+  a limit by being within it and a dimension an expression gives by measuring
+  what that comes to, and stays where it is when solved again. Seeds 1 to 12
+  pass at twenty times the cases; the four faults below were found so.
+
+### Fixed
+
+- `Sketch::constraint_value` and `SpaceSketch::constraint_value` of a
+  dimension whose value is an expression took a variable at the value a soft
+  `VariableValue` gives it, met or not; a dimension whose variable was wished
+  to be −4 read −1 while the geometry measured 0. They now take the values that
+  constraints of priority 0 give, and the other variables as the solve left
+  them.
+- A solve retried with the sizes of what collapsed held could say `Converged`
+  with its residual above the tolerance: it had met the tolerance with the
+  holds counted among its equations. The retry now ends with a solve without
+  them, a step or two.
+- A point held on a 3D spline whose nearest point is an end of it was held to
+  a point within where the distance is level: from the end, the Newton steps
+  ran to the bottom of a trough, which is the farthest point there when seen
+  from beyond its centre of curvature, and the Jacobian, which takes the
+  point found to be the nearest, disagreed with the residual. The nearest point
+  is now the nearer of the ends and of the nearest points between two samples
+  where the distance stops falling and starts to rise.
+- In a debug build, the cross-check of the analytic Jacobian against
+  differences panicked on entries that are right: at a line of no length, at
+  the centre of a circle a billionth off its tangent (a corner nearer than the
+  steps), and a million units out, where a centre is added and taken away and
+  rounds at its whole size. A wrong entry is still caught (tests of the check).
 
 ## 0.6.0 — 2026-12-21
 

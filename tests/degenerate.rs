@@ -672,3 +672,43 @@ fn a_slot_drawn_off_by_half_its_radius_keeps_its_radii() {
         }
     }
 }
+
+/// A solve that holds a size to keep an entity from collapsing, and meets the
+/// tolerance with the hold counted among its equations, meets it without:
+/// what it reports converged is within the tolerance.
+#[test]
+fn a_solve_held_from_collapsing_meets_the_tolerance_without_the_hold() {
+    let p = [
+        0.08791263054577586,
+        2.7263727602249537,
+        0.0,
+        -4.341837998926597,
+        -5.668332337108909,
+        9.077976158638215,
+        1.606504206778839,
+        -6.039349211361487,
+        -5.2054031489964805,
+        -5.204237627364144,
+        2.7295726505880027,
+    ];
+    let mut sk = Sketch::new();
+    let l0 = sk.add_line(p[0], p[1], p[2], p[3]);
+    let l1 = sk.add_line(p[4], p[5], p[6], p[7]);
+    let c = sk.add_circle(p[8], p[9], p[10]);
+    sk.add_constraint(Constraint::Vertical(l0));
+    sk.add_constraint(Constraint::Perpendicular(l1, l0));
+    sk.add_constraint(Constraint::PointOnLine {
+        point: PointRef::LineEnd(l0),
+        line: l1,
+    });
+    sk.add_constraint(Constraint::PointOnCircle {
+        point: PointRef::LineStart(l1),
+        circle: c,
+    });
+    let result = sk.solve();
+    assert_eq!(result.status, SolveStatus::Converged);
+    assert!(
+        result.residual < gcs::SolveOptions::default().tolerance,
+        "{result:?}"
+    );
+}

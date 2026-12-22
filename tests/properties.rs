@@ -169,13 +169,27 @@ fn bits(v: &[f64]) -> Vec<u64> {
 }
 
 /// Whether the residual of `result` is within the tolerance, of a solve that
-/// converged: unless it did as far as the numbers allow, which is its own
-/// status, or came out on another branch, which says so in place of that.
+/// converged: unless it did as far as the numbers allow or as redundant
+/// constraints agree, each its own status, or came out on another branch,
+/// which says so in place of that.
 fn within(result: &SolveResult) -> bool {
     matches!(
         result.status,
-        SolveStatus::ConvergedToPrecision | SolveStatus::BranchFlip
+        SolveStatus::ConvergedToPrecision
+            | SolveStatus::ConvergedRedundant
+            | SolveStatus::BranchFlip
     ) || result.residual < SolveOptions::default().tolerance
+}
+
+/// Whether `status` is one of a solve that converged.
+fn converges(status: SolveStatus) -> bool {
+    matches!(
+        status,
+        SolveStatus::Converged
+            | SolveStatus::ConvergedToPrecision
+            | SolveStatus::ConvergedRedundant
+            | SolveStatus::BranchFlip
+    )
 }
 
 /// How large the geometry is: what "nothing moved" is measured against.
@@ -262,8 +276,374 @@ proptest! {
         let _ = (sk.diagnose(), sk.status(), sk.freedoms(), sk.validate());
         let result = sk.solve();
         // The status says whether it converged.
-        let solved = matches!(result.status, SolveStatus::Converged | SolveStatus::ConvergedToPrecision | SolveStatus::BranchFlip);
-        prop_assert_eq!(result.converged, solved, "{:?}", result);
+        prop_assert_eq!(result.converged, converges(result.status), "{:?}", result);
+        if result.converged {
+            prop_assert!(within(&result), "{result:?}");
+        }
+        prop_assert_eq!(sk.params_snapshot().len(), start.len());
+        let _ = (sk.diagnose(), sk.conflicts());
+    }
+}
+
+// ── 2D, of every kind ────────────────────────────────────────────────────────
+
+/// A shape to draw, of the kinds above and the curves beyond them.
+#[derive(Debug, Clone)]
+enum Shape {
+    Point(f64, f64),
+    Line(f64, f64, f64, f64),
+    Circle(f64, f64, f64),
+    /// Its centre, its radius, the angle it starts at and how far it sweeps.
+    Arc(f64, f64, f64, f64, f64),
+    /// Its centre, the way and the length of its major radius, and its minor
+    /// radius as a part of that.
+    Ellipse(f64, f64, f64, f64, f64),
+    /// A cubic of four control points.
+    Spline([f64; 8]),
+}
+
+/// How a dimension is given.
+#[derive(Debug, Clone, Copy)]
+enum Given {
+    /// As a number.
+    Value,
+    /// As a limit: from `lo` times the number to `hi` times it, `hi`
+    /// infinite for a limit of one end.
+    Range(f64, f64),
+    /// As a soft dimension, of that level.
+    Soft(u16),
+    /// As a multiple of a variable (picked by number among them), plus a
+    /// number.
+    Variable(usize, f64, f64),
+}
+
+/// A constraint to put on what was drawn, picked by number as [`Rule`].
+#[derive(Debug, Clone)]
+enum Wish {
+    Fix(usize),
+    Coincident(usize, usize),
+    Horizontal(usize),
+    Parallel(usize, usize),
+    /// A point on a curve: on a line, a circle or an arc as such, on an
+    /// ellipse or a spline by way of a contact.
+    OnCurve(usize, usize),
+    /// A round curve (a circle or an arc) tangent to a line.
+    Tangent(usize, usize),
+    /// A soft relation: two lines perpendicular, at that level.
+    SoftPerpendicular(usize, usize, u16),
+    Distance(usize, usize, f64, Given),
+    Length(usize, f64, Given),
+    /// The radius of a circle or an arc.
+    Radius(usize, f64, Given),
+    MajorRadius(usize, f64, Given),
+    MinorRadius(usize, f64, Given),
+    /// The value of a variable.
+    Value(usize, f64, Given),
+}
+
+fn shape(c: impl Strategy<Value = f64> + Clone) -> impl Strategy<Value = Shape> {
+    let turn = -3.0..3.0f64;
+    prop_oneof![
+        (c.clone(), c.clone()).prop_map(|(x, y)| Shape::Point(x, y)),
+        (c.clone(), c.clone(), c.clone(), c.clone())
+            .prop_map(|(a, b, x, y)| Shape::Line(a, b, x, y)),
+        (c.clone(), c.clone(), 0.5..5.0).prop_map(|(x, y, r)| Shape::Circle(x, y, r)),
+        (c.clone(), c.clone(), 0.5..5.0, turn.clone(), 0.3..5.5)
+            .prop_map(|(x, y, r, from, sweep)| Shape::Arc(x, y, r, from, sweep)),
+        (c.clone(), c.clone(), turn, 1.0..5.0, 0.2..0.95)
+            .prop_map(|(x, y, way, a, part)| Shape::Ellipse(x, y, way, a, part)),
+        [
+            c.clone(),
+            c.clone(),
+            c.clone(),
+            c.clone(),
+            c.clone(),
+            c.clone(),
+            c.clone(),
+            c
+        ]
+        .prop_map(Shape::Spline),
+    ]
+}
+
+fn given() -> impl Strategy<Value = Given> {
+    prop_oneof![
+        3 => Just(Given::Value),
+        1 => (0.3..1.0f64, prop_oneof![1.0..3.0f64, Just(f64::INFINITY)])
+            .prop_map(|(lo, hi)| Given::Range(lo, hi)),
+        1 => (1..4u16).prop_map(Given::Soft),
+        1 => (0..4usize, 0.25..2.0f64, -1.0..1.0f64)
+            .prop_map(|(v, times, plus)| Given::Variable(v, times, plus)),
+    ]
+}
+
+fn wish() -> impl Strategy<Value = Wish> {
+    let i = 0..12usize;
+    let size = 0.5..8.0f64;
+    prop_oneof![
+        i.clone().prop_map(Wish::Fix),
+        (i.clone(), i.clone()).prop_map(|(a, b)| Wish::Coincident(a, b)),
+        i.clone().prop_map(Wish::Horizontal),
+        (i.clone(), i.clone()).prop_map(|(a, b)| Wish::Parallel(a, b)),
+        (i.clone(), i.clone()).prop_map(|(a, b)| Wish::OnCurve(a, b)),
+        (i.clone(), i.clone()).prop_map(|(a, b)| Wish::Tangent(a, b)),
+        (i.clone(), i.clone(), 1..4u16).prop_map(|(a, b, l)| Wish::SoftPerpendicular(a, b, l)),
+        (i.clone(), i.clone(), size.clone(), given())
+            .prop_map(|(a, b, d, g)| Wish::Distance(a, b, d, g)),
+        (i.clone(), size.clone(), given()).prop_map(|(a, d, g)| Wish::Length(a, d, g)),
+        (i.clone(), size.clone(), given()).prop_map(|(a, r, g)| Wish::Radius(a, r, g)),
+        (i.clone(), 1.0..6.0f64, given()).prop_map(|(a, r, g)| Wish::MajorRadius(a, r, g)),
+        (i.clone(), 0.3..3.0f64, given()).prop_map(|(a, r, g)| Wish::MinorRadius(a, r, g)),
+        (i, -5.0..5.0f64, given()).prop_map(|(a, v, g)| Wish::Value(a, v, g)),
+    ]
+}
+
+/// The sketch of `shapes` and `variables` (their starting values) with what
+/// of `wishes` can be put on it.
+fn rich_sketch(shapes: &[Shape], variables: &[f64], wishes: &[Wish]) -> Sketch {
+    let mut sk = Sketch::new();
+    let mut points: Vec<PointRef> = Vec::new();
+    let (mut lines, mut round, mut ellipses, mut curves) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for s in shapes {
+        match *s {
+            Shape::Point(x, y) => points.push(PointRef::Point(sk.add_point(x, y))),
+            Shape::Line(a, b, x, y) => {
+                let line = sk.add_line(a, b, x, y);
+                points.extend([PointRef::LineStart(line), PointRef::LineEnd(line)]);
+                lines.push(line);
+                curves.push(line);
+            }
+            Shape::Circle(x, y, r) => {
+                let circle = sk.add_circle(x, y, r);
+                points.push(PointRef::Center(circle));
+                round.push(circle);
+                curves.push(circle);
+            }
+            Shape::Arc(x, y, r, from, sweep) => {
+                let arc = sk.add_arc(x, y, r, from, from + sweep);
+                points.extend([
+                    PointRef::Center(arc),
+                    PointRef::ArcStart(arc),
+                    PointRef::ArcEnd(arc),
+                ]);
+                round.push(arc);
+                curves.push(arc);
+            }
+            Shape::Ellipse(x, y, way, a, part) => {
+                let end = (x + a * way.cos(), y + a * way.sin());
+                let ellipse = sk.add_ellipse((x, y), end, a * part);
+                points.extend([PointRef::Center(ellipse), PointRef::MajorEnd(ellipse)]);
+                ellipses.push(ellipse);
+                curves.push(ellipse);
+            }
+            Shape::Spline(c) => {
+                let at = [(c[0], c[1]), (c[2], c[3]), (c[4], c[5]), (c[6], c[7])];
+                let spline = sk.add_spline(3, &at);
+                points.extend((0..4).map(|index| PointRef::Control { spline, index }));
+                curves.push(spline);
+            }
+        }
+    }
+    let vars: Vec<EntityId> = variables.iter().map(|&v| sk.add_variable(v)).collect();
+    let pick = |list: &[EntityId], k: usize| (!list.is_empty()).then(|| list[k % list.len()]);
+    let point = |k: usize| (!points.is_empty()).then(|| points[k % points.len()]);
+    for w in wishes {
+        let (c, how) = match *w {
+            Wish::Fix(a) => (
+                point(a).map(|p| {
+                    let at = sk.point_coords(p);
+                    Constraint::fix_point(p, at.x, at.y)
+                }),
+                Given::Value,
+            ),
+            Wish::Coincident(a, b) => (
+                point(a)
+                    .zip(point(b))
+                    .filter(|(p, q)| p != q)
+                    .map(|(p, q)| Constraint::Coincident(p, q)),
+                Given::Value,
+            ),
+            Wish::Horizontal(a) => (pick(&lines, a).map(Constraint::Horizontal), Given::Value),
+            Wish::Parallel(a, b) => (
+                pick(&lines, a)
+                    .zip(pick(&lines, b))
+                    .filter(|(l, m)| l != m)
+                    .map(|(l, m)| Constraint::Parallel(l, m)),
+                Given::Value,
+            ),
+            Wish::OnCurve(a, b) => {
+                let Some((p, curve)) = point(a).zip(pick(&curves, b)) else {
+                    continue;
+                };
+                if p.entity() == curve {
+                    continue;
+                }
+                let c = if lines.contains(&curve) {
+                    Constraint::PointOnLine {
+                        point: p,
+                        line: curve,
+                    }
+                } else if round.contains(&curve) {
+                    Constraint::PointOnCircle {
+                        point: p,
+                        circle: curve,
+                    }
+                } else {
+                    let at = sk.point_coords(p);
+                    let contact = sk.add_contact(curve, at);
+                    Constraint::Coincident(PointRef::OnCurve(contact), p)
+                };
+                (Some(c), Given::Value)
+            }
+            Wish::Tangent(a, b) => (
+                pick(&round, a)
+                    .zip(pick(&lines, b))
+                    .map(|(circle, line)| Constraint::Tangent { circle, line }),
+                Given::Value,
+            ),
+            Wish::SoftPerpendicular(a, b, level) => (
+                pick(&lines, a)
+                    .zip(pick(&lines, b))
+                    .filter(|(l, m)| l != m)
+                    .map(|(l, m)| Constraint::Perpendicular(l, m)),
+                Given::Soft(level),
+            ),
+            Wish::Distance(a, b, d, how) => (
+                point(a)
+                    .zip(point(b))
+                    .filter(|(p, q)| p != q)
+                    .map(|(p, q)| Constraint::point_distance(p, q, d)),
+                how,
+            ),
+            Wish::Length(a, d, how) => (
+                pick(&lines, a).map(|line| Constraint::LineLength { line, length: d }),
+                how,
+            ),
+            Wish::Radius(a, r, how) => (
+                pick(&round, a).map(|circle| Constraint::Radius { circle, radius: r }),
+                how,
+            ),
+            Wish::MajorRadius(a, r, how) => (
+                pick(&ellipses, a).map(|ellipse| Constraint::MajorRadius { ellipse, radius: r }),
+                how,
+            ),
+            Wish::MinorRadius(a, r, how) => (
+                pick(&ellipses, a).map(|ellipse| Constraint::MinorRadius { ellipse, radius: r }),
+                how,
+            ),
+            Wish::Value(a, v, how) => (
+                pick(&vars, a).map(|variable| Constraint::VariableValue { variable, value: v }),
+                how,
+            ),
+        };
+        let Some(c) = c else {
+            continue;
+        };
+        let value = c.value();
+        let at = sk.add_constraint(c);
+        match (how, value) {
+            (Given::Value, _) => {}
+            (Given::Range(lo, hi), Some(v)) => {
+                let (a, b) = (v * lo, v * hi);
+                sk.set_constraint_limits(at, Some((a.min(b), a.max(b))));
+            }
+            (Given::Soft(level), _) => {
+                sk.set_constraint_priority(at, level);
+            }
+            (Given::Variable(k, times, plus), Some(_)) => {
+                if let Some(v) = pick(&vars, k) {
+                    sk.set_constraint_expression(at, Some(times * gcs::Expr::var(v) + plus));
+                }
+            }
+            _ => {}
+        }
+    }
+    sk
+}
+
+fn rich_sketches() -> impl Strategy<Value = Sketch> {
+    let shapes = prop::collection::vec(shape(-10.0..10.0f64), 1..6);
+    let variables = prop::collection::vec(-5.0..5.0f64, 0..3);
+    let wishes = prop::collection::vec(wish(), 0..11);
+    (shapes, variables, wishes).prop_map(|(s, v, w)| rich_sketch(&s, &v, &w))
+}
+
+/// Shapes whose numbers are often the same, and so on each other.
+fn degenerate_rich_sketches() -> impl Strategy<Value = Sketch> {
+    let c = prop_oneof![Just(0.0), Just(1.0), Just(-1.0), Just(1.0e-9), Just(1.0e6)];
+    let shapes = prop::collection::vec(shape(c), 1..6);
+    let variables = prop::collection::vec(prop_oneof![Just(0.0), Just(1.0)], 0..3);
+    let wishes = prop::collection::vec(wish(), 0..11);
+    (shapes, variables, wishes).prop_map(|(s, v, w)| rich_sketch(&s, &v, &w))
+}
+
+/// Whether what dimension `i` of `sk` measures is what it is to be: its
+/// value or that of its expression, or within its limits.
+fn kept(sk: &Sketch, i: usize, scale: f64) -> Result<(), String> {
+    let Some(is) = sk.measure(i) else {
+        return Ok(());
+    };
+    let slack = 1.0e-6 * scale;
+    if let Some((lo, hi)) = sk.constraint_limits(i) {
+        return (lo - slack <= is && is <= hi + slack)
+            .then_some(())
+            .ok_or_else(|| format!("{:?} measures {is}, out of {lo}..{hi}", sk.constraints()[i]));
+    }
+    let Some(want) = sk.constraint_value(i) else {
+        return Ok(());
+    };
+    ((want - is).abs() <= slack)
+        .then_some(())
+        .ok_or_else(|| format!("{:?} measures {is}, not {want}", sk.constraints()[i]))
+}
+
+proptest! {
+    #![proptest_config(config(96))]
+
+    /// What converges meets every constraint of a level it says it met —
+    /// a limit by being within it, a dimension an expression gives by
+    /// measuring what that comes to — and stays where it is when solved
+    /// again; the same solve twice is the same.
+    #[test]
+    fn a_solve_of_every_kind_that_converges_is_a_solution(sk in rich_sketches()) {
+        let mut once = sk.clone();
+        let result = once.solve();
+        let mut twice = sk;
+        let again = twice.solve();
+        prop_assert_eq!(bits(&once.params_snapshot()), bits(&twice.params_snapshot()));
+        prop_assert_eq!(
+            (result.status, result.iterations, result.satisfied_level),
+            (again.status, again.iterations, again.satisfied_level)
+        );
+        if !result.converged {
+            return Ok(());
+        }
+        prop_assert!(within(&result), "{result:?}");
+        let scale = size(&once.params_snapshot());
+        for i in 0..once.constraints().len() {
+            if once.constraint_priority(i) <= result.satisfied_level {
+                if let Err(e) = kept(&once, i, scale) {
+                    prop_assert!(false, "{e} ({result:?})");
+                }
+            }
+        }
+        let before = once.params_snapshot();
+        let still = once.solve();
+        prop_assert!(still.converged, "{still:?}");
+        prop_assert_eq!(still.satisfied_level, result.satisfied_level);
+        let moved = before.iter().zip(once.params_snapshot()).map(|(a, b)| (a - b).abs());
+        prop_assert!(moved.fold(0.0, f64::max) <= 1.0e-9 * scale);
+    }
+
+    /// Degenerate shapes of every kind are solved or reported, never a panic.
+    #[test]
+    fn degenerate_shapes_of_every_kind_are_reported(sk in degenerate_rich_sketches()) {
+        let mut sk = sk;
+        let start = sk.params_snapshot();
+        let _ = (sk.diagnose(), sk.status(), sk.freedoms(), sk.validate());
+        let result = sk.solve();
+        prop_assert_eq!(result.converged, converges(result.status), "{:?}", result);
         if result.converged {
             prop_assert!(within(&result), "{result:?}");
         }
@@ -275,16 +655,37 @@ proptest! {
 // ── 3D ───────────────────────────────────────────────────────────────────────
 
 /// A 3D sketch: points, lines, a sphere and a held plane, with constraints
-/// picked by number among them.
+/// picked by number among them. `rich`, also an arc, a spline and two
+/// variables, and constraints on those, distances that are limits, soft or
+/// expressions, and a radius.
 fn space_sketch(
     points: &[[f64; 3]],
     lines: &[[f64; 6]],
     picks: &[(u8, usize, usize, f64)],
+    rich: bool,
 ) -> SpaceSketch {
     let mut s = SpaceSketch::new();
     let plane = s.add_plane(0.0, 0.0, 1.0, 0.0);
     s.fix_entity(plane);
     let sphere = s.add_sphere(0.0, 0.0, 0.0, 3.0);
+    let (arc, spline, vars) = if rich {
+        let frame = gcs::space3d::SpaceFrame3::sanitized(DVec3::Z, DVec3::X, 0.0, 2.0);
+        let arc = s.add_arc(1.0, 0.0, 0.0, 2.0, frame);
+        let at = [
+            (-3.0, 0.0, 1.0),
+            (-1.0, 2.0, 1.0),
+            (1.0, -2.0, 1.0),
+            (3.0, 0.0, 1.0),
+        ];
+        let spline = s.add_spline(&at);
+        (
+            Some(arc),
+            Some(spline),
+            vec![s.add_variable(1.0), s.add_variable(-2.0)],
+        )
+    } else {
+        (None, None, Vec::new())
+    };
     let mut at: Vec<SpacePointRef> = points
         .iter()
         .map(|&[x, y, z]| SpacePointRef::Point(s.add_point(x, y, z)))
@@ -299,6 +700,62 @@ fn space_sketch(
         let p = at[a % at.len()];
         let q = at[b % at.len()];
         let line = |k: usize| (!ls.is_empty()).then(|| ls[k % ls.len()]);
+        if let (Some(arc), Some(spline)) = (arc, spline) {
+            let distance = (p != q).then(|| SpaceConstraint::point_distance(p, q, d));
+            let (c, how) = match kind % 13 {
+                6 => (
+                    Some(SpaceConstraint::PointOnArc { point: p, arc }),
+                    Given::Value,
+                ),
+                7 => (
+                    Some(SpaceConstraint::PointOnSpline { point: p, spline }),
+                    Given::Value,
+                ),
+                8 => (
+                    distance,
+                    Given::Range(0.5, if b % 2 == 0 { 1.5 } else { f64::INFINITY }),
+                ),
+                9 => (distance, Given::Soft(1 + (b % 3) as u16)),
+                10 => (distance, Given::Variable(a, 0.5 + d / 4.0, 1.0)),
+                11 => (
+                    Some(SpaceConstraint::CircleRadius {
+                        circle: arc,
+                        radius: d,
+                    }),
+                    Given::Value,
+                ),
+                12 => (
+                    Some(SpaceConstraint::VariableValue {
+                        variable: vars[a % vars.len()],
+                        value: d,
+                    }),
+                    if b % 2 == 0 {
+                        Given::Soft(1)
+                    } else {
+                        Given::Value
+                    },
+                ),
+                _ => (None, Given::Value),
+            };
+            if let Some(c) = c {
+                let value = c.value();
+                let i = s.add_constraint(c);
+                match (how, value) {
+                    (Given::Range(lo, hi), Some(v)) => {
+                        s.set_constraint_limits(i, Some((v * lo, v * hi)));
+                    }
+                    (Given::Soft(level), _) => {
+                        s.set_constraint_priority(i, level);
+                    }
+                    (Given::Variable(k, times, plus), Some(_)) => {
+                        let v = vars[k % vars.len()];
+                        s.set_constraint_expression(i, Some(times * gcs::Expr::var(v) + plus));
+                    }
+                    _ => {}
+                }
+                continue;
+            }
+        }
         let c = match kind % 6 {
             0 => {
                 let (x, y, z) = s.point_position(p).unwrap();
@@ -328,7 +785,37 @@ fn space_sketches() -> impl Strategy<Value = SpaceSketch> {
         0..3,
     );
     let picks = prop::collection::vec((any::<u8>(), 0..10usize, 0..10usize, 0.5..6.0f64), 0..7);
-    (points, lines, picks).prop_map(|(p, l, k)| space_sketch(&p, &l, &k))
+    (points, lines, picks).prop_map(|(p, l, k)| space_sketch(&p, &l, &k, false))
+}
+
+fn rich_space_sketches() -> impl Strategy<Value = SpaceSketch> {
+    let c = -5.0..5.0f64;
+    let points = prop::collection::vec([c.clone(), c.clone(), c.clone()], 1..4);
+    let lines = prop::collection::vec(
+        [c.clone(), c.clone(), c.clone(), c.clone(), c.clone(), c],
+        0..3,
+    );
+    let picks = prop::collection::vec((any::<u8>(), 0..10usize, 0..10usize, 0.5..6.0f64), 0..9);
+    (points, lines, picks).prop_map(|(p, l, k)| space_sketch(&p, &l, &k, true))
+}
+
+/// [`kept`] of a 3D sketch.
+fn space_kept(s: &SpaceSketch, i: usize, scale: f64) -> Result<(), String> {
+    let Some(is) = s.measure(i) else {
+        return Ok(());
+    };
+    let slack = 1.0e-6 * scale;
+    if let Some((lo, hi)) = s.constraint_limits(i) {
+        return (lo - slack <= is && is <= hi + slack)
+            .then_some(())
+            .ok_or_else(|| format!("{:?} measures {is}, out of {lo}..{hi}", s.constraints[i]));
+    }
+    let Some(want) = s.constraint_value(i) else {
+        return Ok(());
+    };
+    ((want - is).abs() <= slack)
+        .then_some(())
+        .ok_or_else(|| format!("{:?} measures {is}, not {want}", s.constraints[i]))
 }
 
 proptest! {
@@ -356,6 +843,40 @@ proptest! {
         }
         let before = once.params_snapshot();
         prop_assert!(once.solve().converged);
+        let moved = before.iter().zip(once.params_snapshot()).map(|(a, b)| (a - b).abs());
+        prop_assert!(moved.fold(0.0, f64::max) <= 1.0e-9 * scale);
+    }
+
+    /// The same with arcs, splines, limits, soft constraints and expressions:
+    /// what converges meets every constraint of a level it says it met.
+    #[test]
+    fn a_three_d_solve_of_every_kind_that_converges_is_a_solution(s in rich_space_sketches()) {
+        let mut once = s.clone();
+        let result = once.solve();
+        let mut twice = s;
+        let again = twice.solve();
+        prop_assert_eq!(bits(&once.params_snapshot()), bits(&twice.params_snapshot()));
+        prop_assert_eq!(
+            (result.status, result.iterations, result.satisfied_level),
+            (again.status, again.iterations, again.satisfied_level)
+        );
+        prop_assert_eq!(result.converged, converges(result.status), "{:?}", result);
+        if !result.converged {
+            return Ok(());
+        }
+        prop_assert!(within(&result), "{result:?}");
+        let scale = size(&once.params_snapshot());
+        for i in 0..once.constraints.len() {
+            if once.constraint_priority(i) <= result.satisfied_level {
+                if let Err(e) = space_kept(&once, i, scale) {
+                    prop_assert!(false, "{e} ({result:?})");
+                }
+            }
+        }
+        let before = once.params_snapshot();
+        let still = once.solve();
+        prop_assert!(still.converged, "{still:?}");
+        prop_assert_eq!(still.satisfied_level, result.satisfied_level);
         let moved = before.iter().zip(once.params_snapshot()).map(|(a, b)| (a - b).abs());
         prop_assert!(moved.fold(0.0, f64::max) <= 1.0e-9 * scale);
     }

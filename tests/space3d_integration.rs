@@ -294,3 +294,34 @@ fn control_point_is_held_at_a_midpoint() {
         "the other inner control point is untouched"
     );
 }
+
+/// The nearest point of a spline can be an end of it: then a point is held
+/// to that end, not to a point within where the distance is level (here
+/// the bottom of a trough, seen from beyond its centre of curvature, the
+/// farthest point near it). Solved, the point is on the curve.
+#[test]
+fn a_point_nearest_an_end_of_a_spline_goes_onto_it() {
+    let mut s = SpaceSketch::new();
+    let control = [
+        (-3.0, 0.0, 1.0),
+        (-1.0, 2.0, 1.0),
+        (1.0, -2.0, 1.0),
+        (3.0, 0.0, 1.0),
+    ];
+    let spline = s.add_spline(&control);
+    let p = s.add_point(1.6496835964313634, 3.408030089446251, 0.0);
+    // Its first residual, before the solve: the distance to the end (3, 0, 1)
+    // across the tangent there, not the 3.98 to the bottom of the trough.
+    let point = SpacePointRef::Point(p);
+    let on = s.add_constraint(SpaceConstraint::PointOnSpline { point, spline });
+    let residuals = |s: &SpaceSketch| {
+        let mut r = [0.0; 2];
+        s.constraints[on].residuals(&s.params_snapshot(), &s.entities, &mut r);
+        r
+    };
+    let r = residuals(&s);
+    assert!(r.iter().all(|x| x.abs() < 3.5), "{r:?}");
+    let result = s.solve();
+    assert!(result.converged, "{result:?}");
+    assert!(residuals(&s).iter().all(|x| x.abs() < 1e-9));
+}

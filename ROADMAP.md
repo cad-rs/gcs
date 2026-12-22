@@ -560,12 +560,17 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
 - **Property-based tests, beyond what there is.** `tests/properties.rs` checks
   the invariants on systems drawn at random, the same cases on every run; with
   `GCS_PROPTEST_SEED=<n>` explores other cases (seeds 1 to 12 pass at twenty
-  times the cases). Left: a point drawn exactly at the centre of the circle it is
-  to be on stalls, as the distance to the centre has no direction there; the
-  property tests take no limits, priorities, expressions, arcs, ellipses or
-  splines yet. A failing case is stored (`tests/properties.proptest-regressions`)
-  and replayed first by every run after, so one found exploring stays a test
-  once the file is committed.
+  times the cases). Its 2D sketches have arcs, ellipses and splines, limits,
+  soft constraints and expressions of variables among them, its 3D ones an arc,
+  a spline, limits, soft constraints and expressions (of 96 2D cases about half
+  have each kind of curve, a fifth limits, soft constraints or expressions;
+  four in five converge). Left: a point drawn exactly at the centre of the
+  circle it is to be on stalls, as the distance to the centre has no direction
+  there; no hyperbolas, parabolas, copies, offsets or workplanes are drawn, no
+  drags made, and the assemblies are chains of distances. A failing case is
+  stored (`tests/properties.proptest-regressions`, eight of them) and replayed
+  first by every run after, so one found exploring stays a test once the file
+  is committed.
 - **The 3D sketch corpus** is 120 generated cases in ten families with gates
   on rates (`tests/space3d_corpus.rs`; a family with a range, one with soft
   constraints, one whose distances are expressions of variables and one with a
