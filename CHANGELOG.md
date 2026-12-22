@@ -9,6 +9,14 @@ are allowed with an entry here).
 
 ### Added
 
+- A gate on time in CI (C-52): `tools/timegate.py` runs the benchmarks of
+  `benches/solve.rs` in two checkouts, the commit to compare with and the one
+  to check, on the same machine in turns (three rounds, the first of each
+  the other one than the round before), takes each at its fastest and fails
+  when one is more than 1.3 times as slow; its table goes to the job's
+  summary. The job `timegate` compares a pull request with its base and a
+  push with the commit before. Beside the gate on iterations
+  (`tests/work.rs`), which a slower iteration passes.
 - The MCP server over HTTP (C-34): `gcs-mcp --http` (`--host`, `--port`,
   `--path`; 127.0.0.1:8000, `/mcp`) speaks the protocol's streamable HTTP with
   nothing but Python's own library: a message POSTed, a request answered with

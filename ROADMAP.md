@@ -590,9 +590,12 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   having turned back only when it is to more than three times its value or less
   than a third (the check costs the derivatives once).
 - **A gate on performance.** `tests/work.rs` fails when a benchmark fixture
-  takes more Newton iterations than `benches/work.json` records. Left: time
-  itself is not gated (a slower iteration, a dearer factorisation, the
-  diagnosis, which does not iterate).
+  takes more Newton iterations than `benches/work.json` records; and CI's
+  time gate (`tools/timegate.py`, C-52) runs the benchmarks of
+  `benches/solve.rs` built from the commit before and from this one in turns
+  on one machine, and fails when one is slower by more than 30% at its
+  fastest of three rounds. Left: a count of instructions, which a shared
+  machine does not make noisy, to gate tighter than that.
 - **Differential testing.** Against ezpz and FreeCAD's planegcs it is done,
   by hand (`tools/vs-ezpz`, `tools/vs-planegcs`, on the 2D corpus's
   solver-neutral export, `tests/corpus/planegcs_export.json`), and against

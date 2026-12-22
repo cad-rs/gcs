@@ -2736,13 +2736,16 @@ runs of one build (427–495 µs on the chain).
 
 ## Not covered yet
 
-- No gate on time: nothing fails when these numbers get worse. The work the
-  fixtures take is gated instead: `tests/work.rs` counts the Newton
+- The work the fixtures take is gated: `tests/work.rs` counts the Newton
   iterations of every fixture above that solves or drags (shared from
   `benches/common/mod.rs`) and fails when one takes more than it did in
   `benches/work.json`, by more than a tenth or one. A count does not depend
-  on the machine, so it gates in CI where a time would be noise; a slower
-  iteration it does not see.
+  on the machine. Their time is gated against the commit before, not against
+  these numbers (C-52): CI's job `timegate` builds the benchmarks of both and
+  runs them on its machine in turns, three rounds, each at its fastest
+  (`tools/timegate.py`), and fails when one is more than 1.3 times as slow.
+  Tried here on nine of them, this commit against four before (no change to
+  the solver between): 0.85 to 1.00.
 
 ## planegcs's own sketches, translated (C-41, 2026-12-22)
 

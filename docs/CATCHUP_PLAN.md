@@ -4414,3 +4414,13 @@ C-71 当时先试过按半径计价、没采用，理由是 `tests/degenerate.rs
 **测试**：`tests/test_mcp.py` 的 `client` 夹具参数化为 `stdio` 和 `http`（`HttpClient` 在进程内起服务、端口 0），原有 13 个工具测试两边都跑、全过；另加：两个客户端各自的模型、通知 202、只收事件流时回事件、DELETE 后 404；无会话 400、未知会话 404、外来 Origin 403、本机 Origin 200、未知协议版本 400、GET 405、别的路径 404、坏 JSON 400；命令行 `--http --port 0` 起来后能 initialize。Python 测试 54 → 70。
 
 **门禁**：只改了 Python 文件和文档（Rust、wasm、JSON 与上一次完整门禁 `c578b90` 相同，第 3、4、4a、8、9 步的结果随之不变），跑了第 1、2、3d、4d、5、6、7、10 步，全部通过；第 10 步 pytest 70、stubtest 通过。
+
+### 18.90 时间性能门（C-52）（2026-12-22）
+
+**选择**：数指令（cachegrind / perf）在共享 runner 上稳定，但 Windows 本机验证不了，perf 事件在 Actions 里常被限制；先做“同一任务里交替比较”的计时门，数指令记作余项。工作量用 `benches/solve.rs` 的 criterion 基准：夹具在代码里生成，基线和当前提交有同名基准，加语料例不会改变它们（直接计语料测试的总时间会随语料变）。
+
+**做法**：`tools/timegate.py BASE HEAD [--rounds 3] [--threshold 1.3] [--filter] [--measurement 1.0]`：在两个检出里 `cargo bench --bench solve -- --output-format bencher --warm-up-time 0.5 --measurement-time 1` 交替各跑若干轮（每轮先跑的一方轮换），解析 `test … bench: N ns/iter`，每个基准取最小值；只有一方有的基准列出不比；当前 > 阈值 × 基线即失败（退出码 1），表格打印并写入 `$GITHUB_STEP_SUMMARY`。只用标准库。`TIMEGATE_OFFLINE=1` 时加 `--offline`（本机）。CI 新任务 `timegate`：`fetch-depth: 0`，PR 取 `pull_request.base.sha`，推送取 `github.event.before`（取不到用 `HEAD~1`），`git worktree add ../base`，先建当前的基准、把生成的 `Cargo.lock` 拷给基线再建（仓库不提交锁文件，两边用同一组依赖），然后比较。
+
+**本机试**（Windows，基线 `66de7bc`，过滤 9 个基准，两轮、每轮 0.5 s）：比值 0.85–1.00，通过；阈值 0.5、一轮时 3/3 判慢、退出码 1。Windows 控制台是 cp932，表格里的单位改成 ASCII（`us`）。CI 上的实际运行要推送后才看得到。
+
+**门禁**：只改了 CI 配置、`tools/timegate.py` 和文档（Rust、wasm、Python 包与 `6833abf` 相同），跑了第 1、2、3d、4d、5、6、7 步，全部通过。

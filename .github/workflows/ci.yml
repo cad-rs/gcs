@@ -134,3 +134,34 @@ jobs:
           gz=$(gzip -9 -c bindings/wasm/pkg/gcs_wasm_bg.wasm | wc -c)
           echo "gcs-wasm: $raw bytes, $gz gzipped" | tee -a "$GITHUB_STEP_SUMMARY"
           test "$raw" -le 5242880
+
+  # How long solves take, against the commit before (C-52): the benchmarks of
+  # benches/solve.rs built from both, run on this machine in turns, three
+  # rounds, each benchmark at its fastest; one slower by more than 30% fails
+  # the job (tools/timegate.py, its table in the job's summary).
+  timegate:
+    name: time gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: .
+      - name: the commit to compare with
+        run: |
+          base="${{ github.event.pull_request.base.sha || github.event.before }}"
+          if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            base=$(git rev-parse HEAD~1)
+          fi
+          echo "comparing with $base" | tee -a "$GITHUB_STEP_SUMMARY"
+          git worktree add ../base "$base"
+      - name: build both
+        run: |
+          cargo bench --bench solve --no-run
+          cp Cargo.lock ../base/
+          (cd ../base && cargo bench --bench solve --no-run)
+      - name: compare
+        run: python3 tools/timegate.py ../base . --rounds 3 --threshold 1.3
