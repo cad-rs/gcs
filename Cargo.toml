@@ -103,9 +103,9 @@ members = ["bindings/c", "bindings/host", "bindings/python", "bindings/wasm"]
 # The WebAssembly binding's build (C-39): `cargo build -p gcs-wasm --target
 # wasm32-unknown-unknown --profile wasm`, then `wasm-bindgen
 # --remove-name-section`. One unit, all of it at link time: 30% smaller than
-# `release`'s (4.7 MB, 1.4 gzipped, against 6.8 and 1.6) and its solves a
-# little faster; `opt-level = "s"` would make it 3.7 MB (1.0 gzipped) and its
-# solves a fifth slower (benches/BASELINE.md).
+# `release`'s (4.7 MB, 1.4 gzipped, against 6.8 and 1.6, when it was chosen)
+# and its solves a little faster; `opt-level = "s"` would make it 3.7 MB (1.0
+# gzipped) and its solves a fifth slower (benches/BASELINE.md).
 [profile.wasm]
 inherits = "release"
 lto = "fat"

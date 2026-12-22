@@ -1,8 +1,11 @@
 //! What the bindings of `gcs` for other languages share (`bindings/wasm`,
-//! `bindings/python`): a 2D sketch held between calls, built, solved,
-//! diagnosed and dragged a call at a time, with every call checked first so
-//! that none panics on what a host gives it; and requests by name that edit
-//! and ask about a model of any family in one call ([`agent`]).
+//! `bindings/python`): a model of each family held between calls — a 2D
+//! sketch ([`Sketch`]), a 3D sketch with its workplanes ([`SpaceSketch`]), an
+//! assembly ([`Assembly`], moved by a [`Motion`]) — built, solved, diagnosed
+//! and dragged a call at a time, with every call checked first so that none
+//! panics on what a host gives it; and requests by name that edit and ask
+//! about a model of any family in one call ([`agent`]), which each of them
+//! also takes one edit or query at a time (`edit`, `query`).
 //!
 //! `gcs` itself trusts its caller: an entity id past the end, a point of the
 //! wrong kind of entity, a constraint on what is not there is a panic, or a
@@ -22,10 +25,14 @@
 //! `{"PointDistance": {"p1": {"Point": 0}, "p2": {"Point": 1}, "distance": 5}}`.
 
 pub mod agent;
+mod assembly;
 #[doc(hidden)]
 pub mod fuzz;
+mod space;
 
 pub use agent::request;
+pub use assembly::{Assembly, Motion, Pose, Solved};
+pub use space::{SpaceSketch, WorkplaneAt};
 
 use gcs::interchange::Model;
 use gcs::{
@@ -974,5 +981,22 @@ impl Sketch {
     pub fn end_drag(&mut self, drag: Drag) -> Result<SolveResult> {
         self.valid()?;
         Ok(self.sketch.end_drag(drag))
+    }
+
+    // ── Edits and queries by name ───────────────────────────────────────────
+
+    /// Makes `edit`, an edit as a request of the family `sketch` takes it
+    /// (`{"edit": "add_spline_through", "points": [[0, 0], [1, 2], [3, 1]]}`):
+    /// what it came to. What the typed calls do not have (splines, offsets,
+    /// copies, rigid groups, expressions, inference, …) is among them. An edit
+    /// that cannot be made makes nothing.
+    pub fn edit(&mut self, edit: serde_json::Value) -> Result<serde_json::Value> {
+        agent::edit_sketch(self, edit)
+    }
+
+    /// The answer to `query`, a query as a request of the family `sketch`
+    /// asks it (`{"query": "advise"}`).
+    pub fn query(&self, query: serde_json::Value) -> Result<serde_json::Value> {
+        agent::query_sketch(self, query)
     }
 }

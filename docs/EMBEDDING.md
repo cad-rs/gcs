@@ -17,8 +17,8 @@ gcs, with a translator for its JSON.
 | Host | Use | Notes |
 |---|---|---|
 | Rust, in process | `gcs::Sketch` | Everything below; `&mut` calls, no I/O, no threads of its own |
-| JavaScript / TypeScript | `bindings/wasm`: the class `Sketch`, and `request` | The class holds a sketch between calls (drag frame by frame); `request` is stateless JSON |
-| Python | `bindings/python`: `gcs.Sketch`, `gcs.request` | As the wasm binding |
+| JavaScript / TypeScript | `bindings/wasm`: the classes `Sketch`, `SpaceSketch` and `Assembly`, and `request` | A class holds a model between calls (drag, or drive, frame by frame) and takes one edit or query of a request at a time for what it has no call for; `request` is stateless JSON |
+| Python | `bindings/python`: `gcs.Sketch`, `gcs.SpaceSketch`, `gcs.Assembly`, `gcs.request` | As the wasm binding |
 | C, C++, anything with a C FFI | `bindings/c`: `gcs_request` | JSON in, JSON out, one call per request; check `gcs_version()` against `GCS_VERSION` |
 | An agent, or a host that writes models | `gcs_host::request`, the MCP server | Edits and queries by name, made whole or not at all |
 
@@ -130,7 +130,8 @@ Two kinds of step, two kinds of snapshot:
   host can tell whether a cached view of the structure is still good.
 
 The typed bindings have no `set_params`: `toJson()` before, and
-`Sketch.fromJson(saved)` to undo.
+`Sketch.fromJson(saved)` (or `SpaceSketch.fromJson`, `Assembly.fromJson`) to
+undo.
 
 ## 8. Deleting, and compacting
 

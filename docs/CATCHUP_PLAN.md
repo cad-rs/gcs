@@ -4332,3 +4332,25 @@ C-71 当时先试过按半径计价、没采用，理由是 `tests/degenerate.rs
 - 没转的 6 种：`proportional`（gcs 只有两线长度比）、`curve_value`、`perpendicular_circle2arc`/`arc2circle`/`arc2arc`（FreeCAD 旧的端点对端点形式）、`snells_law`。
 
 **门禁**：全部通过。第 3 步 1182（多出的 2 个是 editor 示例的测试）、第 4 步 1179、第 4a 步 1100 → 1102；第 8 步 wasm 一致 67/67、planegcs 草图 74/74、体积 4 684 539 字节不变；第 9 步三份语料和分支稳定性数字不变。
+
+### 18.85 绑定里的类型化 3D 草图和装配（C-40）（2026-12-22）
+
+用户说“继续推进 C-40”。C-40 的 `gcs_version()` 部分 §18.78 已做，剩类型化的 3D 和装配类。
+
+**做法**：
+- host 层（`gcs-host`）新增两个会话类型，和 2D 的 `gcs_host::Sketch` 同一套路：逐个调用，每个调用先检查（编号存在、未删除、点的种类对、数是有限数、方向不为零），不合就返回错误、什么都不改。
+  - `gcs_host::SpaceSketch`（`bindings/host/src/space.rs`）：加点、线、平面、球、圆柱、圆锥、圆环、圆、弧、样条、变量、复制、工作平面（`add_workplane`、`free_workplane`、`workplane_at`、`workplane_sketch`）；约束、名字、值、优先级、上下限；`solve`、`diagnose`、`status`、`conflicts`、`dof`、`would_add`、`flip`；拖动 `begin_drag`/`drag_to`/`end_drag`（工作平面上的点也可以作把手）；`point_coords` 能读工作平面草图上的点在空间中的位置。
+  - `gcs_host::Assembly`（`bindings/host/src/assembly.rs`）：加体、摆放、缩放、接地、约束、名字、值；`solve`、`diagnose`、`status`、`conflicts`、`dof`、`would_add`；运动 `begin_motion` 得到 `Motion`，之后每帧 `drive_to`（按驱动）或 `drag_to`（按抓点），体的位姿和被驱动的值跟着写回装配。装配每次被别的调用改动都换一个全局唯一的“戳”，`Motion` 记着它离开时的戳，对不上就报错“begin another”（别的装配的 Motion、改动之后的旧 Motion 都拒绝）。
+  - 三个族都加 `edit` / `query`：一次一条请求里的编辑或查询，按名字或编号；编辑失败时恢复到之前的克隆，什么都不改。2D 类型化类缺的样条、偏置、复制、刚性组、表达式由此都能用（ROADMAP 里原来单列的一项）。
+  - agent 的 `space`、`assembly` 两族的编辑改为调用这些类型化方法，检查只留一处。顺带：平面、圆柱、圆锥、圆环的方向全为零时拒绝（以前只拒绝工作平面的零法向）；`rigid3d::DriveFrame` 加 serde。
+- Python（`bindings/python`）：`SpaceSketch`、`SpaceDrag`、`Assembly`、`Motion` 四个类，`Sketch` 加 `edit`/`query`；`_gcs.pyi` 存根和 `__init__.py` 的类型（`Vec3`、`SpacePointRef`、`SpaceConstraint`、`AssemblyConstraint`、`Cursor`、`SpaceEntityKind`、`WorkplaneAt`、`Pose`、`PoseSolveOptions`、`PoseSolveResult`、`DriveFrame`、`SpaceRenumbering`、`AssemblyRenumbering`）。光标可以写 `(x, y, z)`，也可以写 `{"On": …}`。
+- WASM（`bindings/wasm`）：同样四个类（驼峰名），`Sketch` 加 `edit`/`query`，TypeScript 类型补齐。
+
+**验证**：
+- `bindings/host/tests/typed.rs` 9 个：逐个调用建出的 3D 草图（立柱）和装配（铰接臂）与按名字请求建出的模型逐字节相同；3D 拖动；工作平面（按名字编辑其草图，放开后由 3D 尺寸抬到 5）；装配按驱动转、按抓点拖、改动后旧 Motion 被拒、别的装配的 Motion 被拒；各种不合的调用被拒且文档不变；2D 的 `edit` 失败不加实体；所有模型和 `Motion` 都是 `Send`。
+- Python `tests/test_space_assembly.py` 23 个（含参数化；原有 31 个），共 54 个通过；stubtest 通过。
+- WASM `test.mjs` 加了 3D 和装配段。
+
+**体积**：wasm 从 4 684 539 到 5 045 631 字节。把 `from_js` 改成先读成 JSON 值再转类型（和请求共用一套反序列化代码）后 4 969 920（gzip 1 463 419），比 C-39 多 6%。CI 上限 5 MiB，还剩 273 KB。
+
+**门禁**：全部通过。第 1 步（格式）先失败，`cargo fmt` 后通过；第 3 步 1182 → 1191（新增 9 个）；第 4 步 1188；第 4a 步 1102；第 5、6、7 步通过，warnings=0；第 8 步 wasm 测试通过、逐位一致 67/67、planegcs 74/74、体积 4 969 920；第 9 步三份语料和分支稳定性数字不变；第 10 步 pytest 54 个通过，stubtest 通过（第一次因 PyPI 连接超时没能装上 mypy，用 uv 离线缓存重跑通过）。

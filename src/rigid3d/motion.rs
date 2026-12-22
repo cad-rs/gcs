@@ -46,6 +46,7 @@ const MOST_STEPS: usize = 4096;
 const TOLERANCE: f64 = 1.0e-10;
 
 /// What came of [`Motion::drive_to`].
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq)]
 pub struct DriveFrame {
     /// Whether the values are those that were asked for. If not, the assembly goes

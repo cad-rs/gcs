@@ -1,5 +1,6 @@
 """The Python binding: a sketch built, solved, diagnosed and dragged through the
-typed `Sketch`, what does not fit it refused, and one solved through `request`.
+typed `Sketch`, what does not fit it refused, and one solved through `request`
+(the 3D sketch and the assembly are `test_space_assembly.py`'s).
 Made and run as the module docs of `bindings/python/src/lib.rs` say."""
 
 import json

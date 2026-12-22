@@ -688,16 +688,17 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
 - **Bindings, beyond what there is.** C, WebAssembly and Python take JSON
   requests (`bindings/`), edits and queries by name of every family among them
   (`gcs_host::agent`, and the MCP server `gcs.mcp` over them), and the
-  WebAssembly and Python ones have a typed 2D `Sketch` with drags; drags of
-  either sketch and an assembly's `Motion` (drives stepped, bodies dragged) are
-  edits whose frames are all in one request, which holds no session. Not yet:
-  an outline offset with its corners (`Sketch::add_offset`) among the 2D
-  edits, which have an offset curve and the `Offset` constraint; a drag of a
-  workplane's sketch, or of a 3D sketch with workplanes; names for workplanes (they are numbered, and keep their numbers); the MCP
-  server over HTTP as well as standard input and output;
-  typed classes of the 3D sketch and of an
-  assembly with its `Motion` (they go through `request`); the 2D sketch's
-  splines, offsets, copies, rigid groups and expressions in the typed class (a
-  document read with `from_json` has them); a type for each constraint kind
+  WebAssembly and Python ones have a typed class of each family (C-40):
+  `Sketch` and `SpaceSketch` (with its workplanes) with drags, `Assembly` with
+  a `Motion` that drives and drags it frame by frame, each taking one edit or
+  query of a request at a time as well, so that what it has no call for
+  (splines, offsets, copies, rigid groups, expressions) is there by name.
+  Drags of either sketch and an assembly's `Motion` are also edits whose
+  frames are all in one request, which holds no session. Not yet: an outline
+  offset with its corners (`Sketch::add_offset`) among the 2D edits, which
+  have an offset curve and the `Offset` constraint; a drag of a 3D sketch with
+  workplanes that stops at limits (the solve at its end meets them); names for
+  workplanes (they are numbered, and keep their numbers); the MCP server over
+  HTTP as well as standard input and output; a type for each constraint kind
   rather than one for all; an npm package and wheels for every platform (CI
   makes the Linux one); the C ABI typed as well.

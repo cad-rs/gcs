@@ -4,7 +4,7 @@ version = "0.6.0"
 edition = "2021"
 rust-version = "1.88"
 license = "MIT OR Apache-2.0"
-description = "What the bindings of the gcs geometric constraint solver for other languages share: a sketch held between calls, every call checked so that none panics on what a host gives it"
+description = "What the bindings of the gcs geometric constraint solver for other languages share: a model of each family held between calls, every call checked so that none panics on what a host gives it"
 repository = "https://github.com/cad-rs/gcs"
 publish = false
 

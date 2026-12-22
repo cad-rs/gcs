@@ -5,18 +5,15 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use gcs::interchange::Model;
-use gcs::space3d::{Slot, SpaceConstraint, SpaceEntityKind, SpacePointRef, SpaceSketch};
+use gcs::space3d::{Slot, SpaceConstraint, SpacePointRef};
 use gcs::{ConstraintState, SolveOptions};
 
 use super::plane::Edit as PlaneEdit;
-use super::{other_family, read_error, standing, unfit, unstanding, Agent, Calls, Ref};
+use super::{other_family, read_error, standing, unstanding, Agent, Calls, Ref};
 use crate::{finite, Error, Result, Sketch};
 
 /// A 3D sketch, edited and asked about by name.
-#[derive(Debug, Clone, Default)]
-pub(super) struct Space {
-    sketch: SpaceSketch,
-}
+pub(super) use crate::space::SpaceSketch as Space;
 
 /// An edit of a 3D sketch. Where it takes an entity or a constraint, its
 /// number or its name will do. In a constraint or a point every text is the
@@ -443,20 +440,6 @@ impl Space {
         (self.sketch.names().entity(id)).map_or_else(|| id.into(), Value::from)
     }
 
-    /// Entity `id` of the 3D sketch is there and not removed; its kind.
-    fn entity(&self, id: usize) -> Result<SpaceEntityKind> {
-        let count = self.sketch.entities.len();
-        let Some(e) = self.sketch.entities.get(id) else {
-            return Err(Error::new(format!(
-                "there is no entity {id}: there are {count}"
-            )));
-        };
-        if self.sketch.is_entity_removed(id) {
-            return Err(Error::new(format!("entity {id} has been removed")));
-        }
-        Ok(e.kind)
-    }
-
     fn entity_of(&self, r: &Ref) -> Result<usize> {
         let id = r.number("entity", |name| self.sketch.names().entity_named(name))?;
         self.entity(id)?;
@@ -546,17 +529,6 @@ impl Space {
         Ok(c)
     }
 
-    /// The sketch on workplane `w`, there.
-    fn workplane(&self, w: usize) -> Result<&gcs::Sketch> {
-        let count = self.sketch.workplanes().len();
-        if w >= count {
-            return Err(Error::new(format!(
-                "there is no workplane {w}: there are {count}"
-            )));
-        }
-        Ok(self.sketch.workplane(w))
-    }
-
     /// `value` with each text in it the entity of that name: of the 3D
     /// sketch, or of a workplane's in a point of it.
     fn resolved(&self, value: Value) -> Result<Value> {
@@ -592,11 +564,6 @@ impl Space {
     /// The constraint `value` stands for, its entities by number or by name.
     fn constraint_from(&self, value: Value) -> Result<SpaceConstraint> {
         serde_json::from_value(self.resolved(value)?).map_err(read_error)
-    }
-
-    /// That `c` fits the sketch: added, the model would pass its check.
-    fn fits(&self, c: &SpaceConstraint) -> Result<()> {
-        self.sketch.check_constraint(c).map_err(unfit)
     }
 
     /// Constraint `c` written out, each entity in it called as an answer
@@ -716,8 +683,7 @@ impl Space {
         let done = json!({});
         Ok(match edit {
             SpaceEdit::AddPoint { at, name } => {
-                finite("a point", &at)?;
-                let id = self.sketch.add_point(at[0], at[1], at[2]);
+                let id = self.add_point(at)?;
                 self.added_entity(id, name)?
             }
             SpaceEdit::AddCopy {
@@ -729,7 +695,7 @@ impl Space {
                 let of = self.entity_of(&of)?;
                 let by: gcs::space3d::SpaceBy =
                     serde_json::from_value(self.resolved(by)?).map_err(read_error)?;
-                let (id, index) = self.sketch.try_add_copy(of, by).map_err(unfit)?;
+                let (id, index) = self.add_copy(of, by)?;
                 let mut added = self.added_entity(id, name)?;
                 if let Some(name) = constraint_name {
                     let named = self.sketch.set_constraint_name(index, name.clone());
@@ -741,15 +707,11 @@ impl Space {
                 added
             }
             SpaceEdit::AddVariable { value, name } => {
-                finite("a variable", &[value])?;
-                let id = self.sketch.add_variable(value);
+                let id = self.add_variable(value)?;
                 self.added_entity(id, name)?
             }
             SpaceEdit::AddLine { from, to, name } => {
-                finite("a line", &[from, to].concat())?;
-                let [x1, y1, z1] = from;
-                let [x2, y2, z2] = to;
-                let id = self.sketch.add_line(x1, y1, z1, x2, y2, z2);
+                let id = self.add_line(from, to)?;
                 self.added_entity(id, name)?
             }
             SpaceEdit::AddPlane {
@@ -757,15 +719,11 @@ impl Space {
                 normal,
                 name,
             } => {
-                finite("a plane", &[through, normal].concat())?;
-                let [nx, ny, nz] = normal;
-                let d = nx * through[0] + ny * through[1] + nz * through[2];
-                let id = self.sketch.add_plane(nx, ny, nz, d);
+                let id = self.add_plane(through, normal)?;
                 self.added_entity(id, name)?
             }
             SpaceEdit::AddSphere { center, r, name } => {
-                finite("a sphere", &[&center[..], &[r]].concat())?;
-                let id = self.sketch.add_sphere(center[0], center[1], center[2], r);
+                let id = self.add_sphere(center, r)?;
                 self.added_entity(id, name)?
             }
             SpaceEdit::AddCylinder {
@@ -774,10 +732,7 @@ impl Space {
                 r,
                 name,
             } => {
-                finite("a cylinder", &[&through[..], &axis, &[r]].concat())?;
-                let [cx, cy, cz] = through;
-                let [ax, ay, az] = axis;
-                let id = self.sketch.add_cylinder(cx, cy, cz, ax, ay, az, r);
+                let id = self.add_cylinder(through, axis, r)?;
                 self.added_entity(id, name)?
             }
             SpaceEdit::AddCone {
@@ -786,8 +741,7 @@ impl Space {
                 angle,
                 name,
             } => {
-                finite("a cone", &[&apex[..], &axis, &[angle]].concat())?;
-                let id = self.sketch.add_cone(apex, axis, angle);
+                let id = self.add_cone(apex, axis, angle)?;
                 self.added_entity(id, name)?
             }
             SpaceEdit::AddTorus {
@@ -797,8 +751,7 @@ impl Space {
                 minor,
                 name,
             } => {
-                finite("a torus", &[&center[..], &axis, &[major, minor]].concat())?;
-                let id = self.sketch.add_torus(center, axis, major, minor);
+                let id = self.add_torus(center, axis, major, minor)?;
                 self.added_entity(id, name)?
             }
             SpaceEdit::AddCircle {
@@ -807,16 +760,7 @@ impl Space {
                 normal,
                 name,
             } => {
-                finite("a circle", &[&center[..], &normal, &[r]].concat())?;
-                // Any x along the circle: the frame picks one.
-                let frame = gcs::space3d::SpaceFrame3::sanitized(
-                    normal.into(),
-                    glam::DVec3::ZERO,
-                    0.0,
-                    0.0,
-                );
-                let [cx, cy, cz] = center;
-                let id = self.sketch.add_circle(cx, cy, cz, r, frame);
+                let id = self.add_circle(center, r, normal)?;
                 self.added_entity(id, name)?
             }
             SpaceEdit::AddArc {
@@ -828,28 +772,14 @@ impl Space {
                 end,
                 name,
             } => {
-                let numbers = [&center[..], &normal, &x_axis, &[r, start, end]].concat();
-                finite("an arc", &numbers)?;
-                let frame =
-                    gcs::space3d::SpaceFrame3::sanitized(normal.into(), x_axis.into(), start, end);
-                let [cx, cy, cz] = center;
-                let id = self.sketch.add_arc(cx, cy, cz, r, frame);
+                let id = self.add_arc(center, r, normal, x_axis, start, end)?;
                 self.added_entity(id, name)?
             }
             SpaceEdit::AddSpline {
                 control_points,
                 name,
             } => {
-                if control_points.len() < 4 {
-                    let n = control_points.len();
-                    return Err(Error::new(format!(
-                        "a spline of {n} control points: four or more"
-                    )));
-                }
-                finite("a spline", &control_points.concat())?;
-                let points: Vec<(f64, f64, f64)> =
-                    control_points.iter().map(|&[x, y, z]| (x, y, z)).collect();
-                let id = self.sketch.add_spline(&points);
+                let id = self.add_spline(&control_points)?;
                 self.added_entity(id, name)?
             }
             SpaceEdit::AddWorkplane {
@@ -857,17 +787,10 @@ impl Space {
                 normal,
                 x_axis,
             } => {
-                // None: across the normal, any (the workplane picks one).
-                let x_axis = x_axis.unwrap_or([0.0; 3]);
-                finite("a workplane", &[origin, normal, x_axis].concat())?;
-                if glam::DVec3::from(normal).length() == 0.0 {
-                    return Err(Error::new("a workplane across a normal of no length"));
-                }
-                json!({ "workplane": self.sketch.add_workplane(origin, normal, x_axis) })
+                json!({ "workplane": self.add_workplane(origin, normal, x_axis)? })
             }
             SpaceEdit::FreeWorkplane { workplane, name } => {
-                self.workplane(workplane)?;
-                let frame = self.sketch.free_workplane(workplane);
+                let frame = self.free_workplane(workplane)?;
                 self.added_entity(frame, name)?
             }
             SpaceEdit::Workplane { workplane, edits } => {
@@ -889,8 +812,7 @@ impl Space {
             }
             SpaceEdit::Constrain { constraint, name } => {
                 let c = self.constraint_from(constraint)?;
-                self.fits(&c)?;
-                let index = self.sketch.add_constraint(c);
+                let index = self.add_constraint(c)?;
                 if let Some(name) = name {
                     let named = self.sketch.set_constraint_name(index, name.clone());
                     named.map_err(|e| {
@@ -977,11 +899,11 @@ impl Space {
                 done
             }
             SpaceEdit::Fix { entity } => {
-                self.sketch.fix_entity(self.entity_of(&entity)?);
+                self.fix_entity(self.entity_of(&entity)?)?;
                 done
             }
             SpaceEdit::Unfix { entity } => {
-                self.sketch.unfix_entity(self.entity_of(&entity)?);
+                self.unfix_entity(self.entity_of(&entity)?)?;
                 done
             }
             SpaceEdit::NameEntity { entity, name } => {

@@ -246,7 +246,7 @@ fn answer(asked: Value) -> std::result::Result<Value, Failed> {
 }
 
 /// A model of a family, edited and asked about by name.
-trait Agent: Sized {
+trait Agent: Sized + Clone {
     /// Its edits.
     type Edit: DeserializeOwned;
     /// Its questions.
@@ -262,6 +262,54 @@ trait Agent: Sized {
     fn make(&mut self, edit: Self::Edit) -> Result<Value>;
     /// The answer to `query`.
     fn ask(&self, query: Self::Query) -> Result<Value>;
+}
+
+/// Makes `edit`, one edit of `agent`'s family as a request has it: what it
+/// came to. An edit that cannot be made makes nothing.
+fn edit_one<A: Agent>(agent: &mut A, edit: Value) -> Result<Value> {
+    let edit = serde_json::from_value::<A::Edit>(edit).map_err(read_error)?;
+    let before = agent.clone();
+    let made = agent.make(edit);
+    if made.is_err() {
+        *agent = before;
+    }
+    made
+}
+
+/// The answer to `query`, one query of `agent`'s family as a request has it.
+fn query_one<A: Agent>(agent: &A, query: Value) -> Result<Value> {
+    let query = serde_json::from_value::<A::Query>(query).map_err(read_error)?;
+    agent.ask(query)
+}
+
+/// One edit of a 2D sketch ([`Sketch::edit`]).
+pub(crate) fn edit_sketch(sketch: &mut Sketch, edit: Value) -> Result<Value> {
+    edit_one(sketch, edit)
+}
+
+/// One query of a 2D sketch ([`Sketch::query`]).
+pub(crate) fn query_sketch(sketch: &Sketch, query: Value) -> Result<Value> {
+    query_one(sketch, query)
+}
+
+/// One edit of a 3D sketch ([`crate::SpaceSketch::edit`]).
+pub(crate) fn edit_space(sketch: &mut crate::SpaceSketch, edit: Value) -> Result<Value> {
+    edit_one(sketch, edit)
+}
+
+/// One query of a 3D sketch ([`crate::SpaceSketch::query`]).
+pub(crate) fn query_space(sketch: &crate::SpaceSketch, query: Value) -> Result<Value> {
+    query_one(sketch, query)
+}
+
+/// One edit of an assembly ([`crate::Assembly::edit`]).
+pub(crate) fn edit_assembly(assembly: &mut crate::Assembly, edit: Value) -> Result<Value> {
+    edit_one(assembly, edit)
+}
+
+/// One query of an assembly ([`crate::Assembly::query`]).
+pub(crate) fn query_assembly(assembly: &crate::Assembly, query: Value) -> Result<Value> {
+    query_one(assembly, query)
 }
 
 fn edited<A: Agent>(
@@ -370,7 +418,7 @@ fn strip(mut asked: Value) -> Value {
 
 /// What the check of a constraint found, as the check of a model words it:
 /// the constraint would make the model one not to solve.
-fn unfit<E: std::fmt::Display>(errors: Vec<E>) -> Error {
+pub(crate) fn unfit<E: std::fmt::Display>(errors: Vec<E>) -> Error {
     let what: Vec<String> = errors.iter().map(E::to_string).collect();
     Error::new(gcs::interchange::Error::Invalid(what).to_string())
 }
@@ -432,7 +480,7 @@ fn expression_named(e: &gcs::Expr, entity_ref: &dyn Fn(usize) -> Value) -> Value
 }
 
 /// That the cursor of a 3D drag is one: of numbers, along a direction.
-fn cursor_fits(cursor: &gcs::rigid3d::Cursor) -> Result<()> {
+pub(crate) fn cursor_fits(cursor: &gcs::rigid3d::Cursor) -> Result<()> {
     let numbers = match *cursor {
         gcs::rigid3d::Cursor::At(at) => at.to_array().to_vec(),
         gcs::rigid3d::Cursor::On { origin, direction } => {

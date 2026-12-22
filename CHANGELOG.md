@@ -9,6 +9,28 @@ are allowed with an entry here).
 
 ### Added
 
+- Typed 3D sketches and assemblies in the bindings (C-40). Python and
+  WebAssembly have, beside `Sketch`, a `SpaceSketch`: a 3D sketch with its
+  workplanes, its points, lines, planes, spheres, cylinders, cones, tori,
+  circles, arcs, splines and variables added a call at a time, constrained,
+  solved, diagnosed, flipped and dragged (`begin_drag`, `drag_to`,
+  `end_drag`), a point of a workplane's sketch read where it is in space. And
+  an `Assembly`: bodies added, placed, scaled, grounded and constrained,
+  solved and diagnosed, and moved the way it is put together by a `Motion`
+  (`begin_motion`, then frame after frame `drive_to`, by drives, and
+  `drag_to`, by points of bodies), the bodies and the driven values following;
+  a change to the assembly by anything else ends a motion, and a frame asked
+  of it then is refused. Every class also takes one edit or one query of a
+  request at a time (`edit`, `query`), by name or number: what it has no call
+  for (a 2D spline through points, an offset, a copy, a rigid group, an
+  expression, inference, advice, a sub-assembly, …), an edit that cannot be
+  made making nothing. They are `gcs_host::SpaceSketch` and
+  `gcs_host::Assembly`, every call checked first as `gcs_host::Sketch`'s are,
+  and the requests of the families `space` and `assembly` make their edits
+  through them: built call by call, a 3D sketch and an assembly are the
+  documents the requests that build them make, byte for byte
+  (`bindings/host/tests/typed.rs`). The WebAssembly module is 5.0 MB (1.5
+  gzipped), from 4.7 (1.4).
 - A guide to embedding gcs in an editor, and a way over from planegcs
   (C-41). `docs/EMBEDDING.md`: what a host keeps and what gcs keeps, what to
   call and show after each action, conflicts and their fixes, dimensions,
@@ -79,6 +101,9 @@ are allowed with an entry here).
 
 ### Changed
 
+- A 3D plane, cylinder, cone or torus along no direction (a normal or an axis
+  of zeros) is refused, by a request and by a typed call, as a workplane's
+  normal was. `rigid3d::DriveFrame` is written and read under `serde`.
 - The functions of `f64` that a platform's C library rounds its own way —
   sines and cosines and their inverses, exponentials, logarithms, powers, the
   hypotenuse — are the `libm` crate's, and glam is built with its `libm`

@@ -3,7 +3,7 @@ name = "gcs-wasm"
 version = "0.6.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
-description = "The WebAssembly binding of the gcs geometric constraint solver: a typed Sketch to build, solve, diagnose and drag, and JSON requests for the rest"
+description = "The WebAssembly binding of the gcs geometric constraint solver: a typed class for each family (2D and 3D sketches, assemblies) to build, solve, diagnose and move, and JSON requests by name"
 repository = "https://github.com/cad-rs/gcs"
 publish = false
 

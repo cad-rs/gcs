@@ -997,13 +997,18 @@ made of; `variants` solves a batch of dimension values on copies. The bindings:
   and a static library.
 - **WebAssembly** (`bindings/wasm`), for JavaScript and TypeScript, made with
   `wasm-bindgen` (the commands are in `bindings/wasm/src/lib.rs`, with the
-  profile `wasm`: 4.7 MB, 1.4 gzipped; `bindings/wasm/test.mjs` runs it in
+  profile `wasm`: 5.0 MB, 1.5 gzipped; `bindings/wasm/test.mjs` runs it in
   Node). It solves as a native build does, to the last bit: the functions a
   platform's C library rounds its own way are the `libm` crate's everywhere,
   and `bindings/wasm/agreement.mjs` compares 67 solves of the 2D corpus with
   a native build's, every number. A `Sketch` class that is built,
-  constrained, solved, diagnosed, flipped and dragged a call at a time, and
-  `request(text: string): string`. Points, constraints, options and results
+  constrained, solved, diagnosed, flipped and dragged a call at a time; a
+  `SpaceSketch`, a 3D sketch with its workplanes, the same; an `Assembly`
+  whose bodies a `Motion` drives and drags frame by frame (`beginMotion`,
+  `driveTo`, `dragTo`); and `request(text: string): string`. Each class also
+  takes one edit or query of a request at a time (`edit`, `query`), by name or
+  number: what it has no call for, splines through points, offsets, copies,
+  rigid groups, expressions, advice. Points, constraints, options and results
   are plain objects in the JSON of `gcs::interchange`, with TypeScript types:
 
   ```js
@@ -1024,10 +1029,11 @@ made of; `variants` solves a batch of dimension values on copies. The bindings:
   nothing: the checks are in `bindings/host` (`gcs-host`), for every binding
   to share, so that no call panics on what a host gives it.
 - **Python** (`bindings/python`, the package `gcs`), made with PyO3 and
-  maturin: one wheel for CPython 3.9 on (the stable ABI), the same `Sketch`
-  with Python's names, the same `request`. Points and constraints are dicts,
-  results dicts the package types (`SolveResult`, `DragFrame`, … as
-  `TypedDict`s); a call that does not fit raises `ValueError`.
+  maturin: one wheel for CPython 3.9 on (the stable ABI), the same
+  `Sketch`, `SpaceSketch`, `Assembly` and `Motion` with Python's names, the
+  same `request`. Points and constraints are dicts, results dicts the package
+  types (`SolveResult`, `DragFrame`, `DriveFrame`, … as `TypedDict`s, with a
+  stub of the classes); a call that does not fit raises `ValueError`.
 
   ```sh
   cd bindings/python
@@ -1046,6 +1052,17 @@ made of; `variants` solves a batch of dimension values on copies. The bindings:
   sk.drag_to(drag, [(3, 2)])                 # {'reached': False, 'tracking_error': 2.0, ...}
   sk.end_drag(drag)
   sk.point_coords(sk.line_end(line))         # (3.0, 0.0)
+
+  asm = gcs.Assembly()
+  base, arm = asm.add_body(), asm.add_body()
+  asm.ground(base)
+  frame = {"origin": [0, 0, 0], "rotation": [0, 0, 0, 1]}
+  hinge = asm.add_constraint({"Joint": {"body1": base, "frame1": frame,
+                                        "body2": arm, "frame2": frame, "joint": "Revolute"}})
+  motor = asm.add_constraint({"Drive": {"joint": hinge, "coordinate": "Angle", "value": 0}})
+  motion = asm.begin_motion()
+  asm.drive_to(motion, [(motor, 1.5)])       # {'reached': True, ...}
+  asm.pose(arm)["rotation"]                  # a turn of 1.5 about z
   ```
 
 ### For agents: an MCP server

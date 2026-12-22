@@ -2769,3 +2769,21 @@ own (its ends), which nothing holds: it counts four freedoms more than gcs.
 `bindings/wasm/planegcs_cases.json` keeps the cases and planegcs's answers;
 `bindings/wasm/planegcs_check.mjs` checks a build against them without
 planegcs (74 of 74).
+
+## The typed 3D sketch and assembly in the bindings (C-40, 2026-12-22)
+
+The WebAssembly module (`gcs_wasm_bg.wasm` of the profile `wasm`, gzipped with
+`-9`) with the classes `SpaceSketch`, `SpaceDrag`, `Assembly` and `Motion`
+and the `edit` and `query` of each class:
+
+| build | size | gzipped |
+|---|---:|---:|
+| before (C-39) | 4 684 539 | 1 427 984 |
+| the classes, a value of JavaScript read straight into its type | 5 045 631 | 1 507 273 |
+| the same, read into a JSON value first, then into its type | 4 969 920 | 1 463 419 |
+
+A value of JavaScript is its JSON text; read straight into a constraint, a
+point or a cursor, each type had a reader of text of its own beside the reader
+of a JSON value the requests use. Read as a value first, the two are one: 76
+KB less. The classes cost 285 KB (6%; 35 KB gzipped). CI fails past 5 MiB,
+273 KB on.

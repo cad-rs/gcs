@@ -7,23 +7,15 @@ use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
 use gcs::interchange::Model;
-use gcs::rigid3d::{
-    Constraint, ConstraintKind, ConstraintSolver, ConstraintSystem, PoseSolveOptions,
-};
+use gcs::rigid3d::{Constraint, ConstraintKind, PoseSolveOptions};
 use gcs::ConstraintState;
 
 use super::{other_family, read_error, Agent, Calls, Ref};
+use crate::assembly::turn;
 use crate::{finite, Error, Result};
 
 /// An assembly, edited and asked about by name.
-#[derive(Debug, Clone, Default)]
-pub(super) struct Assembly {
-    system: ConstraintSystem,
-    /// Where each body is, by its id.
-    positions: Vec<DVec3>,
-    /// How each body is turned.
-    rotations: Vec<DQuat>,
-}
+pub(super) use crate::assembly::Assembly;
 
 /// An edit of an assembly. Where it takes a body or a constraint, its number
 /// or its name will do. In a constraint, a body (`body`, `body1`, `body2`,
@@ -332,15 +324,7 @@ impl Calls for Assembly {
 impl Assembly {
     fn body_of(&self, r: &Ref) -> Result<usize> {
         let id = r.number("body", |name| self.system.names().entity_named(name))?;
-        let count = self.system.num_components;
-        if id >= count {
-            return Err(Error::new(format!(
-                "there is no body {id}: there are {count}"
-            )));
-        }
-        if self.system.is_component_removed(id) {
-            return Err(Error::new(format!("body {id} has been removed")));
-        }
+        self.body(id)?;
         Ok(id)
     }
 
@@ -348,15 +332,7 @@ impl Assembly {
         let c = r.number("constraint", |name| {
             self.system.names().constraint_named(name)
         })?;
-        let count = self.system.constraints.len();
-        if c >= count {
-            return Err(Error::new(format!(
-                "there is no constraint {c}: there are {count}"
-            )));
-        }
-        if self.system.constraint_state(c) == ConstraintState::Removed {
-            return Err(Error::new(format!("constraint {c} has been removed")));
-        }
+        self.constraint_slot(c)?;
         Ok(c)
     }
 
@@ -415,20 +391,6 @@ impl Assembly {
         written
     }
 
-    /// The assembly as a model.
-    fn model(&self) -> Model {
-        Model::Assembly {
-            system: Box::new(self.system.clone()),
-            positions: self.positions.clone(),
-            rotations: self.rotations.clone(),
-        }
-    }
-
-    /// That `c` fits the assembly: added, the model would pass its check.
-    fn fits(&self, c: &Constraint) -> Result<()> {
-        self.system.check_constraint(c).map_err(super::unfit)
-    }
-
     /// Adds `c`, named `name` if given; what it is called.
     fn added_constraint(&mut self, c: Constraint, name: Option<String>) -> Result<Value> {
         self.fits(&c)?;
@@ -481,17 +443,11 @@ impl Assembly {
                 scale,
                 name,
             } => {
-                let position = position.unwrap_or([0.0; 3]);
-                finite("a position", &position)?;
-                let rotation = turn(rotation.unwrap_or([0.0, 0.0, 0.0, 1.0]))?;
-                let scale = scale.unwrap_or(1.0);
-                if !(scale.is_finite() && scale > 0.0) {
-                    return Err(Error::new(format!("a body {scale} times as large")));
-                }
-                let id = self.system.add_component();
-                self.system.set_component_scale(id, scale);
-                self.positions.push(position.into());
-                self.rotations.push(rotation);
+                let id = self.add_body(
+                    position.unwrap_or([0.0; 3]),
+                    rotation.unwrap_or([0.0, 0.0, 0.0, 1.0]),
+                    scale.unwrap_or(1.0),
+                )?;
                 if let Some(name) = name {
                     let named = self.system.set_component_name(id, name.clone());
                     named.map_err(|e| {
@@ -501,10 +457,7 @@ impl Assembly {
                 json!({ "body": self.entity_ref(id) })
             }
             AssemblyEdit::Scale { body, scale } => {
-                let id = self.body_of(&body)?;
-                if !self.system.set_component_scale(id, scale) {
-                    return Err(Error::new(format!("a body {scale} times as large")));
-                }
+                self.set_body_scale(self.body_of(&body)?, scale)?;
                 done
             }
             AssemblyEdit::Place {
@@ -512,14 +465,7 @@ impl Assembly {
                 position,
                 rotation,
             } => {
-                let id = self.body_of(&body)?;
-                if let Some(position) = position {
-                    finite("a position", &position)?;
-                    self.positions[id] = position.into();
-                }
-                if let Some(rotation) = rotation {
-                    self.rotations[id] = turn(rotation)?;
-                }
+                self.place(self.body_of(&body)?, position, rotation)?;
                 done
             }
             AssemblyEdit::Ground { body, name } => {
@@ -584,23 +530,7 @@ impl Assembly {
                 if let Some(stop) = super::stop_after(seconds)? {
                     options.stop = stop;
                 }
-                let solver = ConstraintSolver::with_options(options);
-                let components = ConstraintSolver::components(&self.system);
-                let (positions, rotations) = (self.positions.clone(), self.rotations.clone());
-                let r = solver.solve_components_from(
-                    &self.system,
-                    &components,
-                    None,
-                    positions,
-                    rotations,
-                );
-                (self.positions, self.rotations) = (r.positions, r.rotations);
-                json!({ "outcome": {
-                    "converged": r.converged,
-                    "status": r.status,
-                    "iterations": r.iterations,
-                    "residual": r.residual,
-                } })
+                json!({ "outcome": self.solve_with(options) })
             }
             AssemblyEdit::Drive { frames, poses } => {
                 // Every frame is checked before any is made.
@@ -609,14 +539,7 @@ impl Assembly {
                     let mut one: Vec<(usize, f64)> = Vec::with_capacity(frame.len());
                     for d in frame {
                         let c = self.constraint_of(&d.constraint)?;
-                        finite("a value", &[d.value])?;
-                        let has =
-                            self.system.is_active(c) && self.system.constraint_value(c).is_some();
-                        if !has {
-                            return Err(Error::new(format!(
-                                "constraint {c} is no enforced constraint with a value to drive"
-                            )));
-                        }
+                        self.drivable(c, d.value)?;
                         if one.iter().any(|&(other, _)| other == c) {
                             return Err(Error::new(format!(
                                 "constraint {c} is driven twice in a frame"
@@ -777,11 +700,7 @@ impl Assembly {
                 json!({ "profile": self.system.add_profile(curve) })
             }
             AssemblyEdit::Compact => {
-                let r = self.system.compact();
-                let kept = |b: &usize| r.entity(*b).is_some();
-                let bodies: Vec<usize> = (0..r.entities.len()).filter(kept).collect();
-                self.positions = bodies.iter().map(|&b| self.positions[b]).collect();
-                self.rotations = bodies.iter().map(|&b| self.rotations[b]).collect();
+                let r = self.compact();
                 json!({ "renumbering": { "bodies": r.entities, "constraints": r.constraints } })
             }
         })
@@ -850,17 +769,6 @@ impl Assembly {
     }
 }
 
-/// The rotation the quaternion `[x, y, z, w]` is: finite and of some length,
-/// made of length 1.
-fn turn(q: [f64; 4]) -> Result<DQuat> {
-    finite("a rotation", &q)?;
-    let q = DQuat::from_array(q);
-    if q.length() <= 1.0e-12 {
-        return Err(Error::new("a rotation of no length"));
-    }
-    Ok(q.normalize())
-}
-
 /// The poses the numbers `params` are: per body `x y z` of its position,
 /// then `x y z w` of its rotation.
 fn poses(params: &[f64]) -> (Vec<DVec3>, Vec<DQuat>) {
@@ -884,11 +792,7 @@ impl Agent for Assembly {
                 system,
                 positions,
                 rotations,
-            } => Ok(Assembly {
-                system: *system,
-                positions,
-                rotations,
-            }),
+            } => Ok(Assembly::of(*system, positions, rotations)),
             other => Err(other_family(&other, "assembly")),
         }
     }
