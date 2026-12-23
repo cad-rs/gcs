@@ -871,7 +871,12 @@ tells which of each body's six coordinates can still move.
   its ends with BetweenEnds; `Sketch::add_spline_through` puts a spline
   through fit points, contacts with their places on it held, and the curve
   goes where they are put; `Sketch::add_spline_handles` one with a handle at
-  each, which bends the curve there as it is moved, given a length or an angle. Any dimension can be a range instead of a value
+  each, which bends the curve there as it is moved, given a length or an
+  angle; `Sketch::add_closed_spline_through` a closed one, held as smooth
+  where it closes as anywhere. `Spline::with_knot` and `Spline::elevated`
+  make a spline over with a knot more or a degree more, the curve where it
+  was; `Spline::fitted` fits one to samples within a tolerance. Any
+  dimension can be a range instead of a value
   (`Sketch::set_constraint_limits`), or have an expression of variables for it
   (`Sketch::set_constraint_expression`); VariableValue is the dimension of a
   variable. Copy keeps an entity the mirrored, moved or turned image of

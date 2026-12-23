@@ -282,6 +282,23 @@ impl Sketch {
             .add_spline_through(degree, &points, &derivatives))
     }
 
+    /// Adds the closed spline of degree `degree` through `points` and back to
+    /// the first, held closed and smooth there (see
+    /// [`gcs::Sketch::add_closed_spline_through`]); its id and the contacts
+    /// at the points.
+    pub fn add_closed_spline_through(
+        &mut self,
+        degree: usize,
+        points: &[[f64; 2]],
+    ) -> Result<(EntityId, Vec<EntityId>)> {
+        let points: Vec<glam::DVec2> = points.iter().map(|&p| p.into()).collect();
+        // What would make it panic is what this says is wrong.
+        if let Err(why) = gcs::Spline::through_closed(degree, &points) {
+            return Err(Error::new(format!("the spline of degree {degree} {why}")));
+        }
+        Ok(self.sketch.add_closed_spline_through(degree, &points))
+    }
+
     /// Adds a spline of degree `degree` through `points` with a handle at
     /// each, a point its derivative there is held to (see
     /// [`gcs::Sketch::add_spline_handles`]).

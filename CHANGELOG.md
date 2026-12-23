@@ -9,6 +9,20 @@ are allowed with an entry here).
 
 ### Added
 
+- Splines made over, fitted and closed (C-17). `Spline::with_knot` inserts
+  a knot and `Spline::elevated` raises the degree by one, the curve where it
+  was (rational ones too: the new spline's space holds the old curve, and its
+  control points are those that pass through it at the Greville abscissae,
+  in homogeneous coordinates); `Spline::fitted` fits a spline to samples
+  within a tolerance with as few control points as keep to it (least squares
+  with the ends held, the knots placed by *The NURBS Book* eq. 9.69, one
+  control point more until it keeps to them); `Spline::through_closed` is
+  the closed spline through points, the periodic one written as an open one
+  over a period, and `Sketch::add_closed_spline_through` puts it in a sketch
+  held closed and as smooth where it closes as anywhere (each derivative up to
+  the degree's less one the same either side, as a `Centroid` of control
+  points, its weights some below nothing): its points held, nothing is free.
+  The edit `add_spline_through` takes `closed`.
 - Surfaces in 3D (C-21). A Bézier surface patch (`SpaceEntityKind::Surface`,
   `SpaceSketch::add_surface`, the edit `add_surface`): `rows × cols` control
   points, each a point like any other (`SpacePointRef::Control`). A point is

@@ -143,6 +143,9 @@ pub(super) enum Edit {
         degree: usize,
         points: Vec<[f64; 2]>,
         derivatives: Option<Vec<Option<[f64; 2]>>>,
+        /// Closed: through the points and back to the first, as smooth where
+        /// it closes as anywhere else and held so (no derivatives given).
+        closed: Option<bool>,
         /// A name for it, its own in the sketch.
         name: Option<String>,
         /// Names for the contacts, one for each point.
@@ -643,6 +646,7 @@ impl Agent for Sketch {
                 degree,
                 points,
                 derivatives,
+                closed,
                 name,
                 point_names,
             } => {
@@ -655,8 +659,16 @@ impl Agent for Sketch {
                         )));
                     }
                 }
-                let (id, fits) =
-                    self.add_spline_through(degree, &points, derivatives.as_deref())?;
+                let (id, fits) = if closed == Some(true) {
+                    if derivatives.is_some() {
+                        return Err(Error::new(
+                            "a closed spline through points is given no derivatives",
+                        ));
+                    }
+                    self.add_closed_spline_through(degree, &points)?
+                } else {
+                    self.add_spline_through(degree, &points, derivatives.as_deref())?
+                };
                 let mut added = self.added_entity(id, name)?;
                 for (k, name) in point_names.into_iter().flatten().enumerate() {
                     self.set_entity_name(fits[k], &name)?;

@@ -116,6 +116,7 @@ pub mod names;
 pub mod numerics;
 mod offset;
 mod portable;
+mod refine;
 mod restart;
 pub mod rigid3d;
 pub mod sensitivity;

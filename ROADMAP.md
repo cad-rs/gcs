@@ -355,13 +355,17 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   not go round, and an angle's equation compares cosines, whose slope is
   nothing at nothing and at a half turn, so a range that ends there is held at
   a double root.
-- **Splines (2D), beyond what there is:** a closed one that a contact can go
-  round (now an open one with its ends held together), and with it a
-  periodic spline through fit points (`Sketch::add_spline_through` makes an
-  open one); a spline fitted to many samples within a tolerance, with as few
-  control points as keep to it (*The NURBS Book* §9.4); inserting a knot or
-  raising the degree without changing the curve; equal third derivatives
-  (G3). Of 4000 joints without a jump in curvature drawn at random, 18 came
+- **Splines (2D), beyond what there is:** a closed spline through fit points
+  (`Spline::through_closed`, `Sketch::add_closed_spline_through`: the
+  periodic one, written as an open one whose ends are held together with
+  their derivatives), a spline fitted to samples within a tolerance
+  (`Spline::fitted`), a knot inserted and the degree raised
+  (`Spline::with_knot`, `Spline::elevated`) are there (C-17). Not yet: a
+  closed spline a contact can go round past where it closes; equal third
+  derivatives (G3: the solver checks every derivative against differences,
+  and the curves' jets carry two); a knot inserted into or the degree raised
+  of a spline in a sketch, its constraints carried over (the operations make
+  a new spline for the host to put in). Of 4000 joints without a jump in curvature drawn at random, 18 came
   out with the spline leaving its joint the other way, as `BranchFlip`. A
   handle's rate (`DerivativeAt`) is a value the host gives anew when the
   points move, not one worked out from the chords in the solve; and a spline

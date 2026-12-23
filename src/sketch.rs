@@ -510,6 +510,88 @@ impl Sketch {
         (spline, fits)
     }
 
+    /// The closed spline of `degree` through `points` and back to the first
+    /// ([`Spline::through_closed`]): a spline from the first point round to
+    /// it again, as smooth where it closes as anywhere else, and held so:
+    /// its ends one ([`Constraint::Coincident`]), and its derivatives the same
+    /// either side, up to the degree's less one (to the degree, for an even
+    /// degree, where it closes inside a piece), each a control point the
+    /// weighted mean of those it is worked out from ([`Constraint::Centroid`],
+    /// some of its weights below nothing). The contacts at the points are
+    /// held where they are along it, as [`Sketch::add_spline_through`] holds
+    /// them (the first is its start); what holds the points is the host's,
+    /// and with each held, nothing is left free.
+    ///
+    /// ```
+    /// use gcs::constraint::Constraint::Fixed;
+    /// use gcs::{PointRef, Sketch};
+    ///
+    /// let mut sk = Sketch::new();
+    /// let corners = [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)];
+    /// let (_, fits) = sk.add_closed_spline_through(3, &corners);
+    /// for (&c, (x, y)) in fits.iter().zip(corners) {
+    ///     sk.add_constraint(Fixed { point: PointRef::OnCurve(c), x, y });
+    /// }
+    /// assert!(sk.solve().converged);
+    /// assert_eq!(sk.dof(), 0);
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// If there is no such spline: what [`Spline::through_closed`] would say.
+    pub fn add_closed_spline_through<P: Copy + Into<DVec2>>(
+        &mut self,
+        degree: usize,
+        points: &[P],
+    ) -> (EntityId, Vec<EntityId>) {
+        let points: Vec<DVec2> = points.iter().map(|&p| p.into()).collect();
+        let through = Spline::through_closed(degree, &points)
+            .unwrap_or_else(|why| panic!("the spline of degree {degree} {why}"));
+        let spline = self.add_nurbs(through.spline, &through.control_points);
+        let fits = (through.parameters.iter())
+            .map(|&t| {
+                let id = self.push_entity(EntityKind::Contact, &[t]);
+                self.entities[id].on = Some(spline);
+                self.fix_entity(id);
+                id
+            })
+            .collect();
+        let (start, end) = (PointRef::SplineStart(spline), PointRef::SplineEnd(spline));
+        self.add_constraint(Constraint::Coincident(start, end));
+        // Its derivatives the same either side, each as a control point the
+        // weighted mean of those it is worked out from (the weights adding
+        // up to one, some below nothing): to the degree's less one where it
+        // closes at a knot of the periodic spline, to the degree where it
+        // closes inside a piece (an even degree), which it is the same
+        // polynomial either side of.
+        let shape = (self.entities[spline].spline.as_deref().cloned()).expect("a spline");
+        let count = shape.count();
+        let (first, at_start) = shape.shares(0.0);
+        let (from, at_end) = shape.shares(1.0);
+        let control = |index| PointRef::Control { spline, index };
+        let closes_at_a_knot = degree % 2 == 1;
+        let highest = if closes_at_a_knot { degree - 1 } else { degree };
+        for k in 1..=highest {
+            let a = |i: usize| at_start.get(i - first).map_or(0.0, |share| share[k]);
+            let b = |j: usize| at_end.get(j - from).map_or(0.0, |share| share[k]);
+            let (mut of, mut weights) = (Vec::new(), Vec::new());
+            for i in 0..k {
+                of.push(control(i));
+                weights.push(-a(i) / a(k));
+            }
+            for j in count - 1 - k..count {
+                of.push(control(j));
+                weights.push(b(j) / a(k));
+            }
+            self.add_constraint(Constraint::Centroid {
+                point: control(k),
+                of,
+                weights,
+            });
+        }
+        (spline, fits)
+    }
+
     /// A spline of `degree` through `points` with a handle at each point it
     /// passes through: a point the curve's derivative there is held to by a
     /// [`Constraint::DerivativeAt`], so that moving a handle turns the curve
