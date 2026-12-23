@@ -1335,6 +1335,90 @@ redundant a link), from its solution drawn off by 0.1:
 before, with the harness then.) Doubling the chain multiplies OndselSolver's
 time by 38 (50 to 100) and 27 (100 to 200). That was not profiled.
 
+## gcs and SolveSpace on the same problems (2026-12-23)
+
+`tools/vs-solvespace/compare.py` (run by hand, not in the workspace or the
+package; SolveSpace is GPL) puts every case of the 2D export that
+SolveSpace's library can be given to `slvs` 3.3 (the PyPI build of
+SolveSpace's solver, native on this machine) and the same case, from its own
+document, to gcs at `ddbd306` through its Python binding (a release wheel).
+SolveSpace solves a group at a time with the groups before it held, so what
+a case holds goes in group 1 and the rest in group 2; a point held in one
+coordinate is held by a vertical or horizontal constraint to a point of
+group 1. Each solve is timed around the call alone, the median of five cold
+solves (SolveSpace without working out its failed constraints; with them is
+its diagnosis). The same judge as for planegcs evaluates every constraint as
+gcs defines it on what each left.
+
+270 of the 558 cases are built for SolveSpace. Left out beyond what planegcs
+also lacks: a tangency of a line and a circle, or of two circles, that is not
+at an end they share (40 cases; SolveSpace's tangency is only that), an angle
+with a sign (14; SolveSpace's angle is between directions, either way round:
+asked for 30° it settled at −30°), and an arc held in its angle (4).
+
+| Expected | Cases | gcs solved | SolveSpace solved | Same solution |
+|---|---:|---:|---:|---:|
+| solve | 219 | 219 | 219 | 219 |
+| redundant | 9 | 9 | 6 | 6 |
+| under | 22 | 22 | 22 | (a continuum) |
+| conflict | 20 | 0 | 0 | — |
+
+- **The three redundant cases SolveSpace does not solve** are a coincidence
+  given twice: it says `Inconsistent` and leaves the drawing where it was.
+- **Diagnosis as drawn.** The same degrees of freedom in every case. Both name
+  a conflict in all 20 conflicting cases; SolveSpace also in the three
+  doubled coincidences. In every conflict SolveSpace names one constraint (one
+  whose removal leaves the rest consistent, 20 named in all), part of one of
+  gcs's least conflicting sets (56 constraints in those).
+- **Drawn off and solved again** (the 219 cases to solve, by 0.1, 1 and 3,
+  twice each): all 438 starts back where each solver's own solve came out, at
+  every amount, for both.
+- **Time**, the cases both solved, SolveSpace / gcs per case: the solve,
+  median 1.85, geometric mean 5.94 (0.79–63); the diagnosis, median 2.41,
+  geometric mean 6.95. Summed, in ms: margins (90) 4.8 against 164 to solve,
+  rectangles (120) 37 against 56. On one component it cannot split:
+
+| Parameters | gcs solve | SolveSpace solve | gcs diagnose | SolveSpace diagnose |
+|---:|---:|---:|---:|---:|
+| 200 | 1.87 | 15.8 | 0.97 | 16.5 |
+| 800 | 8.21 | 630 | 4.74 | 637 |
+| 1800 | 21.4 | 7730 | 18.6 | 7905 |
+| 3200 | 34.3 | refused | 44.3 | refused |
+| 5000 | 93.8 | refused | 115 | refused |
+
+(ms, the grid of n × n points; from 1800 parameters once, the rest the median
+of five. SolveSpace refuses a group of more than 2048 unknowns as
+`TooManyUnknowns`.)
+
+**3D.** The families of the 3D corpus SolveSpace can say all of (points,
+lines, held planes; distances, projected distances, a point on or off a plane,
+a mirror in one, an angle between lines, a line along a direction): tetra,
+angle, line-dir, plane-point and mirror, 60 cases. (Not the rest: SolveSpace
+has no spheres, cylinders, cones, tori, splines in 3D, surfaces, ranges,
+variables, priorities or workplanes that move.) gcs's distance from a plane is
+either side; SolveSpace's is given the side the point is drawn on.
+
+| Expected | Cases | gcs solved | SolveSpace solved | Same solution |
+|---|---:|---:|---:|---:|
+| solve | 15 | 15 | 15 | 15 |
+| redundant | 15 | 15 | 15 | 15 |
+| under | 15 | 15 | 15 | (a continuum) |
+| conflict | 15 | 0 | 0 | — |
+
+The same degrees of freedom in all 60; both name every conflict and every
+redundancy. Drawn off by 0.1, 1 and 3, all 30 starts at each back, for both.
+The solve, SolveSpace / gcs per case: median 2.43, geometric mean 2.45. A
+chain of tetrahedra (each point held by its distances to the three before
+it, the first three held), in ms:
+
+| Parameters | gcs solve | SolveSpace solve |
+|---:|---:|---:|
+| 51 | 0.09 | 0.38 |
+| 231 | 0.37 | 4.84 |
+| 771 | 1.14 | 81.4 |
+| 2091 | 3.34 | refused |
+| 2991 | 5.05 | refused |
+
 ## Assemblies people made: AutoMate (2026-12-19)
 
 Every corpus above is made by gcs's own code. `cargo xtask corpus` (C-47;

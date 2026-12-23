@@ -19,6 +19,15 @@ are allowed with an entry here).
   it is worked out from the curve that is offset (`κ'/(1 − dκ)³`). Its
   derivatives are checked against differences of its residual; two splines
   joined at G3 stay so as a held control point moves (`tests/g3.rs`).
+- gcs and SolveSpace on the same machine (C-46, its third part):
+  `tools/vs-solvespace/compare.py` (outside the workspace and the package;
+  SolveSpace is GPL) puts what SolveSpace's library can say of the 2D and 3D
+  corpora to `slvs` 3.3 and to gcs, with one judge. Both solve every case that
+  is to solve, to the same solutions, and come back from starts drawn off by
+  up to 3; SolveSpace calls a coincidence given twice inconsistent, names one
+  constraint of a conflict where gcs names a least set, takes 1.85 times as
+  long at the median (7730 ms against 21 ms on a grid of 1800 parameters) and
+  refuses more than 2048 unknowns (`benches/BASELINE.md`).
 - B-spline and NURBS surfaces in a 3D sketch (C-21): a
   `SpaceEntityKind::Surface` with a `SurfaceBasis` (`SpaceEntity::surface`:
   knots and a degree across and along, a weight per control point or none)
