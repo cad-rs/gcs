@@ -5,6 +5,21 @@ All notable changes to `gcs` are recorded here. The format follows
 policy is [Semantic Versioning](https://semver.org/) (0.x: breaking changes
 are allowed with an entry here).
 
+## Unreleased
+
+### Added
+
+- A drag stops where bodies touch, as a drive does: a `Motion` told to
+  (`stop_at_contact`) goes from where the grips are towards the cursors by
+  pieces, none of which takes two watched bodies further into each other or
+  moves one further than a quarter of the least shape; the piece that would
+  is cut down to where they touch, the poses between where it started and
+  where it went blended and solved again (a drag frame towards a cursor the
+  assembly cannot reach settles only to about 1e-4, so halving the cursor's
+  way alone stops that far short). `Motion::touching` names the pairs that
+  touch, at any time. By name: `drag` with `contact`, each frame naming what
+  touches.
+
 ## 0.8.0 — 2026-12-23
 
 What commercial solvers had and this did not. Joints smooth to the third

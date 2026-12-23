@@ -4,7 +4,7 @@
 //! bodies are where they stand, or how far they go into each other, and
 //! [`interference`] which go into each other (or come nearer than a gap).
 //! A [`crate::rigid3d::Motion`] told to ([`crate::rigid3d::Motion::stop_at_contact`])
-//! stops where two of them touch.
+//! stops a drive or a drag where two of them touch.
 //!
 //! The distance between two convex shapes is the distance of the origin
 //! from their Minkowski difference, found by Gilbert, Johnson and Keerthi's

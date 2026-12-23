@@ -918,7 +918,7 @@ tells which of each body's six coordinates can still move.
   `rigid3d::interference` names the bodies that go into each other, or come
   nearer than a gap, `rigid3d::clearance` says how far apart two are (or how
   far into each other), and a `Motion` told to (`stop_at_contact`) stops a
-  drive where they touch.
+  drive or a drag where they touch.
 
 ## Examples
 

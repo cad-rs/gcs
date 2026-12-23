@@ -406,9 +406,8 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   `set_component_scale`); a cone or a torus touching a cylinder or each
   other (but for two cones as wide, one in the other), the off-axis line
   contact of two cones as wide (interference and clearance of convex shapes,
-  and a drive that stops at contact, are there: C-22; a drag does not stop at
-  contact yet, and a part that is not convex is the host's to give as
-  convex pieces). A cam or a path runs on a curve
+  and a drive or a drag that stops at contact, are there: C-22; a part that
+  is not convex is the host's to give as convex pieces). A cam or a path runs on a curve
   in a plane (a 3D curve is not one yet), and a cam's follower is a roller or
   an edge: a flat-faced follower is a mate of a plane on the curve, which there
   is not. A solve reads an angle of a coupling within a turn: of a belt whose

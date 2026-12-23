@@ -142,6 +142,10 @@ pub(super) enum AssemblyEdit {
         frames: Vec<Vec<gcs::rigid3d::Cursor>>,
         /// Whether each frame's answer has where each body is then.
         poses: Option<bool>,
+        /// Whether it stops where two bodies that carry shapes (`shapes`)
+        /// come to touch: it takes none further into each other. Each
+        /// frame's answer then names the pairs that touch (`touching`).
+        contact: Option<bool>,
     },
     /// Move the bodies to another pose the constraints allow: the one
     /// numbered `index` (from 0) of those the query `alternatives` gives with
@@ -620,6 +624,7 @@ impl Assembly {
                 grips,
                 frames,
                 poses,
+                contact,
             } => {
                 if grips.is_empty() {
                     return Err(Error::new("a drag of no grip"));
@@ -645,10 +650,19 @@ impl Assembly {
                     frame.iter().try_for_each(super::cursor_fits)?;
                 }
                 let mut motion = self.motion();
+                if contact == Some(true) {
+                    motion.stop_at_contact(Some(Vec::new()));
+                }
                 let mut made = Vec::with_capacity(frames.len());
                 for frame in &frames {
                     let drags: Vec<_> = held.iter().copied().zip(frame.iter().copied()).collect();
                     let mut answer = json!(motion.drag_to(&drags));
+                    if contact == Some(true) {
+                        let touching: Vec<Value> = (motion.touching().into_iter())
+                            .map(|(a, b)| json!([self.entity_ref(a), self.entity_ref(b)]))
+                            .collect();
+                        answer["touching"] = touching.into();
+                    }
                     if poses == Some(true) {
                         answer["poses"] = self.poses_of(&motion);
                     }

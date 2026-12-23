@@ -288,14 +288,15 @@ impl Motion {
         }
     }
 
-    /// Whether a drive ([`Motion::drive_to`]) stops where bodies touch: with
-    /// `pairs` (an empty list: every two bodies that carry shapes,
-    /// [`ConstraintSystem::set_shapes`]) it takes no step that would take
-    /// two of them further into each other than they were, and so stops
-    /// where they come to touch, as it does at a limit; `None` for it to go
-    /// through. Two that are into each other when it starts may come apart,
-    /// and go no deeper. The frame names what touches where it stopped
-    /// ([`DriveFrame::touching`]).
+    /// Whether a drive ([`Motion::drive_to`]) or a drag ([`Motion::drag_to`])
+    /// stops where bodies touch: with `pairs` (an empty list: every two
+    /// bodies that carry shapes, [`ConstraintSystem::set_shapes`]) it takes
+    /// no step that would take two of them further into each other than
+    /// they were, and so stops where they come to touch, as it does at a
+    /// limit; `None` for it to go through. Two that are into each other when
+    /// it starts may come apart, and go no deeper. A drive's frame names what
+    /// touches where it stopped ([`DriveFrame::touching`]); so does
+    /// [`Motion::touching`], after a drag or at any time.
     ///
     /// ```
     /// use gcs::rigid3d::{
@@ -736,6 +737,12 @@ impl Motion {
     /// For how it goes, what it does where the assembly goes no further, and what
     /// the result says, see [`crate::drag`].
     ///
+    /// Told to stop where bodies touch ([`Motion::stop_at_contact`]), it goes
+    /// from where the grips are towards the cursors by pieces, none of which
+    /// takes two watched bodies further into each other or moves one further
+    /// than a quarter of the least shape, the last cut down to where they
+    /// touch; the frame has not reached, and [`Motion::touching`] names them.
+    ///
     /// One frame after the other, with the same grips as long as the mouse is down.
     /// Nothing moves when a body is none, or a number is not finite.
     pub fn drag_to(&mut self, drags: &[(Grip, Cursor)]) -> DragFrame {
@@ -827,8 +834,132 @@ impl Motion {
         frame
     }
 
-    /// One frame of it.
+    /// One frame of it: told to stop where bodies touch
+    /// ([`Motion::stop_at_contact`]), by pieces of the cursors' way from where
+    /// the grips are, none that takes two watched bodies further into each
+    /// other or moves one further than a quarter of the least shape, the
+    /// last cut down to where they touch.
     fn drag(&mut self, hold: &Hold, session: &mut Session, aim: &Aim) -> DragFrame {
+        if self.contact.is_none() {
+            return self.drag_once(hold, session, aim);
+        }
+        let (positions, rotations) = unpack(&self.params);
+        let from: Vec<f64> = (hold.grips.iter())
+            .flat_map(|g| (positions[g.body] + rotations[g.body] * g.point).to_array())
+            .collect();
+        let to = aim.at;
+        let way = (from.chunks(3).zip(to.chunks(3)))
+            .map(|(a, b)| DVec3::from_slice(a).distance(DVec3::from_slice(b)))
+            .fold(0.0_f64, f64::max);
+        let size = hold.extents.size;
+        let (mut done, mut step, mut iterations) = (0.0_f64, 1.0_f64, 0);
+        let mut last: Option<DragFrame> = None;
+        while done < 1.0 {
+            let goal = (done + step).min(1.0);
+            let at: Vec<f64> = (from.iter().zip(to))
+                .map(|(a, b)| a + (b - a) * goal)
+                .collect();
+            let here = Aim {
+                at: &at,
+                seen: aim.seen,
+            };
+            let (params, kept) = (self.params.clone(), session.clone());
+            let frame = self.drag_once(hold, session, &here);
+            iterations += frame.iterations;
+            let refused =
+                self.too_far(&params, &self.params) || self.goes_into(&params, &self.params, size);
+            if refused {
+                let went = std::mem::replace(&mut self.params, params);
+                *session = kept;
+                if !self.too_far(&self.params, &went) {
+                    // Short enough a way to go straight: as far along it as
+                    // nothing goes into anything.
+                    let (cut, took) = self.cut_at_contact(&went, size);
+                    (self.params, iterations) = (cut, iterations + took);
+                    break;
+                }
+                if step * way <= LEAST * size {
+                    break;
+                }
+                step *= 0.5;
+                continue;
+            }
+            done = goal;
+            last = Some(frame);
+            step = (2.0 * step).min(1.0 - done);
+        }
+        let eqs = hold.over(&self.solved, &self.turns);
+        let handles = hold.handles(&eqs);
+        let mut frame = last.unwrap_or_else(|| DragFrame {
+            status: SolveStatus::Converged,
+            residual: system::residual_rms(&self.grounded(), &self.params),
+            iterations: 0,
+            tracking_error: 0.0,
+            reached: false,
+        });
+        frame.iterations = iterations;
+        if done < 1.0 {
+            frame.reached = false;
+            frame.tracking_error = drag::distance_to(&handles, aim, &self.params);
+        }
+        frame
+    }
+
+    /// From where the assembly is towards `to`, a configuration a short way off
+    /// that takes watched bodies into each other: as far as it goes before they
+    /// do, each place on the way the poses blended and solved again; and the
+    /// iterations that took.
+    fn cut_at_contact(&self, to: &[f64], size: f64) -> (Vec<f64>, usize) {
+        let from = self.params.clone();
+        let ((p0, q0), (p1, q1)) = (unpack(&from), unpack(to));
+        let span = (p0.iter().zip(&p1).zip(q0.iter().zip(&q1)))
+            // The turn by its chord, 2 sin(angle / 2): no platform trigonometry.
+            .map(|((a, b), (r, s))| a.distance(*b) + size * 2.0 * (r.inverse() * *s).xyz().length())
+            .fold(0.0_f64, f64::max);
+        let blend = |t: f64| {
+            let positions: Vec<DVec3> = p0.iter().zip(&p1).map(|(a, b)| a.lerp(*b, t)).collect();
+            let rotations: Vec<DQuat> = (q0.iter().zip(&q1))
+                .map(|(a, b)| {
+                    let b = if a.dot(*b) < 0.0 { -*b } else { *b };
+                    a.lerp(b, t).normalize()
+                })
+                .collect();
+            pack(&positions, &rotations)
+        };
+        let (mut lo, mut hi, mut best, mut iterations) = (0.0, 1.0, from.clone(), 0);
+        while (hi - lo) * span > LEAST * size {
+            let t = 0.5 * (lo + hi);
+            let mut there = blend(t);
+            let solved = self.solve(&mut there, &self.clusters);
+            iterations += solved.iterations;
+            if solved.converged && !self.goes_into(&from, &there, size) {
+                (lo, best) = (t, there);
+            } else {
+                hi = t;
+            }
+        }
+        (best, iterations)
+    }
+
+    /// The pairs of bodies watched for contact ([`Motion::stop_at_contact`])
+    /// that touch where the assembly is, within a millionth of the reach of
+    /// their shapes from the origin, the lower body first; none when nothing
+    /// is watched.
+    pub fn touching(&self) -> Vec<(ComponentId, ComponentId)> {
+        if self.contact.is_none() {
+            return Vec::new();
+        }
+        let (positions, _) = self.poses_at(&self.params);
+        let reach = (self.watched_bodies().into_iter())
+            .map(|b| positions[b].length() + super::collide::extent(&self.system, b).0)
+            .fold(0.0_f64, f64::max);
+        (self.watched(&self.params, 1.0e-6 * reach).into_iter())
+            .map(|(pair, _)| pair)
+            .collect()
+    }
+
+    /// One frame of a drag, whatever it takes bodies into.
+    fn drag_once(&mut self, hold: &Hold, session: &mut Session, aim: &Aim) -> DragFrame {
         let limited = {
             let limits = self.grounded().limits(&self.params);
             (!limits.is_empty()).then(|| (limits, self.params.clone(), session.clone()))

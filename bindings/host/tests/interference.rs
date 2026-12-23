@@ -106,3 +106,44 @@ fn bodies_say_how_far_apart_they_are_and_a_drive_stops_where_they_touch() {
         "{refused}"
     );
 }
+
+/// Dragged by its rod's tip at the block, with contact: the arm stops where
+/// they touch, and the frame names them.
+#[test]
+fn a_drag_stops_where_they_touch_by_name() {
+    let frame = json!({ "origin": [0, 0, 0], "rotation": [0, 0, 0, 1] });
+    let built = edit(
+        None,
+        json!([
+            { "edit": "add_body", "name": "base" },
+            { "edit": "add_body", "name": "arm" },
+            { "edit": "ground", "body": "base" },
+            { "edit": "constrain", "name": "hinge", "constraint": { "Joint": {
+                "body1": "base", "frame1": frame, "body2": "arm", "frame2": frame, "joint": "Revolute" } } },
+            { "edit": "shapes", "body": "base", "shapes": [{ "Cuboid": {
+                "center": [2.5, 2, 0], "half": [0.5, 1, 1], "rotation": [0, 0, 0, 1] } }] },
+            { "edit": "shapes", "body": "arm", "shapes": [{ "Capsule": {
+                "a": [0.5, 0, 0], "b": [4, 0, 0], "radius": 0.1 } }] },
+            { "edit": "solve" }
+        ]),
+    );
+    assert_eq!(built["answer"], "edited", "{built}");
+    let dragged = edit(
+        Some(&built["model"]),
+        json!([{ "edit": "drag", "contact": true, "grips": [{ "body": "arm", "point": [4, 0, 0] }],
+                 "frames": [[{ "At": [0, 4, 0] }]] }]),
+    );
+    assert_eq!(dragged["answer"], "edited", "{dragged}");
+    let made = &dragged["results"][0]["frames"][0];
+    assert_eq!(made["reached"], false, "{made}");
+    assert_eq!(made["touching"], json!([["base", "arm"]]));
+    let gap = query(
+        &dragged["model"],
+        json!([{ "query": "clearance", "a": "base", "b": "arm" }]),
+    );
+    assert!(
+        gap[0]["distance"].as_f64().unwrap().abs() < 1e-5,
+        "{}",
+        gap[0]
+    );
+}

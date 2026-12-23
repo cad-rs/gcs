@@ -515,3 +515,76 @@ fn a_turning_arm_stops_at_a_block() {
     assert!(frame.values[0] > 0.2 && frame.values[0] < 0.5, "{frame:?}");
     assert_eq!(frame.touching, vec![(0, 1)]);
 }
+
+/// A ball on a slider along x, nothing driving it, and a wall at x = 5 to 6:
+/// the motion, the ball at `start`.
+fn free_slider(start: f64) -> gcs::rigid3d::Motion {
+    use gcs::rigid3d::{Constraint, ConstraintKind, Frame, Joint, Motion};
+    let mut system = ConstraintSystem::with_components(2);
+    system.add_constraint(Constraint::new(ConstraintKind::Fixed {
+        body: 0,
+        position: DVec3::ZERO,
+        orientation: Some(DQuat::IDENTITY),
+    }));
+    let along_x = Frame::new(
+        DVec3::ZERO,
+        DQuat::from_rotation_y(std::f64::consts::FRAC_PI_2),
+    );
+    system.add_constraint(Constraint::joint(0, along_x, 1, along_x, Joint::Prismatic));
+    let wall = Shape::Cuboid {
+        center: DVec3::new(5.5, 0.0, 0.0),
+        half: DVec3::new(0.5, 2.0, 2.0),
+        rotation: DQuat::IDENTITY,
+    };
+    system.set_shapes(0, vec![wall]);
+    system.set_shapes(1, vec![ball(1.0)]);
+    let positions = vec![DVec3::ZERO, DVec3::new(start, 0.0, 0.0)];
+    Motion::new(&system, positions, vec![DQuat::IDENTITY; 2])
+}
+
+/// Dragged at the wall, by one jump far past it or by small steps, the ball
+/// stops against it, and says so; dragged back it goes; told nothing, it goes
+/// through.
+#[test]
+fn a_drag_stops_where_bodies_touch() {
+    use gcs::rigid3d::{Cursor, Grip};
+    let grip = Grip {
+        body: 1,
+        point: DVec3::ZERO,
+    };
+    let x = |motion: &gcs::rigid3d::Motion| motion.poses().0[1].x;
+    // One jump: through the wall's place and out the far side.
+    let mut motion = free_slider(0.0);
+    motion.stop_at_contact(Some(Vec::new()));
+    let frame = motion.drag_to(&[(grip, Cursor::At(DVec3::new(20.0, 0.0, 0.0)))]);
+    assert!(!frame.reached, "{frame:?}");
+    assert!((x(&motion) - 4.0).abs() < 1e-6, "{}", x(&motion));
+    assert!((frame.tracking_error - 16.0).abs() < 1e-6, "{frame:?}");
+    assert_eq!(motion.touching(), vec![(0, 1)]);
+    // Back: free again.
+    let back = motion.drag_to(&[(grip, Cursor::At(DVec3::new(1.0, 0.0, 0.0)))]);
+    assert!(back.reached && (x(&motion) - 1.0).abs() < 1e-9, "{back:?}");
+    assert!(motion.touching().is_empty());
+    // Small steps up to it and on.
+    let mut motion = free_slider(0.0);
+    motion.stop_at_contact(Some(vec![(0, 1)]));
+    for k in 1..=30 {
+        motion.drag_to(&[(grip, Cursor::At(DVec3::new(0.25 * f64::from(k), 0.0, 0.0)))]);
+        assert!(x(&motion) <= 4.0 + 1e-9, "step {k}: {}", x(&motion));
+    }
+    assert!((x(&motion) - 4.0).abs() < 1e-6, "{}", x(&motion));
+    // Not watched, it goes where it is dragged (a far cursor in a few
+    // frames, as a drag goes).
+    let mut motion = free_slider(0.0);
+    let reached = (0..20).any(|_| {
+        motion
+            .drag_to(&[(grip, Cursor::At(DVec3::new(20.0, 0.0, 0.0)))])
+            .reached
+    });
+    assert!(
+        reached && (x(&motion) - 20.0).abs() < 1e-9,
+        "{}",
+        x(&motion)
+    );
+    assert!(motion.touching().is_empty());
+}
