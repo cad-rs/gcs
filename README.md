@@ -762,6 +762,13 @@ bit): for optimising a design, or sampling one for training.
 same of a 3D sketch and of an assembly, and the query `variants` of a request
 of any family.
 
+`sk.construction()` says how a sketch is built as a solve takes it, block by
+block: each point that two lines or circles put in place (and of how many
+points they meet in, the one a solve takes being the nearest to where it
+stands), each unknown one equation fixes by itself, and each part solved
+otherwise; when nothing is, the sketch is a construction, point by point, as
+with ruler and compass.
+
 `sk.auto_dimensions(None)` suggests dimensions that would define the
 sketch fully as it stands (each set to what it measures, nothing
 redundant): radii, lengths, and the x and y distances of points from a

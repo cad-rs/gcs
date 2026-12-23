@@ -5883,3 +5883,34 @@ fn the_wasm_agreement_is_what_this_build_solves() {
         );
     }
 }
+
+/// The corpus as drawn, block by block as a solve takes it (C-12): how many
+/// cases are built point by point and unknown by unknown, as with ruler and
+/// compass, how many points are put where two lines or circles meet, and how
+/// many parts are solved otherwise (offsets, copies, angles at curves, points
+/// on curves, the free part of what is left free).
+#[test]
+fn the_corpus_is_built_by_construction_as_far_as_it_is() {
+    let mut by: std::collections::BTreeMap<String, [usize; 4]> = Default::default();
+    for case in generate_all() {
+        let built = (case.build)().construction();
+        let row = by.entry(format!("{:?}", case.expect)).or_default();
+        row[0] += 1;
+        row[1] += usize::from(built.complete);
+        row[2] += (built.steps.iter())
+            .filter(|s| matches!(s, gcs::ConstructionStep::Point { .. }))
+            .count();
+        row[3] += (built.steps.iter())
+            .filter(|s| matches!(s, gcs::ConstructionStep::Numeric { .. }))
+            .count();
+    }
+    for (expect, [cases, complete, points, otherwise]) in &by {
+        println!("construction {expect}: {cases} cases, {complete} built, {points} points placed, {otherwise} parts solved otherwise");
+    }
+    // (cases, built by construction, points placed, parts solved otherwise)
+    assert_eq!(by["Solve"], [442, 294, 141, 218]);
+    assert_eq!(by["Under"], [45, 13, 0, 32]);
+    assert_eq!(by["Redundant"], [28, 13, 0, 15]);
+    assert_eq!(by["Conflict"], [39, 24, 0, 15]);
+    assert_eq!(by["Singular"], [10, 0, 0, 10]);
+}

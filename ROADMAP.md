@@ -84,10 +84,18 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
 - **Closed forms and the choice of root in small blocks.** A component
   that falls into blocks is solved block by block (`src/structure.rs`),
   and a block of up to three unknowns by plain Newton steps from where it
-  stands, which settles on the root nearest to that. Not yet: closed-form
-  solutions of the common small blocks (two circles, a line and a circle)
-  that would make the choice of root an explicit decision; and a better
-  rule for a block whose predecessors have moved a long way — starting it
+  stands, which settles on the root nearest to that. A point two lines or
+  circles put in place (two distances, a distance and a line, a length and
+  an angle, along or across a held line) has its roots in closed form
+  (C-10): it takes the nearest where it stands if the steps came to
+  another or to none, so the choice of root is explicit, and a point drawn
+  on the line through its two centres is solved; `Sketch::construction`
+  says which of a sketch's blocks are such (C-12). Not yet: closed forms of
+  the blocks that move more than one point (a circle tangent to two lines,
+  offsets, copies, angles at curves), the merging of rigid clusters a
+  general constructive solver does (Owen, Fudos–Hoffmann) for what does not
+  fall into small blocks; and a better rule for a block whose predecessors
+  have moved a long way — starting it
   where it was drawn put two inconsistently drawn circle chains on the far
   side of their neighbours, and predicting its start from a linearisation
   at the start (tried) brought back the wrong configurations of the serial

@@ -92,6 +92,7 @@ pub mod alternatives;
 mod autodim;
 mod branch;
 mod cholesky;
+mod closed_form;
 pub mod conflict;
 pub mod constraint;
 pub mod copies;
@@ -146,7 +147,10 @@ pub use infer::{Inference, Tolerances};
 pub use names::{NameError, Names};
 pub use numerics::{FailurePolicy, SolveOptions, SolveResult, SolveStatus, Stop};
 pub use sensitivity::Derivatives;
-pub use sketch::{DofReport, SensitivityProbe, Sides, Sketch, SplineHandles, WhatIf};
+pub use sketch::{
+    Construction, ConstructionStep, DofReport, SensitivityProbe, Sides, Sketch, SplineHandles,
+    WhatIf,
+};
 pub use space3d::SpaceSketch;
 pub use spline::{Spline, SplineThrough};
 pub use status::{ConstraintStatus, EntityStatus, Status};

@@ -46,6 +46,48 @@ pub struct DofReport {
     pub free_param_indices: Vec<usize>,
 }
 
+/// How a sketch is built, block by block ([`Sketch::construction`], C-12).
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, PartialEq)]
+pub struct Construction {
+    /// The blocks, in the order a solve takes them, component after
+    /// component.
+    pub steps: Vec<ConstructionStep>,
+    /// Whether nothing is solved otherwise than point by point and unknown
+    /// by unknown: a construction, as with ruler and compass.
+    pub complete: bool,
+}
+
+/// One block of a [`Construction`].
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, PartialEq)]
+pub enum ConstructionStep {
+    /// A point put where two lines or circles meet: the constraints that put
+    /// it there, and in how many points they meet (none: it cannot be put
+    /// there); a solve takes the nearest to where it stands.
+    Point {
+        /// The point.
+        point: PointRef,
+        /// The constraints that put it there.
+        constraints: Vec<usize>,
+        /// In how many points they meet.
+        roots: usize,
+    },
+    /// An unknown one equation fixes by itself (a coordinate, a radius, an
+    /// angle, where the rest is placed).
+    One {
+        /// The constraint whose equation it is.
+        constraints: Vec<usize>,
+    },
+    /// A part solved by Newton's steps over all its unknowns together.
+    Numeric {
+        /// Its constraints.
+        constraints: Vec<usize>,
+        /// How many unknowns it has.
+        unknowns: usize,
+    },
+}
+
 /// A 2D parametric sketch.
 ///
 /// Holds geometric entities (points, lines, circles, arcs, and contacts on
@@ -2056,6 +2098,75 @@ impl Sketch {
     }
 
     /// The enforced constraints of this sketch, as the pipeline sees them.
+    /// How the sketch is built, block by block, as a solve from where it
+    /// stands takes it (C-12): each point that two lines or circles put in
+    /// place (two distances, a distance and a line, a length and an angle,
+    /// along or across a held line…), the constraints that do and how many
+    /// points they meet in, of which a solve takes the nearest to where it
+    /// stands; each unknown one equation fixes by itself; and each part
+    /// solved otherwise, by Newton's steps over all its unknowns together.
+    /// It is a construction, point by point from what is placed before, as
+    /// with ruler and compass, when nothing is solved otherwise.
+    ///
+    /// ```
+    /// use gcs::constraint::Constraint::{Fixed, PointDistance};
+    /// use gcs::{ConstructionStep, PointRef, Sketch};
+    ///
+    /// // A triangle on a held base, its apex by its distances to the ends.
+    /// let mut sk = Sketch::new();
+    /// let (a, b, c) = (sk.add_point(0.0, 0.0), sk.add_point(4.0, 0.0), sk.add_point(1.5, 2.0));
+    /// sk.add_constraint(Fixed { point: PointRef::Point(a), x: 0.0, y: 0.0 });
+    /// sk.add_constraint(Fixed { point: PointRef::Point(b), x: 4.0, y: 0.0 });
+    /// let to_a = sk.add_constraint(PointDistance { p1: PointRef::Point(c), p2: PointRef::Point(a), distance: 3.0 });
+    /// let to_b = sk.add_constraint(PointDistance { p1: PointRef::Point(c), p2: PointRef::Point(b), distance: 2.5 });
+    /// let built = sk.construction();
+    /// assert!(built.complete);
+    /// let apex = ConstructionStep::Point { point: PointRef::Point(c), constraints: vec![to_a, to_b], roots: 2 };
+    /// assert!(built.steps.contains(&apex));
+    /// ```
+    pub fn construction(&self) -> Construction {
+        let eqs = self.equations();
+        let blocks = crate::system::block_summaries(&eqs, &self.params, &self.fixed);
+        let point_at = |[a, b]: [usize; 2]| {
+            (self.entities.iter().enumerate())
+                .flat_map(|(id, e)| match e.kind {
+                    EntityKind::Point => vec![PointRef::Point(id)],
+                    EntityKind::Line => vec![PointRef::LineStart(id), PointRef::LineEnd(id)],
+                    EntityKind::Circle | EntityKind::Arc => vec![PointRef::Center(id)],
+                    _ => Vec::new(),
+                })
+                .find(|p| {
+                    p.stored(&self.entities)
+                        .is_some_and(|(x, y)| (x, y) == (a, b) || (y, x) == (a, b))
+                })
+        };
+        let steps: Vec<ConstructionStep> = (blocks.into_iter())
+            .map(|b| {
+                match (
+                    b.point.and_then(|(at, roots)| Some((point_at(at)?, roots))),
+                    b.unknowns,
+                ) {
+                    (Some((point, roots)), _) => ConstructionStep::Point {
+                        point,
+                        constraints: b.constraints,
+                        roots,
+                    },
+                    (None, 0 | 1) => ConstructionStep::One {
+                        constraints: b.constraints,
+                    },
+                    (None, unknowns) => ConstructionStep::Numeric {
+                        constraints: b.constraints,
+                        unknowns,
+                    },
+                }
+            })
+            .collect();
+        let complete = !steps
+            .iter()
+            .any(|s| matches!(s, ConstructionStep::Numeric { .. }));
+        Construction { steps, complete }
+    }
+
     pub(crate) fn equations(&self) -> SketchEquations<'_> {
         self.equations_of(&self.constraints)
     }

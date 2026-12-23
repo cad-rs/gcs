@@ -26,6 +26,7 @@ use crate::numerics::{
     self, le, AdditiveSpace, CoreOptions, SolveResult, SolveStatus, SparseJacobian, StepSpace,
 };
 use crate::structure;
+use glam::DVec2;
 
 /// A sparse row or direction: `(parameter or column index, value)` pairs.
 pub(crate) type SparseRow = Vec<(usize, f64)>;
@@ -69,6 +70,24 @@ pub(crate) trait Equations: SharedAcrossThreads {
 
     /// Number of scalar equations constraint `index` contributes.
     fn equation_count(&self, index: usize) -> usize;
+
+    /// The solutions of a block of two equations, those of the constraints
+    /// `sub` that `keep` marks, in two unknowns, each the parameters in
+    /// `members` it moves: of a 2D sketch where they are the coordinates of
+    /// one point and each equation puts it on a line or a circle the rest
+    /// holds (C-10), the points both put it on, every one meeting the two
+    /// equations, each as values of two stored parameters of the point, the
+    /// first of the first unknown, which are returned with them. `None` where
+    /// it is not that, as it is not by default.
+    fn closed_form(
+        &self,
+        _sub: &[usize],
+        _keep: &[bool],
+        _members: [&[usize]; 2],
+        _params: &[f64],
+    ) -> Option<(Vec<[f64; 2]>, [usize; 2])> {
+        None
+    }
 
     /// Residuals of constraint `index` at `params`, written to `out`
     /// (`equation_count(index)` long).
@@ -1368,19 +1387,170 @@ fn compact(all: &[f64], keep: &[bool], out: &mut [f64]) {
     }
 }
 
+/// A block a solve takes, as [`crate::Sketch::construction`] reads it
+/// (C-12).
+pub(crate) struct BlockSummary {
+    /// The constraints with an equation in it.
+    pub(crate) constraints: Vec<usize>,
+    /// How many unknowns it has.
+    pub(crate) unknowns: usize,
+    /// Of a point put where two lines or circles meet
+    /// ([`Equations::closed_form`]): two stored parameters of it, and how
+    /// many points the two meet in.
+    pub(crate) point: Option<([usize; 2], usize)>,
+}
+
+/// Each block a solve of `eqs` from `params` takes, component after
+/// component, in the order it takes them: a component that falls into no
+/// blocks is one.
+pub(crate) fn block_summaries<E: Equations + ?Sized>(
+    eqs: &E,
+    params: &[f64],
+    fixed: &[bool],
+) -> Vec<BlockSummary> {
+    let all = all_indices(eqs);
+    let mut scratch = Vec::new();
+    let mut out = Vec::new();
+    for group in components_of(eqs, &all, params) {
+        let (plan, _) = Plan::new(eqs, &group, params, fixed, &mut scratch);
+        match (&plan.blocks, &plan.classes) {
+            (Some(blocks), _) => {
+                for b in blocks {
+                    out.push(summarise(eqs, &b.sub, &b.keep, &*b.space, params));
+                }
+            }
+            (None, Some(classes)) => {
+                let keep: Vec<bool> = classes.absorbed.iter().map(|a| !a).collect();
+                out.push(summarise(eqs, &group, &keep, &classes.space, params));
+            }
+            (None, None) => {
+                let rows: usize = group.iter().map(|&c| eqs.equation_count(c)).sum();
+                let free = (plan.whole.get()).map_or_else(Vec::new, |(a, _)| a.free.clone());
+                let space = numerics::AdditiveSpace::new(free);
+                out.push(summarise(eqs, &group, &vec![true; rows], &space, params));
+            }
+        }
+    }
+    out
+}
+
+/// The [`BlockSummary`] of the equations of `sub` that `keep` marks, over
+/// `space`.
+fn summarise<E: Equations + ?Sized>(
+    eqs: &E,
+    sub: &[usize],
+    keep: &[bool],
+    space: &dyn StepSpace,
+    params: &[f64],
+) -> BlockSummary {
+    let (mut constraints, mut kept, mut row) = (Vec::new(), 0, 0);
+    for &c in sub {
+        let count = eqs.equation_count(c);
+        let here = (row..row + count)
+            .filter(|&r| keep.get(r) == Some(&true))
+            .count();
+        if here > 0 {
+            constraints.push(c);
+        }
+        (kept, row) = (kept + here, row + count);
+    }
+    let unknowns = space.dim();
+    let point = (unknowns == 2 && kept == 2)
+        .then(|| {
+            let storage = space.storage();
+            let members: [Vec<usize>; 2] = std::array::from_fn(|u| {
+                (storage.iter().enumerate())
+                    .filter(|&(at, _)| space.coordinate(at) == Some(u))
+                    .map(|(_, &k)| k)
+                    .collect()
+            });
+            let found = eqs.closed_form(sub, keep, [&members[0], &members[1]], params);
+            found.map(|(roots, at)| (at, roots.len()))
+        })
+        .flatten();
+    BlockSummary {
+        constraints,
+        unknowns,
+        point,
+    }
+}
+
 /// The largest square block solved by [`solve_small_block`].
 const SMALL_BLOCK: usize = 3;
 
 /// A square block of at most [`SMALL_BLOCK`] unknowns solved by plain
 /// Newton steps on its dense Jacobian, each halved until it lowers the
-/// residual, from where the block stands — so it settles on the root
-/// nearest to that, as the block's equations see it. Converged, it takes
+/// residual, from where the block stands — so it settles on a root near
+/// that, as the block's equations see it. A point put on two lines or
+/// circles ([`Equations::closed_form`], C-10) is put on the one of the
+/// points where they meet that is nearest where it stood, if the steps
+/// came to another or to none: so the root a block takes is the nearest,
+/// and a block the steps cannot solve that has a root is solved. Converged, it takes
 /// further steps while they strictly lower the residual (up to the polish
 /// count), as the general loop does. `None` when it does not apply or does
 /// not get there (a singular step, no step that helps, the iteration limit,
 /// an equation that cannot be met to the tolerance where its numbers
 /// stand): the general loop then takes the block from where it started.
 fn solve_small_block<E: Equations + ?Sized>(
+    eqs: &E,
+    block: &BlockPlan,
+    params: &mut [f64],
+    unit: f64,
+    scratch: &mut Vec<SparseRow>,
+    options: &CoreOptions,
+) -> Option<SolveResult> {
+    let space = &*block.space;
+    let storage = space.storage();
+    let start = numerics::save(params, storage);
+    let newton = newton_small_block(eqs, block, params, unit, scratch, options);
+    if space.dim() != 2 || block.kept != 2 || !options.small_blocks {
+        return newton;
+    }
+    // Of a point put on two loci: the root nearest where it stood, which the
+    // steps may have missed, or not reached (C-10).
+    let members: [Vec<usize>; 2] = std::array::from_fn(|u| {
+        (storage.iter().enumerate())
+            .filter(|&(at, _)| space.coordinate(at) == Some(u))
+            .map(|(_, &k)| k)
+            .collect()
+    });
+    let Some((roots, [a, b])) =
+        eqs.closed_form(&block.sub, &block.keep, [&members[0], &members[1]], params)
+    else {
+        return newton;
+    };
+    let where_from = |k: usize| start[storage.iter().position(|&s| s == k).expect("a member")];
+    let from = DVec2::new(where_from(a), where_from(b));
+    let nearest = roots
+        .iter()
+        .map(|r| DVec2::new(r[0], r[1]))
+        .min_by(|p, q| (*p - from).length().total_cmp(&(*q - from).length()))?;
+    if newton.is_some() {
+        let here = DVec2::new(params[a], params[b]);
+        let size = from.length().max(here.length()).max(1.0);
+        if (here - nearest).length() <= 1.0e-6 * size {
+            return newton;
+        }
+    }
+    let kept = numerics::save(params, storage);
+    // From where it stood, the step to the root: every member moves with it.
+    let step = nearest - from;
+    space.apply(
+        params,
+        &start,
+        &[step.x / space.scale(0), step.y / space.scale(1)],
+    );
+    match newton_small_block(eqs, block, params, unit, scratch, options) {
+        Some(result) => Some(result),
+        None => {
+            numerics::restore(params, storage, &kept);
+            newton
+        }
+    }
+}
+
+/// [`solve_small_block`] by Newton's steps alone.
+fn newton_small_block<E: Equations + ?Sized>(
     eqs: &E,
     block: &BlockPlan,
     params: &mut [f64],
@@ -1634,8 +1804,9 @@ fn solve_one<E: Equations + ?Sized>(
         }
     }
     if let Some((class_plan, _)) = &classes {
+        let mut ended = SolveStatus::Converged;
         let by_classes = attempt(&mut |params| {
-            newton_over(
+            let result = newton_over(
                 eqs,
                 group,
                 None,
@@ -1649,7 +1820,69 @@ fn solve_one<E: Equations + ?Sized>(
                 unit,
                 &mut scratch,
                 options,
-            )
+            );
+            ended = result.status;
+            result
+        });
+        // A component that is one point two lines or circles put in place
+        // (C-10), which the steps did not get to (not for running out of
+        // iterations or being stopped: those are the host's to ask): put on
+        // the nearest of the points where they meet, from where it stands,
+        // and solved from there.
+        let by_classes = by_classes.or_else(|| {
+            let space = &class_plan.space;
+            let keep: Vec<bool> = class_plan.absorbed.iter().map(|a| !a).collect();
+            let kept = keep.iter().filter(|&&k| k).count();
+            let asked = matches!(ended, SolveStatus::MaxIterations | SolveStatus::Interrupted);
+            if space.dim() != 2 || kept != 2 || !options.small_blocks || asked {
+                return None;
+            }
+            attempt(&mut |params| {
+                let storage = space.storage();
+                let members: [Vec<usize>; 2] = std::array::from_fn(|u| {
+                    (storage.iter().enumerate())
+                        .filter(|&(at, _)| space.coordinate(at) == Some(u))
+                        .map(|(_, &k)| k)
+                        .collect()
+                });
+                let found = eqs.closed_form(group, &keep, [&members[0], &members[1]], params);
+                let nearest = found.and_then(|(roots, [a, b])| {
+                    let from = DVec2::new(params[a], params[b]);
+                    (roots.iter().map(|r| DVec2::new(r[0], r[1])))
+                        .min_by(|p, q| (*p - from).length().total_cmp(&(*q - from).length()))
+                        .map(|to| to - from)
+                });
+                let Some(step) = nearest else {
+                    return SolveResult {
+                        converged: false,
+                        residual: f64::INFINITY,
+                        iterations: 0,
+                        status: SolveStatus::Stalled,
+                        satisfied_level: 0,
+                    };
+                };
+                let saved = numerics::save(params, storage);
+                space.apply(
+                    params,
+                    &saved,
+                    &[step.x / space.scale(0), step.y / space.scale(1)],
+                );
+                newton_over(
+                    eqs,
+                    group,
+                    None,
+                    params,
+                    space,
+                    (
+                        &class_plan.assembly,
+                        &class_plan.pattern,
+                        &class_plan.analysis,
+                    ),
+                    unit,
+                    &mut scratch,
+                    options,
+                )
+            })
         });
         match by_classes {
             Some(result) if result.status == SolveStatus::ConvergedRedundant => {

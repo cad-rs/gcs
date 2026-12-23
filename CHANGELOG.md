@@ -19,6 +19,22 @@ are allowed with an entry here).
   it is worked out from the curve that is offset (`κ'/(1 − dκ)³`). Its
   derivatives are checked against differences of its residual; two splines
   joined at G3 stay so as a held control point moves (`tests/g3.rs`).
+- Points put in place by construction (C-10, C-12). A block of a 2D solve
+  that is one point two lines or circles put in place (two distances, a
+  distance and a line, a point on a line or a circle, a length and an angle,
+  along or across or at an angle to a held line, x or y distances, a
+  midpoint, a symmetry) has its roots in closed form: of the points where
+  they meet, a solve takes the nearest where the point stands if Newton's
+  steps came to another or to none (each root checked against the
+  equations). A point drawn on the line through its two centres, where the
+  steps have no direction across, is now solved. Where the steps solve it,
+  as they did in all of 6768 solves of the 2D corpus from far starts (429 of
+  1413 blocks of two unknowns with a closed form, the steps on none of them
+  at another root), nothing changes. `Sketch::construction` says how a
+  sketch is built, block by block (a `Construction` of `ConstructionStep`s:
+  a point and its constraints and roots, an unknown one equation fixes, a
+  part solved otherwise): 294 of the 442 cases of the 2D corpus to solve
+  are built so, 141 points placed in them.
 - Interference and clearance of an assembly's bodies (C-22): a body carries
   convex `rigid3d::Shape`s in its own coordinates (balls, capsules,
   cylinders, boxes, convex hulls; `ConstraintSystem::set_shapes`, scaled with

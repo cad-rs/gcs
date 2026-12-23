@@ -449,6 +449,77 @@ impl Equations for SketchEquations<'_> {
         }
     }
 
+    fn closed_form(
+        &self,
+        sub: &[usize],
+        keep: &[bool],
+        members: [&[usize]; 2],
+        params: &[f64],
+    ) -> Option<(Vec<[f64; 2]>, [usize; 2])> {
+        let free = crate::closed_form::Free(members);
+        let mut loci = Vec::new();
+        let mut kept_rows = Vec::new();
+        let mut row = 0;
+        let mut point = None;
+        for &c in sub {
+            let count = self.equation_count(c);
+            let rows: Vec<usize> = (0..count)
+                .filter(|k| keep.get(row + k) == Some(&true))
+                .collect();
+            row += count;
+            if rows.is_empty() {
+                continue;
+            }
+            // Of the plain equations only: not a limit, not an open
+            // expression, not a contact worked out as it is held.
+            match self.roles[c] {
+                Role::Equation if self.at_contact(c, params).is_none() => {}
+                Role::Given => {}
+                _ => return None,
+            }
+            let constraint = self.at(c, params);
+            let these = crate::closed_form::free_parameters(&constraint, free, self.entities)?;
+            if point.is_some_and(|p| p != these) {
+                return None;
+            }
+            point = Some(these);
+            for k in rows {
+                loci.push(crate::closed_form::locus(
+                    &constraint,
+                    k,
+                    free,
+                    params,
+                    self.entities,
+                )?);
+                kept_rows.push((c, k));
+            }
+        }
+        let ([a, b], Some(([pa, pb], x_first))) = (<[_; 2]>::try_from(loci).ok()?, point) else {
+            return None;
+        };
+        let points = crate::closed_form::meet(a, b)?;
+        // Each as the values of the two parameters, kept where both equations
+        // hold.
+        let mut trial = params.to_vec();
+        let mut out = Vec::new();
+        let mut residual = Vec::new();
+        for at in points {
+            let values = if x_first { [at.x, at.y] } else { [at.y, at.x] };
+            (trial[pa], trial[pb]) = (values[0], values[1]);
+            let size = at.length().max(1.0);
+            let holds = kept_rows.iter().all(|&(c, k)| {
+                residual.clear();
+                residual.resize(self.equation_count(c), 0.0);
+                self.residuals(c, &trial, &mut residual);
+                residual[k].abs() <= 1.0e-9 * size
+            });
+            if holds && values.iter().all(|v| v.is_finite()) {
+                out.push(values);
+            }
+        }
+        Some((out, [pa, pb]))
+    }
+
     fn residuals(&self, index: usize, params: &[f64], out: &mut [f64]) {
         if !self.is_active(index) {
             return;
