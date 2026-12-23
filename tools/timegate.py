@@ -22,28 +22,35 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from typing import Dict, List, Optional
 
-#: What criterion writes of a benchmark with `--output-format bencher`.
-LINE = re.compile(r"^test (\S+)\s+\.\.\. bench:\s+([\d,]+) ns/iter")
+#: What criterion writes of a benchmark with `--output-format bencher`: the
+#: time on the line of its name, or on the next one when criterion had
+#: something to say between them (an error reading what it saved before).
+LINE = re.compile(r"^test (\S+)\s+\.\.\.(?:[^\n]*\n)?\s*bench:\s+([\d,]+) ns/iter", re.M)
 
 
 def run(checkout: str, extra: List[str]) -> Dict[str, float]:
     """Each benchmark of `checkout` and how many nanoseconds an iteration
-    took."""
+    took. Criterion keeps what it measures in a directory of its own for
+    this run (`CRITERION_HOME`), so that it compares with nothing saved
+    before: a cache that brings `target/` back may bring half of
+    `target/criterion` with it, and criterion then writes an error between
+    a benchmark's name and its time (it did on CI from f74f3ff on)."""
     offline = ["--offline"] if os.environ.get("TIMEGATE_OFFLINE") else []
     command = ["cargo", "bench"] + offline + [
         "--bench", "solve", "--", "--output-format", "bencher",
     ] + extra
-    done = subprocess.run(command, cwd=checkout, capture_output=True, text=True)
+    with tempfile.TemporaryDirectory(prefix="timegate-") as home:
+        env = dict(os.environ, CRITERION_HOME=home)
+        done = subprocess.run(command, cwd=checkout, capture_output=True, text=True, env=env)
     if done.returncode != 0:
         sys.stderr.write(done.stdout + done.stderr)
         raise SystemExit(f"the benchmarks of {checkout} failed")
     out: Dict[str, float] = {}
-    for line in done.stdout.splitlines():
-        m = LINE.match(line.strip())
-        if m:
-            out[m.group(1)] = float(m.group(2).replace(",", ""))
+    for m in LINE.finditer(done.stdout):
+        out[m.group(1)] = float(m.group(2).replace(",", ""))
     if not out:
         # What it said instead, to see why.
         tail = lambda text: "\n".join(text.splitlines()[-40:])  # noqa: E731
