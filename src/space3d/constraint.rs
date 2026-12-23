@@ -10,7 +10,9 @@ use glam::DVec3;
 
 use crate::solver::SOLVER_NORM_TOL;
 use crate::space3d::copies::{self, Copied, SpaceBy};
-use crate::space3d::entity::{SpaceEntity, SpaceEntityId, SpaceEntityKind, SpacePointRef};
+use crate::space3d::entity::{
+    SpaceEntity, SpaceEntityId, SpaceEntityKind, SpacePointRef, SurfaceBasis,
+};
 
 /// A geometric constraint between 3D space entities.
 // Each variant's documentation says what its fields are, which a line on
@@ -1482,7 +1484,7 @@ const AXIAL: &[SpaceEntityKind] = &[
 ];
 /// What an expression's variable is, and a [`SpaceConstraint::VariableValue`]'s.
 pub(crate) const VARIABLE: &[SpaceEntityKind] = &[SpaceEntityKind::Variable];
-/// What can be copied: every kind but a variable.
+/// What can be copied: every kind but a variable and a workplane's frame.
 const SHAPES: &[SpaceEntityKind] = &[
     SpaceEntityKind::SpacePoint,
     SpaceEntityKind::SpaceLine,
@@ -1494,6 +1496,7 @@ const SHAPES: &[SpaceEntityKind] = &[
     SpaceEntityKind::SpaceSpline,
     SpaceEntityKind::Cone,
     SpaceEntityKind::Torus,
+    SpaceEntityKind::Surface,
 ];
 /// What `Concentric3D` accepts: every kind whose first three parameters are
 /// a centre (or, for the cylinder, the axis point it uses as one).
@@ -2303,11 +2306,13 @@ fn on_surface(
     }
 }
 
-/// A Bézier surface patch where it stands: its control points, row after row.
-struct Patch {
+/// A surface where it stands: its control points, row after row, and, of a
+/// B-spline surface, its knots and weights.
+struct Patch<'a> {
     rows: usize,
     cols: usize,
     points: Vec<DVec3>,
+    basis: Option<&'a SurfaceBasis>,
 }
 
 /// Where a point is to a patch: the parameters of the patch's point nearest
@@ -2319,18 +2324,110 @@ struct Across {
     distance: f64,
 }
 
-impl Patch {
-    fn of(params: &[f64], e: &SpaceEntity) -> Self {
+impl<'a> Patch<'a> {
+    fn of(params: &[f64], e: &'a SpaceEntity) -> Self {
         let rows = e.rows.max(1);
         Patch {
             rows,
             cols: (e.control_point_count / rows).max(1),
             points: control_points(params, e),
+            basis: e.surface.as_deref(),
+        }
+    }
+
+    /// Of a B-spline surface: each control point's weighted product of the
+    /// functions across and along at `(u, v)`, and its derivatives along `u`,
+    /// along `v`, along `u` twice, along both and along `v` twice, row after
+    /// row; every control point listed, whether or not it has a share there.
+    fn homogeneous(
+        basis: &SurfaceBasis,
+        rows: usize,
+        cols: usize,
+        u: f64,
+        v: f64,
+    ) -> Vec<[f64; 6]> {
+        let functions = |of: &crate::Spline, t: f64, n: usize| {
+            let (first, shares) = of.shares(t);
+            let mut out = vec![[0.0; 3]; n];
+            for (k, share) in shares.iter().enumerate() {
+                if let Some(cell) = out.get_mut(first + k) {
+                    *cell = [share[0], share[1], share[2]];
+                }
+            }
+            out
+        };
+        let (across, along) = (functions(&basis.u, u, rows), functions(&basis.v, v, cols));
+        (0..rows * cols)
+            .map(|k| {
+                let (a, b) = (across[k / cols], along[k % cols]);
+                let w = basis.weights.get(k).copied().unwrap_or(1.0);
+                [
+                    a[0] * b[0],
+                    a[1] * b[0],
+                    a[0] * b[1],
+                    a[2] * b[0],
+                    a[1] * b[1],
+                    a[0] * b[2],
+                ]
+                .map(|x| x * w)
+            })
+            .collect()
+    }
+
+    /// Of a B-spline surface: the point at `(u, v)` and its derivatives,
+    /// along `u`, along `v`, along `u` twice, along both, along `v` twice,
+    /// each from those of the weighted sum of the control points and of the
+    /// weights (the quotient's rule).
+    fn derivatives(&self, basis: &SurfaceBasis, u: f64, v: f64) -> [DVec3; 6] {
+        let (mut w, mut a) = ([0.0; 6], [DVec3::ZERO; 6]);
+        for (k, h) in Self::homogeneous(basis, self.rows, self.cols, u, v)
+            .iter()
+            .enumerate()
+        {
+            for d in 0..6 {
+                w[d] += h[d];
+                a[d] += self.points[k] * h[d];
+            }
+        }
+        let s = a[0] / w[0];
+        let su = (a[1] - s * w[1]) / w[0];
+        let sv = (a[2] - s * w[2]) / w[0];
+        let suu = (a[3] - su * (2.0 * w[1]) - s * w[3]) / w[0];
+        let suv = (a[4] - su * w[2] - sv * w[1] - s * w[4]) / w[0];
+        let svv = (a[5] - sv * (2.0 * w[2]) - s * w[5]) / w[0];
+        [s, su, sv, suu, suv, svv]
+    }
+
+    /// Where its parameters run, across and along: 0 to 1 for a Bézier
+    /// patch, between the knots each starts and ends at for a B-spline
+    /// surface; and how many places of each the search for the nearest point
+    /// starts from (eight a piece, as many as a Bézier patch has, and no
+    /// more than sixty-four).
+    fn ranges(&self) -> ([f64; 2], [f64; 2], [usize; 2]) {
+        match self.basis {
+            None => ([0.0, 1.0], [0.0, 1.0], [8, 8]),
+            Some(basis) => {
+                let span = |of: &crate::Spline| {
+                    let (start, end) = of.ends();
+                    let mut knots: Vec<f64> = (of.knots.iter().copied())
+                        .filter(|k| (start..end).contains(k))
+                        .collect();
+                    knots.dedup();
+                    ([start, end], (8 * knots.len()).clamp(8, 64))
+                };
+                let ((u, gu), (v, gv)) = (span(&basis.u), span(&basis.v));
+                (u, v, [gu, gv])
+            }
         }
     }
 
     /// Each control point's share of the point at `(u, v)`, row after row.
     fn shares(&self, u: f64, v: f64) -> Vec<f64> {
+        if let Some(basis) = self.basis {
+            let h = Self::homogeneous(basis, self.rows, self.cols, u, v);
+            let total: f64 = h.iter().map(|h| h[0]).sum();
+            return h.iter().map(|h| h[0] / total).collect();
+        }
         let (m, n) = (self.rows - 1, self.cols - 1);
         let across: Vec<f64> = (0..self.rows).map(|i| bernstein(m, i, u)).collect();
         let along: Vec<f64> = (0..self.cols).map(|j| bernstein(n, j, v)).collect();
@@ -2342,6 +2439,10 @@ impl Patch {
     /// The second derivatives at `(u, v)`: along `u` twice, along both, along
     /// `v` twice.
     fn bends(&self, u: f64, v: f64) -> (DVec3, DVec3, DVec3) {
+        if let Some(basis) = self.basis {
+            let [_, _, _, uu, uv, vv] = self.derivatives(basis, u, v);
+            return (uu, uv, vv);
+        }
         let (m, n) = (self.rows - 1, self.cols - 1);
         let second = |k: usize, i: usize, t: f64| {
             if k < 2 {
@@ -2377,6 +2478,10 @@ impl Patch {
 
     /// The point at `(u, v)` and the derivatives there along `u` and `v`.
     fn at(&self, u: f64, v: f64) -> (DVec3, DVec3, DVec3) {
+        if let Some(basis) = self.basis {
+            let [s, su, sv, ..] = self.derivatives(basis, u, v);
+            return (s, su, sv);
+        }
         let (m, n) = (self.rows - 1, self.cols - 1);
         let (mut s, mut su, mut sv) = (DVec3::ZERO, DVec3::ZERO, DVec3::ZERO);
         for i in 0..self.rows {
@@ -2402,11 +2507,15 @@ impl Patch {
     /// point dragged out past the edge read as a corpus drag does gave a
     /// derivative a twentieth off; ten widths out it is held there.
     fn across(&self, p: DVec3) -> Across {
-        const GRID: usize = 8;
-        let mut best = (0.0, 0.0, f64::INFINITY);
-        for a in 0..=GRID {
-            for b in 0..=GRID {
-                let (u, v) = (a as f64 / GRID as f64, b as f64 / GRID as f64);
+        let ([u0, u1], [v0, v1], [gu, gv]) = self.ranges();
+        let (wu, wv) = (u1 - u0, v1 - v0);
+        let mut best = (u0, v0, f64::INFINITY);
+        for a in 0..=gu {
+            for b in 0..=gv {
+                let (u, v) = (
+                    u0 + wu * (a as f64 / gu as f64),
+                    v0 + wv * (b as f64 / gv as f64),
+                );
                 let d = (self.at(u, v).0 - p).length_squared();
                 if d < best.2 {
                     best = (u, v, d);
@@ -2437,7 +2546,10 @@ impl Patch {
             let (mut du, mut dv) = ((-g * c + h * b) / det, (g * b - h * a) / det);
             let mut taken = false;
             for _ in 0..40 {
-                let (nu, nv) = ((u + du).clamp(-10.0, 11.0), (v + dv).clamp(-10.0, 11.0));
+                let (nu, nv) = (
+                    (u + du).clamp(u0 - 10.0 * wu, u1 + 10.0 * wu),
+                    (v + dv).clamp(v0 - 10.0 * wv, v1 + 10.0 * wv),
+                );
                 let nearer = (self.at(nu, nv).0 - p).length_squared();
                 if nearer <= far {
                     taken = (nu - u).abs().max((nv - v).abs()) > 1.0e-15;

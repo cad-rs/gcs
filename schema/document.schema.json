@@ -5906,6 +5906,17 @@
           "format": "uint",
           "minimum": 0,
           "type": "integer"
+        },
+        "surface": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SurfaceBasis"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The knots, degrees and weights of a [`SpaceEntityKind::Surface`] that\nis a B-spline surface; `None` for a Bézier patch and every other kind."
         }
       },
       "required": [
@@ -5979,7 +5990,7 @@
         },
         {
           "const": "Surface",
-          "description": "A Bézier surface patch: `rows × cols` control points (`3 * rows *\ncols` parameters, `x y z` each, row after row), the tensor product of\nBézier curves of degree `rows − 1` across the rows (its `u`) and `cols\n− 1` along them (its `v`). Its control points are points\n([`SpacePointRef::Control`], numbered row after row); its normal is\n`S_u × S_v`.",
+          "description": "A surface: `rows × cols` control points (`3 * rows * cols`\nparameters, `x y z` each, row after row). By itself a Bézier patch,\nthe tensor product of Bézier curves of degree `rows − 1` across the\nrows (its `u`, from 0 to 1) and `cols − 1` along them (its `v`); with\na [`SurfaceBasis`] ([`SpaceEntity::surface`]) a B-spline surface of as\nmany pieces as its knots make, rational where it has weights (a NURBS\nsurface: a piece of a sphere, a cylinder or a torus exactly). Its\ncontrol points are points ([`SpacePointRef::Control`], numbered row\nafter row); its normal is `S_u × S_v`. Past its edges it goes on as\nthe polynomials of its edge pieces do.",
           "type": "string"
         }
       ]
@@ -6427,6 +6438,33 @@
         "rigid",
         "bodies",
         "constraints"
+      ],
+      "type": "object"
+    },
+    "SurfaceBasis": {
+      "description": "The knots, degrees and weights of a B-spline surface\n([`SpaceEntityKind::Surface`] with [`SpaceEntity::surface`]): over the\nB-spline functions `Nᵢ(u)` across its rows and `Mⱼ(v)` along them,\n\n```text\nS(u, v) = Σ wᵢⱼ Nᵢ(u) Mⱼ(v) Pᵢⱼ / Σ wᵢⱼ Nᵢ(u) Mⱼ(v)\n```\n\nfor `u` and `v` between the knots each starts and ends at.",
+      "properties": {
+        "u": {
+          "$ref": "#/$defs/Spline",
+          "description": "Across the rows (`u`): the degree and the knots, one more than the\nrows and the degree. Its weights are left empty: they are the\nsurface's (`weights`)."
+        },
+        "v": {
+          "$ref": "#/$defs/Spline",
+          "description": "Along the rows (`v`): the same over the control points of a row."
+        },
+        "weights": {
+          "default": [],
+          "description": "The weight of each control point, row after row, all positive; empty\nwhen they are all the same.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "u",
+        "v"
       ],
       "type": "object"
     },

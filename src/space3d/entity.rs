@@ -73,12 +73,16 @@ pub enum SpaceEntityKind {
     /// where they were when it was let move to where they are. Its origin is
     /// a point ([`SpacePointRef::Point`]).
     Frame,
-    /// A Bézier surface patch: `rows × cols` control points (`3 * rows *
-    /// cols` parameters, `x y z` each, row after row), the tensor product of
-    /// Bézier curves of degree `rows − 1` across the rows (its `u`) and `cols
-    /// − 1` along them (its `v`). Its control points are points
-    /// ([`SpacePointRef::Control`], numbered row after row); its normal is
-    /// `S_u × S_v`.
+    /// A surface: `rows × cols` control points (`3 * rows * cols`
+    /// parameters, `x y z` each, row after row). By itself a Bézier patch,
+    /// the tensor product of Bézier curves of degree `rows − 1` across the
+    /// rows (its `u`, from 0 to 1) and `cols − 1` along them (its `v`); with
+    /// a [`SurfaceBasis`] ([`SpaceEntity::surface`]) a B-spline surface of as
+    /// many pieces as its knots make, rational where it has weights (a NURBS
+    /// surface: a piece of a sphere, a cylinder or a torus exactly). Its
+    /// control points are points ([`SpacePointRef::Control`], numbered row
+    /// after row); its normal is `S_u × S_v`. Past its edges it goes on as
+    /// the polynomials of its edge pieces do.
     Surface,
 }
 
@@ -216,6 +220,52 @@ impl SpaceFrame3 {
     }
 }
 
+/// The knots, degrees and weights of a B-spline surface
+/// ([`SpaceEntityKind::Surface`] with [`SpaceEntity::surface`]): over the
+/// B-spline functions `Nᵢ(u)` across its rows and `Mⱼ(v)` along them,
+///
+/// ```text
+/// S(u, v) = Σ wᵢⱼ Nᵢ(u) Mⱼ(v) Pᵢⱼ / Σ wᵢⱼ Nᵢ(u) Mⱼ(v)
+/// ```
+///
+/// for `u` and `v` between the knots each starts and ends at.
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq)]
+pub struct SurfaceBasis {
+    /// Across the rows (`u`): the degree and the knots, one more than the
+    /// rows and the degree. Its weights are left empty: they are the
+    /// surface's (`weights`).
+    pub u: crate::Spline,
+    /// Along the rows (`v`): the same over the control points of a row.
+    pub v: crate::Spline,
+    /// The weight of each control point, row after row, all positive; empty
+    /// when they are all the same.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub weights: Vec<f64>,
+}
+
+impl SurfaceBasis {
+    /// What is wrong with it for `rows` rows of `cols` control points, to
+    /// follow "the surface …", if anything.
+    pub fn defect(&self, rows: usize, cols: usize) -> Option<&'static str> {
+        if !(self.u.weights.is_empty() && self.v.weights.is_empty()) {
+            return Some("has its weights in its own list, not in its knots'");
+        }
+        if self.u.defect(rows).is_some() {
+            return Some("needs across its rows a degree below the rows and one knot more than both, in order");
+        }
+        if self.v.defect(cols).is_some() {
+            return Some("needs along its rows a degree below the columns and one knot more than both, in order");
+        }
+        let positive = self.weights.iter().all(|w| w.is_finite() && *w > 0.0);
+        if !(self.weights.is_empty() || self.weights.len() == rows * cols) || !positive {
+            return Some("needs a positive weight for each control point, or none");
+        }
+        None
+    }
+}
+
 /// Metadata for a single 3D entity stored in a [`crate::space3d::SpaceSketch`].
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -241,6 +291,13 @@ pub struct SpaceEntity {
         serde(default, skip_serializing_if = "crate::space3d::entity::is_zero")
     )]
     pub rows: usize,
+    /// The knots, degrees and weights of a [`SpaceEntityKind::Surface`] that
+    /// is a B-spline surface; `None` for a Bézier patch and every other kind.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub surface: Option<Box<SurfaceBasis>>,
 }
 
 #[cfg(feature = "serde")]
@@ -258,6 +315,7 @@ impl SpaceEntity {
             frame: None,
             control_point_count: 0,
             rows: 0,
+            surface: None,
         }
     }
 
@@ -269,6 +327,7 @@ impl SpaceEntity {
             frame: Some(frame),
             control_point_count: 0,
             rows: 0,
+            surface: None,
         }
     }
 
@@ -280,6 +339,7 @@ impl SpaceEntity {
             frame: None,
             control_point_count: count,
             rows: 0,
+            surface: None,
         }
     }
 

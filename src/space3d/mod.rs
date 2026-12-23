@@ -42,7 +42,9 @@ pub mod workplane;
 pub use constraint::SpaceConstraint;
 pub use copies::SpaceBy;
 pub use diagnosis::{diagnose as diagnose_space, SpaceDiagnosis};
-pub use entity::{SpaceEntity, SpaceEntityId, SpaceEntityKind, SpaceFrame3, SpacePointRef};
+pub use entity::{
+    SpaceEntity, SpaceEntityId, SpaceEntityKind, SpaceFrame3, SpacePointRef, SurfaceBasis,
+};
 pub use graph::constraint_components;
 pub use sketch::SpaceDrag;
 pub use sketch::{SpaceDofReport, SpaceRenumbering, SpaceSketch, SpaceSketchError, SpaceWhatIf};

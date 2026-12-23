@@ -82,3 +82,53 @@ fn a_patch_and_a_sphere_hold_points_by_name() {
         assert!(message.contains(said), "{bad}: {message}");
     }
 }
+
+/// A NURBS surface by name: a quarter of a cylinder of radius 2, drawn
+/// exactly (`basis`), holds a point 0.5 out from it 2.5 from the axis; a
+/// basis that does not fit its rows is refused, saying why.
+#[test]
+fn a_nurbs_surface_holds_a_point_by_name() {
+    let h = std::f64::consts::FRAC_1_SQRT_2;
+    let net = json!([
+        [2, 0, 0],
+        [2, 0, 3],
+        [2, 2, 0],
+        [2, 2, 3],
+        [0, 2, 0],
+        [0, 2, 3]
+    ]);
+    let basis = json!({
+        "u": { "degree": 2, "knots": [0, 0, 0, 1, 1, 1] },
+        "v": { "degree": 1, "knots": [0, 0, 1, 1] },
+        "weights": [1, 1, h, h, 1, 1]
+    });
+    let built = edit(json!([
+        { "edit": "add_surface", "name": "wall", "rows": 3, "control_points": net, "basis": basis },
+        { "edit": "fix", "entity": "wall" },
+        { "edit": "add_point", "name": "p", "at": [1.0, 1.4, 1.0] },
+        { "edit": "constrain", "name": "gap", "constraint": { "PointSurfaceDistance": {
+            "point": { "Point": "p" }, "surface": "wall", "distance": 0.5 } } },
+        { "edit": "solve" }
+    ]));
+    assert_eq!(built["answer"], "edited", "{built}");
+    let asked = json!({ "format": "gcs", "version": 1, "request": "query", "model": built["model"],
+        "queries": [{ "query": "describe" }] });
+    let answer: Value = serde_json::from_str(&request(&asked.to_string())).unwrap();
+    let p = (answer["results"][0]["entities"].as_array().unwrap().iter())
+        .find(|e| e["entity"] == "p")
+        .unwrap();
+    let (x, y) = (
+        p["params"][0].as_f64().unwrap(),
+        p["params"][1].as_f64().unwrap(),
+    );
+    assert!((x.hypot(y) - 2.5).abs() < 1e-9, "{p}");
+
+    let wrong = json!({ "u": { "degree": 2, "knots": [0, 0, 0, 1, 1, 1] },
+        "v": { "degree": 1, "knots": [0, 0, 1, 1] }, "weights": [1, 1, 1] });
+    let refused = edit(json!([
+        { "edit": "add_surface", "rows": 3, "control_points": net, "basis": wrong }
+    ]));
+    assert_eq!(refused["answer"], "error", "{refused}");
+    let message = refused["message"].as_str().unwrap();
+    assert!(message.contains("weight"), "{message}");
+}

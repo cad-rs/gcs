@@ -216,6 +216,34 @@ impl SpaceSketch {
         Ok(self.sketch.add_surface(rows, cols, &points))
     }
 
+    /// Adds a B-spline surface of `rows` rows of `cols` control points each,
+    /// given row after row, over the knots, degrees and weights of `basis`
+    /// (see [`gcs::space3d::SpaceSketch::add_nurbs_surface`]); its id.
+    pub fn add_nurbs_surface(
+        &mut self,
+        rows: usize,
+        cols: usize,
+        control_points: &[[f64; 3]],
+        basis: gcs::space3d::SurfaceBasis,
+    ) -> Result<usize> {
+        if rows < 2 || cols < 2 || control_points.len() != rows * cols {
+            return Err(Error::new(format!(
+                "a surface of {rows} by {cols} with {} control points: two or more rows of two \
+                 or more, each given once",
+                control_points.len()
+            )));
+        }
+        if let Some(defect) = basis.defect(rows, cols) {
+            return Err(Error::new(format!(
+                "the surface of {rows} by {cols} {defect}"
+            )));
+        }
+        finite("a surface", &control_points.concat())?;
+        let points: Vec<(f64, f64, f64)> =
+            control_points.iter().map(|&[x, y, z]| (x, y, z)).collect();
+        Ok(self.sketch.add_nurbs_surface(rows, cols, &points, basis))
+    }
+
     /// Adds a variable of the value `value`, a number that 3D dimensions can
     /// be worked out from; its id.
     pub fn add_variable(&mut self, value: f64) -> Result<usize> {

@@ -133,14 +133,20 @@ pub(super) enum SpaceEdit {
         /// A name for it, its own in the sketch.
         name: Option<String>,
     },
-    /// Add a Bézier surface patch: `rows` rows of control points, the same
-    /// number in each, given row after row (two or more of each). Its control
-    /// points are points, `{"Control": {"spline": "patch", "index": 4}}`; a
-    /// point is put on it by `PointOnSurface`, and at a distance from it by
+    /// Add a surface: `rows` rows of control points, the same number in
+    /// each, given row after row (two or more of each). A Bézier patch, or
+    /// with `basis` a B-spline surface: `{"u": {"degree": 2, "knots": [...]},
+    /// "v": {...}, "weights": [...]}`, knots one more than the rows (the
+    /// columns) and the degree, weights one per control point or none (a
+    /// NURBS surface). Its control points are points,
+    /// `{"Control": {"spline": "patch", "index": 4}}`; a point is put on it
+    /// by `PointOnSurface`, and at a distance from it by
     /// `PointSurfaceDistance`.
     AddSurface {
         rows: usize,
         control_points: Vec<[f64; 3]>,
+        /// The knots, degrees and weights of a B-spline surface.
+        basis: Option<gcs::space3d::SurfaceBasis>,
         /// A name for it, its own in the sketch.
         name: Option<String>,
     },
@@ -823,10 +829,14 @@ impl Space {
             SpaceEdit::AddSurface {
                 rows,
                 control_points,
+                basis,
                 name,
             } => {
                 let cols = control_points.len().checked_div(rows).unwrap_or(0);
-                let id = self.add_surface(rows, cols, &control_points)?;
+                let id = match basis {
+                    Some(basis) => self.add_nurbs_surface(rows, cols, &control_points, basis)?,
+                    None => self.add_surface(rows, cols, &control_points)?,
+                };
                 self.added_entity(id, name)?
             }
             SpaceEdit::AddWorkplane {

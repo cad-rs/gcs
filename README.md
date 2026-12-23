@@ -885,7 +885,8 @@ tells which of each body's six coordinates can still move.
   from another; of two lines with their ends free it is the signed distance
   between them (`Constraint::line_distance`).
 - **3D geometric** (57): point / line / plane / sphere / cylinder / cone /
-  torus / circle / arc / spline / Bézier surface patch incidence, distances
+  torus / circle / arc / spline / Bézier patch or B-spline / NURBS surface
+  incidence, distances
   (point to point, line or plane, line to line, plane to plane, and a signed
   one from any surface), length / angle / radius families, the
   angle of the axis of a cylinder, a cone or a torus to a direction, tangency,

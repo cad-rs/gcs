@@ -19,11 +19,27 @@ are allowed with an entry here).
   it is worked out from the curve that is offset (`κ'/(1 − dκ)³`). Its
   derivatives are checked against differences of its residual; two splines
   joined at G3 stay so as a held control point moves (`tests/g3.rs`).
+- B-spline and NURBS surfaces in a 3D sketch (C-21): a
+  `SpaceEntityKind::Surface` with a `SurfaceBasis` (`SpaceEntity::surface`:
+  knots and a degree across and along, a weight per control point or none)
+  is a surface of as many pieces as its knots make, rational where it is
+  weighted, so a piece of a sphere, a cylinder or a torus is drawn exactly
+  (`SpaceSketch::add_nurbs_surface`; by name, `add_surface` with `basis`).
+  `PointOnSurface` and `PointSurfaceDistance` take it as they take a Bézier
+  patch; a Bézier patch is as it was, to the last bit. A surface can be
+  copied now (mirrored, moved, turned), its knots and weights with it.
+  Checked against the distances a cylinder's and a sphere's own formulas
+  give, a Bézier patch written as a B-spline surface, and the derivatives of
+  a surface of many rational pieces against differences
+  (`tests/nurbs_surfaces.rs`); the 3D corpus has a `nurbs` family (204 → 216
+  cases).
 
 ### Upgrading from 0.7
 
 - A new variant, which a `match` without a wildcard names:
   `Constraint::EqualCurvatureRateAt`.
+- `SpaceEntity` has a field more, `surface`: a struct literal of it names it
+  (`None`). A document without it reads as before.
 
 ## 0.7.0 — 2026-12-23
 

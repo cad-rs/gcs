@@ -421,6 +421,60 @@ impl SpaceSketch {
         id
     }
 
+    /// Add a B-spline surface ([`SpaceEntityKind::Surface`] with a
+    /// [`crate::space3d::SurfaceBasis`]) of `rows` rows of `cols` control
+    /// points each, given row after row: as many pieces as its knots make,
+    /// rational where it has weights. Returns the entity id.
+    ///
+    /// ```
+    /// use gcs::space3d::{SpaceConstraint, SpaceSketch, SpacePointRef, SurfaceBasis};
+    /// use gcs::Spline;
+    ///
+    /// // A quarter of a cylinder of radius 2 about the z axis, 3 high, exactly:
+    /// // a quarter circle (a rational quadratic) across, a line along.
+    /// let mut sk = SpaceSketch::new();
+    /// let h = std::f64::consts::FRAC_1_SQRT_2;
+    /// let ring = [(2.0, 0.0), (2.0, 2.0), (0.0, 2.0)];
+    /// let points: Vec<(f64, f64, f64)> =
+    ///     ring.iter().flat_map(|&(x, y)| [(x, y, 0.0), (x, y, 3.0)]).collect();
+    /// let basis = SurfaceBasis {
+    ///     u: Spline::clamped(2, 3),
+    ///     v: Spline::clamped(1, 2),
+    ///     weights: vec![1.0, 1.0, h, h, 1.0, 1.0],
+    /// };
+    /// let patch = sk.add_nurbs_surface(3, 2, &points, basis);
+    /// sk.fix_entity(patch);
+    /// // A point put on it is 2 from the axis, wherever it was.
+    /// let p = sk.add_point(1.0, 1.0, 1.5);
+    /// sk.add_constraint(SpaceConstraint::PointOnSurface {
+    ///     point: SpacePointRef::Point(p),
+    ///     surface: patch,
+    /// });
+    /// assert!(sk.solve().converged);
+    /// let (x, y, _) = sk.point_position(SpacePointRef::Point(p)).unwrap();
+    /// assert!((x.hypot(y) - 2.0).abs() < 1e-9);
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// Unless there are two or more rows and columns and `rows * cols`
+    /// control points, and `basis` is right for them
+    /// ([`crate::space3d::SurfaceBasis::defect`]).
+    pub fn add_nurbs_surface(
+        &mut self,
+        rows: usize,
+        cols: usize,
+        control_points: &[(f64, f64, f64)],
+        basis: crate::space3d::SurfaceBasis,
+    ) -> SpaceEntityId {
+        if let Some(defect) = basis.defect(rows, cols) {
+            panic!("the surface of {rows} by {cols} {defect}");
+        }
+        let id = self.add_surface(rows, cols, control_points);
+        self.entities[id].surface = Some(Box::new(basis));
+        id
+    }
+
     /// Control points of a spline entity.
     pub fn spline_control_points(&self, id: SpaceEntityId) -> Option<Vec<(f64, f64, f64)>> {
         let e = self.entities.get(id)?;
@@ -576,6 +630,7 @@ impl SpaceSketch {
         let is = self.push_entity(e.kind, &image);
         self.entities[is].control_point_count = e.control_point_count;
         self.entities[is].rows = e.rows;
+        self.entities[is].surface = e.surface.clone();
         self.entities[is].frame = e.frame;
         let by = Box::new(by);
         Ok((
@@ -1474,6 +1529,22 @@ impl SpaceSketch {
                     "entity {id} is a surface of {n} control points in {rows} rows: \
                      two or more rows of two or more"
                 ));
+            }
+            match (&e.surface, e.kind) {
+                (Some(basis), SpaceEntityKind::Surface) if patch => {
+                    let (rows, cols) = (e.rows, e.control_point_count / e.rows);
+                    if let Some(defect) = basis.defect(rows, cols) {
+                        out.push(format!(
+                            "entity {id} is a surface of {rows} by {cols} that {defect}"
+                        ));
+                    }
+                }
+                (Some(_), kind) if kind != SpaceEntityKind::Surface => {
+                    out.push(format!(
+                        "entity {id} is a {kind:?} with the knots of a surface"
+                    ));
+                }
+                _ => {}
             }
             let end = count.and_then(|count| e.param_start.checked_add(count));
             if end.is_none_or(|end| end > params) {

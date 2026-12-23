@@ -375,10 +375,12 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   between them, so a low of the distance in a hollow narrower than that, or a
   place where `C' · n` touches nothing without changing sign, can be missed;
   a piece's polynomial could be solved instead. Not in the bindings yet.
-- **3D geometric (`space3d`):** a point on a torus and on a Bézier surface
-  patch, and its signed distance from any surface (C-21), are there. Not yet:
-  a B-spline surface of more than one patch, or rational; a curve on a
-  surface; a patch's own dimensions (its area, a curvature); more
+- **3D geometric (`space3d`):** a point on a torus, on a Bézier surface
+  patch and on a B-spline or NURBS surface of many pieces
+  (`SpaceSketch::add_nurbs_surface`, a piece of a sphere or a cylinder
+  exactly), and its signed distance from any surface (C-21), are there. Not
+  yet: a curve on a surface; a surface's own dimensions (its area, a
+  curvature); a NURBS curve in 3D (the 3D spline is one Bézier piece); more
   plane/angle families.
 - **Workplanes, beyond what there is:** a plane that moves set on a plane entity
   of the 3D sketch, or its normal named by a 3D constraint (its frame is a

@@ -2327,6 +2327,70 @@ fn generate() -> Vec<Case> {
                 sk
             }),
         );
+
+        // A point on a held quarter of a cylinder drawn exactly as a NURBS
+        // surface (the commercial gaps): its height and its x put it there.
+        let wall = move |over: usize| {
+            let mut sk = SpaceSketch::new();
+            let h = std::f64::consts::FRAC_1_SQRT_2;
+            let ring = [(2.0 * s, 0.0), (2.0 * s, 2.0 * s), (0.0, 2.0 * s)];
+            let net: Vec<(f64, f64, f64)> = (ring.iter())
+                .flat_map(|&(x, y)| [(x, y, 0.0), (x, y, 3.0 * s)])
+                .collect();
+            let basis = gcs::space3d::SurfaceBasis {
+                u: gcs::Spline::clamped(2, 3),
+                v: gcs::Spline::clamped(1, 2),
+                weights: vec![1.0, 1.0, h, h, 1.0, 1.0],
+            };
+            let surface = sk.add_nurbs_surface(3, 2, &net, basis);
+            sk.fix_entity(surface);
+            let origin = sk.add_point(0.0, 0.0, 0.0);
+            sk.fix_entity(origin);
+            let p = sk.add_point(1.0 * s, 1.3 * s, 1.0 * s);
+            sk.add_constraint(SpaceConstraint::PointOnSurface {
+                point: p.into(),
+                surface,
+            });
+            let place = [(DVec3::Z, 1.5 * s), (DVec3::X, 1.2 * s)];
+            for (axis, distance) in place.into_iter().take(over) {
+                sk.add_constraint(SpaceConstraint::PointDistanceAlongDir {
+                    p1: p.into(),
+                    p2: origin.into(),
+                    dx: axis.x,
+                    dy: axis.y,
+                    dz: axis.z,
+                    distance,
+                });
+            }
+            (sk, p, surface)
+        };
+        push("nurbs", Solve, k, Box::new(move || wall(2).0));
+        push("nurbs", Under, k, Box::new(move || wall(1).0));
+        // Held 2.5 from the axis, where the wall is not.
+        push(
+            "nurbs",
+            Conflict,
+            k,
+            Box::new(move || {
+                let (mut sk, p, _) = wall(2);
+                sk.add_constraint(SpaceConstraint::fix_point(p, 1.2 * s, 2.2 * s, 1.5 * s));
+                sk
+            }),
+        );
+        push(
+            "nurbs",
+            Redundant,
+            k,
+            Box::new(move || {
+                let (mut sk, p, surface) = wall(2);
+                sk.add_constraint(SpaceConstraint::PointSurfaceDistance {
+                    point: p.into(),
+                    surface,
+                    distance: 0.0,
+                });
+                sk
+            }),
+        );
     }
     cases
 }
@@ -2578,7 +2642,7 @@ fn every_free_case_is_dragged_out_and_back() {
             no_handle.len(),
             families.into_iter().collect::<Vec<_>>()
         ),
-        (42, 9, vec!["cone", "sphere", "torus"])
+        (45, 9, vec!["cone", "sphere", "torus"])
     );
 }
 
@@ -2862,7 +2926,7 @@ fn advice_mends_every_case() {
         "space advice: {conflicts} conflicts mended; {values} values for the \
          {dimensions} dimensions in them; {defined} of {free} free cases defined"
     );
-    assert_eq!((conflicts, given_way, free), (48, 3, 51));
+    assert_eq!((conflicts, given_way, free), (51, 3, 54));
     assert_eq!(
         values, dimensions,
         "every dimension of a conflict has a value that mends it"
@@ -2968,7 +3032,7 @@ fn alternatives_are_other_solutions() {
     // cylinder's point have one other place each, a torus's axis three, a
     // plane that moves one to three turns; a spline's inner control points
     // none near.)
-    assert_eq!((cases, with_some, offered), (51, 26, 35));
+    assert_eq!((cases, with_some, offered), (54, 29, 38));
 }
 
 /// Every case that solves, moved far by its holds (each `Fixed` held 1000,
@@ -3305,22 +3369,22 @@ fn branch_stability() {
     // (Nothing turns over.)
     let want = (
         Flips {
-            tried: 134,
+            tried: 146,
             said: 0,
             silent: 0,
         },
-        77,
+        86,
         Flips {
-            tried: 72,
+            tried: 78,
             said: 0,
             silent: 0,
         },
         Flips {
-            tried: 42,
+            tried: 45,
             said: 0,
             silent: 0,
         },
-        1008,
+        1080,
     );
     assert_eq!((jumps, reached, far, drags, frames), want);
 }

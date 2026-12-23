@@ -342,6 +342,26 @@
     },
     {
       "expect": "solve",
+      "family": "nurbs",
+      "id": "solve-nurbs-0"
+    },
+    {
+      "expect": "under",
+      "family": "nurbs",
+      "id": "under-nurbs-0"
+    },
+    {
+      "expect": "conflict",
+      "family": "nurbs",
+      "id": "conflict-nurbs-0"
+    },
+    {
+      "expect": "redundant",
+      "family": "nurbs",
+      "id": "redundant-nurbs-0"
+    },
+    {
+      "expect": "solve",
       "family": "tetra",
       "id": "solve-tetra-1"
     },
@@ -682,6 +702,26 @@
     },
     {
       "expect": "solve",
+      "family": "nurbs",
+      "id": "solve-nurbs-1"
+    },
+    {
+      "expect": "under",
+      "family": "nurbs",
+      "id": "under-nurbs-1"
+    },
+    {
+      "expect": "conflict",
+      "family": "nurbs",
+      "id": "conflict-nurbs-1"
+    },
+    {
+      "expect": "redundant",
+      "family": "nurbs",
+      "id": "redundant-nurbs-1"
+    },
+    {
+      "expect": "solve",
       "family": "tetra",
       "id": "solve-tetra-2"
     },
@@ -1019,6 +1059,26 @@
       "expect": "redundant",
       "family": "patch",
       "id": "redundant-patch-2"
+    },
+    {
+      "expect": "solve",
+      "family": "nurbs",
+      "id": "solve-nurbs-2"
+    },
+    {
+      "expect": "under",
+      "family": "nurbs",
+      "id": "under-nurbs-2"
+    },
+    {
+      "expect": "conflict",
+      "family": "nurbs",
+      "id": "conflict-nurbs-2"
+    },
+    {
+      "expect": "redundant",
+      "family": "nurbs",
+      "id": "redundant-nurbs-2"
     }
   ]
 }
