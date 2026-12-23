@@ -19,6 +19,25 @@ are allowed with an entry here).
   it is worked out from the curve that is offset (`κ'/(1 − dκ)³`). Its
   derivatives are checked against differences of its residual; two splines
   joined at G3 stay so as a held control point moves (`tests/g3.rs`).
+- Interference and clearance of an assembly's bodies (C-22): a body carries
+  convex `rigid3d::Shape`s in its own coordinates (balls, capsules,
+  cylinders, boxes, convex hulls; `ConstraintSystem::set_shapes`, scaled with
+  the body). `rigid3d::clearance` says how far apart two bodies are, or how far
+  they go into each other (the least way to part them), with the points it is
+  measured between; `rigid3d::interference` names every two that go into each
+  other or come nearer than a gap (boxes along the axes swept first). Distance
+  by GJK, a ball and a capsule a point and a segment with a margin; depth by
+  the expanding polytope. `Motion::stop_at_contact` stops a drive where
+  watched bodies come to touch, as at a limit (no step takes two further into
+  each other, none moves a body more than a quarter of the least shape, so
+  nothing is passed through), and `DriveFrame::touching` names them; two
+  into each other at the start may part, and go no deeper. By name: the edit
+  `shapes`, `drive` with `contact`, the queries `interference` and
+  `clearance`. Checked against what balls, boxes, capsules and cylinders say
+  of themselves, and on random convex hulls against a certificate (each
+  point on its hull and a plane between them holding each to its side; the
+  depth reached along its own way and along no sampled direction less)
+  (`tests/interference.rs`).
 - gcs and SolveSpace on the same machine (C-46, its third part):
   `tools/vs-solvespace/compare.py` (outside the workspace and the package;
   SolveSpace is GPL) puts what SolveSpace's library can say of the 2D and 3D
@@ -47,6 +66,8 @@ are allowed with an entry here).
 
 - A new variant, which a `match` without a wildcard names:
   `Constraint::EqualCurvatureRateAt`.
+- `rigid3d::DriveFrame` has a field more, `touching`: a struct literal of it
+  names it (empty).
 - `SpaceEntity` has a field more, `surface`: a struct literal of it names it
   (`None`). A document without it reads as before.
 

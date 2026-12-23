@@ -1532,6 +1532,13 @@ pub struct ConstraintSystem {
         serde(default, skip_serializing_if = "Vec::is_empty")
     )]
     pub(super) scales: Vec<f64>,
+    /// Per component, the convex shapes it carries, in its own coordinates
+    /// (see [`ConstraintSystem::set_shapes`]); a missing entry means none.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Vec::is_empty")
+    )]
+    pub(super) shapes: Vec<Vec<super::collide::Shape>>,
     /// In the system as it is solved: per profile, how many times as large
     /// as it was drawn it is read (a copy of the curve of a cam or a path on
     /// a scaled body); a missing entry means 1.
@@ -1592,6 +1599,50 @@ impl ConstraintSystem {
             self.scales.clear();
         }
         true
+    }
+
+    /// Gives component `id` the convex shapes it carries, in its own
+    /// coordinates (they move with it, and grow with its scale), for
+    /// [`crate::rigid3d::interference`], [`crate::rigid3d::clearance`] and a
+    /// motion that stops where bodies touch
+    /// ([`crate::rigid3d::Motion::stop_at_contact`]); none takes them away.
+    /// `false`, changing nothing, for a component that is not there or a
+    /// shape that is not right ([`crate::rigid3d::Shape::defect`]). Changes
+    /// no structure: what is solved is as it was.
+    ///
+    /// ```
+    /// use gcs::rigid3d::{clearance, ConstraintSystem, Shape};
+    /// use glam::{DQuat, DVec3};
+    ///
+    /// let mut system = ConstraintSystem::with_components(2);
+    /// let ball = |radius| vec![Shape::Sphere { center: DVec3::ZERO, radius }];
+    /// assert!(system.set_shapes(0, ball(1.0)));
+    /// assert!(system.set_shapes(1, ball(0.5)));
+    /// let positions = [DVec3::ZERO, DVec3::new(3.0, 0.0, 0.0)];
+    /// let gap = clearance(&system, &positions, &[DQuat::IDENTITY; 2], 0, 1).unwrap();
+    /// assert!((gap.distance - 1.5).abs() < 1e-12);
+    /// ```
+    pub fn set_shapes(&mut self, id: ComponentId, shapes: Vec<super::collide::Shape>) -> bool {
+        if id >= self.num_components || self.is_component_removed(id) {
+            return false;
+        }
+        if shapes.iter().any(|s| s.defect().is_some()) {
+            return false;
+        }
+        if !shapes.is_empty() || id < self.shapes.len() {
+            self.shapes
+                .resize(self.num_components.max(self.shapes.len()), Vec::new());
+            self.shapes[id] = shapes;
+        }
+        while self.shapes.last().is_some_and(Vec::is_empty) {
+            self.shapes.pop();
+        }
+        true
+    }
+
+    /// The shapes component `id` carries ([`ConstraintSystem::set_shapes`]).
+    pub fn shapes(&self, id: ComponentId) -> &[super::collide::Shape] {
+        self.shapes.get(id).map_or(&[], Vec::as_slice)
     }
 
     /// How many times as large as drawn component `id` is: 1 unless
@@ -2028,9 +2079,16 @@ impl ConstraintSystem {
             ),
             longer("removals", self.removed.len(), "components", components),
             longer("scales", self.scales.len(), "components", components),
+            longer("shapes", self.shapes.len(), "components", components),
         ]
         .into_iter()
         .flatten()
+        .chain((self.shapes.iter().enumerate()).flat_map(|(b, shapes)| {
+            (shapes.iter().enumerate()).filter_map(move |(k, s)| {
+                s.defect()
+                    .map(|why| format!("shape {k} of component {b} {why}"))
+            })
+        }))
         .chain(
             (self.scales.iter().enumerate())
                 .filter(|(_, s)| !(s.is_finite() && **s > 0.0))
@@ -2146,6 +2204,13 @@ impl ConstraintSystem {
             self.scales = kept.map(|(b, _)| self.component_scale(b)).collect();
         } else {
             self.scales.clear();
+        }
+        if !self.shapes.is_empty() {
+            let kept = (body_of.iter().enumerate()).filter(|(_, new)| new.is_some());
+            self.shapes = kept.map(|(b, _)| self.shapes(b).to_vec()).collect();
+            while self.shapes.last().is_some_and(Vec::is_empty) {
+                self.shapes.pop();
+            }
         }
         self.num_components = bodies;
         self.removed.clear();

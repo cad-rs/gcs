@@ -12,6 +12,7 @@ use crate::cholesky::Symbolic;
 use crate::drag::{self, Aim, DragFrame, Session};
 use crate::follow::{self, Change, Linear, Place, LEAP, LONGER};
 use crate::numerics::{self, dot, CoreOptions, SolveResult, SolveStatus};
+use crate::portable::Portable;
 use crate::system::{self, Equations, Parts, Plans, SparseRow};
 
 /// How far one step may turn what is driven: an angle is met at any turn.
@@ -61,6 +62,15 @@ pub struct DriveFrame {
     pub residual: f64,
     /// How many iterations it took, over all the steps.
     pub iterations: usize,
+    /// Told to stop where bodies touch ([`Motion::stop_at_contact`]): the
+    /// pairs of those it watches that touch where it is, within a
+    /// millionth of the size of what moves, the lower body first; empty
+    /// otherwise. Stopped by them, it is not `reached`.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Vec::is_empty")
+    )]
+    pub touching: Vec<(ComponentId, ComponentId)>,
 }
 
 /// A point of a body that is taken hold of, in the body's own coordinates.
@@ -163,6 +173,9 @@ pub struct Motion {
     /// The analysis of what was driven last.
     symbolic: Option<Symbolic>,
     hold: Option<(Hold, Session)>,
+    /// The pairs of bodies a drive is not to take further into each other:
+    /// none watched, or these (empty: every two bodies with shapes).
+    contact: Option<Vec<(ComponentId, ComponentId)>>,
 }
 
 /// A place a drive was at, and the values there.
@@ -271,7 +284,142 @@ impl Motion {
             solved,
             system: given,
             turns: Turns::default(),
+            contact: None,
         }
+    }
+
+    /// Whether a drive ([`Motion::drive_to`]) stops where bodies touch: with
+    /// `pairs` (an empty list: every two bodies that carry shapes,
+    /// [`ConstraintSystem::set_shapes`]) it takes no step that would take
+    /// two of them further into each other than they were, and so stops
+    /// where they come to touch, as it does at a limit; `None` for it to go
+    /// through. Two that are into each other when it starts may come apart,
+    /// and go no deeper. The frame names what touches where it stopped
+    /// ([`DriveFrame::touching`]).
+    ///
+    /// ```
+    /// use gcs::rigid3d::{
+    ///     Constraint, ConstraintKind, ConstraintSystem, Coordinate, Frame, Joint, Motion, Shape,
+    /// };
+    /// use glam::{DQuat, DVec3};
+    ///
+    /// // A ball on a slider along x, towards a wall at x = 5.
+    /// let mut system = ConstraintSystem::with_components(2);
+    /// system.add_constraint(Constraint::new(ConstraintKind::Fixed {
+    ///     body: 0,
+    ///     position: DVec3::ZERO,
+    ///     orientation: Some(DQuat::IDENTITY),
+    /// }));
+    /// // A prismatic joint slides along Z of its frames: here turned onto x.
+    /// let along_x = Frame::new(DVec3::ZERO, DQuat::from_rotation_y(std::f64::consts::FRAC_PI_2));
+    /// let slider = system.add_constraint(Constraint::joint(0, along_x, 1, along_x, Joint::Prismatic));
+    /// let drive = system.add_constraint(Constraint::drive(slider, Coordinate::Z, 0.0));
+    /// let wall = Shape::Cuboid {
+    ///     center: DVec3::new(5.5, 0.0, 0.0),
+    ///     half: DVec3::new(0.5, 2.0, 2.0),
+    ///     rotation: DQuat::IDENTITY,
+    /// };
+    /// system.set_shapes(0, vec![wall]);
+    /// system.set_shapes(1, vec![Shape::Sphere { center: DVec3::ZERO, radius: 1.0 }]);
+    /// let mut motion = Motion::new(&system, vec![DVec3::ZERO; 2], vec![DQuat::IDENTITY; 2]);
+    /// motion.stop_at_contact(Some(Vec::new()));
+    /// let frame = motion.drive_to(&[(drive, 10.0)]);
+    /// // It stops with the ball against the wall, 4 along.
+    /// assert!(!frame.reached);
+    /// assert!((frame.values[0] - 4.0).abs() < 1e-6);
+    /// assert_eq!(frame.touching, vec![(0, 1)]);
+    /// ```
+    pub fn stop_at_contact(&mut self, pairs: Option<Vec<(ComponentId, ComponentId)>>) {
+        self.contact = pairs;
+    }
+
+    /// The poses at `params`, the members of rigid groups placed.
+    fn poses_at(&self, params: &[f64]) -> (Vec<Point3>, Vec<DQuat>) {
+        let (mut positions, mut rotations) = unpack(params);
+        self.system.place_members(&mut positions, &mut rotations);
+        (positions, rotations)
+    }
+
+    /// Of the pairs watched for contact, each with how far apart it is at
+    /// `params` (below nothing: how far into each other), those within
+    /// `gap`.
+    fn watched(&self, params: &[f64], gap: f64) -> Vec<((ComponentId, ComponentId), f64)> {
+        let Some(pairs) = &self.contact else {
+            return Vec::new();
+        };
+        let (positions, rotations) = self.poses_at(params);
+        if pairs.is_empty() {
+            let found =
+                super::collide::interference(&self.system, &positions, &rotations, gap.max(0.0));
+            return (found.into_iter())
+                .filter(|i| i.clearance.distance <= gap)
+                .map(|i| ((i.a, i.b), i.clearance.distance))
+                .collect();
+        }
+        (pairs.iter())
+            .filter_map(|&(a, b)| {
+                let c = super::collide::clearance(&self.system, &positions, &rotations, a, b)?;
+                (c.distance <= gap).then_some(((a.min(b), a.max(b)), c.distance))
+            })
+            .collect()
+    }
+
+    /// The bodies watched for contact.
+    fn watched_bodies(&self) -> Vec<ComponentId> {
+        let Some(pairs) = &self.contact else {
+            return Vec::new();
+        };
+        let mut bodies: Vec<ComponentId> = if pairs.is_empty() {
+            (0..self.system.num_components)
+                .filter(|&b| !self.system.shapes(b).is_empty())
+                .collect()
+        } else {
+            pairs.iter().flat_map(|&(a, b)| [a, b]).collect()
+        };
+        bodies.sort_unstable();
+        bodies.dedup();
+        bodies
+    }
+
+    /// Whether going from `from` to `to` moves a watched body further than a
+    /// quarter of the least size of the shapes watched, at any of its points
+    /// (its origin's way and its turn times how far its shapes reach): a
+    /// step that does could go past what it should have met.
+    fn too_far(&self, from: &[f64], to: &[f64]) -> bool {
+        let bodies = self.watched_bodies();
+        let extents: Vec<(f64, f64)> = (bodies.iter())
+            .map(|&b| super::collide::extent(&self.system, b))
+            .collect();
+        let least = (extents.iter())
+            .map(|e| e.1)
+            .filter(|&e| e > 0.0)
+            .fold(f64::INFINITY, f64::min);
+        if !least.is_finite() {
+            return false;
+        }
+        let ((p0, q0), (p1, q1)) = (self.poses_at(from), self.poses_at(to));
+        (bodies.iter().zip(&extents)).any(|(&b, &(reach, _))| {
+            let turn = (q1[b] * q0[b].inverse()).normalize();
+            let angle = 2.0 * turn.xyz().length().arc_tangent2(turn.w.abs());
+            (p1[b] - p0[b]).length() + angle * reach > 0.25 * least
+        })
+    }
+
+    /// Whether going from `from` to `to` takes two watched bodies further
+    /// into each other, by more than a billionth of `size`.
+    fn goes_into(&self, from: &[f64], to: &[f64], size: f64) -> bool {
+        if self.contact.is_none() {
+            return false;
+        }
+        let slack = 1.0e-9 * size;
+        let before = self.watched(from, 0.0);
+        (self.watched(to, 0.0).into_iter()).any(|(pair, distance)| {
+            let was = before
+                .iter()
+                .find(|(p, _)| *p == pair)
+                .map_or(0.0, |(_, d)| d.min(0.0));
+            distance < was - slack
+        })
     }
 
     /// The poses as they are: positions and orientations.
@@ -315,6 +463,7 @@ impl Motion {
             status: SolveStatus::Stalled,
             residual: 0.0,
             iterations: 0,
+            touching: Vec::new(),
         };
         if to.is_empty() {
             return DriveFrame {
@@ -349,6 +498,12 @@ impl Motion {
                 frame.status = SolveStatus::Converged;
             }
             self.hold = None;
+            if self.contact.is_some() {
+                let gap = 1.0e-6 * size;
+                frame.touching = (self.watched(&self.params, gap).into_iter())
+                    .map(|(pair, _)| pair)
+                    .collect();
+            }
         }
         let eqs = self.grounded();
         frame.residual = numerics::rms(&system::eval_residuals(&eqs, &group, &self.params));
@@ -382,6 +537,9 @@ impl Motion {
         // Whether a place where branches cross has been looked for from here, and
         // whether to leap over one.
         let (mut looked, mut leapt) = (false, false);
+        // Whether a step was refused for taking bodies into each other: from
+        // then on nothing is leapt over.
+        let mut touched = false;
         let mut steps = 0;
         while done < until {
             steps += 1;
@@ -411,10 +569,17 @@ impl Motion {
                     }
                     _ => None,
                 };
+                let into = change.is_some()
+                    && (self.too_far(&here.params, &there.params)
+                        || self.goes_into(&here.params, &there.params, course.size));
+                if into {
+                    change = None;
+                    touched = true;
+                }
                 if change.is_some() {
                     self.go_on(course, [done, goal], there.params.clone());
                     (done, here, looked, leapt) = (goal, there, false, false);
-                } else {
+                } else if !into {
                     frame.status = SolveStatus::BranchFlip;
                 }
             }
@@ -427,7 +592,7 @@ impl Motion {
                 continue;
             }
             // So short a step is the sign of a place where it folds, or ends.
-            if step * way < LEAP && !leapt {
+            if step * way < LEAP && !leapt && !touched && self.contact.is_none() {
                 leapt = true;
                 let goal = (done + LEAP / way).min(until);
                 if let Some(there) = self.leap(course, [done, goal], frame) {

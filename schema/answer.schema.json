@@ -2724,6 +2724,16 @@
           },
           "type": "array"
         },
+        "shapes": {
+          "description": "Per component, the convex shapes it carries, in its own coordinates\n(see [`ConstraintSystem::set_shapes`]); a missing entry means none.",
+          "items": {
+            "items": {
+              "$ref": "#/$defs/Shape"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
         "states": {
           "default": [],
           "description": "The state of each constraint slot (a missing entry means active).",
@@ -4086,6 +4096,216 @@
           },
           "required": [
             "AngleWithin"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Shape": {
+      "description": "A convex solid a body carries, in the body's own coordinates.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A ball.",
+          "properties": {
+            "Sphere": {
+              "properties": {
+                "center": {
+                  "description": "Its centre.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "radius": {
+                  "description": "Its radius.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "center",
+                "radius"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Sphere"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The points within `radius` of the segment from `a` to `b`.",
+          "properties": {
+            "Capsule": {
+              "properties": {
+                "a": {
+                  "description": "One end of its axis.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "b": {
+                  "description": "The other end.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "radius": {
+                  "description": "Its radius.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "a",
+                "b",
+                "radius"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Capsule"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A cylinder with flat ends, its axis from `a` to `b`.",
+          "properties": {
+            "Cylinder": {
+              "properties": {
+                "a": {
+                  "description": "One end of its axis.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "b": {
+                  "description": "The other end.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "radius": {
+                  "description": "Its radius.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "a",
+                "b",
+                "radius"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Cylinder"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A box: `half` its half sizes along its own axes, which `rotation`\nturns from the body's.",
+          "properties": {
+            "Cuboid": {
+              "properties": {
+                "center": {
+                  "description": "Its centre.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "half": {
+                  "description": "Half its size along each of its own axes.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "rotation": {
+                  "description": "What turns its axes from the body's.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 4,
+                  "minItems": 4,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "center",
+                "half",
+                "rotation"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Cuboid"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The convex hull of the points (a part's outline, made convex; a part\nthat is not convex is the host's to give as several).",
+          "properties": {
+            "Hull": {
+              "properties": {
+                "points": {
+                  "description": "The points it is the hull of.",
+                  "items": {
+                    "items": {
+                      "format": "double",
+                      "type": "number"
+                    },
+                    "maxItems": 3,
+                    "minItems": 3,
+                    "type": "array"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "points"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Hull"
           ],
           "type": "object"
         }

@@ -110,6 +110,23 @@ pub(super) enum AssemblyEdit {
         frames: Vec<Vec<DriveTo>>,
         /// Whether each frame's answer has where each body is then.
         poses: Option<bool>,
+        /// Whether it stops where two bodies that carry shapes (`shapes`)
+        /// come to touch, as at a limit: it takes none further into each
+        /// other. Each frame's answer then names the pairs that touch where
+        /// it stopped (`touching`).
+        contact: Option<bool>,
+    },
+    /// Give a body the convex shapes it carries, in its own coordinates
+    /// (none takes them away): `{"Sphere": {"center": [x, y, z], "radius":
+    /// r}}`, `{"Capsule": {"a": […], "b": […], "radius": r}}`,
+    /// `{"Cylinder": {"a": […], "b": […], "radius": r}}` (flat ends),
+    /// `{"Cuboid": {"center": […], "half": [x, y, z], "rotation": [x, y, z,
+    /// w]}}`, `{"Hull": {"points": [[…], …]}}` (the convex hull). The queries
+    /// `interference` and `clearance` read them, and a `drive` with
+    /// `contact`.
+    Shapes {
+        body: Ref,
+        shapes: Vec<gcs::rigid3d::Shape>,
     },
     /// Drag bodies by points of them, frame by frame, the way the assembly
     /// moves: each grip as near its cursor as the constraints let it. The
@@ -245,6 +262,16 @@ pub(super) enum AssemblyQuery {
         /// The constraint, as `constrain` takes it.
         constraint: Value,
     },
+    /// Which bodies (of those that carry shapes) go into each other where
+    /// they stand, or come nearer than `gap`: each pair once, the lower
+    /// first, with how far apart they are (below nothing: how far into each
+    /// other, the least way to part them) and the points of each that is
+    /// measured between.
+    Interference { gap: Option<f64> },
+    /// How far apart two bodies are where they stand (below nothing: how
+    /// far into each other), and the points of each that is measured
+    /// between; nothing where either carries no shapes.
+    Clearance { a: Ref, b: Ref },
     /// What a constraint of the assembly (its name or number) or one not
     /// added (a constraint, with any value) measures where the bodies are.
     Measure {
@@ -532,7 +559,11 @@ impl Assembly {
                 }
                 json!({ "outcome": self.solve_with(options) })
             }
-            AssemblyEdit::Drive { frames, poses } => {
+            AssemblyEdit::Drive {
+                frames,
+                poses,
+                contact,
+            } => {
                 // Every frame is checked before any is made.
                 let mut asked: Vec<Vec<(usize, f64)>> = Vec::with_capacity(frames.len());
                 for frame in &frames {
@@ -550,6 +581,9 @@ impl Assembly {
                     asked.push(one);
                 }
                 let mut motion = self.motion();
+                if contact == Some(true) {
+                    motion.stop_at_contact(Some(Vec::new()));
+                }
                 let mut made = Vec::with_capacity(asked.len());
                 for one in &asked {
                     let frame = motion.drive_to(one);
@@ -560,6 +594,12 @@ impl Assembly {
                         "residual": frame.residual,
                         "iterations": frame.iterations,
                     });
+                    if contact == Some(true) {
+                        let touching: Vec<Value> = (frame.touching.iter())
+                            .map(|&(a, b)| json!([self.entity_ref(a), self.entity_ref(b)]))
+                            .collect();
+                        answer["touching"] = touching.into();
+                    }
                     if poses == Some(true) {
                         answer["poses"] = self.poses_of(&motion);
                     }
@@ -698,6 +738,16 @@ impl Assembly {
                     )));
                 };
                 json!({ "profile": self.system.add_profile(curve) })
+            }
+            AssemblyEdit::Shapes { body, shapes } => {
+                let id = self.body_of(&body)?;
+                let wrong =
+                    (shapes.iter().enumerate()).find_map(|(k, s)| s.defect().map(|why| (k, why)));
+                if let Some((k, why)) = wrong {
+                    return Err(Error::new(format!("shape {k} {why}")));
+                }
+                self.system.set_shapes(id, shapes);
+                json!({ "shapes": self.system.shapes(id).len() })
             }
             AssemblyEdit::Compact => {
                 let r = self.compact();
@@ -908,6 +958,36 @@ impl Agent for Assembly {
                 &|c, e| super::of_constraint(self, c, e),
                 &|k| self.named(k),
             ),
+            AssemblyQuery::Interference { gap } => {
+                let gap = gap.unwrap_or(0.0);
+                if !(gap.is_finite() && gap >= 0.0) {
+                    return Err(Error::new(format!(
+                        "a gap of {gap}: a number, nothing or more"
+                    )));
+                }
+                (gcs::rigid3d::interference(sys, at, turned, gap).iter())
+                    .map(|i| {
+                        json!({
+                            "a": self.entity_ref(i.a),
+                            "b": self.entity_ref(i.b),
+                            "distance": i.clearance.distance,
+                            "on_a": i.clearance.on_a.to_array(),
+                            "on_b": i.clearance.on_b.to_array(),
+                        })
+                    })
+                    .collect()
+            }
+            AssemblyQuery::Clearance { a, b } => {
+                let (a, b) = (self.body_of(&a)?, self.body_of(&b)?);
+                match gcs::rigid3d::clearance(sys, at, turned, a, b) {
+                    None => Value::Null,
+                    Some(c) => json!({
+                        "distance": c.distance,
+                        "on_a": c.on_a.to_array(),
+                        "on_b": c.on_b.to_array(),
+                    }),
+                }
+            }
             AssemblyQuery::AutoDimensions => {
                 let offered = gcs::rigid3d::assembly_auto_dimensions(sys, at, turned);
                 offered.iter().map(|c| self.named(c)).collect()

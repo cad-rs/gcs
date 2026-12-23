@@ -26,6 +26,7 @@
 //! the solver never sees BRep or document types.
 
 mod centred;
+pub mod collide;
 mod constraint;
 pub mod diagnosis;
 mod equations;
@@ -38,6 +39,7 @@ pub mod profile;
 mod solver;
 
 pub use crate::alternatives::assembly_alternatives;
+pub use collide::{clearance, interference, Clearance, Interference, Shape};
 pub use constraint::{
     AssemblyError, ComponentId, Constraint, ConstraintKind, ConstraintSystem, ConstraintType,
 };
