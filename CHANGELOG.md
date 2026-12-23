@@ -62,6 +62,14 @@ are allowed with an entry here).
   (`tests/nurbs_surfaces.rs`); the 3D corpus has a `nurbs` family (204 → 216
   cases).
 
+### Changed
+
+- The WebAssembly binding is built for size (`opt-level = "s"` in the
+  profile `wasm`): 3.95 MB instead of 5.23, ten kilobytes from the 5 MiB CI
+  holds it to; the same to the last bit, quicker to start, a large solve two
+  fifths slower (a grid of 1800 parameters 14.0 ms against 9.9;
+  `benches/BASELINE.md`). Native builds are as they were.
+
 ### Upgrading from 0.7
 
 - A new variant, which a `match` without a wildcard names:

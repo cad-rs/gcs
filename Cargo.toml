@@ -104,9 +104,15 @@ members = ["bindings/c", "bindings/host", "bindings/python", "bindings/wasm"]
 # wasm32-unknown-unknown --profile wasm`, then `wasm-bindgen
 # --remove-name-section`. One unit, all of it at link time: 30% smaller than
 # `release`'s (4.7 MB, 1.4 gzipped, against 6.8 and 1.6, when it was chosen)
-# and its solves a little faster; `opt-level = "s"` would make it 3.7 MB (1.0
-# gzipped) and its solves a fifth slower (benches/BASELINE.md).
+# and its solves a little faster. Made for size since 2026-12-23, when it had
+# come to 5.23 MB, ten kilobytes under the 5 MiB CI holds it to: 3.95 MB, the
+# same to the last bit as a native build, quicker to start (the binding's
+# test 155 ms against 214), and a solve of a grid of 1800 parameters 14.0 ms
+# against 9.9 (`"z"`: 3.38 MB, 16.0 ms; 2: 4.99 MB). Made for size, the
+# solver's own crate alone at full speed is no smaller: with it all at link
+# time, everything else is in it.
 [profile.wasm]
 inherits = "release"
 lto = "fat"
 codegen-units = 1
+opt-level = "s"

@@ -2550,8 +2550,27 @@ once each, the mean of 100 passes in Node 26 after the first, three runs:
 Of the code (5.4 MB of `release`'s 6.8), the rest is the names of its
 functions (1.2 MB), which `wasm-bindgen --remove-name-section` takes out
 (`strip = true` would take the section that says the features too, which
-wasm-bindgen reads). The profile `wasm` is the third row: CI builds it, writes
+wasm-bindgen reads). The profile `wasm` was the third row: CI builds it, writes
 its size in the job's summary and fails past 5 MiB.
+
+**Made for size (2026-12-23).** By then the binding had grown with the
+library (surfaces, interference) to 5 232 593 bytes, ten kilobytes under the
+limit. Built again each way, the 67 documents of `agreement.json` the same to
+the last bit in all of them; the time is of solving a grid of 30 × 30 points
+(1800 parameters, the median of seven cold solves) and of the binding's own
+test:
+
+| opt-level | size | grid solve | test.mjs |
+|---|---:|---:|---:|
+| 3 (as it was) | 5 232 593 | 9.9 ms | 214 ms |
+| 2 | 4 989 178 | — | 175 ms |
+| `"s"` (the profile now) | 3 945 206 | 14.0 ms | 155 ms |
+| `"z"` | 3 379 840 | 16.0 ms | 156 ms |
+| 3 for gcs, `"s"` for the rest | 5 279 714 | 12.2 ms | — |
+
+A module a quarter smaller starts sooner; a large solve takes two fifths
+longer, inside a frame still. Optimising the rest for size and gcs for speed
+gives nothing: with everything at link time, everything is in gcs.
 
 **The same to the last bit.** `agreement.json`: every sixth case of the 2D
 corpus that is no conflict and is written in less than 6000 characters, 67,
