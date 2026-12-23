@@ -5,7 +5,17 @@ All notable changes to `gcs` are recorded here. The format follows
 policy is [Semantic Versioning](https://semver.org/) (0.x: breaking changes
 are allowed with an entry here).
 
-## Unreleased
+## 0.7.0 — 2026-12-23
+
+Surfaces, splines made over, a ball joint in a cone, batches, and glam 0.34.
+A 3D sketch has Bézier surface patches and points held on them (C-21); a
+spline takes a knot, is fitted to samples or closed through points (C-17); a
+ball joint is kept in a cone (C-20); a sketch's solution has second
+derivatives and sensitivities from one factorisation (C-27); batches of
+variants are solved side by side (C-32); the MCP server speaks HTTP (C-34);
+workplanes and offsets go by name (C-61), and the distance between two lines
+is a dimension (C-23). The vectors, matrices and quaternions are glam 0.34's
+(#9), for the sibling multibody.
 
 ### Added
 
@@ -194,8 +204,12 @@ are allowed with an entry here).
   workplane that moves (what turns it): the advice now defines every case of the
   3D corpus left free.
 
-### Changed
+### Upgrading from 0.6
 
+- New variants, which a `match` without a wildcard names:
+  `SpaceEntityKind::Surface`, `SpacePointRef::Control`,
+  `SpaceConstraint::{AxisAngle, PointOnSurface, PointSurfaceDistance}` and
+  `rigid3d::Coordinate::Tilt`.
 - **glam 0.34** (from 0.29), still with `libm`: the vectors, matrices and
   quaternions in the API are glam 0.34's, so a crate that passes them in
   or reads them out moves to glam 0.34 with this release. Every result is

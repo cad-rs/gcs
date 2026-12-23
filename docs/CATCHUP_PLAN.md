@@ -4510,3 +4510,12 @@ C-71 当时先试过按半径计价、没采用，理由是 `tests/degenerate.rs
 收尾时查 CI：`f74f3ff` 以后每次推送的 time gate 都失败（“no benchmark of . said how long it took”），macOS 照旧因排队被取消，其余作业都通过。先让 `tools/timegate.py` 在一行都读不到时打印基准程序输出的最后 40 行（`2497dc8`），再看 CI：被检查的那份检出用 rust-cache 带回的 `target/`，里面的 `target/criterion/*/base/` 缺 `sample.json`，criterion 要和它比较，把“Criterion.rs ERROR: … No such file or directory”写在基准名和时间之间，时间落到下一行，正则读不到。作为基准的 worktree 用新建的 `target/`，所以没事；`dc4c5f0` 那次还没有缓存，所以通过了。
 
 改法（`e56678f`）：每次运行给 criterion 一个新的临时目录（`CRITERION_HOME`），不和以前存的任何东西比较；正则也接受时间在名字的下一行。CI 上 time gate 通过：34 个基准比较，没有一个慢过 1.3 倍。只改了工具脚本和文档，门禁没跑（没有哪一步读这个脚本）。
+
+### 18.97 发布 0.7.0（2026-12-23）
+
+用户在兄弟仓库 mbd 的会话里同意合并 PR #9（glam 0.29 → 0.34，仍带 `libm`）并打标签，供 mbd 一起升 glam。v0.6.0 之后公开枚举多了变体（`SpaceEntityKind::Surface`、`SpacePointRef::Control`、`SpaceConstraint` 的 `AxisAngle`/`PointOnSurface`/`PointSurfaceDistance`、`rigid3d::Coordinate::Tilt`），没有通配分支的 `match` 要补上，所以是 0.7.0。
+- 所有 crate、Python 包、MCP 服务和 `gcs.h` 的 `GCS_VERSION` 报的版本改成 0.7.0。
+- CHANGELOG 的 Unreleased 改成“## 0.7.0 — 2026-12-23”，加一段摘要；原来的 Changed 一节改名为“Upgrading from 0.6”，开头列出新变体。
+- 和以前一样只打 git 标签 `v0.7.0`，不发 crates.io。
+- PR #9 合并前在 `main`（e56678f）上重放，冲突只在 CHANGELOG；本地 fmt、clippy（-D warnings）、工作区全特性测试（1260）、三个语料优化构建（逐位）、doc 通过；PR 的 CI 见 PR。
+- glam 0.34 对 mbd 的结果逐位不变；mbd 随后把 gcs 依赖从 v0.6.0 换到 v0.7.0（mbd PR #8）。

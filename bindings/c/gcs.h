@@ -7,7 +7,7 @@
 #define GCS_H
 
 /* The version of gcs this header is of. */
-#define GCS_VERSION "0.6.0"
+#define GCS_VERSION "0.7.0"
 
 #ifdef __cplusplus
 extern "C" {
