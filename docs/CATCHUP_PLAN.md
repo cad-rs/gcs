@@ -4504,3 +4504,9 @@ C-71 当时先试过按半径计价、没采用，理由是 `tests/degenerate.rs
 **验收**：没达到。按新口径，偏 1% 不在短特征处的跑满迭代 16 张，没有减半。C-72 留作进行中：剩下的要从方程写法上处理（同心时的两圆距离、相切），或者换起点。
 
 门禁：只改了 `xtask/`（自己的工作区，不在门禁里）和文档；`xtask` 编译通过、全量报告跑完（约 4 分钟）。门禁跑 1、2、3d、4d、5、6、7、10。
+
+### 18.96 CI 的时间门从 f74f3ff 起一直失败：缓存带回半个 target/criterion（2026-12-23）
+
+收尾时查 CI：`f74f3ff` 以后每次推送的 time gate 都失败（“no benchmark of . said how long it took”），macOS 照旧因排队被取消，其余作业都通过。先让 `tools/timegate.py` 在一行都读不到时打印基准程序输出的最后 40 行（`2497dc8`），再看 CI：被检查的那份检出用 rust-cache 带回的 `target/`，里面的 `target/criterion/*/base/` 缺 `sample.json`，criterion 要和它比较，把“Criterion.rs ERROR: … No such file or directory”写在基准名和时间之间，时间落到下一行，正则读不到。作为基准的 worktree 用新建的 `target/`，所以没事；`dc4c5f0` 那次还没有缓存，所以通过了。
+
+改法（`e56678f`）：每次运行给 criterion 一个新的临时目录（`CRITERION_HOME`），不和以前存的任何东西比较；正则也接受时间在名字的下一行。CI 上 time gate 通过：34 个基准比较，没有一个慢过 1.3 倍。只改了工具脚本和文档，门禁没跑（没有哪一步读这个脚本）。
