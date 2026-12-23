@@ -196,6 +196,11 @@ are allowed with an entry here).
 
 ### Changed
 
+- `cargo xtask corpus report` counts a solve from a start drawn off that
+  did not come back apart where it stopped at a line, circle or arc no
+  longer than the start is off (what the start turned over, not a crawl),
+  and `XTASK_DETAIL` prints the three constraints least met there (C-72:
+  of 52 sketches that ran out of iterations from 0.01 off, 36).
 - `Offset`'s `opposite` may be left out when a constraint is read (both
   ends free); the schemas say so.
 - A 3D plane, cylinder, cone or torus along no direction (a normal or an axis

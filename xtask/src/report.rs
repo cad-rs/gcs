@@ -586,22 +586,83 @@ fn why_not(sketch: &Sketch, start: &Sketch, s: f64, amount: f64) -> String {
             }
         }
     }
+    if std::env::var_os("XTASK_DETAIL").is_some() {
+        let params = kept.params_snapshot();
+        let mut out = Vec::new();
+        let mut each: Vec<(f64, usize)> = (kept.constraints().iter().enumerate())
+            .map(|(i, c)| {
+                out.clear();
+                out.resize(c.equation_count(&kept.entities), 0.0);
+                c.residuals(&params, &kept.entities, &mut out);
+                (out.iter().map(|x| x * x).sum::<f64>().sqrt(), i)
+            })
+            .collect();
+        each.sort_by(|a, b| b.0.total_cmp(&a.0));
+        for (r, i) in each.into_iter().take(3) {
+            let c = &kept.constraints()[i];
+            let on: Vec<String> = (c.references().into_iter())
+                .map(|(e, _)| match long[e] {
+                    Some(l) => format!("{e} {:?} {:.2e}", sketch.entities[e].kind, l / s),
+                    None => format!("{e} {:?}", sketch.entities[e].kind),
+                })
+                .collect();
+            println!(
+                "      least met where it stopped: {:.3e} of the size, #{i} {c:?} on {on:?}",
+                r / s
+            );
+        }
+    }
     let gone = (0..was.len())
         .filter_map(|e| match (was[e], began[e], came[e]) {
             (Some(_), Some(began), Some(came)) if came < 1e-6 * s && began >= 1e-6 * s => long[e],
             _ => None,
         })
         .reduce(f64::min);
+    // What a start drawn off can turn over: a piece no longer than that.
+    let reach = 2.0 * std::f64::consts::SQRT_2 * amount * s;
     match gone {
-        Some(was) if was <= 2.0 * std::f64::consts::SQRT_2 * amount * s => {
+        Some(was) if was <= reach => {
             "a line or circle came to nothing, no longer than the start is off".into()
         }
         Some(_) => "a line or circle came to nothing".into(),
         None if ended.residual <= solved_to(s) => {
             format!("{:?}, within 1e-9 of the size", ended.status)
         }
+        // Where the three constraints least met where it stopped are on a
+        // line, circle or arc no longer than the start is off (C-72): what
+        // the start made of it, not the solve.
+        None if worst_on(&kept, 3).any(|e| long[e].is_some_and(|l| l <= reach)) => {
+            format!(
+                "{:?}, at a piece no longer than the start is off",
+                ended.status
+            )
+        }
+        None if ended.residual <= 1e-8 * s => {
+            format!("{:?}, within 1e-8 of the size", ended.status)
+        }
         None => format!("{:?}", ended.status),
     }
+}
+
+/// The entities the `n` constraints of `sketch` least met where it is refer
+/// to.
+fn worst_on(sketch: &Sketch, n: usize) -> impl Iterator<Item = usize> + '_ {
+    let params = sketch.params_snapshot();
+    let mut out = Vec::new();
+    let mut each: Vec<(f64, usize)> = (sketch.constraints().iter().enumerate())
+        .map(|(i, c)| {
+            out.clear();
+            out.resize(c.equation_count(&sketch.entities), 0.0);
+            c.residuals(&params, &sketch.entities, &mut out);
+            (out.iter().map(|x| x * x).sum::<f64>(), i)
+        })
+        .collect();
+    each.sort_by(|a, b| b.0.total_cmp(&a.0));
+    each.truncate(n);
+    (each.into_iter()).flat_map(move |(_, i)| {
+        let c = &sketch.constraints()[i];
+        c.references().into_iter().map(|(e, _)| e)
+    })
 }
 
 fn quantiles(times: &mut [Duration]) -> String {

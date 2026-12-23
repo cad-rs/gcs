@@ -2008,6 +2008,39 @@ documentation of `PointDistance` says what one costs.
 of the size) are the other cones and the other singular solutions: C-72
 stays open.
 
+### What runs out of iterations, by where it stops (2026-12-23)
+
+A start drawn off by a share of the whole sketch's size turns over a
+piece much shorter than that, and a solve from there that does not come
+back is the start's doing, not a crawl. The report now says so: of a
+solve that did not come back and in which nothing came to nothing, it
+looks at the three constraints least met where the solve stopped (kept,
+not put back) and counts it as "at a piece no longer than the start is
+off" when one of them is on a line, circle or arc no longer than the start
+can turn over (the offset times 2√2); else "within 1e-8 of the size" where
+it stopped that near. `XTASK_DETAIL` prints those three constraints.
+
+| SketchGraphs, met as stored with no conflict, run out of iterations | From 0.01 off | From 0.1 off |
+|---|---:|---:|
+| At a piece no longer than the start is off | 36 | 475 |
+| Within 1e-9 of the size | 5 | 4 |
+| Within 1e-8 of the size | 2 | 1 |
+| Further | 9 | 21 |
+| All | 52 | 501 |
+
+Of the 16 from 0.01 off that are not at a short piece, 7 crawl near the
+solution; 5 stop between 1e-7 and 1e-5 of the size (a distance to a point on
+an arc, a horizontal or a perpendicular line, two arcs a distance keeps
+concentric); 6 stop between 1e-3 and 1e-1 (a tangency, two circles a
+distance keeps concentric, fixed points of a large sketch).
+
+The damped steps with the damping following the residual instead of
+Nielsen's rule alone, `μ` proportional to `‖f‖` (Fan and Yuan) or `‖f‖²`
+(Yamashita and Fukushima), which converge fast where the residual bounds the
+distance to the solutions (a cone does), on those 16: 14 and 15 left, and
+from 0.1 off 30 and 28 of 32. Not kept: a solve far from the solution
+on a cone or a tangency is not one damping brings in.
+
 ## Far sides of circles, and Onshape's conics (C-68, 2026-12-20)
 
 Of SketchGraphs' constraints, 2 251 are distances to the far side of a
