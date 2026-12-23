@@ -41,7 +41,7 @@ pub unsafe extern "C" fn gcs_request(request: *const c_char) -> *mut c_char {
 }
 
 /// The version of gcs this library is, as `GCS_VERSION` in `gcs.h` is
-/// written (`"0.7.0"`): a static NUL-terminated text, not to be given back to
+/// written (`"0.8.0"`): a static NUL-terminated text, not to be given back to
 /// [`gcs_free`]. A host built against one header sees that it is linked to
 /// the library of another before it asks anything.
 #[no_mangle]

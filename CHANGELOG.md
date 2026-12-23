@@ -5,7 +5,16 @@ All notable changes to `gcs` are recorded here. The format follows
 policy is [Semantic Versioning](https://semver.org/) (0.x: breaking changes
 are allowed with an entry here).
 
-## Unreleased
+## 0.8.0 — 2026-12-23
+
+What commercial solvers had and this did not. Joints smooth to the third
+order (G3, `Constraint::EqualCurvatureRateAt`); B-spline and NURBS surfaces
+in a 3D sketch; interference and clearance of an assembly's convex bodies,
+and a drive that stops where they touch; a large component's factorisation
+on several threads, the same to the last bit; points put in place by
+construction, in closed form, and `Sketch::construction`. Measured against
+SolveSpace on the same machine (`tools/vs-solvespace`). The WebAssembly
+binding is built for size (3.95 MB).
 
 ### Added
 
@@ -95,6 +104,13 @@ are allowed with an entry here).
   holds it to; the same to the last bit, quicker to start, a large solve two
   fifths slower (a grid of 1800 parameters 14.0 ms against 9.9;
   `benches/BASELINE.md`). Native builds are as they were.
+
+### Fixed
+
+- The MCP server over HTTP reads what a call sends before it answers, also
+  a call it refuses (another origin, another path, another protocol
+  version): a connection closed with the body unread ended in a reset on
+  Windows, and the refusal with it (its test failed one run in three or so).
 
 ### Upgrading from 0.7
 

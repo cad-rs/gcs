@@ -4605,3 +4605,12 @@ C-71 当时先试过按半径计价、没采用，理由是 `tests/degenerate.rs
 **没做**：移动不止一个点的块的闭式解（与两线相切的圆、偏置、复制、曲线上的角）；通用构造式求解器的刚性簇合并（Owen、Fudos–Hoffmann）——语料在别名消元和 DM 分解后最大块只有 2 个未知量，差的是更多约束种类的闭式解，不是簇合并。
 
 门禁（全量）：第 3 步 1253（+5），第 4 步 1249，4a 1163，第 9 步三套语料通过，第 8 步 wasm 3,967,113 字节，第 10 步 Python 70 个。第 3 步起初有一个失败：`failure_policy` 的三角形顶点用例限一次迭代、期望不收敛，而闭式兜底照样解出了；改为只在类空间求解“停滞”时兜底，迭代用完或被叫停时不兜底（那是宿主自己要的）。
+
+### 18.105 发布 0.8.0（2026-12-23）
+
+用户说“需要升级 glam 0.34 和发布就发布”。glam 0.34 已在 0.7.0 里升好，不用再做。0.7.0 之后有新功能，也有没有通配分支的 `match` 和结构体字面量要跟着改的地方（`Constraint::EqualCurvatureRateAt`、`SpaceEntity::surface`、`DriveFrame::touching`），所以是 0.8.0：
+- 所有 crate、Python 包、MCP 服务和 `gcs.h` 的 `GCS_VERSION` 改成 0.8.0；
+- CHANGELOG 的 Unreleased 改成“## 0.8.0 — 2026-12-23”，加一段摘要；“Upgrading from 0.7”列出要跟着改的地方；
+- 和以前一样只打 git 标签 `v0.8.0`，不发 crates.io。
+- 门禁第 10 步发布前出现一次失败：`test_over_http_what_is_no_call_is_refused` 里错误 Origin 的请求偶发 `ConnectionAbortedError`（WinError 10053），重跑三次失败一次。原因：HTTP 服务先检查路径和 Origin、拒绝时没读请求体就关连接，Windows 上发 RST，客户端读不到 403。改成先读完请求体再检查；新轮子上连跑 10 次都通过。
+- 门禁（全量）：第 3 步 1253，第 4 步 1249，4a 通过，第 9 步三套语料通过，第 8 步 wasm 3,967,245 字节，第 10 步 Python 70 个（修复后）。

@@ -332,7 +332,7 @@ class Server:
             return {
                 "protocolVersion": version,
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "gcs", "version": "0.7.0"},
+                "serverInfo": {"name": "gcs", "version": "0.8.0"},
                 "instructions": INSTRUCTIONS,
             }
         if method == "ping":
@@ -608,11 +608,15 @@ class _Handler(BaseHTTPRequestHandler):
         self._reply(200 if gone else 404)
 
     def do_POST(self) -> None:
+        # The body first, whatever the answer: a connection closed with what
+        # the client sent unread ends in a reset on some systems (Windows),
+        # and the answer to a call refused is lost with it.
+        length = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(length)
         if not self._checked():
             return
-        length = int(self.headers.get("Content-Length") or 0)
         try:
-            message = json.loads(self.rfile.read(length) or b"null")
+            message = json.loads(body or b"null")
         except (json.JSONDecodeError, UnicodeDecodeError) as e:
             self._error(400, -32700, f"not JSON: {e}")
             return
