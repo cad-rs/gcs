@@ -878,9 +878,10 @@ tells which of each body's six coordinates can still move.
   another, Rigid a group of them one body. Offset keeps a curve at a distance
   from another; of two lines with their ends free it is the signed distance
   between them (`Constraint::line_distance`).
-- **3D geometric** (55): point / line / plane / sphere / cylinder / cone /
-  torus / circle / arc / spline incidence, distances (point to point, line or
-  plane, line to line, plane to plane), length / angle / radius families, the
+- **3D geometric** (57): point / line / plane / sphere / cylinder / cone /
+  torus / circle / arc / spline / Bézier surface patch incidence, distances
+  (point to point, line or plane, line to line, plane to plane, and a signed
+  one from any surface), length / angle / radius families, the
   angle of the axis of a cylinder, a cone or a torus to a direction, tangency,
   symmetry about a line or a plane, midpoint; a spline's control points are
   points like any other. Any dimension can be a

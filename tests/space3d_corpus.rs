@@ -2211,6 +2211,122 @@ fn generate() -> Vec<Case> {
                 sk
             }),
         );
+
+        // A point 0.4 off a held torus, on the X axis (C-21): its distance
+        // from the surface, signed, outside.
+        let tube = 0.6 * s;
+        let off_a_torus = move |on_axis: bool| {
+            let mut sk = SpaceSketch::new();
+            let torus = sk.add_torus([0.0; 3], [0.0, 0.0, 1.0], 2.5 * s, tube);
+            sk.fix_entity(torus);
+            let p = sk.add_point(2.5 * s + tube + 0.5, 0.2, 0.3);
+            if on_axis {
+                let axis = sk.add_line(0.0, 0.0, 0.0, 1.0, 0.0, 0.0);
+                sk.fix_entity(axis);
+                sk.add_constraint(SpaceConstraint::PointOnLine {
+                    point: p.into(),
+                    line: axis,
+                });
+            }
+            let off = move |distance| SpaceConstraint::PointSurfaceDistance {
+                point: p.into(),
+                surface: torus,
+                distance,
+            };
+            sk.add_constraint(off(0.4));
+            (sk, off)
+        };
+        push(
+            "surface-distance",
+            Solve,
+            k,
+            Box::new(move || off_a_torus(true).0),
+        );
+        push(
+            "surface-distance",
+            Under,
+            k,
+            Box::new(move || off_a_torus(false).0),
+        );
+        push(
+            "surface-distance",
+            Conflict,
+            k,
+            Box::new(move || {
+                let (mut sk, off) = off_a_torus(true);
+                sk.add_constraint(off(0.9));
+                sk
+            }),
+        );
+        push(
+            "surface-distance",
+            Redundant,
+            k,
+            Box::new(move || {
+                let (mut sk, off) = off_a_torus(true);
+                sk.add_constraint(off(0.4));
+                sk
+            }),
+        );
+
+        // A point on a held Bézier dome, over a place a held origin puts it.
+        let dome = move |over: usize| {
+            let mut sk = SpaceSketch::new();
+            let mut net = Vec::new();
+            for i in 0..3 {
+                for j in 0..3 {
+                    let z = if (i, j) == (1, 1) { 4.0 * s } else { 0.0 };
+                    net.push((2.0 * s * i as f64, 2.0 * s * j as f64, z));
+                }
+            }
+            let patch = sk.add_surface(3, 3, &net);
+            sk.fix_entity(patch);
+            let origin = sk.add_point(0.0, 0.0, 0.0);
+            sk.fix_entity(origin);
+            let p = sk.add_point(1.3 * s, 2.1 * s, 2.0 * s);
+            sk.add_constraint(SpaceConstraint::PointOnSurface {
+                point: p.into(),
+                surface: patch,
+            });
+            let place = [(DVec3::X, 1.2 * s), (DVec3::Y, 2.3 * s)];
+            for (axis, distance) in place.into_iter().take(over) {
+                sk.add_constraint(SpaceConstraint::PointDistanceAlongDir {
+                    p1: p.into(),
+                    p2: origin.into(),
+                    dx: axis.x,
+                    dy: axis.y,
+                    dz: axis.z,
+                    distance,
+                });
+            }
+            (sk, p, patch)
+        };
+        push("patch", Solve, k, Box::new(move || dome(2).0));
+        push("patch", Under, k, Box::new(move || dome(1).0));
+        push(
+            "patch",
+            Conflict,
+            k,
+            Box::new(move || {
+                let (mut sk, p, _) = dome(2);
+                sk.add_constraint(SpaceConstraint::fix_point(p, 1.2 * s, 2.3 * s, 5.0 * s));
+                sk
+            }),
+        );
+        push(
+            "patch",
+            Redundant,
+            k,
+            Box::new(move || {
+                let (mut sk, p, patch) = dome(2);
+                sk.add_constraint(SpaceConstraint::PointSurfaceDistance {
+                    point: p.into(),
+                    surface: patch,
+                    distance: 0.0,
+                });
+                sk
+            }),
+        );
     }
     cases
 }
@@ -2462,7 +2578,7 @@ fn every_free_case_is_dragged_out_and_back() {
             no_handle.len(),
             families.into_iter().collect::<Vec<_>>()
         ),
-        (36, 9, vec!["cone", "sphere", "torus"])
+        (42, 9, vec!["cone", "sphere", "torus"])
     );
 }
 
@@ -2746,7 +2862,7 @@ fn advice_mends_every_case() {
         "space advice: {conflicts} conflicts mended; {values} values for the \
          {dimensions} dimensions in them; {defined} of {free} free cases defined"
     );
-    assert_eq!((conflicts, given_way, free), (42, 3, 45));
+    assert_eq!((conflicts, given_way, free), (48, 3, 51));
     assert_eq!(
         values, dimensions,
         "every dimension of a conflict has a value that mends it"
@@ -2852,7 +2968,7 @@ fn alternatives_are_other_solutions() {
     // cylinder's point have one other place each, a torus's axis three, a
     // plane that moves one to three turns; a spline's inner control points
     // none near.)
-    assert_eq!((cases, with_some, offered), (45, 23, 32));
+    assert_eq!((cases, with_some, offered), (51, 26, 35));
 }
 
 /// Every case that solves, moved far by its holds (each `Fixed` held 1000,
@@ -3189,22 +3305,22 @@ fn branch_stability() {
     // (Nothing turns over.)
     let want = (
         Flips {
-            tried: 116,
+            tried: 134,
             said: 0,
             silent: 0,
         },
-        59,
+        77,
         Flips {
-            tried: 60,
+            tried: 72,
             said: 0,
             silent: 0,
         },
         Flips {
-            tried: 36,
+            tried: 42,
             said: 0,
             silent: 0,
         },
-        864,
+        1008,
     );
     assert_eq!((jumps, reached, far, drags, frames), want);
 }

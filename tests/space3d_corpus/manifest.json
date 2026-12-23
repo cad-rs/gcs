@@ -302,6 +302,46 @@
     },
     {
       "expect": "solve",
+      "family": "surface-distance",
+      "id": "solve-surface-distance-0"
+    },
+    {
+      "expect": "under",
+      "family": "surface-distance",
+      "id": "under-surface-distance-0"
+    },
+    {
+      "expect": "conflict",
+      "family": "surface-distance",
+      "id": "conflict-surface-distance-0"
+    },
+    {
+      "expect": "redundant",
+      "family": "surface-distance",
+      "id": "redundant-surface-distance-0"
+    },
+    {
+      "expect": "solve",
+      "family": "patch",
+      "id": "solve-patch-0"
+    },
+    {
+      "expect": "under",
+      "family": "patch",
+      "id": "under-patch-0"
+    },
+    {
+      "expect": "conflict",
+      "family": "patch",
+      "id": "conflict-patch-0"
+    },
+    {
+      "expect": "redundant",
+      "family": "patch",
+      "id": "redundant-patch-0"
+    },
+    {
+      "expect": "solve",
       "family": "tetra",
       "id": "solve-tetra-1"
     },
@@ -602,6 +642,46 @@
     },
     {
       "expect": "solve",
+      "family": "surface-distance",
+      "id": "solve-surface-distance-1"
+    },
+    {
+      "expect": "under",
+      "family": "surface-distance",
+      "id": "under-surface-distance-1"
+    },
+    {
+      "expect": "conflict",
+      "family": "surface-distance",
+      "id": "conflict-surface-distance-1"
+    },
+    {
+      "expect": "redundant",
+      "family": "surface-distance",
+      "id": "redundant-surface-distance-1"
+    },
+    {
+      "expect": "solve",
+      "family": "patch",
+      "id": "solve-patch-1"
+    },
+    {
+      "expect": "under",
+      "family": "patch",
+      "id": "under-patch-1"
+    },
+    {
+      "expect": "conflict",
+      "family": "patch",
+      "id": "conflict-patch-1"
+    },
+    {
+      "expect": "redundant",
+      "family": "patch",
+      "id": "redundant-patch-1"
+    },
+    {
+      "expect": "solve",
       "family": "tetra",
       "id": "solve-tetra-2"
     },
@@ -899,6 +979,46 @@
       "expect": "redundant",
       "family": "workplane",
       "id": "redundant-workplane-2"
+    },
+    {
+      "expect": "solve",
+      "family": "surface-distance",
+      "id": "solve-surface-distance-2"
+    },
+    {
+      "expect": "under",
+      "family": "surface-distance",
+      "id": "under-surface-distance-2"
+    },
+    {
+      "expect": "conflict",
+      "family": "surface-distance",
+      "id": "conflict-surface-distance-2"
+    },
+    {
+      "expect": "redundant",
+      "family": "surface-distance",
+      "id": "redundant-surface-distance-2"
+    },
+    {
+      "expect": "solve",
+      "family": "patch",
+      "id": "solve-patch-2"
+    },
+    {
+      "expect": "under",
+      "family": "patch",
+      "id": "under-patch-2"
+    },
+    {
+      "expect": "conflict",
+      "family": "patch",
+      "id": "conflict-patch-2"
+    },
+    {
+      "expect": "redundant",
+      "family": "patch",
+      "id": "redundant-patch-2"
     }
   ]
 }

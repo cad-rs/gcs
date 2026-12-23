@@ -195,6 +195,27 @@ impl SpaceSketch {
         Ok(self.sketch.add_spline(&points))
     }
 
+    /// Adds a Bézier surface patch of `rows` rows of `cols` control points
+    /// each, given row after row: two or more of each; its id.
+    pub fn add_surface(
+        &mut self,
+        rows: usize,
+        cols: usize,
+        control_points: &[[f64; 3]],
+    ) -> Result<usize> {
+        if rows < 2 || cols < 2 || control_points.len() != rows * cols {
+            return Err(Error::new(format!(
+                "a surface of {rows} by {cols} with {} control points: two or more rows of two \
+                 or more, each given once",
+                control_points.len()
+            )));
+        }
+        finite("a surface", &control_points.concat())?;
+        let points: Vec<(f64, f64, f64)> =
+            control_points.iter().map(|&[x, y, z]| (x, y, z)).collect();
+        Ok(self.sketch.add_surface(rows, cols, &points))
+    }
+
     /// Adds a variable of the value `value`, a number that 3D dimensions can
     /// be worked out from; its id.
     pub fn add_variable(&mut self, value: f64) -> Result<usize> {

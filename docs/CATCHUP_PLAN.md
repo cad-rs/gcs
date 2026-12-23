@@ -4448,3 +4448,19 @@ C-71 当时先试过按半径计价、没采用，理由是 `tests/degenerate.rs
 **测试**（`tests/ball_cone.rs`，新文件：起初误写进了已有的 `tests/joint_limits.rs`、把它覆盖了，第 3 步测试数因此少了 9 个才发现，已从 HEAD 恢复）：球副加 0.4 的锥限位，锥内 dof 3；绕 X 偏 1 rad 再绕 Z 0.3 求解，回到锥面 0.4，`measure` 也是 0.4；`Motion` 抓 Z 轴上一点绕圈往外拉到 0.9，倾角始终 ≤ 0.4 + 1e-7、超出锥面的帧 `reached` false；按倾角驱动到 0.3（dof 2），`Motion` 驱动到 0.8；铰链不能有倾角驱动（检查报错）；铰链被拖、被驱动过 0.5 都停在 0.5。schema 四个文件重写（`Coordinate` 多一个值）。
 
 **门禁**：全部通过。第 3 步 1207 → 1210（重跑：第一次 1201，因为原 `tests/joint_limits.rs` 被覆盖，恢复后对上）；第 4 步 1207；第 4a 步 1116；第 5、6、7 步通过；第 8 步 wasm 一致 67/67、planegcs 74/74、体积 5 032 738；第 9 步三份语料和分支稳定性不变；第 10 步 pytest 70、stubtest 通过。
+
+### 18.93 3D 曲面关联（C-21）（2026-12-22）
+
+**量**：`PointOnTorus` 已有（残差是到管面的距离）；ROADMAP 那条“torus incidence”是旧的。缺的是 B 样条曲面和点到曲面的距离。
+
+**做法**：
+- 实体 `SpaceEntityKind::Surface`：Bézier 曲面片（张量积，`rows − 1` 次 × `cols − 1` 次），`control_point_count = rows × cols`，`SpaceEntity` 加 `rows`（serde 缺省 0、为 0 不写，旧文档不变）。控制点用现成的 `SpacePointRef::Control { spline, index }`（期望种类加 Surface）。`SpaceSketch::add_surface(rows, cols, points)`；复制、存储检查（行数须整除、各 ≥ 2）、控制点越界校验、结构摘要、实体的点、自由度（按控制点平移转动）、求解器的尺度、推断（跳过）都按样条一样处理。
+- `PointOnSurface { point, surface }`：残差 (p − S(u*,v*))·n，n = S_u × S_v 单位化。最近点：8×8 网格取最近，再用 Newton（Hessian 含曲面二阶导，不下降时退回 Gauss–Newton），每步回溯到距离不增。起初纯 Gauss–Newton 在远离、弯曲大的穹顶上来回振荡（S_u·r 停在 5），雅可比与有限差分对不上；加回溯和二阶项后收敛到驻点。雅可比：点 n，控制点 −B_i(u)B_j(v)·n（最近点处 (p−S) ∥ n，n 的变化不贡献）。起初把 (u, v) 夹在 [0, 1]：点在边缘外时最近点不是驻点、这个雅可比不对（求解器调试模式的有限差分自检在语料的随机起点上报错）；改为让多项式延拓到边缘外，[−2, 3] 处兜底时拖动的语料点仍越界报 4% 的偏差，放到 [−10, 11] 后全过。
+- `PointSurfaceDistance { point, surface, distance }`：按曲面种类借现成的“点在其上”约束算带符号距离（球、柱、锥、环；平面用 `PointOnPlane`，因为 `PointPlaneDistance` 的残差取了绝对值），残差减距离、雅可比相同；`value`/`set_value`/`measure`（有符号）。
+- 协议：`add_surface { rows, control_points, name }` 编辑；`gcs_host::SpaceSketch::add_surface` 先检查。
+
+**测试**：`tests/space3d_surfaces.rs`（3×3 穹顶上一点，按 (1.3, 2.9) 定位后高度与解析式一致、dof 0、文档往返；平面、球、柱、锥、环、曲面片各取 0.25–0.7 的距离再反号，量值一致；两个约束对四种情形逐参数比中心差分；线不是曲面、控制点越界、行数不整除的文档都被拒）；`bindings/host/tests/surfaces.rs`（按名字）。3D 语料加 `surface-distance`（点在 X 轴上、离环面 0.4；欠约束不在轴上；冲突再要 0.9；冗余再要 0.4）和 `patch`（穹顶上一点按两个方向距离定位；欠约束一个方向；冲突再固定到穹顶上方；冗余加距离 0），各三个尺寸，180 → 204 例。随之改的计数：拖拽 36 → 42，建议冲突 42 → 48、自由 45 → 51，备选 45/23/32 → 51/26/35，分支稳定性 116/59、60、36（864 帧）→ 134/77、72、42（1008 帧），报出和静默的翻面都是 0。
+
+**顺带修的旧问题**：门禁第 3 步 `tests/invalid.rs` 的 3D 随机输入测试在拖动时越界（下标 68，参数只有 67）：拖动开始时对句柄只查实体在、种类对、未删除，不查控制点下标，越界的样条控制点会一路传到 `params[p]`。新 schema 改变了随机抽样才碰出来。两条拖动路径（有无工作平面）都加 `point_position(h).is_some()`。
+
+**门禁**：全部通过。第 2 步起初失败（clippy：否定比较、手写的除零检查），改后通过；第 3 步起初 `tests/invalid.rs` 失败（上面那个越界），修后 1210 → 1215；第 4 步 1212；第 4a 步起初编译失败（测试用了只在 serde 下才有的 `interchange`，文档往返两段加 `#[cfg(feature = "serde")]`），改后 1120；第 5、6、7 步通过；第 8 步 wasm 一致 67/67、planegcs 74/74、体积 5 065 873（离 5 MiB 还剩 177 KB）；第 9 步 2D、装配不变，3D 语料 204 例、分支稳定性 134/77、72、42 无翻面；第 10 步 wheel 建好后 PyPI 连接失败，用 uv 离线缓存跑 pytest 70、stubtest 通过。

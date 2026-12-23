@@ -302,7 +302,9 @@ fn pieces(e: &SpaceEntity) -> Vec<Piece> {
         SpaceEntityKind::Cone => vec![Point(0), Direction(3), Scalar(6)],
         SpaceEntityKind::Torus => vec![Point(0), Direction(3), Scalar(6), Scalar(7)],
         SpaceEntityKind::Plane => vec![Plane],
-        SpaceEntityKind::SpaceSpline => (0..e.control_point_count).map(|k| Point(3 * k)).collect(),
+        SpaceEntityKind::SpaceSpline | SpaceEntityKind::Surface => {
+            (0..e.control_point_count).map(|k| Point(3 * k)).collect()
+        }
         // (A workplane's frame is not copied: see `misfit`.)
         SpaceEntityKind::Variable | SpaceEntityKind::Frame => Vec::new(),
     }

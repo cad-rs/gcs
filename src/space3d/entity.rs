@@ -73,6 +73,13 @@ pub enum SpaceEntityKind {
     /// where they were when it was let move to where they are. Its origin is
     /// a point ([`SpacePointRef::Point`]).
     Frame,
+    /// A Bézier surface patch: `rows × cols` control points (`3 * rows *
+    /// cols` parameters, `x y z` each, row after row), the tensor product of
+    /// Bézier curves of degree `rows − 1` across the rows (its `u`) and `cols
+    /// − 1` along them (its `v`). Its control points are points
+    /// ([`SpacePointRef::Control`], numbered row after row); its normal is
+    /// `S_u × S_v`.
+    Surface,
 }
 
 impl SpaceEntityKind {
@@ -96,6 +103,7 @@ impl SpaceEntityKind {
             SpaceEntityKind::Torus => 8,
             SpaceEntityKind::Variable => 1,
             SpaceEntityKind::Frame => 6,
+            SpaceEntityKind::Surface => 0,
         }
     }
 
@@ -221,10 +229,23 @@ pub struct SpaceEntity {
     /// [`SpaceEntityKind::SpaceArc`]; `None` for every other kind.
     #[cfg_attr(feature = "serde", serde(default))]
     pub frame: Option<SpaceFrame3>,
-    /// Number of control points for [`SpaceEntityKind::SpaceSpline`]; 0 for
-    /// every other kind.
+    /// Number of control points for [`SpaceEntityKind::SpaceSpline`] and
+    /// [`SpaceEntityKind::Surface`]; 0 for every other kind.
     #[cfg_attr(feature = "serde", serde(default))]
     pub control_point_count: usize,
+    /// How many rows of control points a [`SpaceEntityKind::Surface`] has
+    /// (`control_point_count` is that many times the number in a row); 0
+    /// for every other kind.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "crate::space3d::entity::is_zero")
+    )]
+    pub rows: usize,
+}
+
+#[cfg(feature = "serde")]
+pub(crate) fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 impl SpaceEntity {
@@ -236,6 +257,7 @@ impl SpaceEntity {
             param_start,
             frame: None,
             control_point_count: 0,
+            rows: 0,
         }
     }
 
@@ -246,6 +268,7 @@ impl SpaceEntity {
             param_start,
             frame: Some(frame),
             control_point_count: 0,
+            rows: 0,
         }
     }
 
@@ -256,6 +279,7 @@ impl SpaceEntity {
             param_start,
             frame: None,
             control_point_count: count,
+            rows: 0,
         }
     }
 
@@ -269,7 +293,7 @@ impl SpaceEntity {
     #[inline]
     pub fn param_count(&self) -> usize {
         match self.kind {
-            SpaceEntityKind::SpaceSpline => self.control_point_count * 3,
+            SpaceEntityKind::SpaceSpline | SpaceEntityKind::Surface => self.control_point_count * 3,
             other => other.param_count(),
         }
     }
@@ -332,6 +356,7 @@ pub(crate) fn has_collapsed(kind: SpaceEntityKind, p: &[f64], tiny: f64) -> bool
         SpaceEntityKind::Torus => norm(&p[3..6]) < tiny || p[7].abs() < tiny,
         SpaceEntityKind::SpacePoint
         | SpaceEntityKind::SpaceSpline
+        | SpaceEntityKind::Surface
         | SpaceEntityKind::Variable
         | SpaceEntityKind::Frame => false,
     }
@@ -456,7 +481,9 @@ impl SpacePointRef {
             }
             SpacePointRef::ConeApex(_) => &[SpaceEntityKind::Cone],
             SpacePointRef::TorusCenter(_) => &[SpaceEntityKind::Torus],
-            SpacePointRef::Control { .. } => &[SpaceEntityKind::SpaceSpline],
+            SpacePointRef::Control { .. } => {
+                &[SpaceEntityKind::SpaceSpline, SpaceEntityKind::Surface]
+            }
             SpacePointRef::OnWorkplane { .. } => &[],
         }
     }

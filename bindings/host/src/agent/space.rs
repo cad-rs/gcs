@@ -133,6 +133,17 @@ pub(super) enum SpaceEdit {
         /// A name for it, its own in the sketch.
         name: Option<String>,
     },
+    /// Add a Bézier surface patch: `rows` rows of control points, the same
+    /// number in each, given row after row (two or more of each). Its control
+    /// points are points, `{"Control": {"spline": "patch", "index": 4}}`; a
+    /// point is put on it by `PointOnSurface`, and at a distance from it by
+    /// `PointSurfaceDistance`.
+    AddSurface {
+        rows: usize,
+        control_points: Vec<[f64; 3]>,
+        /// A name for it, its own in the sketch.
+        name: Option<String>,
+    },
     /// Add a workplane: the plane through `origin` across `normal`, held
     /// where it is, with an empty 2D sketch on it. The x of that sketch is
     /// along `x_axis` (as near to it as is across the normal; any, if none),
@@ -807,6 +818,15 @@ impl Space {
                 name,
             } => {
                 let id = self.add_spline(&control_points)?;
+                self.added_entity(id, name)?
+            }
+            SpaceEdit::AddSurface {
+                rows,
+                control_points,
+                name,
+            } => {
+                let cols = control_points.len().checked_div(rows).unwrap_or(0);
+                let id = self.add_surface(rows, cols, &control_points)?;
                 self.added_entity(id, name)?
             }
             SpaceEdit::AddWorkplane {

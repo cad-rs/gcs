@@ -274,6 +274,30 @@ pub enum SpaceConstraint {
     /// The radius of the tube of a torus equals `radius`. (1 equation)
     TorusMinorRadius { torus: SpaceEntityId, radius: f64 },
 
+    /// A point lies on a Bézier surface patch ([`SpaceEntityKind::Surface`]).
+    /// (1 equation: how far it is along the normal from the point of the
+    /// patch nearest it)
+    ///
+    /// The point it is nearest to is found anew at each evaluation, as a
+    /// spline's is ([`SpaceConstraint::PointOnSpline`]). Past an edge of the
+    /// patch the surface is taken to go on as its polynomials do: a point
+    /// there is on the patch continued.
+    PointOnSurface {
+        point: SpacePointRef,
+        surface: SpaceEntityId,
+    },
+
+    /// A point is `distance` from a surface, signed: positive on the side its
+    /// normal points to — outside a sphere, a cylinder, a cone and a torus,
+    /// along a plane's normal, along `S_u × S_v` of a Bézier patch. (1
+    /// equation) At nothing it is on it, as `PointOnSphere`, `PointOnPlane`
+    /// and the rest have it.
+    PointSurfaceDistance {
+        point: SpacePointRef,
+        surface: SpaceEntityId,
+        distance: f64,
+    },
+
     // ── Circle/arc constraints (3D-3) ────────────────────────────────────────
     /// A point lies on a circle: it is in the circle's plane and at the
     /// radius in that plane. (2 equations)
@@ -456,6 +480,8 @@ impl SpaceConstraint {
             | SpaceConstraint::PointOnTorus { torus: e, .. }
             | SpaceConstraint::TorusMajorRadius { torus: e, .. }
             | SpaceConstraint::TorusMinorRadius { torus: e, .. }
+            | SpaceConstraint::PointOnSurface { surface: e, .. }
+            | SpaceConstraint::PointSurfaceDistance { surface: e, .. }
             | SpaceConstraint::PointAtArcEndpoint { arc: e, .. }
             | SpaceConstraint::PointOnSpline { spline: e, .. }
             | SpaceConstraint::SplineEndpoint { spline: e, .. }
@@ -518,6 +544,8 @@ impl SpaceConstraint {
             | SpaceConstraint::PointOnCylinder { point, .. }
             | SpaceConstraint::PointOnCone { point, .. }
             | SpaceConstraint::PointOnTorus { point, .. }
+            | SpaceConstraint::PointOnSurface { point, .. }
+            | SpaceConstraint::PointSurfaceDistance { point, .. }
             | SpaceConstraint::PointOnCircle { point, .. }
             | SpaceConstraint::PointOnArc { point, .. }
             | SpaceConstraint::Midpoint { point, .. }
@@ -668,6 +696,18 @@ impl SpaceConstraint {
             }
             SpaceConstraint::TorusMajorRadius { torus, radius } => {
                 out[0] = param(torus, 6) - radius;
+            }
+            SpaceConstraint::PointOnSurface { point, surface } => {
+                let patch = Patch::of(params, &entities[*surface]);
+                out[0] = patch.across(at(point)).distance;
+            }
+            SpaceConstraint::PointSurfaceDistance {
+                point,
+                surface,
+                distance,
+            } => {
+                on_surface(*point, *surface, entities).residuals(params, entities, out);
+                out[0] -= distance;
             }
             SpaceConstraint::TorusMinorRadius { torus, radius } => {
                 out[0] = param(torus, 7) - radius;
@@ -1016,6 +1056,22 @@ impl SpaceConstraint {
                 out[0].push((index(cone, 6), -(near.across * sin + near.along * cos)));
             }
             SpaceConstraint::ConeAngle { cone, .. } => out[0].push((index(cone, 6), 1.0)),
+            // Along the normal at the nearest point: the point moves the
+            // distance by the normal, each control point by its share of the
+            // nearest point, against it. (The nearest point's own move is
+            // along the patch, across the normal: it moves nothing.)
+            SpaceConstraint::PointOnSurface { point, surface } => {
+                let e = &entities[*surface];
+                let patch = Patch::of(params, e);
+                let near = patch.across(at(point));
+                push(&mut out[0], place(point), near.normal);
+                for (k, share) in patch.shares(near.u, near.v).into_iter().enumerate() {
+                    push(&mut out[0], e.param(3 * k), -near.normal * share);
+                }
+            }
+            SpaceConstraint::PointSurfaceDistance { point, surface, .. } => {
+                on_surface(*point, *surface, entities).jacobian(params, entities, out);
+            }
             SpaceConstraint::PointOnTorus { point, torus } => {
                 let near = Round::of(params, &entities[*torus], at(point));
                 let off = near.across - param(torus, 6);
@@ -1408,6 +1464,16 @@ const ARC: &[SpaceEntityKind] = &[SpaceEntityKind::SpaceArc];
 const SPLINE: &[SpaceEntityKind] = &[SpaceEntityKind::SpaceSpline];
 const CONE: &[SpaceEntityKind] = &[SpaceEntityKind::Cone];
 const TORUS: &[SpaceEntityKind] = &[SpaceEntityKind::Torus];
+const SURFACE: &[SpaceEntityKind] = &[SpaceEntityKind::Surface];
+/// What a point can be a distance from ([`SpaceConstraint::PointSurfaceDistance`]).
+const SURFACES: &[SpaceEntityKind] = &[
+    SpaceEntityKind::Plane,
+    SpaceEntityKind::Sphere,
+    SpaceEntityKind::Cylinder,
+    SpaceEntityKind::Cone,
+    SpaceEntityKind::Torus,
+    SpaceEntityKind::Surface,
+];
 /// What has an axis stored as a direction: [`SpaceConstraint::AxisAngle`].
 const AXIAL: &[SpaceEntityKind] = &[
     SpaceEntityKind::Cylinder,
@@ -1531,6 +1597,12 @@ impl SpaceConstraint {
             SpaceConstraint::PointOnCone { point: p, cone } => vec![point(p), (*cone, CONE)],
             SpaceConstraint::ConeAngle { cone, .. } => vec![(*cone, CONE)],
             SpaceConstraint::PointOnTorus { point: p, torus } => vec![point(p), (*torus, TORUS)],
+            SpaceConstraint::PointOnSurface { point: p, surface } => {
+                vec![point(p), (*surface, SURFACE)]
+            }
+            SpaceConstraint::PointSurfaceDistance {
+                point: p, surface, ..
+            } => vec![point(p), (*surface, SURFACES)],
             SpaceConstraint::TorusMajorRadius { torus, .. }
             | SpaceConstraint::TorusMinorRadius { torus, .. } => vec![(*torus, TORUS)],
             SpaceConstraint::PointAtArcEndpoint { point: p, arc, .. } => {
@@ -1604,7 +1676,8 @@ impl SpaceConstraint {
             | SpaceConstraint::PointPlaneDistance { distance, .. }
             | SpaceConstraint::PointLineDistance { distance, .. }
             | SpaceConstraint::LineLineDistance { distance, .. }
-            | SpaceConstraint::PlanePlaneDistance { distance, .. } => Some(*distance),
+            | SpaceConstraint::PlanePlaneDistance { distance, .. }
+            | SpaceConstraint::PointSurfaceDistance { distance, .. } => Some(*distance),
             SpaceConstraint::LineLength { length, .. } => Some(*length),
             SpaceConstraint::SphereRadius { radius, .. }
             | SpaceConstraint::CylinderRadius { radius, .. }
@@ -1654,7 +1727,8 @@ impl SpaceConstraint {
             | SpaceConstraint::PointPlaneDistance { distance, .. }
             | SpaceConstraint::PointLineDistance { distance, .. }
             | SpaceConstraint::LineLineDistance { distance, .. }
-            | SpaceConstraint::PlanePlaneDistance { distance, .. } => *distance = value,
+            | SpaceConstraint::PlanePlaneDistance { distance, .. }
+            | SpaceConstraint::PointSurfaceDistance { distance, .. } => *distance = value,
             SpaceConstraint::LineLength { length, .. } => *length = value,
             SpaceConstraint::SphereRadius { radius, .. }
             | SpaceConstraint::CylinderRadius { radius, .. }
@@ -1788,6 +1862,11 @@ impl SpaceConstraint {
                 Some(plane_distance(normal(p1), offset(p1), foot))
             }
             SpaceConstraint::ConeAngle { cone, .. } => Some(params[entities[*cone].param(6)]),
+            SpaceConstraint::PointSurfaceDistance { point, surface, .. } => {
+                let mut out = [0.0];
+                on_surface(*point, *surface, entities).residuals(params, entities, &mut out);
+                Some(out[0])
+            }
             SpaceConstraint::TorusMajorRadius { torus, .. } => {
                 Some(params[entities[*torus].param(6)])
             }
@@ -2190,6 +2269,196 @@ fn arc_end_radial(e: &SpaceEntity, at_start: bool) -> DVec3 {
 fn spline_end(e: &SpaceEntity, at_start: bool) -> usize {
     let last = e.control_point_count.saturating_sub(1);
     e.param(if at_start { 0 } else { last * 3 })
+}
+
+/// The constraint that puts `point` on `surface`, by its kind: what its
+/// residual is is the point's signed distance from it.
+fn on_surface(
+    point: SpacePointRef,
+    surface: SpaceEntityId,
+    entities: &[SpaceEntity],
+) -> SpaceConstraint {
+    match entities[surface].kind {
+        SpaceEntityKind::Plane => SpaceConstraint::PointOnPlane {
+            point,
+            plane: surface,
+        },
+        SpaceEntityKind::Sphere => SpaceConstraint::PointOnSphere {
+            point,
+            sphere: surface,
+        },
+        SpaceEntityKind::Cylinder => SpaceConstraint::PointOnCylinder {
+            point,
+            cylinder: surface,
+        },
+        SpaceEntityKind::Cone => SpaceConstraint::PointOnCone {
+            point,
+            cone: surface,
+        },
+        SpaceEntityKind::Torus => SpaceConstraint::PointOnTorus {
+            point,
+            torus: surface,
+        },
+        _ => SpaceConstraint::PointOnSurface { point, surface },
+    }
+}
+
+/// A Bézier surface patch where it stands: its control points, row after row.
+struct Patch {
+    rows: usize,
+    cols: usize,
+    points: Vec<DVec3>,
+}
+
+/// Where a point is to a patch: the parameters of the patch's point nearest
+/// it, the unit normal there and how far the point is along it.
+struct Across {
+    u: f64,
+    v: f64,
+    normal: DVec3,
+    distance: f64,
+}
+
+impl Patch {
+    fn of(params: &[f64], e: &SpaceEntity) -> Self {
+        let rows = e.rows.max(1);
+        Patch {
+            rows,
+            cols: (e.control_point_count / rows).max(1),
+            points: control_points(params, e),
+        }
+    }
+
+    /// Each control point's share of the point at `(u, v)`, row after row.
+    fn shares(&self, u: f64, v: f64) -> Vec<f64> {
+        let (m, n) = (self.rows - 1, self.cols - 1);
+        let across: Vec<f64> = (0..self.rows).map(|i| bernstein(m, i, u)).collect();
+        let along: Vec<f64> = (0..self.cols).map(|j| bernstein(n, j, v)).collect();
+        (0..self.rows * self.cols)
+            .map(|k| across[k / self.cols] * along[k % self.cols])
+            .collect()
+    }
+
+    /// The second derivatives at `(u, v)`: along `u` twice, along both, along
+    /// `v` twice.
+    fn bends(&self, u: f64, v: f64) -> (DVec3, DVec3, DVec3) {
+        let (m, n) = (self.rows - 1, self.cols - 1);
+        let second = |k: usize, i: usize, t: f64| {
+            if k < 2 {
+                return 0.0;
+            }
+            let b = |j: Option<usize>| {
+                j.filter(|&j| j <= k - 2)
+                    .map_or(0.0, |j| bernstein(k - 2, j, t))
+            };
+            (k * (k - 1)) as f64 * (b(i.checked_sub(2)) - 2.0 * b(i.checked_sub(1)) + b(Some(i)))
+        };
+        let (mut uu, mut uv, mut vv) = (DVec3::ZERO, DVec3::ZERO, DVec3::ZERO);
+        for i in 0..self.rows {
+            let (b, db, ddb) = (
+                bernstein(m, i, u),
+                bernstein_deriv(m, i, u),
+                second(m, i, u),
+            );
+            for j in 0..self.cols {
+                let (c, dc, ddc) = (
+                    bernstein(n, j, v),
+                    bernstein_deriv(n, j, v),
+                    second(n, j, v),
+                );
+                let p = self.points[i * self.cols + j];
+                uu += p * (ddb * c);
+                uv += p * (db * dc);
+                vv += p * (b * ddc);
+            }
+        }
+        (uu, uv, vv)
+    }
+
+    /// The point at `(u, v)` and the derivatives there along `u` and `v`.
+    fn at(&self, u: f64, v: f64) -> (DVec3, DVec3, DVec3) {
+        let (m, n) = (self.rows - 1, self.cols - 1);
+        let (mut s, mut su, mut sv) = (DVec3::ZERO, DVec3::ZERO, DVec3::ZERO);
+        for i in 0..self.rows {
+            let (b, db) = (bernstein(m, i, u), bernstein_deriv(m, i, u));
+            for j in 0..self.cols {
+                let (c, dc) = (bernstein(n, j, v), bernstein_deriv(n, j, v));
+                let p = self.points[i * self.cols + j];
+                s += p * (b * c);
+                su += p * (db * c);
+                sv += p * (b * dc);
+            }
+        }
+        (s, su, sv)
+    }
+
+    /// Where `p` is to it: from the nearest of a grid of its points, Newton's
+    /// steps on the square of the distance (the patch's bending left out where
+    /// with it a step would not go downhill), each halved until it brings the
+    /// point nearer (far from a patch that bends, a whole step can overshoot,
+    /// and the steps go to and fro). Past the patch's edge its polynomials go
+    /// on, so that the nearest point is one where the distance is level and
+    /// the residual smooth: held within two patches' widths and a step, a
+    /// point dragged out past the edge read as a corpus drag does gave a
+    /// derivative a twentieth off; ten widths out it is held there.
+    fn across(&self, p: DVec3) -> Across {
+        const GRID: usize = 8;
+        let mut best = (0.0, 0.0, f64::INFINITY);
+        for a in 0..=GRID {
+            for b in 0..=GRID {
+                let (u, v) = (a as f64 / GRID as f64, b as f64 / GRID as f64);
+                let d = (self.at(u, v).0 - p).length_squared();
+                if d < best.2 {
+                    best = (u, v, d);
+                }
+            }
+        }
+        let (mut u, mut v, mut far) = best;
+        for _ in 0..60 {
+            let (s, su, sv) = self.at(u, v);
+            let r = s - p;
+            let (g, h) = (su.dot(r), sv.dot(r));
+            // Newton's, the patch's bending in, where that leaves the step
+            // downhill; else without it.
+            let (uu, uv, vv) = self.bends(u, v);
+            let full = (
+                su.dot(su) + uu.dot(r),
+                su.dot(sv) + uv.dot(r),
+                sv.dot(sv) + vv.dot(r),
+            );
+            let plain = (su.dot(su), su.dot(sv), sv.dot(sv));
+            let downhill =
+                |(a, b, c): (f64, f64, f64)| a > 0.0 && a * c - b * b > 1.0e-30 * a * c.abs();
+            let (a, b, c) = if downhill(full) { full } else { plain };
+            let det = a * c - b * b;
+            if det.is_nan() || det.abs() <= 1.0e-30 {
+                break;
+            }
+            let (mut du, mut dv) = ((-g * c + h * b) / det, (g * b - h * a) / det);
+            let mut taken = false;
+            for _ in 0..40 {
+                let (nu, nv) = ((u + du).clamp(-10.0, 11.0), (v + dv).clamp(-10.0, 11.0));
+                let nearer = (self.at(nu, nv).0 - p).length_squared();
+                if nearer <= far {
+                    taken = (nu - u).abs().max((nv - v).abs()) > 1.0e-15;
+                    (u, v, far) = (nu, nv, nearer);
+                    break;
+                }
+                (du, dv) = (du / 2.0, dv / 2.0);
+            }
+            if !taken {
+                break;
+            }
+        }
+        let (s, su, sv) = self.at(u, v);
+        let normal = su.cross(sv).normalize_or_zero();
+        Across {
+            u,
+            v,
+            normal,
+            distance: (p - s).dot(normal),
+        }
+    }
 }
 
 fn control_points(params: &[f64], e: &SpaceEntity) -> Vec<DVec3> {

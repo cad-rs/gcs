@@ -378,7 +378,7 @@ impl Equations for SpaceEquations<'_> {
                     | SpaceEntityKind::SpaceArc => add(at(0), radius(3)),
                     SpaceEntityKind::Cylinder => add(at(0), radius(6)),
                     SpaceEntityKind::Torus => add(at(0), radius(6) + radius(7)),
-                    SpaceEntityKind::SpaceSpline => {
+                    SpaceEntityKind::SpaceSpline | SpaceEntityKind::Surface => {
                         for k in 0..e.control_point_count {
                             add(at(3 * k), 0.0);
                         }

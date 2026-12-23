@@ -1150,10 +1150,12 @@ impl SpaceSketch {
     ) -> Option<crate::drag::Session> {
         let there = |h: &SpacePointRef| match h.workplane() {
             Some((w, point)) => self.workplanes.get(w).is_some_and(|w| w.has(point)),
+            // (A control point the spline or the patch has, too.)
             None => {
                 (self.entities.get(h.entity()))
                     .is_some_and(|e| h.expected_kinds().contains(&e.kind))
                     && !self.is_entity_removed(h.entity())
+                    && self.point_position(*h).is_some()
             }
         };
         if !handles.iter().all(there) {

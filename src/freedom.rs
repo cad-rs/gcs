@@ -814,7 +814,8 @@ pub(crate) fn frame_3d(kind: crate::space3d::SpaceEntityKind, p: &[f64]) -> Fram
                 gauge,
             }
         }
-        SpaceSpline => {
+        // A spline and a surface are their control points.
+        SpaceSpline | crate::space3d::SpaceEntityKind::Surface => {
             let points: Vec<usize> = (0..n / 3).map(|i| 3 * i).collect();
             let centroid = if points.is_empty() {
                 DVec3::ZERO

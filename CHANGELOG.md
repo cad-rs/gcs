@@ -9,6 +9,17 @@ are allowed with an entry here).
 
 ### Added
 
+- Surfaces in 3D (C-21). A Bézier surface patch (`SpaceEntityKind::Surface`,
+  `SpaceSketch::add_surface`, the edit `add_surface`): `rows × cols` control
+  points, each a point like any other (`SpacePointRef::Control`). A point is
+  put on one by `PointOnSurface` (along the normal from the patch's nearest
+  point, the patch going on as its polynomials do past its edges), and held
+  a signed distance from a plane, a sphere, a cylinder, a cone, a torus or a
+  patch by `PointSurfaceDistance` (positive on the side the normal points
+  to; a dimension like any other). Their derivatives are the finite
+  differences' (`tests/space3d_surfaces.rs`); two families of the 3D corpus
+  (a point off a torus, one on a dome; 180 cases to 204) solve, diagnose,
+  drag and find alternatives as labelled.
 - A ball joint kept in a cone (C-20): `Coordinate::Tilt`, how far the Z axis
   of its second frame is tilted from that of its first, from nothing to a
   half turn; a `Limit` of it keeps the joint in a cone, a `Drive` of it sets
@@ -206,6 +217,10 @@ are allowed with an entry here).
 
 ### Fixed
 
+- A drag of a 3D sketch handed a control point that its spline does not
+  have panicked (an index past the parameters); it now drags nothing, as for
+  any point that is not there. Found by `tests/invalid.rs` once the schema it
+  draws from grew (C-21).
 - `Sketch::advise` offers a value that mends a conflict for a dimension of
   more than one equation too (the distance between two lines): where what
   it measures without it mends nothing (the second line could tilt), its

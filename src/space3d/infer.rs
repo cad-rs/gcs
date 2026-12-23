@@ -386,6 +386,7 @@ impl SpaceSketch {
                 // (A workplane's frame is where its plane is: no geometry of
                 // its own to read.)
                 SpaceEntityKind::SpaceSpline
+                | SpaceEntityKind::Surface
                 | SpaceEntityKind::Variable
                 | SpaceEntityKind::Frame => {}
             }

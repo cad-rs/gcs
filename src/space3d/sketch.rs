@@ -393,6 +393,34 @@ impl SpaceSketch {
         id
     }
 
+    /// Add a Bézier surface patch ([`SpaceEntityKind::Surface`]) of `rows`
+    /// rows of `cols` control points each, given row after row. Returns the
+    /// entity id.
+    ///
+    /// # Panics
+    ///
+    /// Unless there are two or more rows and columns and `rows * cols`
+    /// control points.
+    pub fn add_surface(
+        &mut self,
+        rows: usize,
+        cols: usize,
+        control_points: &[(f64, f64, f64)],
+    ) -> SpaceEntityId {
+        assert!(
+            rows >= 2 && cols >= 2 && control_points.len() == rows * cols,
+            "a surface of {rows} by {cols}, with {} control points",
+            control_points.len()
+        );
+        let init: Vec<f64> = (control_points.iter())
+            .flat_map(|&(x, y, z)| [x, y, z])
+            .collect();
+        let id = self.push_entity(SpaceEntityKind::Surface, &init);
+        self.entities[id].control_point_count = control_points.len();
+        self.entities[id].rows = rows;
+        id
+    }
+
     /// Control points of a spline entity.
     pub fn spline_control_points(&self, id: SpaceEntityId) -> Option<Vec<(f64, f64, f64)>> {
         let e = self.entities.get(id)?;
@@ -547,6 +575,7 @@ impl SpaceSketch {
         };
         let is = self.push_entity(e.kind, &image);
         self.entities[is].control_point_count = e.control_point_count;
+        self.entities[is].rows = e.rows;
         self.entities[is].frame = e.frame;
         let by = Box::new(by);
         Ok((
@@ -1431,9 +1460,21 @@ impl SpaceSketch {
         }
         for (id, e) in self.entities.iter().enumerate() {
             let count = match e.kind {
-                SpaceEntityKind::SpaceSpline => e.control_point_count.checked_mul(3),
+                SpaceEntityKind::SpaceSpline | SpaceEntityKind::Surface => {
+                    e.control_point_count.checked_mul(3)
+                }
                 kind => Some(kind.param_count()),
             };
+            let patch = e.rows >= 2
+                && e.control_point_count.is_multiple_of(e.rows)
+                && e.control_point_count / e.rows >= 2;
+            if e.kind == SpaceEntityKind::Surface && !patch {
+                let (n, rows) = (e.control_point_count, e.rows);
+                out.push(format!(
+                    "entity {id} is a surface of {n} control points in {rows} rows: \
+                     two or more rows of two or more"
+                ));
+            }
             let end = count.and_then(|count| e.param_start.checked_add(count));
             if end.is_none_or(|end| end > params) {
                 out.push(format!(
@@ -1579,8 +1620,12 @@ impl SpaceSketch {
             else {
                 continue;
             };
-            let spline =
-                (self.entities.get(entity)).filter(|e| e.kind == SpaceEntityKind::SpaceSpline);
+            let spline = (self.entities.get(entity)).filter(|e| {
+                matches!(
+                    e.kind,
+                    SpaceEntityKind::SpaceSpline | SpaceEntityKind::Surface
+                )
+            });
             if let Some(count) = spline
                 .map(|e| e.control_point_count)
                 .filter(|&count| index >= count)
@@ -1651,6 +1696,7 @@ impl SpaceSketch {
             digest.mix(e.kind as u64);
             digest.mix(e.param_start as u64);
             digest.mix(e.control_point_count as u64);
+            digest.mix(e.rows as u64);
             digest.mix(u64::from(e.frame.is_some()));
         }
         (self.revision, digest.value())
@@ -2048,7 +2094,8 @@ impl SpaceSketch {
                 SpaceEntityKind::SpaceArc => vec![SpacePointRef::ArcCenter(e)],
                 SpaceEntityKind::Cone => vec![SpacePointRef::ConeApex(e)],
                 SpaceEntityKind::Torus => vec![SpacePointRef::TorusCenter(e)],
-                SpaceEntityKind::SpaceSpline => (0..self.entities[e].control_point_count)
+                SpaceEntityKind::SpaceSpline | SpaceEntityKind::Surface => (0..self.entities[e]
+                    .control_point_count)
                     .map(|index| SpacePointRef::Control { spline: e, index })
                     .collect(),
                 _ => Vec::new(),
@@ -2955,6 +3002,8 @@ impl SpaceSketch {
                 && (self.entities.get(h.entity()))
                     .is_some_and(|e| h.expected_kinds().contains(&e.kind))
                 && !self.is_entity_removed(h.entity())
+                // (A control point the spline or the patch has, too.)
+                && self.point_position(*h).is_some()
         };
         if !self.workplanes.is_empty() {
             // Over the 3D sketch and its workplanes as one.
@@ -3477,7 +3526,7 @@ fn translated(e: &SpaceEntity) -> usize {
         | SpaceEntityKind::Torus
         | SpaceEntityKind::Frame => 1,
         SpaceEntityKind::SpaceLine => 2,
-        SpaceEntityKind::SpaceSpline => e.control_point_count,
+        SpaceEntityKind::SpaceSpline | SpaceEntityKind::Surface => e.control_point_count,
         SpaceEntityKind::Plane | SpaceEntityKind::Variable => 0,
     }
 }

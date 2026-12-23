@@ -5293,6 +5293,65 @@
         },
         {
           "additionalProperties": false,
+          "description": "A point lies on a Bézier surface patch ([`SpaceEntityKind::Surface`]).\n(1 equation: how far it is along the normal from the point of the\npatch nearest it)\n\nThe point it is nearest to is found anew at each evaluation, as a\nspline's is ([`SpaceConstraint::PointOnSpline`]). Past an edge of the\npatch the surface is taken to go on as its polynomials do: a point\nthere is on the patch continued.",
+          "properties": {
+            "PointOnSurface": {
+              "properties": {
+                "point": {
+                  "$ref": "#/$defs/SpacePointRef"
+                },
+                "surface": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "point",
+                "surface"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "PointOnSurface"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A point is `distance` from a surface, signed: positive on the side its\nnormal points to — outside a sphere, a cylinder, a cone and a torus,\nalong a plane's normal, along `S_u × S_v` of a Bézier patch. (1\nequation) At nothing it is on it, as `PointOnSphere`, `PointOnPlane`\nand the rest have it.",
+          "properties": {
+            "PointSurfaceDistance": {
+              "properties": {
+                "distance": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "point": {
+                  "$ref": "#/$defs/SpacePointRef"
+                },
+                "surface": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "point",
+                "surface",
+                "distance"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "PointSurfaceDistance"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "A point lies on a circle: it is in the circle's plane and at the\nradius in that plane. (2 equations)\n\nEquation 1 is the signed plane distance; equation 2 is the squared\nin-plane radius `|u|² − (u·n)² − r²` (smooth everywhere, no square\nroot, and exactly the squared 2D radial residual when the circle lies\non a workplane).",
           "properties": {
             "PointOnCircle": {
@@ -5790,7 +5849,7 @@
       "properties": {
         "control_point_count": {
           "default": 0,
-          "description": "Number of control points for [`SpaceEntityKind::SpaceSpline`]; 0 for\nevery other kind.",
+          "description": "Number of control points for [`SpaceEntityKind::SpaceSpline`] and\n[`SpaceEntityKind::Surface`]; 0 for every other kind.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -5813,6 +5872,12 @@
         },
         "param_start": {
           "description": "Index of the first parameter in the sketch's flat `params` vector.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rows": {
+          "description": "How many rows of control points a [`SpaceEntityKind::Surface`] has\n(`control_point_count` is that many times the number in a row); 0\nfor every other kind.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -5885,6 +5950,11 @@
         {
           "const": "Frame",
           "description": "Where a workplane that moves is (see\n[`crate::space3d::SpaceSketch::free_workplane`]): `x y z` of its\norigin, then the turn, as a rotation vector, that takes its axes from\nwhere they were when it was let move to where they are. Its origin is\na point ([`SpacePointRef::Point`]).",
+          "type": "string"
+        },
+        {
+          "const": "Surface",
+          "description": "A Bézier surface patch: `rows × cols` control points (`3 * rows *\ncols` parameters, `x y z` each, row after row), the tensor product of\nBézier curves of degree `rows − 1` across the rows (its `u`) and `cols\n− 1` along them (its `v`). Its control points are points\n([`SpacePointRef::Control`], numbered row after row); its normal is\n`S_u × S_v`.",
           "type": "string"
         }
       ]
