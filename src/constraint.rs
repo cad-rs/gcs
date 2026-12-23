@@ -499,6 +499,23 @@ pub enum Constraint {
     /// none, so the other curve runs out flat.
     EqualCurvatureAt { a: PointRef, b: PointRef },
 
+    /// Two curves that are tangent and as curved at a point of each have
+    /// curvatures that change as fast along them there. (1 equation: the
+    /// difference of the changes of curvature per length along, `dκ/ds`,
+    /// times the cube of a length)
+    ///
+    /// With [`Constraint::Coincident`], [`Constraint::TangentAt`] and
+    /// [`Constraint::EqualCurvatureAt`] at the same points, the joint is
+    /// smooth to the third order (G3): the curvature goes on without a kink
+    /// as well as without a jump. How fast it changes does not depend on which
+    /// way a curve runs, so a joint of two ends is as one of an end and a
+    /// start. The curvature of a line, a circle or an arc does not change: a
+    /// curve joined to one at G3 has its curvature standing still there. At a
+    /// point of an offset it is worked out from the curve that is offset
+    /// (`κ'/(1 − dκ)³` of that, `d` to its left), as long as the offset has not
+    /// turned back there.
+    EqualCurvatureRateAt { a: PointRef, b: PointRef },
+
     /// How far it is along a curve from one point of it to another equals
     /// `length`. (1 equation)
     ///
@@ -813,6 +830,9 @@ impl Constraint {
             }
             Constraint::EqualCurvatureAt { a, b } => {
                 out[0] = curve::bend(*a, *b, params, entities).0;
+            }
+            Constraint::EqualCurvatureRateAt { a, b } => {
+                out[0] = curve::change_between(*a, *b, params, entities).0;
             }
             Constraint::BetweenEnds(_) => out[0] = limits::residual(self, None, params, entities),
             Constraint::CurveLength { from, to, length } => {
@@ -1143,6 +1163,9 @@ impl Constraint {
                         out[0].push((of.param, by_d1.dot(of.d1) + by_d2.dot(of.d2)));
                     }
                 }
+            }
+            Constraint::EqualCurvatureRateAt { a, b } => {
+                out[0].extend(curve::change_between(*a, *b, params, entities).1);
             }
             Constraint::BetweenEnds(_) => {
                 out[0].extend(limits::jacobian(self, None, params, entities));
@@ -1550,6 +1573,7 @@ impl Constraint {
             | Constraint::NormalAt { .. }
             | Constraint::AngleAt { .. }
             | Constraint::EqualCurvatureAt { .. }
+            | Constraint::EqualCurvatureRateAt { .. }
             | Constraint::CurveLength { .. } => direction_kinds(&p),
             Constraint::DerivativeAt { at, .. } if p == *at => direction_kinds(&p),
             _ => p.expected_kinds(),
@@ -1599,6 +1623,7 @@ impl Constraint {
             | Constraint::NormalAt { a: p1, b: p2 }
             | Constraint::AngleAt { a: p1, b: p2, .. }
             | Constraint::EqualCurvatureAt { a: p1, b: p2 }
+            | Constraint::EqualCurvatureRateAt { a: p1, b: p2 }
             | Constraint::CurveLength {
                 from: p1, to: p2, ..
             } => [point(p1), point(p2), None, None],
@@ -1714,6 +1739,7 @@ impl Constraint {
             | Constraint::NormalAt { a: p1, b: p2 }
             | Constraint::AngleAt { a: p1, b: p2, .. }
             | Constraint::EqualCurvatureAt { a: p1, b: p2 }
+            | Constraint::EqualCurvatureRateAt { a: p1, b: p2 }
             | Constraint::CurveLength {
                 from: p1, to: p2, ..
             } => {
@@ -2981,6 +3007,55 @@ mod tests {
                 Constraint::EqualCurvatureAt {
                     a: PointRef::OnCurve(23),
                     b: PointRef::OnCurve(24),
+                },
+            ),
+            (
+                "EqualCurvatureRateAt-spline-circle",
+                Constraint::EqualCurvatureRateAt {
+                    a: PointRef::OnCurve(19),
+                    b: PointRef::OnCurve(10),
+                },
+            ),
+            (
+                "EqualCurvatureRateAt-ellipse-spline",
+                Constraint::EqualCurvatureRateAt {
+                    a: PointRef::OnCurve(14),
+                    b: PointRef::SplineEnd(18),
+                },
+            ),
+            (
+                "EqualCurvatureRateAt-line-spline",
+                Constraint::EqualCurvatureRateAt {
+                    a: PointRef::LineEnd(3),
+                    b: PointRef::SplineStart(18),
+                },
+            ),
+            (
+                "EqualCurvatureRateAt-one-spline",
+                Constraint::EqualCurvatureRateAt {
+                    a: PointRef::SplineStart(18),
+                    b: PointRef::OnCurve(19),
+                },
+            ),
+            (
+                "EqualCurvatureRateAt-conics",
+                Constraint::EqualCurvatureRateAt {
+                    a: PointRef::OnCurve(23),
+                    b: PointRef::OnCurve(24),
+                },
+            ),
+            (
+                "EqualCurvatureRateAt-arc-ends",
+                Constraint::EqualCurvatureRateAt {
+                    a: PointRef::ArcStart(13),
+                    b: PointRef::ArcEnd(22),
+                },
+            ),
+            (
+                "EqualCurvatureRateAt-hyperbola-ellipse",
+                Constraint::EqualCurvatureRateAt {
+                    a: PointRef::ArcEnd(21),
+                    b: PointRef::OnCurve(15),
                 },
             ),
             (

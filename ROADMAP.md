@@ -360,12 +360,11 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   periodic one, written as an open one whose ends are held together with
   their derivatives), a spline fitted to samples within a tolerance
   (`Spline::fitted`), a knot inserted and the degree raised
-  (`Spline::with_knot`, `Spline::elevated`) are there (C-17). Not yet: a
-  closed spline a contact can go round past where it closes; equal third
-  derivatives (G3: the solver checks every derivative against differences,
-  and the curves' jets carry two); a knot inserted into or the degree raised
-  of a spline in a sketch, its constraints carried over (the operations make
-  a new spline for the host to put in). Of 4000 joints without a jump in curvature drawn at random, 18 came
+  (`Spline::with_knot`, `Spline::elevated`), and joints smooth to the third
+  order (`Constraint::EqualCurvatureRateAt`, G3) are there (C-17). Not yet: a
+  closed spline a contact can go round past where it closes; a knot inserted
+  into or the degree raised of a spline in a sketch, its constraints carried
+  over (the operations make a new spline for the host to put in). Of 4000 joints without a jump in curvature drawn at random, 18 came
   out with the spline leaving its joint the other way, as `BranchFlip`. A
   handle's rate (`DerivativeAt`) is a value the host gives anew when the
   points move, not one worked out from the chords in the solve; and a spline

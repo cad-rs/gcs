@@ -1027,6 +1027,160 @@ pub(crate) fn bend(
     bend_between(a, b)
 }
 
+/// How fast the curvature of a curve changes along it, worked out from its
+/// derivatives `C'`, `C''`, `C'''`.
+struct Change {
+    /// `dκ/ds`, the change of the curvature per length along.
+    rate: f64,
+    /// Its gradient over `C'`, `C''`, `C'''`, and over the distance of an
+    /// offset.
+    by_rate: ([DVec2; 3], f64),
+    /// How fast the curve goes, `|C'|`, or the offset.
+    speed: f64,
+    /// Its gradient over `C'`, `C''` and the distance.
+    by_speed: ([DVec2; 2], f64),
+}
+
+/// [`Change`] of the curve whose derivatives are `v`, `a`, `j`, or of the
+/// offset `d` to its left: with `κ` its curvature and `m = 1 − dκ`, the
+/// offset is `κ/m` curved and runs `m` times as fast, so its curvature
+/// changes by `κ'/m³` per length along it. With `n = |C'|²`,
+///
+/// `κ = (C' × C'')/n^1.5` and `κ' = (C' × C''')/n² − 3 (C' × C'')(C' · C'')/n³`,
+///
+/// neither of which a curve running the other way changes (`C'` and `C'''`
+/// turn, `C''` does not). `None` where the curve has no speed, and where the
+/// offset has turned back (`m ≤ 0`): there is no saying it there.
+fn change_from(v: DVec2, a: DVec2, j: DVec2, d: f64) -> Option<Change> {
+    let n = v.length_squared();
+    if !(n > 0.0 && n.is_finite()) {
+        return None;
+    }
+    let s = n.sqrt();
+    let (c1, c2, d2) = (v.perp_dot(j), v.perp_dot(a), v.dot(a));
+    let (n15, n2) = (n * s, n * n);
+    let (n25, n3, n4) = (n2 * s, n2 * n, n2 * n2);
+    let kappa = c2 / n15;
+    let k_v = -a.perp() / n15 - v * (3.0 * c2 / n25);
+    let k_a = v.perp() / n15;
+    let r = c1 / n2 - 3.0 * c2 * d2 / n3;
+    let r_v = -j.perp() / n2 - v * (4.0 * c1 / n3)
+        + (a.perp() * d2 - a * c2) * (3.0 / n3)
+        + v * (18.0 * c2 * d2 / n4);
+    let r_a = (v.perp() * d2 + v * c2) * (-3.0 / n3);
+    let r_j = v.perp() / n2;
+    let m = 1.0 - d * kappa;
+    if m.is_nan() || m <= 0.0 {
+        return None;
+    }
+    let (m3, m4) = (m * m * m, m * m * m * m);
+    let off = 3.0 * r * d / m4;
+    Some(Change {
+        rate: r / m3,
+        by_rate: (
+            [r_v / m3 + k_v * off, r_a / m3 + k_a * off, r_j / m3],
+            3.0 * r * kappa / m4,
+        ),
+        speed: s * m,
+        by_speed: ([v * (m / s) - k_v * (s * d), -k_a * (s * d)], -s * kappa),
+    })
+}
+
+/// `C''''` of the curve `e` that is no offset, at `t`: of the host's curve,
+/// which says no more than `C'''`, the change of that over a
+/// hundred-thousandth of its range either side.
+fn fourth(e: &Entity, at: &Jet, t: f64) -> DVec2 {
+    match (&e.host, e.kind) {
+        (Some(host), EntityKind::HostCurve) => {
+            let (start, end) = host.0.range();
+            let h = 1.0e-5 * (end - start).abs().max(1.0e-9);
+            (host.0.d3(t + h) - host.0.d3(t - h)) / (2.0 * h)
+        }
+        _ => at.d4,
+    }
+}
+
+/// Each stored parameter something depends on, with how two numbers move
+/// with it.
+type Moves = Vec<(usize, f64, f64)>;
+
+/// [`change_from`] the curve of `point`, there: how fast its curvature
+/// changes, and how far it goes in one [`stride`], each with how it moves
+/// with every stored parameter it depends on (those of the curve, or of the
+/// curve that is offset and the offset's distance, and the one that says
+/// where on it the point is). `None` where there is no saying it.
+fn change_at(point: PointRef, params: &[f64], entities: &[Entity]) -> Option<(f64, f64, Moves)> {
+    let (id, at) = place(point, entities)?;
+    let curve = Curve::new(id, entities);
+    let t = at.t(params);
+    let stride = stride(curve);
+    let stride = if stride.is_finite() { stride } else { 1.0 };
+    let base = curve.basis();
+    let distance = curve.of.map(|_| curve.e.param(0));
+    let d = distance.map_or(0.0, |k| params[k]);
+    let jet = jet_of(base, params, t);
+    let change = change_from(jet.d1, jet.d2, jet.d3, d)?;
+    let steady = match (at, point) {
+        (Place::At(_), _) => true,
+        (Place::Stored(_), PointRef::OnCurve(contact)) => entities[contact].held,
+        (Place::Stored(_), _) => false,
+    };
+    let mut partials = partials_of(base, params, t, steady);
+    if let Place::Stored(param) = at {
+        partials.push(Partial {
+            param,
+            point: jet.d1,
+            d1: jet.d2,
+            d2: jet.d3,
+            d3: fourth(base, &jet, t),
+        });
+    }
+    let ([rv, ra, rj], rd) = change.by_rate;
+    let ([sv, sa], sd) = change.by_speed;
+    let mut moves: Moves = (partials.iter())
+        .map(|p| {
+            let rate = rv.dot(p.d1) + ra.dot(p.d2) + rj.dot(p.d3);
+            (p.param, rate, stride * (sv.dot(p.d1) + sa.dot(p.d2)))
+        })
+        .collect();
+    if let Some(k) = distance {
+        moves.push((k, rd, stride * sd));
+    }
+    Some((change.rate, change.speed * stride, moves))
+}
+
+/// How much faster the curvature of the curve of `a` changes along it there
+/// than that of the curve of `b` at `b`, times the cube of a length: the
+/// square root of the mean of the squares of how far either curve goes in
+/// one [`stride`] (which for the end of a spline is about the first leg of
+/// its control points). A length, as [`bend`]'s residual is. Returns it and
+/// its gradient over every stored parameter it depends on, a parameter as
+/// often as either point depends on it; where either curve has no speed,
+/// the relation is met and still.
+pub(crate) fn change_between(
+    a: PointRef,
+    b: PointRef,
+    params: &[f64],
+    entities: &[Entity],
+) -> (f64, Vec<(usize, f64)>) {
+    let (Some((ra, la, ma)), Some((rb, lb, mb))) = (
+        change_at(a, params, entities),
+        change_at(b, params, entities),
+    ) else {
+        return (0.0, Vec::new());
+    };
+    let q = 0.5 * (la * la + lb * lb);
+    let (root, f) = (q.sqrt(), ra - rb);
+    let scale = q * root;
+    let mut out = Vec::with_capacity(ma.len() + mb.len());
+    for (sign, l, moves) in [(1.0, la, ma), (-1.0, lb, mb)] {
+        for (param, dr, dl) in moves {
+            out.push((param, sign * scale * dr + f * 1.5 * root * l * dl));
+        }
+    }
+    (f * scale, out)
+}
+
 /// The nodes and weights of ten-point Gauss–Legendre quadrature over
 /// `[−1, 1]`, those on one side of the middle.
 const GAUSS: [(f64, f64); 5] = [

@@ -1640,6 +1640,31 @@
         },
         {
           "additionalProperties": false,
+          "description": "Two curves that are tangent and as curved at a point of each have\ncurvatures that change as fast along them there. (1 equation: the\ndifference of the changes of curvature per length along, `dκ/ds`,\ntimes the cube of a length)\n\nWith [`Constraint::Coincident`], [`Constraint::TangentAt`] and\n[`Constraint::EqualCurvatureAt`] at the same points, the joint is\nsmooth to the third order (G3): the curvature goes on without a kink\nas well as without a jump. How fast it changes does not depend on which\nway a curve runs, so a joint of two ends is as one of an end and a\nstart. The curvature of a line, a circle or an arc does not change: a\ncurve joined to one at G3 has its curvature standing still there. At a\npoint of an offset it is worked out from the curve that is offset\n(`κ'/(1 − dκ)³` of that, `d` to its left), as long as the offset has not\nturned back there.",
+          "properties": {
+            "EqualCurvatureRateAt": {
+              "properties": {
+                "a": {
+                  "$ref": "#/$defs/PointRef"
+                },
+                "b": {
+                  "$ref": "#/$defs/PointRef"
+                }
+              },
+              "required": [
+                "a",
+                "b"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "EqualCurvatureRateAt"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "How far it is along a curve from one point of it to another equals\n`length`. (1 equation)\n\n`from` and `to` are points on one curve, as for\n[`Constraint::TangentAt`]: the length of an arc is from its `ArcStart`\nto its `ArcEnd`, that of a piece of it from an end to a contact, or\nbetween two contacts. It is measured the way the curve's parameter\ngrows — from start to end of a line, counter-clockwise round a circle,\nan ellipse and an arc of either — so a line's is negative when `to`\ncomes first. Round a circle or an ellipse it is less than once round:\nwhat is measured is the piece that is drawn, and a length of more than\nthere is cannot be met. A length of zero puts the two in one place,\nwhichever way round is shorter.",
           "properties": {
             "CurveLength": {

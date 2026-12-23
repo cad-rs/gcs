@@ -845,7 +845,7 @@ tells which of each body's six coordinates can still move.
 
 ## Constraint catalog (summary)
 
-- **2D** (53): Coincident, Fixed, PointDistance, DistanceX, DistanceY,
+- **2D** (54): Coincident, Fixed, PointDistance, DistanceX, DistanceY,
   PointLineDistance, PointCircleDistance, CircleLineDistance,
   CircleCircleDistance (the three to the near or the far side of each
   circle), HorizontalPoints, VerticalPoints, LineLength,
@@ -861,7 +861,8 @@ tells which of each body's six coordinates can still move.
   focus of an ellipse, a hyperbola or a parabola is a point like any other
   (`PointRef::Focus`), so a conic is drawn through its foci with a
   coincidence. Between two curves at a point of each, TangentAt,
-  NormalAt, AngleAt, EqualCurvatureAt, or along one between two of its
+  NormalAt, AngleAt, EqualCurvatureAt, EqualCurvatureRateAt (with the
+  other three, a joint smooth to the third order, G3), or along one between two of its
   points, CurveLength; DerivativeAt holds a curve's derivative at a point of
   it to a handle, a point the way and as far as it goes. The points of those
   are ends of lines, arcs and

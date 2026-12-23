@@ -5,6 +5,26 @@ All notable changes to `gcs` are recorded here. The format follows
 policy is [Semantic Versioning](https://semver.org/) (0.x: breaking changes
 are allowed with an entry here).
 
+## Unreleased
+
+### Added
+
+- Joints smooth to the third order (G3, C-17): `Constraint::EqualCurvatureRateAt`
+  keeps the curvature of two curves changing as fast along either at a point
+  of each (`dκ/ds`, which does not depend on which way a curve runs), so with
+  `Coincident`, `TangentAt` and `EqualCurvatureAt` a joint has neither a jump
+  nor a kink in its curvature. Every curve kind: lines, circles and arcs,
+  ellipses, hyperbolas, parabolas, splines (rational ones too), a host's curve
+  (its fourth derivative from differences of its third), and offsets, of which
+  it is worked out from the curve that is offset (`κ'/(1 − dκ)³`). Its
+  derivatives are checked against differences of its residual; two splines
+  joined at G3 stay so as a held control point moves (`tests/g3.rs`).
+
+### Upgrading from 0.7
+
+- A new variant, which a `match` without a wildcard names:
+  `Constraint::EqualCurvatureRateAt`.
+
 ## 0.7.0 — 2026-12-23
 
 Surfaces, splines made over, a ball joint in a cone, batches, and glam 0.34.
