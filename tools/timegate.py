@@ -45,6 +45,10 @@ def run(checkout: str, extra: List[str]) -> Dict[str, float]:
         if m:
             out[m.group(1)] = float(m.group(2).replace(",", ""))
     if not out:
+        # What it said instead, to see why.
+        tail = lambda text: "\n".join(text.splitlines()[-40:])  # noqa: E731
+        sys.stderr.write(f"standard output:\n{tail(done.stdout)}\n")
+        sys.stderr.write(f"standard error:\n{tail(done.stderr)}\n")
         raise SystemExit(f"no benchmark of {checkout} said how long it took")
     return out
 
