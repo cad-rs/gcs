@@ -2979,3 +2979,22 @@ runs (optimised, Windows; `tests/second_derivatives.rs`, ignored, with
 
 The answers are the same to the last bit; the probe keeps the components and
 the elimination of each set of them a driven dimension reaches.
+
+## Parts as meshes of triangles (C-22, 2026-12-23)
+
+`rigid3d::clearance` of a ball of radius one given as a mesh (an icosahedron
+cut finer, its corners on the sphere) against a ball of radius 0.3 or against
+itself, the mean of 200 (20 for two meshes) after one, optimised, Windows:
+
+| triangles | made | ball apart | ball 0.1 in | ball inside | mesh apart | mesh 0.1 in |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 280 | 3.0 ms | 0.005 ms | 0.08 ms | 0.15 ms | 0.03 ms | 0.74 ms |
+| 20 480 | 44 ms | 0.017 ms | 1.15 ms | 1.85 ms | 0.20 ms | 5.2 ms |
+
+Apart, the tree passes over all but the boxes nearest: a few microseconds.
+Into each other, each triangle that crosses is looked behind, each point a ray
+and a nearest point. The first try walked two trees in the order of their
+children, not nearest first (11.7 ms apart at 20 480), and took only the
+corners of the triangles that cross, which lie on the line where the surfaces
+meet: two balls 0.0967 into each other read 0.021 deep. The corners where the
+two boxes overlap read 0.0961.

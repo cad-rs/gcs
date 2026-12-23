@@ -3512,6 +3512,43 @@
       ],
       "type": "object"
     },
+    "MeshData": {
+      "description": "A mesh as it is written.",
+      "properties": {
+        "points": {
+          "description": "Its corners.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "triangles": {
+          "description": "Its triangles, three points each, counter-clockwise seen from outside.",
+          "items": {
+            "items": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "points",
+        "triangles"
+      ],
+      "type": "object"
+    },
     "Model": {
       "description": "One system of one family (see the [module docs](self)).",
       "oneOf": [
@@ -4132,7 +4169,7 @@
       ]
     },
     "Shape": {
-      "description": "A convex solid a body carries, in the body's own coordinates.",
+      "description": "A solid a body carries, in the body's own coordinates: convex, or a\nclosed surface of triangles ([`Shape::Mesh`]).",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -4310,7 +4347,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "The convex hull of the points (a part's outline, made convex; a part\nthat is not convex is the host's to give as several).",
+          "description": "The convex hull of the points (a part's outline, made convex).",
           "properties": {
             "Hull": {
               "properties": {
@@ -4336,6 +4373,19 @@
           },
           "required": [
             "Hull"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A closed surface of triangles: a part as it is, not made convex. How\nfar it is from another shape is exact; how far into one, approximate\n(see [`Mesh`]).",
+          "properties": {
+            "Mesh": {
+              "$ref": "#/$defs/MeshData"
+            }
+          },
+          "required": [
+            "Mesh"
           ],
           "type": "object"
         }

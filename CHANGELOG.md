@@ -19,6 +19,19 @@ are allowed with an entry here).
   way alone stops that far short). `Motion::touching` names the pairs that
   touch, at any time. By name: `drag` with `contact`, each frame naming what
   touches.
+- Parts that are not convex: `Shape::Mesh`, a closed surface of triangles
+  (`rigid3d::Mesh::new` checks it is closed, wound alike counter-clockwise
+  from outside and encloses a volume, and sorts its triangles into a tree of
+  boxes once). Its distance to another shape is that of its nearest
+  triangle, exact; whether a point is in it, by a ray's crossings; how far
+  two go into each other, the depth of the deepest point found of either in
+  the other (the corners where their boxes overlap, the middles of the
+  stretches of crossing edges within the other, of a convex shape its centre,
+  corners and furthest point behind each triangle it crosses): never more
+  than the least way to part them, and that way where the deepest point is
+  one of those and the surface over it flat. A drive or a drag stopping at
+  contact takes a mesh's thinnest wall as its size. By name: `{"Mesh":
+  {"points": …, "triangles": …}}` in `shapes`.
 
 ## 0.8.0 — 2026-12-23
 

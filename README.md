@@ -914,7 +914,8 @@ tells which of each body's six coordinates can still move.
   concentric, at an angle, within a range; Symmetric, two faces mirror images
   about a plane; Cam, a roller or a knife edge on a curve in a plane of another
   body, and Path, a point along one. A body can carry convex shapes (balls,
-  capsules, cylinders, boxes, convex hulls; `ConstraintSystem::set_shapes`):
+  capsules, cylinders, boxes, convex hulls) and, for a part that is not
+  convex, a closed mesh of triangles (`ConstraintSystem::set_shapes`):
   `rigid3d::interference` names the bodies that go into each other, or come
   nearer than a gap, `rigid3d::clearance` says how far apart two are (or how
   far into each other), and a `Motion` told to (`stop_at_contact`) stops a

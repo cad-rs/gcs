@@ -147,3 +147,40 @@ fn a_drag_stops_where_they_touch_by_name() {
         gap[0]
     );
 }
+
+/// A part given as a mesh by name is as far as its surface; a mesh that is
+/// not closed is refused, saying so.
+#[test]
+fn a_mesh_by_name() {
+    let points = json!([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]]);
+    let tetrahedron = json!({ "Mesh": { "points": points,
+        "triangles": [[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]] } });
+    let built = edit(
+        None,
+        json!([
+            { "edit": "add_body", "name": "part" },
+            { "edit": "add_body", "name": "ball" },
+            { "edit": "shapes", "body": "part", "shapes": [tetrahedron] },
+            { "edit": "shapes", "body": "ball", "shapes": [{ "Sphere": { "center": [2, 0, 0], "radius": 0.5 } }] }
+        ]),
+    );
+    assert_eq!(built["answer"], "edited", "{built}");
+    let gap = query(
+        &built["model"],
+        json!([{ "query": "clearance", "a": "part", "b": "ball" }]),
+    );
+    // The nearest of the part to the ball's centre is its corner at x = 1.
+    let distance = gap[0]["distance"].as_f64().unwrap();
+    assert!((distance - 0.5).abs() < 1e-9, "{}", gap[0]);
+    let open =
+        json!({ "Mesh": { "points": points, "triangles": [[0, 2, 1], [0, 1, 3], [0, 3, 2]] } });
+    let refused = edit(
+        Some(&built["model"]),
+        json!([{ "edit": "shapes", "body": "part", "shapes": [open] }]),
+    );
+    assert_eq!(refused["answer"], "error", "{refused}");
+    assert!(
+        refused["message"].as_str().unwrap().contains("closed"),
+        "{refused}"
+    );
+}

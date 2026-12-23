@@ -5,7 +5,7 @@
 //! holds each to its side, so nothing is nearer); which bodies of a system go
 //! into each other, as it is edited and renumbered.
 
-use gcs::rigid3d::{clearance, interference, ConstraintSystem, Shape};
+use gcs::rigid3d::{clearance, interference, ConstraintSystem, Mesh, Shape};
 use glam::{DQuat, DVec3};
 
 /// A system of two bodies with a shape each, the second at `at` turned by
@@ -587,4 +587,400 @@ fn a_drag_stops_where_bodies_touch() {
         x(&motion)
     );
     assert!(motion.touching().is_empty());
+}
+
+/// A random convex hull of eight points within `scale` of its origin.
+fn random_hull(rng: &mut Stream, scale: f64) -> Shape {
+    Shape::Hull {
+        points: (0..8).map(|_| rng.point(scale)).collect(),
+    }
+}
+
+/// A random turn.
+fn random_turn(rng: &mut Stream) -> DQuat {
+    let q = DQuat::from_xyzw(
+        rng.next() - 0.5,
+        rng.next() - 0.5,
+        rng.next() - 0.5,
+        rng.next() - 0.5,
+    );
+    q.normalize()
+}
+
+/// A box as a mesh: twelve triangles, counter-clockwise seen from outside.
+fn box_mesh(least: DVec3, most: DVec3) -> Mesh {
+    let corner = |i: usize| {
+        let pick = |bit: usize, k: usize| if i & bit == 0 { least[k] } else { most[k] };
+        DVec3::new(pick(1, 0), pick(2, 1), pick(4, 2))
+    };
+    let quads = [
+        [0, 2, 3, 1],
+        [4, 5, 7, 6],
+        [0, 1, 5, 4],
+        [2, 6, 7, 3],
+        [0, 4, 6, 2],
+        [1, 3, 7, 5],
+    ];
+    let triangles = (quads.iter())
+        .flat_map(|q| [[q[0], q[1], q[2]], [q[0], q[2], q[3]]])
+        .collect();
+    Mesh::new((0..8).map(corner).collect(), triangles).unwrap()
+}
+
+/// A polygon (counter-clockwise, with the triangles it is cut into) drawn up
+/// from z = 0 to `height`.
+fn extruded(polygon: &[[f64; 2]], cut: &[[usize; 3]], height: f64) -> Mesh {
+    let n = polygon.len();
+    let points = (0..2 * n)
+        .map(|i| {
+            let [x, y] = polygon[i % n];
+            DVec3::new(x, y, if i < n { 0.0 } else { height })
+        })
+        .collect();
+    let mut triangles = Vec::new();
+    for &[a, b, c] in cut {
+        triangles.push([n + a, n + b, n + c]);
+        triangles.push([a, c, b]);
+    }
+    for i in 0..n {
+        let j = (i + 1) % n;
+        triangles.push([i, j, n + j]);
+        triangles.push([i, n + j, n + i]);
+    }
+    Mesh::new(points, triangles).unwrap()
+}
+
+/// A U, one high, its notch x 1 to 2 and y 1 to 2, open at y = 2.
+fn u_mesh() -> Mesh {
+    let polygon = [
+        [0.0, 0.0],
+        [3.0, 0.0],
+        [3.0, 1.0],
+        [3.0, 2.0],
+        [2.0, 2.0],
+        [2.0, 1.0],
+        [1.0, 1.0],
+        [1.0, 2.0],
+        [0.0, 2.0],
+        [0.0, 1.0],
+    ];
+    let cut = [
+        [0, 1, 2],
+        [0, 2, 5],
+        [0, 5, 6],
+        [0, 6, 9],
+        [2, 3, 4],
+        [2, 4, 5],
+        [9, 6, 7],
+        [9, 7, 8],
+    ];
+    extruded(&polygon, &cut, 1.0)
+}
+
+/// Two bodies, the first carrying `a` and the second `b`, the second at
+/// `at` turned by `turn`: their clearance.
+fn apart(a: Vec<Shape>, b: Vec<Shape>, at: DVec3, turn: DQuat) -> gcs::rigid3d::Clearance {
+    let mut system = ConstraintSystem::with_components(2);
+    assert!(system.set_shapes(0, a));
+    assert!(system.set_shapes(1, b));
+    clearance(&system, &[DVec3::ZERO, at], &[DQuat::IDENTITY, turn], 0, 1).unwrap()
+}
+
+/// A box given as a mesh is as far from things, and as far into them face
+/// on, as the box itself; a ball inside it is as deep as it is in the box.
+#[test]
+fn a_box_as_a_mesh_is_where_the_box_is() {
+    let (least, most) = (DVec3::new(-1.0, -0.5, -2.0), DVec3::new(1.0, 0.5, 2.0));
+    let mesh = vec![Shape::Mesh(box_mesh(least, most))];
+    let cuboid = vec![Shape::Cuboid {
+        center: DVec3::ZERO,
+        half: DVec3::new(1.0, 0.5, 2.0),
+        rotation: DQuat::IDENTITY,
+    }];
+    let mut rng = Stream(0x2545_F491_4F6C_DD1D);
+    let mut checked = 0;
+    for _ in 0..300 {
+        let other = vec![random_hull(&mut rng, 0.8)];
+        let at = DVec3::new(
+            rng.next() * 8.0 - 4.0,
+            rng.next() * 8.0 - 4.0,
+            rng.next() * 10.0 - 5.0,
+        );
+        let turn = random_turn(&mut rng);
+        let by_box = apart(cuboid.clone(), other.clone(), at, turn);
+        let by_mesh = apart(mesh.clone(), other, at, turn);
+        if by_box.distance > 1e-6 {
+            checked += 1;
+            assert!(
+                (by_box.distance - by_mesh.distance).abs() < 1e-9,
+                "{at}: {by_box:?} {by_mesh:?}"
+            );
+        } else if by_box.distance < -1e-6 {
+            assert!(by_mesh.distance < 0.0, "{at}: {by_box:?} {by_mesh:?}");
+        }
+    }
+    assert!(checked > 150, "{checked}");
+    // A ball pressed 0.1 into the top face, and a box 0.25 into the side.
+    let pressed = apart(
+        mesh.clone(),
+        vec![ball(0.5)],
+        DVec3::new(0.2, 0.1, 2.4),
+        DQuat::IDENTITY,
+    );
+    assert!((pressed.distance + 0.1).abs() < 1e-9, "{pressed:?}");
+    let small = vec![Shape::Mesh(box_mesh(DVec3::splat(-0.3), DVec3::splat(0.3)))];
+    let side = apart(
+        mesh.clone(),
+        small,
+        DVec3::new(1.05, 0.0, 0.0),
+        DQuat::IDENTITY,
+    );
+    assert!((side.distance + 0.25).abs() < 1e-9, "{side:?}");
+    // A ball within, its centre 0.5 from the nearest face: that deep (no
+    // point of it is deeper; to part them takes 0.8).
+    let small_ball = vec![gcs::rigid3d::Shape::Sphere {
+        center: DVec3::ZERO,
+        radius: 0.3,
+    }];
+    let inside = apart(
+        mesh.clone(),
+        small_ball,
+        DVec3::new(0.1, 0.0, 1.0),
+        DQuat::IDENTITY,
+    );
+    assert!((inside.distance + 0.5).abs() < 1e-9, "{inside:?}");
+    // Near the top only, its centre 0.2 below it: its far side, 0.15
+    // further, is deepest.
+    let near_top = apart(
+        mesh.clone(),
+        vec![ball(0.15)],
+        DVec3::new(0.0, 0.0, 1.8),
+        DQuat::IDENTITY,
+    );
+    assert!((near_top.distance + 0.35).abs() < 1e-9, "{near_top:?}");
+}
+
+/// A ball in the notch of a U is as far from it as from the notch's sides,
+/// where the U's hull would have it inside; a bar through the notch is
+/// clear of it, and one through its arm is as far into it as the arm's
+/// corner is into the bar.
+#[test]
+fn a_part_that_is_not_convex_is_where_it_is() {
+    let u = vec![Shape::Mesh(u_mesh())];
+    let hull = vec![Shape::Hull {
+        points: u_mesh().points().to_vec(),
+    }];
+    let at = DVec3::new(1.5, 1.6, 0.5);
+    let notch = apart(u.clone(), vec![ball(0.3)], at, DQuat::IDENTITY);
+    assert!((notch.distance - 0.2).abs() < 1e-9, "{notch:?}");
+    let by_hull = apart(hull, vec![ball(0.3)], at, DQuat::IDENTITY);
+    assert!(by_hull.distance < 0.0, "{by_hull:?}");
+    let bar = |x0: f64, x1: f64| {
+        vec![Shape::Mesh(box_mesh(
+            DVec3::new(x0, 1.2, -1.0),
+            DVec3::new(x1, 3.0, 2.0),
+        ))]
+    };
+    let through = apart(u.clone(), bar(1.2, 1.8), DVec3::ZERO, DQuat::IDENTITY);
+    assert!((through.distance - 0.2).abs() < 1e-9, "{through:?}");
+    let into = apart(u.clone(), bar(0.9, 1.5), DVec3::ZERO, DQuat::IDENTITY);
+    assert!((into.distance + 0.1).abs() < 1e-9, "{into:?}");
+}
+
+/// Against random hulls about it, the mesh's tree finds the triangle a
+/// search of every triangle finds; a hull clear of every triangle and
+/// inside is found inside.
+#[test]
+fn a_mesh_is_as_far_as_its_nearest_triangle() {
+    let u = u_mesh();
+    let each: Vec<Shape> = (u.triangles().iter())
+        .map(|t| Shape::Hull {
+            points: t.iter().map(|&i| u.points()[i]).collect(),
+        })
+        .collect();
+    let mesh = vec![Shape::Mesh(u)];
+    let mut rng = Stream(0x5851_F42D_4C95_7F2D);
+    let (mut checked, mut inside) = (0, 0);
+    // The U is three boxes: its foot and two arms.
+    let in_u = |p: DVec3| {
+        let in_box = |x0: f64, x1: f64, y0: f64, y1: f64| {
+            (x0..=x1).contains(&p.x) && (y0..=y1).contains(&p.y) && (0.0..=1.0).contains(&p.z)
+        };
+        in_box(0.0, 3.0, 0.0, 1.0) || in_box(0.0, 1.0, 1.0, 2.0) || in_box(2.0, 3.0, 1.0, 2.0)
+    };
+    for _ in 0..400 {
+        let other = vec![random_hull(&mut rng, 0.4)];
+        let at = DVec3::new(
+            rng.next() * 5.0 - 1.0,
+            rng.next() * 4.0 - 1.0,
+            rng.next() * 3.0 - 1.0,
+        );
+        let turn = random_turn(&mut rng);
+        let every = apart(each.clone(), other.clone(), at, turn);
+        if every.distance > 1e-6 {
+            let by_tree = apart(mesh.clone(), other.clone(), at, turn);
+            // Clear of every triangle: outside, as far as the nearest; or
+            // inside, all of it.
+            let Shape::Hull { points } = &other[0] else {
+                unreachable!()
+            };
+            if in_u(at + turn * points[0]) {
+                inside += 1;
+                assert!(by_tree.distance < 0.0, "{at}: {every:?} {by_tree:?}");
+            } else {
+                checked += 1;
+                assert!(
+                    (every.distance - by_tree.distance).abs() < 1e-9,
+                    "{at}: {every:?} {by_tree:?}"
+                );
+            }
+        }
+    }
+    assert!(inside > 0, "{inside}");
+    assert!(checked > 200, "{checked}");
+}
+
+/// What is not a closed surface wound alike, enclosing a volume, is
+/// refused, and so is a shape that has it.
+#[test]
+fn a_mesh_that_is_not_right_is_refused() {
+    let good = box_mesh(DVec3::ZERO, DVec3::ONE);
+    let (points, triangles) = (good.points().to_vec(), good.triangles().to_vec());
+    let open = triangles[1..].to_vec();
+    assert!(Mesh::new(points.clone(), open)
+        .unwrap_err()
+        .contains("closed"));
+    let inside_out: Vec<[usize; 3]> = triangles.iter().map(|&[a, b, c]| [a, c, b]).collect();
+    assert!(Mesh::new(points.clone(), inside_out)
+        .unwrap_err()
+        .contains("counter-clockwise"));
+    let mut far = triangles.clone();
+    far[0][0] = 8;
+    assert!(Mesh::new(points.clone(), far)
+        .unwrap_err()
+        .contains("does not have"));
+    let mut twice = triangles.clone();
+    twice[0][1] = twice[0][0];
+    assert!(Mesh::new(points.clone(), twice).is_err());
+    assert!(Mesh::new(Vec::new(), triangles.clone()).is_err());
+    let mut nan = points.clone();
+    nan[3].y = f64::NAN;
+    assert!(Mesh::new(nan, triangles).is_err());
+}
+
+/// A ball on a slider down the U's notch stops on the notch's floor, where
+/// the U's hull would not let it move at all.
+#[test]
+fn a_drag_stops_in_the_notch() {
+    use gcs::rigid3d::{Constraint, ConstraintKind, Cursor, Frame, Grip, Joint, Motion};
+    let mut system = ConstraintSystem::with_components(2);
+    system.add_constraint(Constraint::new(ConstraintKind::Fixed {
+        body: 0,
+        position: DVec3::ZERO,
+        orientation: Some(DQuat::IDENTITY),
+    }));
+    // A prismatic joint slides along Z of its frames: here turned onto y.
+    let onto_y = DQuat::from_rotation_x(-std::f64::consts::FRAC_PI_2);
+    let line = Frame::new(DVec3::new(1.5, 0.0, 0.5), onto_y);
+    let ball_frame = Frame::new(DVec3::ZERO, onto_y);
+    system.add_constraint(Constraint::joint(0, line, 1, ball_frame, Joint::Prismatic));
+    system.set_shapes(0, vec![Shape::Mesh(u_mesh())]);
+    system.set_shapes(1, vec![ball(0.3)]);
+    let start = vec![DVec3::ZERO, DVec3::new(1.5, 1.6, 0.5)];
+    let mut motion = Motion::new(&system, start, vec![DQuat::IDENTITY; 2]);
+    motion.stop_at_contact(Some(Vec::new()));
+    let grip = Grip {
+        body: 1,
+        point: DVec3::ZERO,
+    };
+    let frame = motion.drag_to(&[(grip, Cursor::At(DVec3::new(1.5, -5.0, 0.5)))]);
+    assert!(!frame.reached, "{frame:?}");
+    let y = motion.poses().0[1].y;
+    assert!((y - 1.3).abs() < 1e-6, "{y}");
+    assert_eq!(motion.touching(), vec![(0, 1)]);
+}
+
+/// A ball of radius one as a mesh: an icosahedron, each triangle cut in four
+/// `levels` times, its corners put out onto the sphere.
+fn icosphere(levels: usize) -> Mesh {
+    let t = (1.0 + 5f64.sqrt()) / 2.0;
+    let mut points: Vec<DVec3> = [
+        [-1.0, t, 0.0],
+        [1.0, t, 0.0],
+        [-1.0, -t, 0.0],
+        [1.0, -t, 0.0],
+        [0.0, -1.0, t],
+        [0.0, 1.0, t],
+        [0.0, -1.0, -t],
+        [0.0, 1.0, -t],
+        [t, 0.0, -1.0],
+        [t, 0.0, 1.0],
+        [-t, 0.0, -1.0],
+        [-t, 0.0, 1.0],
+    ]
+    .iter()
+    .map(|&p| DVec3::from(p).normalize())
+    .collect();
+    let mut triangles: Vec<[usize; 3]> = vec![
+        [0, 11, 5],
+        [0, 5, 1],
+        [0, 1, 7],
+        [0, 7, 10],
+        [0, 10, 11],
+        [1, 5, 9],
+        [5, 11, 4],
+        [11, 10, 2],
+        [10, 7, 6],
+        [7, 1, 8],
+        [3, 9, 4],
+        [3, 4, 2],
+        [3, 2, 6],
+        [3, 6, 8],
+        [3, 8, 9],
+        [4, 9, 5],
+        [2, 4, 11],
+        [6, 2, 10],
+        [8, 6, 7],
+        [9, 8, 1],
+    ];
+    for _ in 0..levels {
+        let mut middles = std::collections::HashMap::new();
+        let mut middle = |a: usize, b: usize, points: &mut Vec<DVec3>| {
+            *middles.entry((a.min(b), a.max(b))).or_insert_with(|| {
+                points.push(((points[a] + points[b]) * 0.5).normalize());
+                points.len() - 1
+            })
+        };
+        let mut finer = Vec::new();
+        for [a, b, c] in triangles {
+            let ab = middle(a, b, &mut points);
+            let bc = middle(b, c, &mut points);
+            let ca = middle(c, a, &mut points);
+            finer.extend([[a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]]);
+        }
+        triangles = finer;
+    }
+    Mesh::new(points, triangles).unwrap()
+}
+
+/// Two fine balls as meshes, 0.0967 into each other as balls: the deepest
+/// corner of one in the other is nearly that deep, and not deeper; apart,
+/// they are as far as balls less what their facets cut off.
+#[test]
+fn two_meshes_go_into_each_other_by_their_deepest_corner() {
+    let sphere = vec![Shape::Mesh(icosphere(3))];
+    let at = DVec3::new(1.9, 0.1, 0.05);
+    let into = apart(sphere.clone(), sphere.clone(), at, DQuat::IDENTITY);
+    let as_balls = 2.0 - at.length();
+    assert!(
+        -into.distance > 0.9 * as_balls && -into.distance <= as_balls,
+        "{into:?} {as_balls}"
+    );
+    let away = DVec3::new(2.5, 0.1, 0.05);
+    let clear = apart(sphere.clone(), sphere, away, DQuat::IDENTITY);
+    let as_balls = away.length() - 2.0;
+    assert!(
+        clear.distance >= as_balls && clear.distance < as_balls + 0.01,
+        "{clear:?} {as_balls}"
+    );
 }

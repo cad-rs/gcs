@@ -4,7 +4,8 @@
 //! bodies are where they stand, or how far they go into each other, and
 //! [`interference`] which go into each other (or come nearer than a gap).
 //! A [`crate::rigid3d::Motion`] told to ([`crate::rigid3d::Motion::stop_at_contact`])
-//! stops a drive or a drag where two of them touch.
+//! stops a drive or a drag where two of them touch. A part that is not
+//! convex is a closed surface of triangles ([`Mesh`]).
 //!
 //! The distance between two convex shapes is the distance of the origin
 //! from their Minkowski difference, found by Gilbert, Johnson and Keerthi's
@@ -18,7 +19,11 @@ use glam::{DQuat, DVec3};
 use super::constraint::{ComponentId, ConstraintSystem};
 use super::Point3;
 
-/// A convex solid a body carries, in the body's own coordinates.
+mod mesh;
+pub use mesh::Mesh;
+
+/// A solid a body carries, in the body's own coordinates: convex, or a
+/// closed surface of triangles ([`Shape::Mesh`]).
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq)]
@@ -66,13 +71,16 @@ pub enum Shape {
         #[cfg_attr(feature = "schema", schemars(with = "[f64; 4]"))]
         rotation: DQuat,
     },
-    /// The convex hull of the points (a part's outline, made convex; a part
-    /// that is not convex is the host's to give as several).
+    /// The convex hull of the points (a part's outline, made convex).
     Hull {
         /// The points it is the hull of.
         #[cfg_attr(feature = "schema", schemars(with = "Vec<[f64; 3]>"))]
         points: Vec<Point3>,
     },
+    /// A closed surface of triangles: a part as it is, not made convex. How
+    /// far it is from another shape is exact; how far into one, approximate
+    /// (see [`Mesh`]).
+    Mesh(#[cfg_attr(feature = "schema", schemars(with = "mesh::MeshData"))] Mesh),
 }
 
 impl Shape {
@@ -106,6 +114,8 @@ impl Shape {
             }
             Shape::Hull { points } => (points.is_empty() || !points.iter().all(finite))
                 .then_some("needs points, all finite"),
+            // Checked when it was made.
+            Shape::Mesh(_) => None,
         }
     }
 
@@ -165,6 +175,7 @@ impl Shape {
                 }
                 best
             }
+            Shape::Mesh(mesh) => mesh.support(d),
         }
     }
 }
@@ -202,10 +213,86 @@ impl Placed<'_> {
 
     /// Its extent along each axis: the least and most.
     fn bounds(&self) -> (DVec3, DVec3) {
+        if let Shape::Mesh(mesh) = self.shape {
+            let (least, most) = mesh.bounds();
+            return mesh::Pose::of(self).world_box(least, most);
+        }
         let along = |axis: DVec3| self.whole(axis).dot(axis);
         let most = DVec3::new(along(DVec3::X), along(DVec3::Y), along(DVec3::Z));
         let least = -DVec3::new(along(-DVec3::X), along(-DVec3::Y), along(-DVec3::Z));
         (least, most)
+    }
+}
+
+impl Placed<'_> {
+    /// Where it stands, a point in its middle.
+    fn centre(&self) -> DVec3 {
+        let local = match self.shape {
+            Shape::Sphere { center, .. } | Shape::Cuboid { center, .. } => *center,
+            Shape::Capsule { a, b, .. } | Shape::Cylinder { a, b, .. } => (*a + *b) * 0.5,
+            Shape::Hull { points } => points.iter().sum::<DVec3>() / points.len() as f64,
+            Shape::Mesh(mesh) => {
+                let (least, most) = mesh.bounds();
+                (least + most) * 0.5
+            }
+        };
+        self.position + self.rotation * (local * self.scale)
+    }
+
+    /// Where it stands, its corners: of a box its eight, of a hull or a mesh
+    /// its points, of a capsule or a cylinder the ends of its axis; none of
+    /// a ball.
+    fn corners(&self) -> Vec<DVec3> {
+        let local: Vec<DVec3> = match self.shape {
+            Shape::Sphere { .. } => Vec::new(),
+            Shape::Capsule { a, b, .. } | Shape::Cylinder { a, b, .. } => vec![*a, *b],
+            Shape::Cuboid {
+                center,
+                half,
+                rotation,
+            } => {
+                let turn = rotation.normalize();
+                let sign = |k: usize, bit: usize| if k & bit == 0 { -1.0 } else { 1.0 };
+                (0..8)
+                    .map(|k| {
+                        *center + turn * (*half * DVec3::new(sign(k, 1), sign(k, 2), sign(k, 4)))
+                    })
+                    .collect()
+            }
+            Shape::Hull { points } => points.clone(),
+            Shape::Mesh(mesh) => mesh.points().to_vec(),
+        };
+        (local.into_iter())
+            .map(|p| self.position + self.rotation * (p * self.scale))
+            .collect()
+    }
+}
+
+/// How deep point `q` is in a placed convex shape, and the point of its
+/// surface nearest: `None` where it is not in it.
+fn point_depth(q: DVec3, b: &Placed, scale: f64) -> Option<(f64, DVec3)> {
+    let point = |_: DVec3| q;
+    let tiny = 1.0e-12 * scale.max(1.0e-300);
+    let margin = b.margin();
+    if margin > 0.0 {
+        // A ball or a capsule: how far from its core, exactly.
+        let core = |d: DVec3| b.core(d);
+        if let Walk::Apart {
+            distance, b: on, ..
+        } = gjk(&point, &core, scale)
+        {
+            if distance > tiny {
+                return (distance < margin)
+                    .then(|| (margin - distance, on + (q - on) * (margin / distance)));
+            }
+        }
+    }
+    let whole = |d: DVec3| b.whole(d);
+    match gjk(&point, &whole, scale) {
+        Walk::Apart { distance, .. } => (distance <= tiny).then_some((0.0, q)),
+        Walk::Overlap(simplex) => {
+            Some(epa(&point, &whole, simplex, scale).map_or((0.0, q), |(depth, _, on)| (depth, on)))
+        }
     }
 }
 
@@ -536,6 +623,18 @@ fn between(a: &Placed, b: &Placed) -> Clearance {
         (most - least).length().max(p.position.length())
     };
     let scale = size(a).max(size(b)).max(1.0e-300);
+    // A mesh is as far as its nearest triangle (see `mesh`).
+    if let Shape::Mesh(_) = a.shape {
+        return mesh::between(a, b, scale);
+    }
+    if let Shape::Mesh(_) = b.shape {
+        let c = mesh::between(b, a, scale);
+        return Clearance {
+            distance: c.distance,
+            on_a: c.on_b,
+            on_b: c.on_a,
+        };
+    }
     let (core_a, core_b) = (|d: DVec3| a.core(d), |d: DVec3| b.core(d));
     let (ma, mb) = (a.margin(), b.margin());
     if let Walk::Apart {
@@ -614,6 +713,10 @@ pub(crate) fn extent(system: &ConstraintSystem, id: ComponentId) -> (f64, f64) {
         let (lo, hi) = p.bounds();
         reach = reach.max(lo.abs().max(hi.abs()).length());
         least = least.min((hi - lo).min_element());
+        if let Shape::Mesh(mesh) = p.shape {
+            // A thin wall of a mesh is thinner than its box.
+            least = least.min(mesh.thickness() * p.scale);
+        }
     }
     (reach, if least.is_finite() { least } else { 0.0 })
 }

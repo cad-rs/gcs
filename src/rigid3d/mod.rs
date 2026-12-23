@@ -39,7 +39,7 @@ pub mod profile;
 mod solver;
 
 pub use crate::alternatives::assembly_alternatives;
-pub use collide::{clearance, interference, Clearance, Interference, Shape};
+pub use collide::{clearance, interference, Clearance, Interference, Mesh, Shape};
 pub use constraint::{
     AssemblyError, ComponentId, Constraint, ConstraintKind, ConstraintSystem, ConstraintType,
 };

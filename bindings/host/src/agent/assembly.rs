@@ -116,14 +116,16 @@ pub(super) enum AssemblyEdit {
         /// it stopped (`touching`).
         contact: Option<bool>,
     },
-    /// Give a body the convex shapes it carries, in its own coordinates
-    /// (none takes them away): `{"Sphere": {"center": [x, y, z], "radius":
-    /// r}}`, `{"Capsule": {"a": […], "b": […], "radius": r}}`,
-    /// `{"Cylinder": {"a": […], "b": […], "radius": r}}` (flat ends),
-    /// `{"Cuboid": {"center": […], "half": [x, y, z], "rotation": [x, y, z,
-    /// w]}}`, `{"Hull": {"points": [[…], …]}}` (the convex hull). The queries
-    /// `interference` and `clearance` read them, and a `drive` with
-    /// `contact`.
+    /// Give a body the shapes it carries, in its own coordinates (none takes
+    /// them away): `{"Sphere": {"center": [x, y, z], "radius": r}}`,
+    /// `{"Capsule": {"a": […], "b": […], "radius": r}}`, `{"Cylinder": {"a":
+    /// […], "b": […], "radius": r}}` (flat ends), `{"Cuboid": {"center": […],
+    /// "half": [x, y, z], "rotation": [x, y, z, w]}}`, `{"Hull": {"points":
+    /// [[…], …]}}` (the convex hull), `{"Mesh": {"points": [[…], …],
+    /// "triangles": [[i, j, k], …]}}` (a closed surface, as the part is, not
+    /// convex: each triangle counter-clockwise seen from outside). The
+    /// queries `interference` and `clearance` read them, and a `drive` or a
+    /// `drag` with `contact`.
     Shapes {
         body: Ref,
         shapes: Vec<gcs::rigid3d::Shape>,
