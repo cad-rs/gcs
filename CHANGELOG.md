@@ -64,6 +64,16 @@ are allowed with an entry here).
 
 ### Changed
 
+- A large component's factorisation is shared out among threads (with the
+  `rayon` feature; C-09): subtrees of the supernodes' tree side by side, and
+  the supernodes above them each with its columns worked out side by side.
+  Each supernode, and each column of it, takes from those before it in the
+  order it would one after the other, so the factor is the same to the last
+  bit whatever the number of threads (tested against the factorisation as it
+  was, at 2 to 24 threads). Only above a work of 2e8 (between 12 800 and
+  45 000 parameters on a grid held by distances): a factorisation of a few
+  milliseconds is cut too fine to gain. A factorisation of 45 000 parameters
+  49 ms against 41, of 125 000 618 against 207.
 - The WebAssembly binding is built for size (`opt-level = "s"` in the
   profile `wasm`): 3.95 MB instead of 5.23, ten kilobytes from the 5 MiB CI
   holds it to; the same to the last bit, quicker to start, a large solve two

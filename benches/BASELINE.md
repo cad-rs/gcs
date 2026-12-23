@@ -2583,6 +2583,44 @@ functions the `libm` crate's in gcs (`src/portable.rs`) and in glam (its
 `libm` feature), all 67 agree, and the native solve is as fast (the 2D corpus,
 558 cases: 235 ms either way).
 
+## One component's factorisation on several threads (C-09, 2026-12-23)
+
+A cold solve of the grid of 5000 parameters held by distances (38 ms), timed
+part by part with temporary probes: the component's plan 6.4 ms, the
+analysis of the pattern 9.3, the linear models 11.1 (of the
+factorisations in them and the analysis together 9.3), the polish and the
+end 5, the Jacobians 2.2, the residuals 0.7. The plan and the order are
+graph walks one step after another; the Jacobians are 6%. What can be shared
+out is the factorisation.
+
+Its supernodes' tree is top-heavy: on that grid the supernodes above
+subtrees of a quarter of a thread's share hold 81.5% of the work, the largest
+subtree under 1%, the longest path from a leaf to the root 47%. So the
+subtrees side by side (each supernode taking from those before it in the
+order it would one after the other, from lists worked out from the pattern,
+each block made once and kept) were slower on their own, and the supernodes
+above them have their columns worked out side by side as well (each column
+takes from those before it in the order it would, and nothing but it writes
+to it). Both the same to the last bit as one supernode after another, at 2 to
+24 threads (`cholesky::tests`). One factorisation, the median of fifteen, 24
+threads:
+
+| Grid | Parameters | Work | One after another | Shared out |
+|---|---:|---:|---:|---:|
+| 50 × 50 | 5 000 | 1.1e7 | 1.8 ms | 3.6 ms |
+| 80 × 80 | 12 800 | 5.6e7 | 7.0 ms | 10.3 ms |
+| 150 × 150 | 45 000 | 4.4e8 | 49.4 ms | 40.7 ms |
+| 250 × 250 | 125 000 | 2.4e9 | 618 ms | 207 ms |
+
+A factorisation of a few milliseconds is cut too fine for threads to gain
+(its top supernodes are tens of microseconds each), so it is shared out only
+above a work of 2e8; below, nothing changes. A cold solve of 45 000
+parameters, the least of five: 774 ms before, 648 after (the medians 1366
+and 1072; the machine is noisy at that size). Assembling the Jacobian's rows
+side by side, the same to the last bit as well, was not done: 6% of the
+solve at 5000 parameters, and at the sizes where threads pay the
+factorisation is far the larger part.
+
 ## Fuzzing (C-48, 2026-12-22)
 
 `cargo +nightly fuzz run <target> fuzz/corpus/<target> fuzz/seeds/<target> --

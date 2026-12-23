@@ -452,6 +452,29 @@ pub(crate) struct Symbolic {
     rows_end: Vec<usize>,
     /// The entries of the factor below the diagonal.
     below: usize,
+    /// How a factorisation is shared out among threads (C-09), worked out
+    /// the first time one is.
+    #[cfg(feature = "rayon")]
+    schedule: std::sync::OnceLock<Schedule>,
+}
+
+/// What each supernode's factorisation takes and in what order, and how the
+/// supernodes are shared out among threads, from the pattern alone (C-09).
+#[cfg(feature = "rayon")]
+#[derive(Debug, Clone)]
+struct Schedule {
+    /// Per supernode, those before it that take something from its columns,
+    /// each with where its rows reach this one's steps, in the order the
+    /// factorisation supernode after supernode takes them (see
+    /// [`waiting_lists`]).
+    updates: Vec<Vec<(usize, usize)>>,
+    /// Subtrees of the supernodes' tree, each to be factored by one thread,
+    /// its supernodes ascending; none of them takes from another.
+    tasks: Vec<Vec<usize>>,
+    /// The supernodes above the subtrees, ascending: factored after them all.
+    rest: Vec<usize>,
+    /// The work of the whole factorisation, in multiplications or so.
+    work: f64,
 }
 
 /// The most columns a supernode is given.
@@ -595,7 +618,89 @@ impl Symbolic {
             rows_at,
             rows_end,
             below,
+            #[cfg(feature = "rayon")]
+            schedule: std::sync::OnceLock::new(),
         }
+    }
+
+    /// The supernode supernode `at` gives what it gives next to, once its
+    /// rows reach row `from` of it: the owner of that row; `None` when it has
+    /// none so far.
+    fn next_target(&self, at: usize, from: usize) -> Option<usize> {
+        let rows = &self.rows[self.row_starts[at]..self.row_starts[at + 1]];
+        rows.get(from).map(|&r| self.owner[r])
+    }
+
+    /// Where the rows of supernode `other`, from `from` on, stop being among
+    /// the steps of supernode `at`.
+    fn reach_end(&self, other: usize, from: usize, at: usize) -> usize {
+        let rows = &self.rows[self.row_starts[other]..self.row_starts[other + 1]];
+        let end = self.firsts[at + 1];
+        from + rows[from..].partition_point(|&r| r < end)
+    }
+
+    /// [`Schedule`], worked out for `threads` threads: the supernodes' tree,
+    /// cut where a subtree's work is at most a quarter of a thread's share.
+    #[cfg(feature = "rayon")]
+    fn schedule(&self, threads: usize) -> &Schedule {
+        self.schedule.get_or_init(|| {
+            let supernodes = self.firsts.len() - 1;
+            let updates = waiting_lists(self);
+            let mut parent = vec![usize::MAX; supernodes];
+            let mut work = vec![0.0_f64; supernodes];
+            for at in 0..supernodes {
+                let width = self.firsts[at + 1] - self.firsts[at];
+                let length = self.row_starts[at + 1] - self.row_starts[at];
+                work[at] = (width * length * length) as f64;
+                if let Some(target) = self.next_target(at, width) {
+                    parent[at] = target;
+                }
+            }
+            // The work of each subtree; a parent is after its children.
+            let mut subtree = work.clone();
+            for at in 0..supernodes {
+                if parent[at] != usize::MAX {
+                    subtree[parent[at]] += subtree[at];
+                }
+            }
+            let total: f64 = work.iter().sum();
+            let limit = total / (4.0 * threads.max(1) as f64);
+            let mut children = vec![Vec::new(); supernodes];
+            let mut roots = Vec::new();
+            for at in 0..supernodes {
+                match parent[at] {
+                    usize::MAX => roots.push(at),
+                    p => children[p].push(at),
+                }
+            }
+            // From the roots down: a subtree within the limit is a task, a
+            // supernode above it is of the rest.
+            let (mut tasks, mut rest) = (Vec::new(), Vec::new());
+            let mut stack = roots;
+            while let Some(at) = stack.pop() {
+                if subtree[at] <= limit {
+                    let mut members = Vec::new();
+                    let mut below = vec![at];
+                    while let Some(m) = below.pop() {
+                        members.push(m);
+                        below.extend(children[m].iter().copied());
+                    }
+                    members.sort_unstable();
+                    tasks.push(members);
+                } else {
+                    rest.push(at);
+                    stack.extend(children[at].iter().copied());
+                }
+            }
+            rest.sort_unstable();
+            tasks.sort_by_key(|t| std::cmp::Reverse(t.len()));
+            Schedule {
+                updates,
+                tasks,
+                rest,
+                work: total,
+            }
+        })
     }
 
     /// The analysis in `slot`, made again unless it fits `j` (see
@@ -617,14 +722,100 @@ impl Symbolic {
     pub(crate) fn below_diagonal(&self) -> usize {
         self.below
     }
+}
 
-    /// The steps, rows and block of values of supernode `at`.
-    fn supernode<'v>(&self, at: usize, values: &'v [f64]) -> (usize, usize, &[usize], &'v [f64]) {
-        let (first, end) = (self.firsts[at], self.firsts[at + 1]);
-        let rows = &self.rows[self.row_starts[at]..self.row_starts[at + 1]];
-        let block = &values[self.value_starts[at]..self.value_starts[at + 1]];
-        (first, end, rows, block)
+/// Above this much work ([`Schedule::work`]) a factorisation is shared out
+/// among threads. Measured on grids of points held by distances (24
+/// threads), one supernode after another against shared out: 5000
+/// parameters (work 1.1e7) 1.8 ms against 3.6, 12 800 (5.6e7) 7.0 against
+/// 10.3, 45 000 (4.4e8) 49 against 41, 125 000 (2.4e9) 618 against 207.
+/// Three quarters of the work is in the supernodes above the subtrees, and
+/// a factorisation of a few milliseconds is cut too fine to gain from
+/// threads.
+#[cfg(feature = "rayon")]
+const SHARED_WORK: f64 = 2.0e8;
+
+/// Above this many multiplications of what it takes from those before it, a
+/// supernode above the subtrees has its columns worked out side by side.
+#[cfg(feature = "rayon")]
+const SHARED_COLUMNS_WORK: f64 = 2.0e5;
+
+/// What a supernode's arithmetic works in: per step, its place among the
+/// rows of the supernode at hand; sums over the columns of one before it;
+/// a dense column of all the steps. Left as it was found, but for `local`.
+struct Scratch {
+    local: Vec<usize>,
+    sums: Vec<f64>,
+    dense: Vec<f64>,
+}
+
+impl Scratch {
+    /// Large enough for `s`: grown where it is not (what it holds is left
+    /// as it was found, so nothing else needs clearing).
+    #[cfg(feature = "rayon")]
+    fn fit(&mut self, s: &Symbolic) {
+        let n = s.order.len();
+        if self.local.len() < n {
+            self.local.resize(n, 0);
+            self.dense.resize(n, 0.0);
+        }
+        let supernodes = s.firsts.len() - 1;
+        let longest = (0..supernodes).map(|at| s.row_starts[at + 1] - s.row_starts[at]);
+        let longest = longest.max().unwrap_or(0);
+        if self.sums.len() < longest {
+            self.sums.resize(longest, 0.0);
+        }
     }
+
+    fn new(s: &Symbolic) -> Self {
+        let supernodes = s.firsts.len() - 1;
+        let longest = (0..supernodes).map(|at| s.row_starts[at + 1] - s.row_starts[at]);
+        Self {
+            local: vec![0usize; s.order.len()],
+            sums: vec![0.0_f64; longest.max().unwrap_or(0)],
+            dense: vec![0.0_f64; s.order.len()],
+        }
+    }
+}
+
+/// Per supernode, those before it that take something from its columns,
+/// each with where its rows reach this one's steps, in the order the
+/// factorisation supernode after supernode takes them: each waits for one
+/// supernode at a time, in a list of that one's, the last to come first;
+/// once it has given to one it goes on to the next it has rows in.
+#[cfg(feature = "rayon")]
+fn waiting_lists(s: &Symbolic) -> Vec<Vec<(usize, usize)>> {
+    const NONE: usize = usize::MAX;
+    let supernodes = s.firsts.len() - 1;
+    let mut first_waiting = vec![NONE; supernodes];
+    let mut next_waiting = vec![NONE; supernodes];
+    let mut reach = vec![0usize; supernodes];
+    let mut lists = vec![Vec::new(); supernodes];
+    for at in 0..supernodes {
+        let mut other = std::mem::replace(&mut first_waiting[at], NONE);
+        while other != NONE {
+            lists[at].push((other, reach[other]));
+            other = next_waiting[other];
+        }
+        let width = s.firsts[at + 1] - s.firsts[at];
+        for k in 0..lists[at].len() {
+            let (other, from) = lists[at][k];
+            let to = if width == 1 {
+                from + 1
+            } else {
+                s.reach_end(other, from, at)
+            };
+            if let Some(target) = s.next_target(other, to) {
+                (reach[other], next_waiting[other]) = (to, first_waiting[target]);
+                first_waiting[target] = other;
+            }
+        }
+        if let Some(target) = s.next_target(at, width) {
+            (reach[at], next_waiting[at]) = (width, first_waiting[target]);
+            first_waiting[target] = at;
+        }
+    }
+    lists
 }
 
 /// `JᵀJ + λI = L Lᵀ`, with the rows and columns taken in the order of a
@@ -662,9 +853,27 @@ impl<'s> Cholesky<'s> {
     /// left-looking: a supernode's columns of `JᵀJ + λI`, less what each
     /// supernode before it that has rows among its steps takes away (summed
     /// over that supernode's columns before it is taken), then its own
-    /// columns one after the other.
+    /// columns one after the other ([`Cholesky::supernode`]). A large one
+    /// is shared out among the threads of the build that has them (C-09):
+    /// subtrees of the supernodes' tree side by side, then the rest; each
+    /// supernode takes from the others in the order it would one after the
+    /// other, so the factor is the same to the last bit whatever the number
+    /// of threads.
     fn arithmetic(s: &Symbolic, j: &SparseJacobian, lambda: f64) -> Option<Vec<f64>> {
         debug_assert!(s.fits(j), "a Jacobian of another pattern");
+        let a = Self::normal(s, j, lambda);
+        #[cfg(feature = "rayon")]
+        {
+            let threads = rayon::current_num_threads();
+            if threads > 1 && Self::rough_work(s) >= SHARED_WORK {
+                return Self::shared(s, &a, threads);
+            }
+        }
+        Self::in_turn(s, &a)
+    }
+
+    /// The lower triangle of `JᵀJ + λI`, by columns as `a_rows` has it.
+    fn normal(s: &Symbolic, j: &SparseJacobian, lambda: f64) -> Vec<f64> {
         let n = s.order.len();
         let mut a = vec![0.0_f64; s.a_rows.len()];
         for k in 0..n {
@@ -680,157 +889,364 @@ impl<'s> Cholesky<'s> {
                 }
             }
         }
+        a
+    }
 
+    /// The work of factoring by `s`, as [`Schedule::work`] counts it,
+    /// without the schedule.
+    #[cfg(feature = "rayon")]
+    fn rough_work(s: &Symbolic) -> f64 {
+        if let Some(schedule) = s.schedule.get() {
+            return schedule.work;
+        }
+        (0..s.firsts.len() - 1)
+            .map(|at| {
+                let width = s.firsts[at + 1] - s.firsts[at];
+                let length = s.row_starts[at + 1] - s.row_starts[at];
+                (width * length * length) as f64
+            })
+            .sum()
+    }
+
+    /// The supernodes one after the other, each waiting for those before it
+    /// in a list of its own (see [`waiting_lists`]).
+    fn in_turn(s: &Symbolic, a: &[f64]) -> Option<Vec<f64>> {
+        let n = s.order.len();
         let supernodes = s.firsts.len() - 1;
         let mut values = vec![0.0_f64; s.value_starts[supernodes]];
-        // Per step, its place among the rows of the supernode at hand.
-        let mut local = vec![0usize; n];
-        // Per supernode, the first of those before it still to take from it,
-        // and per supernode that is to take from one, the next with it and
-        // where its rows reach that one's steps: each waits for one at a time.
+        let mut scratch = Scratch::new(s);
         const NONE: usize = usize::MAX;
         let mut first_waiting = vec![NONE; supernodes];
         let mut next_waiting = vec![NONE; supernodes];
         let mut reach = vec![0usize; supernodes];
-        let longest = (0..supernodes).map(|at| s.row_starts[at + 1] - s.row_starts[at]);
-        let mut sums = vec![0.0_f64; longest.max().unwrap_or(0)];
-        // A column of one by itself is gathered in a dense column of all the
-        // steps, as a factorisation column by column does: what it takes
-        // from those before it goes straight to its row.
-        let mut dense = vec![0.0_f64; n];
+        let mut list: Vec<(usize, usize)> = Vec::new();
+        debug_assert!(scratch.dense.len() == n);
         for at in 0..supernodes {
-            let (first, end) = (s.firsts[at], s.firsts[at + 1]);
-            let width = end - first;
-            let rows = &s.rows[s.row_starts[at]..s.row_starts[at + 1]];
-            let length = rows.len();
-            let (before, block) = values.split_at_mut(s.value_starts[at]);
-            let block = &mut block[..length * width];
-            if width == 1 {
-                for p in s.a_starts[first]..s.a_starts[first + 1] {
-                    dense[s.a_rows[p]] = a[p];
+            list.clear();
+            let mut other = std::mem::replace(&mut first_waiting[at], NONE);
+            while other != NONE {
+                list.push((other, reach[other]));
+                other = next_waiting[other];
+            }
+            {
+                let (before, block) = values.split_at_mut(s.value_starts[at]);
+                let block = &mut block[..s.value_starts[at + 1] - s.value_starts[at]];
+                let theirs =
+                    |other: usize| &before[s.value_starts[other]..s.value_starts[other + 1]];
+                Self::supernode(s, at, a, &list, block, &theirs, &mut scratch)?;
+            }
+            // Each goes on to wait for the next it has rows in; then this one.
+            let width = s.firsts[at + 1] - s.firsts[at];
+            for &(other, from) in &list {
+                let to = if width == 1 {
+                    from + 1
+                } else {
+                    s.reach_end(other, from, at)
+                };
+                if let Some(target) = s.next_target(other, to) {
+                    (reach[other], next_waiting[other]) = (to, first_waiting[target]);
+                    first_waiting[target] = other;
                 }
-                let mut other = std::mem::replace(&mut first_waiting[at], NONE);
-                while other != NONE {
-                    let after = next_waiting[other];
-                    let c = reach[other];
-                    let (_, other_end, their_rows, theirs) = s.supernode(other, before);
-                    let their_width = other_end - s.firsts[other];
-                    let their_length = their_rows.len();
-                    debug_assert_eq!(their_rows[c], first);
-                    if their_width == 1 {
-                        let l_c = theirs[c];
-                        for (&r, l_i) in their_rows[c..].iter().zip(&theirs[c..]) {
-                            dense[r] -= l_i * l_c;
+            }
+            if let Some(target) = s.next_target(at, width) {
+                (reach[at], next_waiting[at]) = (width, first_waiting[target]);
+                first_waiting[target] = at;
+            }
+        }
+        Some(values)
+    }
+
+    /// The supernodes shared out among `threads` threads by the schedule:
+    /// its tasks side by side, each supernode's block made once and kept,
+    /// then the rest in turn.
+    #[cfg(feature = "rayon")]
+    fn shared(s: &Symbolic, a: &[f64], threads: usize) -> Option<Vec<f64>> {
+        use rayon::prelude::*;
+        use std::sync::OnceLock;
+        let schedule = s.schedule(threads);
+        let supernodes = s.firsts.len() - 1;
+        let blocks: Vec<OnceLock<Vec<f64>>> = (0..supernodes).map(|_| OnceLock::new()).collect();
+        let make = |at: usize, scratch: &mut Scratch| -> Option<()> {
+            let mut block = vec![0.0_f64; s.value_starts[at + 1] - s.value_starts[at]];
+            let theirs = |other: usize| blocks[other].get().expect("made before").as_slice();
+            Self::supernode(
+                s,
+                at,
+                a,
+                &schedule.updates[at],
+                &mut block,
+                &theirs,
+                scratch,
+            )?;
+            blocks[at].set(block).expect("made once");
+            Some(())
+        };
+        // Each thread keeps its scratch from one factorisation to the next.
+        thread_local! {
+            static SCRATCH: std::cell::RefCell<Option<Scratch>> = const { std::cell::RefCell::new(None) };
+        }
+        let done = schedule.tasks.par_iter().try_for_each(|task| {
+            SCRATCH.with(|cell| {
+                let mut kept = cell.borrow_mut();
+                let scratch = kept.get_or_insert_with(|| Scratch::new(s));
+                scratch.fit(s);
+                task.iter().try_for_each(|&at| make(at, scratch))
+            })
+        });
+        done?;
+        let mut scratch = Scratch::new(s);
+        for &at in &schedule.rest {
+            let mut block = vec![0.0_f64; s.value_starts[at + 1] - s.value_starts[at]];
+            let theirs = |other: usize| blocks[other].get().expect("made before").as_slice();
+            let updates = &schedule.updates[at];
+            if Self::update_work(s, at, updates) >= SHARED_COLUMNS_WORK {
+                Self::supernode_shared(s, at, a, updates, &mut block, &theirs, &mut scratch)?;
+            } else {
+                Self::supernode(s, at, a, updates, &mut block, &theirs, &mut scratch)?;
+            }
+            blocks[at].set(block).expect("made once");
+        }
+        let mut values = Vec::with_capacity(s.value_starts[supernodes]);
+        for block in blocks {
+            values.extend_from_slice(&block.into_inner().expect("every supernode"));
+        }
+        Some(values)
+    }
+
+    /// What supernode `at` takes from `updates`, in multiplications.
+    #[cfg(feature = "rayon")]
+    fn update_work(s: &Symbolic, at: usize, updates: &[(usize, usize)]) -> f64 {
+        let end = s.firsts[at + 1];
+        (updates.iter())
+            .map(|&(other, from)| {
+                let their_rows = &s.rows[s.row_starts[other]..s.row_starts[other + 1]];
+                let their_width = s.firsts[other + 1] - s.firsts[other];
+                let to = from + their_rows[from..].partition_point(|&r| r < end);
+                (from..to)
+                    .map(|c| (their_width * (their_rows.len() - c)) as f64)
+                    .sum::<f64>()
+            })
+            .sum()
+    }
+
+    /// [`Cholesky::supernode`] of a supernode of more than one column, what
+    /// it takes from those before it worked out for its columns side by side:
+    /// each column takes from them in the order it would one after the
+    /// other, and nothing but it writes to it, so the block is the same to
+    /// the last bit.
+    #[cfg(feature = "rayon")]
+    fn supernode_shared<'b>(
+        s: &Symbolic,
+        at: usize,
+        a: &[f64],
+        updates: &[(usize, usize)],
+        block: &mut [f64],
+        theirs: &(dyn Fn(usize) -> &'b [f64] + Sync),
+        scratch: &mut Scratch,
+    ) -> Option<()> {
+        use rayon::prelude::*;
+        let (first, end) = (s.firsts[at], s.firsts[at + 1]);
+        let width = end - first;
+        if width == 1 {
+            return Self::supernode(s, at, a, updates, block, theirs, scratch);
+        }
+        let rows = &s.rows[s.row_starts[at]..s.row_starts[at + 1]];
+        let length = rows.len();
+        let local = &mut scratch.local;
+        rows.iter().enumerate().for_each(|(i, &r)| local[r] = i);
+        for k in first..end {
+            let column = &mut block[(k - first) * length..];
+            for p in s.a_starts[k]..s.a_starts[k + 1] {
+                column[local[s.a_rows[p]]] = a[p];
+            }
+        }
+        // Per column, what each of those before it gives it: which of them
+        // (by its place among the updates) and at which of its rows.
+        let mut gives: Vec<Vec<(usize, usize)>> = vec![Vec::new(); width];
+        for (u, &(other, from)) in updates.iter().enumerate() {
+            let their_rows = &s.rows[s.row_starts[other]..s.row_starts[other + 1]];
+            let to = from + their_rows[from..].partition_point(|&r| r < end);
+            for (c, &r) in their_rows.iter().enumerate().take(to).skip(from) {
+                gives[r - first].push((u, c));
+            }
+        }
+        let local: &[usize] = local;
+        let longest = scratch.sums.len();
+        thread_local! {
+            static SUMS: std::cell::RefCell<Vec<f64>> = const { std::cell::RefCell::new(Vec::new()) };
+        }
+        block
+            .par_chunks_mut(length)
+            .zip(&gives)
+            .for_each(|(target, given)| {
+                SUMS.with(|cell| {
+                    let mut sums = cell.borrow_mut();
+                    if sums.len() < longest {
+                        sums.resize(longest, 0.0);
+                    }
+                    for &(u, c) in given {
+                        let other = updates[u].0;
+                        let their_rows = &s.rows[s.row_starts[other]..s.row_starts[other + 1]];
+                        let their_block = theirs(other);
+                        let their_width = s.firsts[other + 1] - s.firsts[other];
+                        let their_length = their_rows.len();
+                        if their_width == 1 {
+                            let l_c = their_block[c];
+                            for (&r, l_i) in their_rows[c..].iter().zip(&their_block[c..]) {
+                                target[local[r]] -= l_i * l_c;
+                            }
+                            continue;
                         }
-                    } else {
                         let sums = &mut sums[c..their_length];
                         for t in 0..their_width {
-                            let column = &theirs[t * their_length..(t + 1) * their_length];
+                            let column = &their_block[t * their_length..(t + 1) * their_length];
                             let l_ct = column[c];
                             for (sum, l_it) in sums.iter_mut().zip(&column[c..]) {
                                 *sum += l_it * l_ct;
                             }
                         }
                         for (&r, sum) in their_rows[c..].iter().zip(sums.iter_mut()) {
-                            dense[r] -= *sum;
+                            target[local[r]] -= *sum;
                             *sum = 0.0;
                         }
                     }
-                    if c + 1 < their_length {
-                        let target = s.owner[their_rows[c + 1]];
-                        (reach[other], next_waiting[other]) = (c + 1, first_waiting[target]);
-                        first_waiting[target] = other;
-                    }
-                    other = after;
-                }
-                let pivot = dense[first];
-                dense[first] = 0.0;
-                if !(pivot > 0.0 && pivot.is_finite()) {
-                    return None;
-                }
-                let d = pivot.sqrt();
-                block[0] = d;
-                for (l, &r) in block[1..].iter_mut().zip(&rows[1..]) {
-                    *l = dense[r] / d;
-                    dense[r] = 0.0;
-                }
-                if length > 1 {
-                    let target = s.owner[rows[1]];
-                    (reach[at], next_waiting[at]) = (1, first_waiting[target]);
-                    first_waiting[target] = at;
-                }
-                continue;
+                });
+            });
+        Self::own_columns(block, width, length)
+    }
+
+    /// The block of supernode `at`: its columns of `JᵀJ + λI` (`a`), less
+    /// what each of `updates` (a supernode before it, and where its rows
+    /// reach this one's steps) takes away, in that order, then its own
+    /// columns one after the other. `theirs` gives the block of each of
+    /// those. `None` when a pivot is not a positive, finite number.
+    fn supernode<'b>(
+        s: &Symbolic,
+        at: usize,
+        a: &[f64],
+        updates: &[(usize, usize)],
+        block: &mut [f64],
+        theirs: &dyn Fn(usize) -> &'b [f64],
+        scratch: &mut Scratch,
+    ) -> Option<()> {
+        let (first, end) = (s.firsts[at], s.firsts[at + 1]);
+        let width = end - first;
+        let rows = &s.rows[s.row_starts[at]..s.row_starts[at + 1]];
+        let length = rows.len();
+        let Scratch { local, sums, dense } = scratch;
+        // A column of one by itself is gathered in a dense column of all the
+        // steps, as a factorisation column by column does: what it takes
+        // from those before it goes straight to its row.
+        if width == 1 {
+            for p in s.a_starts[first]..s.a_starts[first + 1] {
+                dense[s.a_rows[p]] = a[p];
             }
-            rows.iter().enumerate().for_each(|(i, &r)| local[r] = i);
-            for k in first..end {
-                let column = &mut block[(k - first) * length..];
-                for p in s.a_starts[k]..s.a_starts[k + 1] {
-                    column[local[s.a_rows[p]]] = a[p];
-                }
-            }
-            let mut other = std::mem::replace(&mut first_waiting[at], NONE);
-            while other != NONE {
-                let after = next_waiting[other];
-                let from = reach[other];
-                let (_, other_end, their_rows, theirs) = s.supernode(other, before);
-                let their_width = other_end - s.firsts[other];
+            for &(other, c) in updates {
+                let their_rows = &s.rows[s.row_starts[other]..s.row_starts[other + 1]];
+                let their_block = theirs(other);
+                let their_width = s.firsts[other + 1] - s.firsts[other];
                 let their_length = their_rows.len();
-                let to = from + their_rows[from..].partition_point(|&r| r < end);
-                for c in from..to {
-                    let target = &mut block[(their_rows[c] - first) * length..];
-                    if their_width == 1 {
-                        let l_c = theirs[c];
-                        for (&r, l_i) in their_rows[c..].iter().zip(&theirs[c..]) {
-                            target[local[r]] -= l_i * l_c;
-                        }
-                        continue;
+                debug_assert_eq!(their_rows[c], first);
+                if their_width == 1 {
+                    let l_c = their_block[c];
+                    for (&r, l_i) in their_rows[c..].iter().zip(&their_block[c..]) {
+                        dense[r] -= l_i * l_c;
                     }
+                } else {
                     let sums = &mut sums[c..their_length];
                     for t in 0..their_width {
-                        let column = &theirs[t * their_length..(t + 1) * their_length];
+                        let column = &their_block[t * their_length..(t + 1) * their_length];
                         let l_ct = column[c];
                         for (sum, l_it) in sums.iter_mut().zip(&column[c..]) {
                             *sum += l_it * l_ct;
                         }
                     }
                     for (&r, sum) in their_rows[c..].iter().zip(sums.iter_mut()) {
-                        debug_assert_eq!(rows[local[r]], r);
-                        target[local[r]] -= *sum;
+                        dense[r] -= *sum;
                         *sum = 0.0;
                     }
                 }
-                if to < their_length {
-                    let target = s.owner[their_rows[to]];
-                    (reach[other], next_waiting[other]) = (to, first_waiting[target]);
-                    first_waiting[target] = other;
-                }
-                other = after;
             }
-            for c in 0..width {
-                let (done, rest) = block.split_at_mut(c * length);
-                let column = &mut rest[..length];
-                for t in 0..c {
-                    let earlier = &done[t * length..(t + 1) * length];
-                    let l_ct = earlier[c];
-                    for (x, l_it) in column[c..].iter_mut().zip(&earlier[c..]) {
-                        *x -= l_it * l_ct;
-                    }
+            let pivot = dense[first];
+            dense[first] = 0.0;
+            if !(pivot > 0.0 && pivot.is_finite()) {
+                for &r in &rows[1..] {
+                    dense[r] = 0.0;
                 }
-                let pivot = column[c];
-                if !(pivot > 0.0 && pivot.is_finite()) {
-                    return None;
-                }
-                let d = pivot.sqrt();
-                column[c] = d;
-                column[c + 1..].iter_mut().for_each(|x| *x /= d);
+                return None;
             }
-            if width < length {
-                let target = s.owner[rows[width]];
-                (reach[at], next_waiting[at]) = (width, first_waiting[target]);
-                first_waiting[target] = at;
+            let d = pivot.sqrt();
+            block[0] = d;
+            for (l, &r) in block[1..].iter_mut().zip(&rows[1..]) {
+                *l = dense[r] / d;
+                dense[r] = 0.0;
+            }
+            return Some(());
+        }
+        rows.iter().enumerate().for_each(|(i, &r)| local[r] = i);
+        for k in first..end {
+            let column = &mut block[(k - first) * length..];
+            for p in s.a_starts[k]..s.a_starts[k + 1] {
+                column[local[s.a_rows[p]]] = a[p];
             }
         }
-        Some(values)
+        for &(other, from) in updates {
+            let their_rows = &s.rows[s.row_starts[other]..s.row_starts[other + 1]];
+            let their_block = theirs(other);
+            let their_width = s.firsts[other + 1] - s.firsts[other];
+            let their_length = their_rows.len();
+            let to = from + their_rows[from..].partition_point(|&r| r < end);
+            for c in from..to {
+                let target = &mut block[(their_rows[c] - first) * length..];
+                if their_width == 1 {
+                    let l_c = their_block[c];
+                    for (&r, l_i) in their_rows[c..].iter().zip(&their_block[c..]) {
+                        target[local[r]] -= l_i * l_c;
+                    }
+                    continue;
+                }
+                let sums = &mut sums[c..their_length];
+                for t in 0..their_width {
+                    let column = &their_block[t * their_length..(t + 1) * their_length];
+                    let l_ct = column[c];
+                    for (sum, l_it) in sums.iter_mut().zip(&column[c..]) {
+                        *sum += l_it * l_ct;
+                    }
+                }
+                for (&r, sum) in their_rows[c..].iter().zip(sums.iter_mut()) {
+                    debug_assert_eq!(rows[local[r]], r);
+                    target[local[r]] -= *sum;
+                    *sum = 0.0;
+                }
+            }
+        }
+        Self::own_columns(block, width, length)
+    }
+
+    /// A supernode's own columns, one after the other, once all it takes
+    /// from those before it is taken: each less what the columns before it
+    /// in the block take, then divided by the root of its pivot. `None` when
+    /// a pivot is not a positive, finite number.
+    fn own_columns(block: &mut [f64], width: usize, length: usize) -> Option<()> {
+        for c in 0..width {
+            let (done, rest) = block.split_at_mut(c * length);
+            let column = &mut rest[..length];
+            for t in 0..c {
+                let earlier = &done[t * length..(t + 1) * length];
+                let l_ct = earlier[c];
+                for (x, l_it) in column[c..].iter_mut().zip(&earlier[c..]) {
+                    *x -= l_it * l_ct;
+                }
+            }
+            let pivot = column[c];
+            if !(pivot > 0.0 && pivot.is_finite()) {
+                return None;
+            }
+            let d = pivot.sqrt();
+            column[c] = d;
+            column[c + 1..].iter_mut().for_each(|x| *x /= d);
+        }
+        Some(())
     }
 
     /// Solve `(JᵀJ + λI) x = b`.
@@ -898,6 +1314,299 @@ mod tests {
         let mut j = SparseJacobian::from_rows(n, rows);
         j.values_mut().fill(1.0);
         j
+    }
+
+    /// The factorisation as it was before it could be shared out among
+    /// threads (C-09): the reference the factor is the same as, to the last bit.
+    fn arithmetic_before(s: &Symbolic, j: &SparseJacobian, lambda: f64) -> Option<Vec<f64>> {
+        debug_assert!(s.fits(j), "a Jacobian of another pattern");
+        let n = s.order.len();
+        let mut a = vec![0.0_f64; s.a_rows.len()];
+        for k in 0..n {
+            a[s.a_starts[k]] = lambda;
+        }
+        let mut pair = s.pairs.iter();
+        for r in 0..j.n_rows() {
+            let vals = j.row_values(r);
+            for (x, &vx) in vals.iter().enumerate() {
+                for &vy in &vals[x..] {
+                    let at = *pair.next().expect("one entry per pair");
+                    a[at] += vx * vy;
+                }
+            }
+        }
+
+        let supernodes = s.firsts.len() - 1;
+        let mut values = vec![0.0_f64; s.value_starts[supernodes]];
+        // Per step, its place among the rows of the supernode at hand.
+        let mut local = vec![0usize; n];
+        // Per supernode, the first of those before it still to take from it,
+        // and per supernode that is to take from one, the next with it and
+        // where its rows reach that one's steps: each waits for one at a time.
+        const NONE: usize = usize::MAX;
+        let mut first_waiting = vec![NONE; supernodes];
+        let mut next_waiting = vec![NONE; supernodes];
+        let mut reach = vec![0usize; supernodes];
+        let longest = (0..supernodes).map(|at| s.row_starts[at + 1] - s.row_starts[at]);
+        let mut sums = vec![0.0_f64; longest.max().unwrap_or(0)];
+        // A column of one by itself is gathered in a dense column of all the
+        // steps, as a factorisation column by column does: what it takes
+        // from those before it goes straight to its row.
+        let mut dense = vec![0.0_f64; n];
+        for at in 0..supernodes {
+            let (first, end) = (s.firsts[at], s.firsts[at + 1]);
+            let width = end - first;
+            let rows = &s.rows[s.row_starts[at]..s.row_starts[at + 1]];
+            let length = rows.len();
+            let (before, block) = values.split_at_mut(s.value_starts[at]);
+            let block = &mut block[..length * width];
+            if width == 1 {
+                for p in s.a_starts[first]..s.a_starts[first + 1] {
+                    dense[s.a_rows[p]] = a[p];
+                }
+                let mut other = std::mem::replace(&mut first_waiting[at], NONE);
+                while other != NONE {
+                    let after = next_waiting[other];
+                    let c = reach[other];
+                    let (_, other_end, their_rows, theirs) = supernode_of(s, other, before);
+                    let their_width = other_end - s.firsts[other];
+                    let their_length = their_rows.len();
+                    debug_assert_eq!(their_rows[c], first);
+                    if their_width == 1 {
+                        let l_c = theirs[c];
+                        for (&r, l_i) in their_rows[c..].iter().zip(&theirs[c..]) {
+                            dense[r] -= l_i * l_c;
+                        }
+                    } else {
+                        let sums = &mut sums[c..their_length];
+                        for t in 0..their_width {
+                            let column = &theirs[t * their_length..(t + 1) * their_length];
+                            let l_ct = column[c];
+                            for (sum, l_it) in sums.iter_mut().zip(&column[c..]) {
+                                *sum += l_it * l_ct;
+                            }
+                        }
+                        for (&r, sum) in their_rows[c..].iter().zip(sums.iter_mut()) {
+                            dense[r] -= *sum;
+                            *sum = 0.0;
+                        }
+                    }
+                    if c + 1 < their_length {
+                        let target = s.owner[their_rows[c + 1]];
+                        (reach[other], next_waiting[other]) = (c + 1, first_waiting[target]);
+                        first_waiting[target] = other;
+                    }
+                    other = after;
+                }
+                let pivot = dense[first];
+                dense[first] = 0.0;
+                if !(pivot > 0.0 && pivot.is_finite()) {
+                    return None;
+                }
+                let d = pivot.sqrt();
+                block[0] = d;
+                for (l, &r) in block[1..].iter_mut().zip(&rows[1..]) {
+                    *l = dense[r] / d;
+                    dense[r] = 0.0;
+                }
+                if length > 1 {
+                    let target = s.owner[rows[1]];
+                    (reach[at], next_waiting[at]) = (1, first_waiting[target]);
+                    first_waiting[target] = at;
+                }
+                continue;
+            }
+            rows.iter().enumerate().for_each(|(i, &r)| local[r] = i);
+            for k in first..end {
+                let column = &mut block[(k - first) * length..];
+                for p in s.a_starts[k]..s.a_starts[k + 1] {
+                    column[local[s.a_rows[p]]] = a[p];
+                }
+            }
+            let mut other = std::mem::replace(&mut first_waiting[at], NONE);
+            while other != NONE {
+                let after = next_waiting[other];
+                let from = reach[other];
+                let (_, other_end, their_rows, theirs) = supernode_of(s, other, before);
+                let their_width = other_end - s.firsts[other];
+                let their_length = their_rows.len();
+                let to = from + their_rows[from..].partition_point(|&r| r < end);
+                for c in from..to {
+                    let target = &mut block[(their_rows[c] - first) * length..];
+                    if their_width == 1 {
+                        let l_c = theirs[c];
+                        for (&r, l_i) in their_rows[c..].iter().zip(&theirs[c..]) {
+                            target[local[r]] -= l_i * l_c;
+                        }
+                        continue;
+                    }
+                    let sums = &mut sums[c..their_length];
+                    for t in 0..their_width {
+                        let column = &theirs[t * their_length..(t + 1) * their_length];
+                        let l_ct = column[c];
+                        for (sum, l_it) in sums.iter_mut().zip(&column[c..]) {
+                            *sum += l_it * l_ct;
+                        }
+                    }
+                    for (&r, sum) in their_rows[c..].iter().zip(sums.iter_mut()) {
+                        debug_assert_eq!(rows[local[r]], r);
+                        target[local[r]] -= *sum;
+                        *sum = 0.0;
+                    }
+                }
+                if to < their_length {
+                    let target = s.owner[their_rows[to]];
+                    (reach[other], next_waiting[other]) = (to, first_waiting[target]);
+                    first_waiting[target] = other;
+                }
+                other = after;
+            }
+            for c in 0..width {
+                let (done, rest) = block.split_at_mut(c * length);
+                let column = &mut rest[..length];
+                for t in 0..c {
+                    let earlier = &done[t * length..(t + 1) * length];
+                    let l_ct = earlier[c];
+                    for (x, l_it) in column[c..].iter_mut().zip(&earlier[c..]) {
+                        *x -= l_it * l_ct;
+                    }
+                }
+                let pivot = column[c];
+                if !(pivot > 0.0 && pivot.is_finite()) {
+                    return None;
+                }
+                let d = pivot.sqrt();
+                column[c] = d;
+                column[c + 1..].iter_mut().for_each(|x| *x /= d);
+            }
+            if width < length {
+                let target = s.owner[rows[width]];
+                (reach[at], next_waiting[at]) = (width, first_waiting[target]);
+                first_waiting[target] = at;
+            }
+        }
+        Some(values)
+    }
+
+    /// The steps, rows and block of values of supernode `at`.
+    fn supernode_of<'v, 's>(
+        s: &'s Symbolic,
+        at: usize,
+        values: &'v [f64],
+    ) -> (usize, usize, &'s [usize], &'v [f64]) {
+        let (first, end) = (s.firsts[at], s.firsts[at + 1]);
+        let rows = &s.rows[s.row_starts[at]..s.row_starts[at + 1]];
+        let block = &values[s.value_starts[at]..s.value_starts[at + 1]];
+        (first, end, rows, block)
+    }
+
+    /// The grid of `n × n` points held by distances to their neighbours: the
+    /// pattern of its Jacobian, its values from a drawing a little off.
+    fn grid(n: usize, seed: u64) -> SparseJacobian {
+        let mut draw = uniform(seed);
+        let mut rows = Vec::new();
+        let at = |r: usize, c: usize| 2 * (r * n + c);
+        for r in 0..n {
+            for c in 0..n {
+                let mut pair = |a: usize, b: usize| {
+                    let mut cols = vec![a, a + 1, b, b + 1];
+                    cols.sort_unstable();
+                    rows.push(cols);
+                };
+                if c + 1 < n {
+                    pair(at(r, c), at(r, c + 1));
+                }
+                if r + 1 < n {
+                    pair(at(r, c), at(r + 1, c));
+                }
+            }
+        }
+        let mut j = SparseJacobian::from_rows(2 * n * n, &rows);
+        for v in j.values_mut() {
+            *v = draw() * 2.0 - 1.0;
+        }
+        j
+    }
+
+    /// Supernode after supernode, the factor is what it was before it could
+    /// be shared out, to the last bit: on random patterns and on grids.
+    #[test]
+    fn the_factor_is_as_it_was() {
+        let mut cases: Vec<(SparseJacobian, f64)> = vec![(grid(12, 3), 1e-9), (grid(30, 4), 1e-6)];
+        for (seed, (rows, n, per_row)) in [(40, 50, 4), (60, 50, 3), (120, 90, 5), (400, 300, 6)]
+            .into_iter()
+            .enumerate()
+        {
+            cases.push((random_jacobian(rows, n, per_row, 10 + seed as u64), 1e-7));
+        }
+        for (k, (j, lambda)) in cases.iter().enumerate() {
+            let s = Symbolic::of(j);
+            let a = Cholesky::normal(&s, j, *lambda);
+            let now = Cholesky::in_turn(&s, &a).expect("a factor");
+            let before = arithmetic_before(&s, j, *lambda).expect("a factor");
+            assert!(
+                now.iter()
+                    .zip(&before)
+                    .all(|(x, y)| x.to_bits() == y.to_bits()),
+                "case {k}"
+            );
+        }
+    }
+
+    /// Shared out among threads, however many, the factor is the same as one
+    /// supernode after another, to the last bit; and where a pivot is not a
+    /// positive number, both say so.
+    #[cfg(feature = "rayon")]
+    #[test]
+    fn shared_out_the_factor_is_the_same_to_the_last_bit() {
+        for (j, lambda) in [
+            (grid(50, 7), 1e-9),
+            (grid(36, 8), 1e-4),
+            (random_jacobian(3000, 2400, 6, 9), 1e-7),
+        ] {
+            let s = Symbolic::of(&j);
+            let a = Cholesky::normal(&s, &j, lambda);
+            let alone = Cholesky::in_turn(&s, &a).expect("a factor");
+            // Some supernode above the subtrees has its columns side by side.
+            let schedule = s.schedule(8);
+            let wide = (schedule.rest.iter()).any(|&at| {
+                Cholesky::update_work(&s, at, &schedule.updates[at]) >= SHARED_COLUMNS_WORK
+            });
+            assert!(
+                wide || j.n_cols() < 4000,
+                "columns side by side are not tried"
+            );
+            for threads in [2, 3, 8, 24] {
+                let pool = rayon::ThreadPoolBuilder::new()
+                    .num_threads(threads)
+                    .build()
+                    .unwrap();
+                let shared = pool
+                    .install(|| Cholesky::shared(&s, &a, threads))
+                    .expect("a factor");
+                assert!(
+                    shared
+                        .iter()
+                        .zip(&alone)
+                        .all(|(x, y)| x.to_bits() == y.to_bits()),
+                    "{threads} threads"
+                );
+            }
+            // As `factor` takes it: shared out where it is large enough.
+            let factored = Cholesky::factor(&s, &j, lambda).expect("a factor");
+            assert!(factored
+                .values
+                .iter()
+                .zip(&alone)
+                .all(|(x, y)| x.to_bits() == y.to_bits()));
+        }
+        // A pivot of no positive number: no factor either way.
+        let mut j = grid(40, 11);
+        j.values_mut().fill(f64::NAN);
+        let s = Symbolic::of(&j);
+        let a = Cholesky::normal(&s, &j, 1e-9);
+        assert!(Cholesky::in_turn(&s, &a).is_none());
+        assert!(Cholesky::shared(&s, &a, 4).is_none());
     }
 
     /// `JᵀJ + λI` written out in full.
