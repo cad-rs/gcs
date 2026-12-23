@@ -388,8 +388,11 @@ in part; see the changelog and, for what a host has to change, [docs/MIGRATION_0
   (`SpaceSketch::add_nurbs_surface`, a piece of a sphere or a cylinder
   exactly), and its signed distance from any surface (C-21), are there. Not
   yet: a curve on a surface; a surface's own dimensions (its area, a
-  curvature); a NURBS curve in 3D (the 3D spline is one Bézier piece); more
-  plane/angle families.
+  curvature); more plane/angle families. A 3D spline is a Bézier curve or a
+  B-spline or NURBS curve of many pieces (`SpaceSketch::add_nurbs_spline`, a
+  circle exactly); a point is put on it and at its ends, and its control
+  points are points, but the 2D spline's own dimensions (its derivative at a
+  point, its curvature, joints of G1 to G3) are not in 3D.
 - **Workplanes, beyond what there is:** a plane that moves set on a plane entity
   of the 3D sketch, or its normal named by a 3D constraint (its frame is a
   point to the constraints, not a direction); a drag of a sketch with

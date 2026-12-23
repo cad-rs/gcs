@@ -195,6 +195,26 @@ impl SpaceSketch {
         Ok(self.sketch.add_spline(&points))
     }
 
+    /// Adds a B-spline curve of `control_points` over the knots, degree and
+    /// weights of `basis` (see [`gcs::space3d::SpaceSketch::add_nurbs_spline`]);
+    /// its id.
+    pub fn add_nurbs_spline(
+        &mut self,
+        control_points: &[[f64; 3]],
+        basis: gcs::Spline,
+    ) -> Result<usize> {
+        let n = control_points.len();
+        if let Some(defect) = basis.defect(n) {
+            return Err(Error::new(format!(
+                "the spline of {n} control points {defect}"
+            )));
+        }
+        finite("a spline", &control_points.concat())?;
+        let points: Vec<(f64, f64, f64)> =
+            control_points.iter().map(|&[x, y, z]| (x, y, z)).collect();
+        Ok(self.sketch.add_nurbs_spline(&points, basis))
+    }
+
     /// Adds a Bézier surface patch of `rows` rows of `cols` control points
     /// each, given row after row: two or more of each; its id.
     pub fn add_surface(

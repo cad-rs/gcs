@@ -6,7 +6,7 @@ least-squares core, three constraint families.
 | Family | Module | Unknowns | Typical use |
 |--------|--------|----------|-------------|
 | 2D sketch | [`sketch`](src/sketch.rs) | flat `(x, y)` parameter vector | sketcher constraints + dimensions |
-| 3D geometric | [`space3d`](src/space3d) | flat `(x, y, z)` parameter vector | points / lines / planes / spheres / cylinders / cones / tori / circles / arcs / Bezier splines in space, and 2D sketches on workplanes |
+| 3D geometric | [`space3d`](src/space3d) | flat `(x, y, z)` parameter vector | points / lines / planes / spheres / cylinders / cones / tori / circles / arcs / Bézier, B-spline and NURBS curves and surfaces in space, and 2D sketches on workplanes |
 | 3D rigid pose | [`rigid3d`](src/rigid3d) | per-body 6-DoF (translation + quaternion manifold) | assembly mate solving, kinematic posing |
 
 ## How it solves
@@ -892,8 +892,8 @@ tells which of each body's six coordinates can still move.
   from another; of two lines with their ends free it is the signed distance
   between them (`Constraint::line_distance`).
 - **3D geometric** (57): point / line / plane / sphere / cylinder / cone /
-  torus / circle / arc / spline / Bézier patch or B-spline / NURBS surface
-  incidence, distances
+  torus / circle / arc / Bézier or B-spline / NURBS curve / Bézier patch or
+  B-spline / NURBS surface incidence, distances
   (point to point, line or plane, line to line, plane to plane, and a signed
   one from any surface), length / angle / radius families, the
   angle of the axis of a cylinder, a cone or a torus to a direction, tangency,

@@ -888,14 +888,14 @@ impl SpaceConstraint {
                     (out[0], out[1]) = (0.0, 0.0);
                     return;
                 }
-                let cp = control_points(params, e);
+                let curve = Curve::of(params, e);
                 let p = at(point);
-                let t = nearest_on_bezier(&cp, p);
-                let tangent = bezier_deriv(&cp, t);
+                let t = curve.nearest(p);
+                let [c, tangent, _] = curve.at(t);
                 let (speed, _) = guarded_norm(tangent);
                 // The offset from the curve, its component along the tangent
                 // taken out; the tangent's dominant axis is implied.
-                let v = p - bezier_eval(&cp, t);
+                let v = p - c;
                 let u = tangent / speed;
                 [out[0], out[1]] = two_of(tangent, v - u * v.dot(u));
             }
@@ -904,7 +904,10 @@ impl SpaceConstraint {
                 spline,
                 at_start,
             } => {
-                let end = vec3(params, spline_end(&entities[*spline], *at_start));
+                let shares = spline_end(&entities[*spline], *at_start);
+                let end: DVec3 = (shares.iter())
+                    .map(|&(param, share)| vec3(params, param) * share)
+                    .sum();
                 (at(point) - end).write_to_slice(out);
             }
             SpaceConstraint::SplineControlPointMidpoint {
@@ -1366,12 +1369,11 @@ impl SpaceConstraint {
                     // reports zeros for it).
                     return;
                 }
-                let cp = control_points(params, e);
+                let curve = Curve::of(params, e);
                 let p = at(point);
-                let t = nearest_on_bezier(&cp, p);
-                let d1 = bezier_deriv(&cp, t);
-                let d2 = bezier_second_deriv(&cp, t);
-                let v = p - bezier_eval(&cp, t);
+                let t = curve.nearest(p);
+                let [c, d1, d2] = curve.at(t);
+                let v = p - c;
                 let speed_sq = d1.length_squared();
                 let (speed, _) = guarded_norm(d1);
                 let u = d1 / speed;
@@ -1380,7 +1382,8 @@ impl SpaceConstraint {
                 // has a component along the tangent, pointing outward.
                 let along = v.dot(d1);
                 let slack = 1.0e-9 * speed * v.length();
-                let beyond_an_end = (t <= 0.0 && along < -slack) || (t >= 1.0 && along > slack);
+                let [start, end] = curve.range();
+                let beyond_an_end = (t <= start && along < -slack) || (t >= end && along > slack);
                 // |c'|^2 - v . c'': positive at a proper nearest point, zero
                 // at a centre of curvature, where the nearest point is not
                 // unique and t* has no derivative.
@@ -1408,11 +1411,10 @@ impl SpaceConstraint {
                     // The point: v moves with it, c' does not.
                     add(place(point) + a, axis, d1[a], DVec3::ZERO);
                 }
-                for i in 0..n {
-                    // Control point i: the curve point moves by B_i, the
-                    // tangent by B_i'.
-                    let basis = bernstein(n - 1, i, t);
-                    let slope = bernstein_deriv(n - 1, i, t);
+                for (i, [basis, slope]) in curve.shares(t).into_iter().enumerate() {
+                    // Control point i: the curve point moves by its share
+                    // there (B_i of a Bézier curve), the tangent by that
+                    // share's derivative.
                     for (a, axis) in DVec3::AXES.into_iter().enumerate() {
                         let dg = -basis * d1[a] + slope * v[a];
                         add(e.param(i * 3 + a), axis * -basis, dg, axis * slope);
@@ -1424,8 +1426,10 @@ impl SpaceConstraint {
                 spline,
                 at_start,
             } => {
-                let end = spline_end(&entities[*spline], *at_start);
-                per_axis(out, &[(place(point), 1.0), (end, -1.0)]);
+                let mut terms = vec![(place(point), 1.0)];
+                let shares = spline_end(&entities[*spline], *at_start);
+                terms.extend(shares.into_iter().map(|(param, share)| (param, -share)));
+                per_axis(out, &terms);
             }
             SpaceConstraint::SplineControlPointMidpoint {
                 spline,
@@ -2268,10 +2272,178 @@ fn arc_end_radial(e: &SpaceEntity, at_start: bool) -> DVec3 {
     })
 }
 
-/// Where the first or last control point of spline `e` is stored.
-fn spline_end(e: &SpaceEntity, at_start: bool) -> usize {
+/// Where spline `e` starts (or ends), as the shares of its control points
+/// there, each by where it is stored: its first (last) control point whole,
+/// of a Bézier curve and of a B-spline that starts (ends) at one; of
+/// another, each control point's share at the knot it starts (ends) at.
+fn spline_end(e: &SpaceEntity, at_start: bool) -> Vec<(usize, f64)> {
     let last = e.control_point_count.saturating_sub(1);
-    e.param(if at_start { 0 } else { last * 3 })
+    let whole = vec![(e.param(if at_start { 0 } else { last * 3 }), 1.0)];
+    let Some(basis) = e.spline.as_deref() else {
+        return whole;
+    };
+    if basis.is_clamped(!at_start) || e.control_point_count == 0 {
+        return whole;
+    }
+    let (start, end) = basis.ends();
+    let t = if at_start { start } else { end };
+    let n = e.control_point_count;
+    (Curve::shares_of(basis, n, t).iter().enumerate())
+        .filter(|(_, share)| share[0] != 0.0)
+        .map(|(i, share)| (e.param(3 * i), share[0]))
+        .collect()
+}
+
+/// A spline where it stands: its control points and, of a B-spline, its
+/// knots and weights.
+struct Curve<'a> {
+    points: Vec<DVec3>,
+    basis: Option<&'a crate::Spline>,
+}
+
+impl<'a> Curve<'a> {
+    fn of(params: &[f64], e: &'a SpaceEntity) -> Self {
+        Curve {
+            points: control_points(params, e),
+            basis: e.spline.as_deref(),
+        }
+    }
+
+    /// Where its parameter runs: 0 to 1 of a Bézier curve, between the
+    /// knots it starts and ends at of a B-spline.
+    fn range(&self) -> [f64; 2] {
+        self.basis.map_or([0.0, 1.0], |basis| {
+            let (start, end) = basis.ends();
+            [start, end]
+        })
+    }
+
+    /// How many places the search for its nearest point looks at between
+    /// its ends: twenty, of a B-spline as many in each piece, at most 400.
+    fn samples(&self) -> usize {
+        self.basis.map_or(20, |basis| {
+            (20 * basis.breaks().len().saturating_sub(1)).clamp(20, 400)
+        })
+    }
+
+    /// Of a B-spline of `n` control points: each one's share of the point at
+    /// `t` and that share's first two derivatives (rational, of a curve with
+    /// weights: [`crate::Spline`] makes them so); every control point listed,
+    /// whether or not it has a share there.
+    fn shares_of(basis: &crate::Spline, n: usize, t: f64) -> Vec<[f64; 3]> {
+        let (first, shares) = basis.shares(t);
+        let mut out = vec![[0.0; 3]; n];
+        for (k, share) in shares.iter().enumerate() {
+            if let Some(cell) = out.get_mut(first + k) {
+                *cell = [share[0], share[1], share[2]];
+            }
+        }
+        out
+    }
+
+    /// The point at `t` and its first two derivatives.
+    fn at(&self, t: f64) -> [DVec3; 3] {
+        let Some(basis) = self.basis else {
+            let cp = &self.points;
+            return [
+                bezier_eval(cp, t),
+                bezier_deriv(cp, t),
+                bezier_second_deriv(cp, t),
+            ];
+        };
+        let mut out = [DVec3::ZERO; 3];
+        let shares = Self::shares_of(basis, self.points.len(), t);
+        for (p, share) in self.points.iter().zip(&shares) {
+            for d in 0..3 {
+                out[d] += *p * share[d];
+            }
+        }
+        out
+    }
+
+    /// Each control point's share of the point at `t`, and that share's
+    /// derivative: what the point and the tangent move by with it.
+    fn shares(&self, t: f64) -> Vec<[f64; 2]> {
+        let n = self.points.len();
+        let Some(basis) = self.basis else {
+            return (0..n)
+                .map(|i| [bernstein(n - 1, i, t), bernstein_deriv(n - 1, i, t)])
+                .collect();
+        };
+        (Self::shares_of(basis, n, t).iter())
+            .map(|share| [share[0], share[1]])
+            .collect()
+    }
+
+    /// The parameter of its point nearest `p`: the nearer of the ends and of
+    /// the nearest points between two samples where the distance stops
+    /// falling and starts to rise.
+    ///
+    /// (A Newton step from the nearest sample alone runs to whatever point
+    /// the distance is level at: from an end that is nearest, to a farthest
+    /// point within, the bottom of a trough seen from beyond its centre of
+    /// curvature.)
+    fn nearest(&self, p: DVec3) -> f64 {
+        let [lo, hi] = self.range();
+        let samples = self.samples();
+        // Half the square of the distance, and its slope (C − p)·C'.
+        let far = |t: f64| (p - self.at(t)[0]).length_squared();
+        let slope = |t: f64| {
+            let [c, d1, _] = self.at(t);
+            (c - p).dot(d1)
+        };
+        let mut best = (lo, far(lo));
+        if far(hi) < best.1 {
+            best = (hi, far(hi));
+        }
+        let (mut a, mut at_a) = (lo, slope(lo));
+        for i in 1..=samples {
+            let b = lo + (hi - lo) * (i as f64 / samples as f64);
+            let at_b = slope(b);
+            if at_a < 0.0 && at_b >= 0.0 {
+                let t = self.nearest_between(p, a, b);
+                let d = far(t);
+                if d < best.1 {
+                    best = (t, d);
+                }
+            }
+            (a, at_a) = (b, at_b);
+        }
+        best.0
+    }
+
+    /// Its point nearest `p` between `lo` and `hi`, where the distance falls
+    /// at `lo` and rises at `hi`: by Newton steps on the slope of the
+    /// distance, halving the stretch instead where a step would leave it or
+    /// the distance does not curve up.
+    fn nearest_between(&self, p: DVec3, mut lo: f64, mut hi: f64) -> f64 {
+        let mut t = 0.5 * (lo + hi);
+        for _ in 0..64 {
+            let [c, d1, d2] = self.at(t);
+            let v = c - p;
+            let slope = v.dot(d1);
+            if slope == 0.0 {
+                return t;
+            }
+            if slope < 0.0 {
+                lo = t;
+            } else {
+                hi = t;
+            }
+            let curving = d1.length_squared() + v.dot(d2);
+            let step = t - slope / curving;
+            let next = if curving > 0.0 && lo < step && step < hi {
+                step
+            } else {
+                0.5 * (lo + hi)
+            };
+            if next == t || hi - lo <= f64::EPSILON * hi.abs().max(1.0) {
+                return next;
+            }
+            t = next;
+        }
+        t
+    }
 }
 
 /// The constraint that puts `point` on `surface`, by its kind: what its
@@ -2653,69 +2825,15 @@ fn bezier_second_deriv(cp: &[DVec3], t: f64) -> DVec3 {
     out
 }
 
-/// Find the parameter `t` of the point on the Bezier curve nearest to `p`:
-/// the nearer of the ends and of the nearest points between two samples
-/// where the distance stops falling and starts to rise.
-///
-/// (A Newton step from the nearest sample alone runs to whatever point the
-/// distance is level at: from an end that is nearest, to a farthest point
-/// within, the bottom of a trough seen from beyond its centre of curvature.)
+/// The parameter of the point on the Bézier curve of control points `cp`
+/// nearest `p` (see `Curve::nearest`).
+#[cfg(test)]
 fn nearest_on_bezier(cp: &[DVec3], p: DVec3) -> f64 {
-    const SAMPLES: usize = 20;
-    // Half the square of the distance, and its slope (C − p)·C'.
-    let far = |t: f64| (p - bezier_eval(cp, t)).length_squared();
-    let slope = |t: f64| (bezier_eval(cp, t) - p).dot(bezier_deriv(cp, t));
-    let mut best = (0.0, far(0.0));
-    if far(1.0) < best.1 {
-        best = (1.0, far(1.0));
-    }
-    let (mut a, mut at_a) = (0.0, slope(0.0));
-    for i in 1..=SAMPLES {
-        let b = i as f64 / SAMPLES as f64;
-        let at_b = slope(b);
-        if at_a < 0.0 && at_b >= 0.0 {
-            let t = nearest_between(cp, p, a, b);
-            let d = far(t);
-            if d < best.1 {
-                best = (t, d);
-            }
-        }
-        (a, at_a) = (b, at_b);
-    }
-    best.0
-}
-
-/// The nearest point to `p` on the Bezier curve between `lo` and `hi`, where
-/// the distance falls at `lo` and rises at `hi`: by Newton steps on the slope
-/// of the distance, halving the stretch instead where a step would leave it
-/// or the distance does not curve up.
-fn nearest_between(cp: &[DVec3], p: DVec3, mut lo: f64, mut hi: f64) -> f64 {
-    let mut t = 0.5 * (lo + hi);
-    for _ in 0..64 {
-        let v = bezier_eval(cp, t) - p;
-        let d1 = bezier_deriv(cp, t);
-        let slope = v.dot(d1);
-        if slope == 0.0 {
-            return t;
-        }
-        if slope < 0.0 {
-            lo = t;
-        } else {
-            hi = t;
-        }
-        let curving = d1.length_squared() + v.dot(bezier_second_deriv(cp, t));
-        let step = t - slope / curving;
-        let next = if curving > 0.0 && lo < step && step < hi {
-            step
-        } else {
-            0.5 * (lo + hi)
-        };
-        if next == t || hi - lo <= f64::EPSILON * hi.abs().max(1.0) {
-            return next;
-        }
-        t = next;
-    }
-    t
+    let curve = Curve {
+        points: cp.to_vec(),
+        basis: None,
+    };
+    curve.nearest(p)
 }
 
 #[cfg(test)]

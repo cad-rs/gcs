@@ -298,6 +298,14 @@ pub struct SpaceEntity {
         serde(default, skip_serializing_if = "Option::is_none")
     )]
     pub surface: Option<Box<SurfaceBasis>>,
+    /// The knots, degree and weights of a [`SpaceEntityKind::SpaceSpline`]
+    /// that is a B-spline (with weights, a NURBS) curve; `None` for a Bézier
+    /// curve and every other kind. Its control points are the entity's.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub spline: Option<Box<crate::Spline>>,
 }
 
 #[cfg(feature = "serde")]
@@ -316,6 +324,7 @@ impl SpaceEntity {
             control_point_count: 0,
             rows: 0,
             surface: None,
+            spline: None,
         }
     }
 
@@ -328,6 +337,7 @@ impl SpaceEntity {
             control_point_count: 0,
             rows: 0,
             surface: None,
+            spline: None,
         }
     }
 
@@ -340,6 +350,7 @@ impl SpaceEntity {
             control_point_count: count,
             rows: 0,
             surface: None,
+            spline: None,
         }
     }
 

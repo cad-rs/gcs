@@ -132,3 +132,54 @@ fn a_nurbs_surface_holds_a_point_by_name() {
     let message = refused["message"].as_str().unwrap();
     assert!(message.contains("weight"), "{message}");
 }
+
+/// A whole circle as a NURBS curve by name: a point put on it is at its
+/// radius; a basis that does not fit is refused, saying why.
+#[test]
+fn a_nurbs_circle_holds_a_point_by_name() {
+    let h = std::f64::consts::FRAC_1_SQRT_2;
+    let square = [
+        [2, 0],
+        [2, 2],
+        [0, 2],
+        [-2, 2],
+        [-2, 0],
+        [-2, -2],
+        [0, -2],
+        [2, -2],
+        [2, 0],
+    ];
+    let points: Vec<Value> = square.iter().map(|[x, y]| json!([x, y, 1])).collect();
+    let basis = json!({
+        "degree": 2,
+        "knots": [0, 0, 0, 0.25, 0.25, 0.5, 0.5, 0.75, 0.75, 1, 1, 1],
+        "weights": [1, h, 1, h, 1, h, 1, h, 1]
+    });
+    let built = edit(json!([
+        { "edit": "add_spline", "name": "ring", "control_points": points, "basis": basis },
+        { "edit": "fix", "entity": "ring" },
+        { "edit": "add_point", "name": "p", "at": [1.0, 1.7, 1.4] },
+        { "edit": "constrain", "constraint": { "PointOnSpline": { "point": { "Point": "p" }, "spline": "ring" } } },
+        { "edit": "solve" }
+    ]));
+    assert_eq!(built["answer"], "edited", "{built}");
+    let asked = json!({ "format": "gcs", "version": 1, "request": "query", "model": built["model"],
+        "queries": [{ "query": "describe" }] });
+    let answer: Value = serde_json::from_str(&request(&asked.to_string())).unwrap();
+    let p = (answer["results"][0]["entities"].as_array().unwrap().iter())
+        .find(|e| e["entity"] == "p")
+        .unwrap();
+    let at: Vec<f64> = (0..3).map(|k| p["params"][k].as_f64().unwrap()).collect();
+    assert!(
+        (at[0].hypot(at[1]) - 2.0).abs() < 1e-9 && (at[2] - 1.0).abs() < 1e-9,
+        "{p}"
+    );
+    let refused = edit(json!([
+        { "edit": "add_spline", "control_points": points, "basis": { "degree": 2, "knots": [0, 0, 0, 1, 1, 1] } }
+    ]));
+    assert_eq!(refused["answer"], "error", "{refused}");
+    assert!(
+        refused["message"].as_str().unwrap().contains("knot"),
+        "{refused}"
+    );
+}

@@ -6475,6 +6475,17 @@
           "minimum": 0,
           "type": "integer"
         },
+        "spline": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Spline"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The knots, degree and weights of a [`SpaceEntityKind::SpaceSpline`]\nthat is a B-spline (with weights, a NURBS) curve; `None` for a Bézier\ncurve and every other kind. Its control points are the entity's."
+        },
         "surface": {
           "anyOf": [
             {

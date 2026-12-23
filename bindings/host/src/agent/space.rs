@@ -127,9 +127,17 @@ pub(super) enum SpaceEdit {
         /// A name for it, its own in the sketch.
         name: Option<String>,
     },
-    /// Add a Bézier spline of `control_points`, four or more.
+    /// Add a spline of `control_points`: a Bézier curve of four or more, or
+    /// with `basis` a B-spline curve, `{"degree": 3, "knots": [...],
+    /// "weights": [...]}`, knots one more than the control points and the
+    /// degree, weights one per control point or none (a NURBS curve). Its
+    /// control points are points, `{"Control": {"spline": "rail", "index":
+    /// 2}}`; a point is put on it by `PointOnSpline`, at its start or end by
+    /// `SplineEndpoint` (where the knots say it starts and ends).
     AddSpline {
         control_points: Vec<[f64; 3]>,
+        /// The knots, degree and weights of a B-spline curve.
+        basis: Option<gcs::Spline>,
         /// A name for it, its own in the sketch.
         name: Option<String>,
     },
@@ -821,9 +829,13 @@ impl Space {
             }
             SpaceEdit::AddSpline {
                 control_points,
+                basis,
                 name,
             } => {
-                let id = self.add_spline(&control_points)?;
+                let id = match basis {
+                    Some(basis) => self.add_nurbs_spline(&control_points, basis)?,
+                    None => self.add_spline(&control_points)?,
+                };
                 self.added_entity(id, name)?
             }
             SpaceEdit::AddSurface {

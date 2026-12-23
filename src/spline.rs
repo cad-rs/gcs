@@ -69,8 +69,9 @@ impl Spline {
         }
     }
 
-    /// What is wrong with it over `count` control points, if anything.
-    pub(crate) fn defect(&self, count: usize) -> Option<&'static str> {
+    /// What is wrong with it over `count` control points, to follow "the
+    /// spline …", if anything.
+    pub fn defect(&self, count: usize) -> Option<&'static str> {
         let (p, u) = (self.degree, &self.knots);
         if p == 0 || count <= p {
             return Some("needs a degree of at least one, and more control points than that");

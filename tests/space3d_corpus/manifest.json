@@ -362,6 +362,26 @@
     },
     {
       "expect": "solve",
+      "family": "nurbs-curve",
+      "id": "solve-nurbs-curve-0"
+    },
+    {
+      "expect": "under",
+      "family": "nurbs-curve",
+      "id": "under-nurbs-curve-0"
+    },
+    {
+      "expect": "conflict",
+      "family": "nurbs-curve",
+      "id": "conflict-nurbs-curve-0"
+    },
+    {
+      "expect": "redundant",
+      "family": "nurbs-curve",
+      "id": "redundant-nurbs-curve-0"
+    },
+    {
+      "expect": "solve",
       "family": "tetra",
       "id": "solve-tetra-1"
     },
@@ -722,6 +742,26 @@
     },
     {
       "expect": "solve",
+      "family": "nurbs-curve",
+      "id": "solve-nurbs-curve-1"
+    },
+    {
+      "expect": "under",
+      "family": "nurbs-curve",
+      "id": "under-nurbs-curve-1"
+    },
+    {
+      "expect": "conflict",
+      "family": "nurbs-curve",
+      "id": "conflict-nurbs-curve-1"
+    },
+    {
+      "expect": "redundant",
+      "family": "nurbs-curve",
+      "id": "redundant-nurbs-curve-1"
+    },
+    {
+      "expect": "solve",
       "family": "tetra",
       "id": "solve-tetra-2"
     },
@@ -1079,6 +1119,26 @@
       "expect": "redundant",
       "family": "nurbs",
       "id": "redundant-nurbs-2"
+    },
+    {
+      "expect": "solve",
+      "family": "nurbs-curve",
+      "id": "solve-nurbs-curve-2"
+    },
+    {
+      "expect": "under",
+      "family": "nurbs-curve",
+      "id": "under-nurbs-curve-2"
+    },
+    {
+      "expect": "conflict",
+      "family": "nurbs-curve",
+      "id": "conflict-nurbs-curve-2"
+    },
+    {
+      "expect": "redundant",
+      "family": "nurbs-curve",
+      "id": "redundant-nurbs-curve-2"
     }
   ]
 }

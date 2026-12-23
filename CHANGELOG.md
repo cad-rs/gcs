@@ -32,6 +32,28 @@ are allowed with an entry here).
   one of those and the surface over it flat. A drive or a drag stopping at
   contact takes a mesh's thinnest wall as its size. By name: `{"Mesh":
   {"points": …, "triangles": …}}` in `shapes`.
+- B-spline and NURBS curves in a 3D sketch: a `SpaceSpline` with a
+  `Spline` basis (`SpaceEntity::spline`: knots, degree and weights) is a
+  curve of as many pieces as its knots make, rational where it is weighted,
+  so a circle is drawn exactly. `SpaceSketch::add_nurbs_spline`, and by
+  name `add_spline` with `basis`. `PointOnSpline` takes it as it takes a
+  Bézier curve (the nearest point looked for among twenty places in each
+  piece); `SplineEndpoint` holds a point where the curve starts or ends,
+  which of a spline whose knots do not start (end) at a control point is
+  each one's share there. A Bézier curve is evaluated as before, to the
+  last bit. Copies keep the knots. The 3D corpus has a `nurbs-curve`
+  family: 216 → 228 cases, no flips.
+
+### Changed
+
+- `Spline::defect` is public, as `SurfaceBasis::defect` is: what is wrong
+  with a basis over so many control points.
+
+### Upgrading from 0.8
+
+- `SpaceEntity` has a field more, `spline`: a struct literal names it
+  (`None` for all but a B-spline curve); `SpaceEntity::new` and the other
+  constructors set it.
 
 ## 0.8.0 — 2026-12-23
 

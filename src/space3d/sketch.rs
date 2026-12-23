@@ -393,6 +393,54 @@ impl SpaceSketch {
         id
     }
 
+    /// Add a B-spline curve ([`SpaceEntityKind::SpaceSpline`]) of
+    /// `control_points` over the knots, degree and weights of `basis` (with
+    /// weights, a NURBS curve: a circle drawn exactly, say). It runs between
+    /// the knots it starts and ends at, in pieces; its control points are
+    /// points of the sketch, as a Bézier curve's are. Returns the entity id.
+    ///
+    /// ```
+    /// use gcs::space3d::{SpaceConstraint, SpacePointRef, SpaceSketch};
+    /// use gcs::Spline;
+    ///
+    /// // A quarter of a circle of radius 2 in the plane z = 1, exactly.
+    /// let mut sk = SpaceSketch::new();
+    /// let mut basis = Spline::clamped(2, 3);
+    /// basis.weights = vec![1.0, std::f64::consts::FRAC_1_SQRT_2, 1.0];
+    /// let arc = sk.add_nurbs_spline(&[(2.0, 0.0, 1.0), (2.0, 2.0, 1.0), (0.0, 2.0, 1.0)], basis);
+    /// sk.fix_entity(arc);
+    /// let p = sk.add_point(1.0, 1.0, 1.0);
+    /// sk.add_constraint(SpaceConstraint::PointOnSpline {
+    ///     point: SpacePointRef::Point(p),
+    ///     spline: arc,
+    /// });
+    /// assert!(sk.solve().converged);
+    /// let (x, y, z) = sk.point_position(SpacePointRef::Point(p)).unwrap();
+    /// assert!(((x * x + y * y).sqrt() - 2.0).abs() < 1e-9 && (z - 1.0).abs() < 1e-12);
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// If `basis` does not fit that many control points (see
+    /// [`crate::Spline::count`]): a degree of at least one and more control
+    /// points than that, one knot more than both, in order, and a positive
+    /// weight for each control point or none.
+    pub fn add_nurbs_spline(
+        &mut self,
+        control_points: &[(f64, f64, f64)],
+        basis: crate::Spline,
+    ) -> SpaceEntityId {
+        if let Some(defect) = basis.defect(control_points.len()) {
+            panic!(
+                "the spline of {} control points {defect}",
+                control_points.len()
+            );
+        }
+        let id = self.add_spline(control_points);
+        self.entities[id].spline = Some(Box::new(basis));
+        id
+    }
+
     /// Add a Bézier surface patch ([`SpaceEntityKind::Surface`]) of `rows`
     /// rows of `cols` control points each, given row after row. Returns the
     /// entity id.
@@ -631,6 +679,7 @@ impl SpaceSketch {
         self.entities[is].control_point_count = e.control_point_count;
         self.entities[is].rows = e.rows;
         self.entities[is].surface = e.surface.clone();
+        self.entities[is].spline = e.spline.clone();
         self.entities[is].frame = e.frame;
         let by = Box::new(by);
         Ok((
@@ -1542,6 +1591,22 @@ impl SpaceSketch {
                 (Some(_), kind) if kind != SpaceEntityKind::Surface => {
                     out.push(format!(
                         "entity {id} is a {kind:?} with the knots of a surface"
+                    ));
+                }
+                _ => {}
+            }
+            match (&e.spline, e.kind) {
+                (Some(basis), SpaceEntityKind::SpaceSpline) => {
+                    let n = e.control_point_count;
+                    if let Some(defect) = basis.defect(n) {
+                        out.push(format!(
+                            "entity {id} is a spline of {n} control points that {defect}"
+                        ));
+                    }
+                }
+                (Some(_), kind) => {
+                    out.push(format!(
+                        "entity {id} is a {kind:?} with the knots of a spline"
                     ));
                 }
                 _ => {}
